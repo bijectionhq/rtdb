@@ -20693,17 +20693,17 @@
         "rtdb_cell_due::due_queue::unindex_run::begin": "rust/crates/cell-due/src/due_queue/unindex_run.rs",
         "rtdb_cell_due::due_runner::claim_step::asks_place": "rust/crates/cell-due/src/due_runner/claim_step.rs",
         "rtdb_cell_due::due_runner::claim_step::claim_end": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+        "rtdb_cell_due::due_runner::claim_step::fired_outcome": "rust/crates/cell-due/src/due_runner/claim_step.rs",
+        "rtdb_cell_due::due_runner::claim_step::next_fire_at": "rust/crates/cell-due/src/due_runner/claim_step.rs",
         "rtdb_cell_due::due_runner::claim_step::waits_after_fire": "rust/crates/cell-due/src/due_runner/claim_step.rs",
         "rtdb_cell_due::due_runner::claims::claims_step::may_claim": "rust/crates/cell-due/src/due_runner/claims/claims_step.rs",
         "rtdb_cell_due::due_runner::director::Director::new": "rust/crates/cell-due/src/due_runner/director.rs",
         "rtdb_cell_due::due_runner::director::Director::step": "rust/crates/cell-due/src/due_runner/director.rs",
         "rtdb_cell_due::due_runner::director::Director::told": "rust/crates/cell-due/src/due_runner/director.rs",
         "rtdb_cell_due::due_runner::director::starts": "rust/crates/cell-due/src/due_runner/director.rs",
-        "rtdb_cell_due::due_runner::firing::fired_outcome": "rust/crates/cell-due/src/due_runner/firing.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::clocks_apart": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::is_spent": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::micros_held": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
-        "rtdb_cell_due::due_runner::firing::firing_step::next_fire_at": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::owes_rest": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::refused_as": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
         "rtdb_cell_due::due_runner::firing::firing_step::still_counts": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
@@ -20936,8 +20936,8 @@
           "defect": "Overwrites the minimum while an announcement is in flight."
         },
         "cell_due_next_fire_at": {
-          "function": "rtdb_cell_due::due_runner::firing::firing_step::next_fire_at",
-          "file": "rust/crates/cell-due/src/due_runner/firing/firing_step.rs",
+          "function": "rtdb_cell_due::due_runner::claim_step::next_fire_at",
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
           "find": "    if requested < now { now } else { requested }\n",
           "replace": "    requested\n",
           "defect": "Reschedules a deferred act in the past."
@@ -20985,8 +20985,8 @@
           "defect": "Counts a due that moved away as late."
         },
         "deferred_act_is_discharged": {
-          "function": "rtdb_cell_due::due_runner::firing::fired_outcome",
-          "file": "rust/crates/cell-due/src/due_runner/firing.rs",
+          "function": "rtdb_cell_due::due_runner::claim_step::fired_outcome",
+          "file": "rust/crates/cell-due/src/due_runner/claim_step.rs",
           "find": "FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet,",
           "replace": "FireOutcome::NotYet | FireOutcome::Deferred => (Fired::Done,"
         },

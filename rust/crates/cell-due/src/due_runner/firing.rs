@@ -4,8 +4,7 @@ use std::panic::AssertUnwindSafe;
 
 use super::{*, limits::within_limits};
 use crate::due_queue::Retimed;
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::verus_spec;
+use super::claim_step::fired_outcome;
 use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -229,38 +228,7 @@ impl DueRunner {
         let claim = crate::due_queue::Retimed { work: held, ..claim };
         self.finish_claim(work, claim, outcome).await
     }
-}
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out.0 is Done <==> (outcome is Done || outcome is Superseded),
-        out.0 is HandedOver <==> outcome is HandedOver,
-        out.0 is Later <==> outcome is Later,
-        out.0 is NotYet <==> (outcome is NotYet || outcome is Deferred),
-        out.0 is GivenBack <==> outcome is GivenBack,
-        out.0 is Rerouted <==> outcome is Rerouted,
-        out.0 is Failed <==> outcome is Failed,
-        out.0 is NotHandedOver <==> outcome is NotHandedOver,
-        outcome matches FireOutcome::Later { at } ==> out.1 == if at >= now { at } else { now },
-        !(outcome is Later) ==> out.1 == now,
-        outcome matches FireOutcome::Failed { error } ==> out.2 == error,
-        outcome matches FireOutcome::NotHandedOver { error } ==> out.2 == error,
-))]
-fn fired_outcome(outcome: FireOutcome, now: Millis) -> (Fired, Millis, String) {
-    match outcome {
-        FireOutcome::Done | FireOutcome::Superseded => (Fired::Done, now, String::new()),
-        FireOutcome::HandedOver => (Fired::HandedOver, now, String::new()),
-        FireOutcome::Later { at } => (Fired::Later, firing_step::next_fire_at(at, now), String::new()),
-        FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet, now, String::new()),
-        FireOutcome::GivenBack => (Fired::GivenBack, now, String::new()),
-        FireOutcome::Rerouted => (Fired::Rerouted, now, String::new()),
-        FireOutcome::Failed { error } => (Fired::Failed, now, error),
-        FireOutcome::NotHandedOver { error } => (Fired::NotHandedOver, now, error),
-    }
-}
-
-impl DueRunner {
     async fn finish_claim(&self, work: &DueWork, claim: Retimed, outcome: FireOutcome) -> Result<()> {
         let ceiling = self.config.escalation_ceiling;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());

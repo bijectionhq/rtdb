@@ -119,11 +119,6 @@ pub(super) fn is_spent(holds: Option<bool>) -> bool {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out >= now, out >= requested, out == now || out == requested))]
-pub(super) fn next_fire_at(requested: i64, now: i64) -> i64 {
-    if requested < now { now } else { requested }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!escalated && !overdue)))]
 pub(super) fn warns(escalated: bool, overdue: bool) -> bool {
     escalated || overdue

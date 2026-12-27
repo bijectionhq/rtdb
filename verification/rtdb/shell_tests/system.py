@@ -1444,7 +1444,7 @@ class SystemShellTests(ShellCase):
             ("Repair rescans revised ranges and publishes the minimum only on an unchanged summary",
              "cursor.is_some(), revised, value.publishing.len()", "cursor.is_some(), false, value.publishing.len()"),
             ("Repair rescans revised ranges and publishes the minimum only on an unchanged summary",
-             "summary.revision != revision || !summary.publishing.is_empty()", "!summary.publishing.is_empty()"),
+             "due_step::may_publish_minimum(summary.revision == revision, summary.publishing.len())", "due_step::may_publish_minimum(true, summary.publishing.len())"),
             ("Range refresh keeps the time of the first key",
              "first().map(|key| indexed_at(&prefix, key))", "first().and_then(|key| DueWork::select(pool, shard, key).ok()).map(|work| work.marker.at)"),
             ("A decoded row deadline and erase follow-up must pass Home admission",

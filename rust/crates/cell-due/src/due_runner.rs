@@ -43,6 +43,7 @@ use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_records::records::{ApplyReportOutcome, ControlRecords};
 use crate::due_store::DueStore;
 pub use claims::DueClaims;
+pub use claim_step::FireOutcome;
 use claim_step::{ClaimEnd, Fired, PlaceAfter, asks_place, claim_end};
 use director::{Director, DirectorNews, DirectorStart};
 use leave_step::{gives_back, takes_dues};
@@ -296,37 +297,6 @@ impl DuePlace {
     pub fn away(holder: Pool, routed: Option<&Pool>) -> Self {
         if crate::route_step::goes_to_the_head(routed.map(|routed| *routed == holder)) { Self::Elsewhere(holder) } else { Self::Held }
     }
-}
-
-/// Result of firing one due item. Only `Failed` counts toward escalation (T34): an act whose precondition never comes
-/// and which must escalate as an incident (an admitted drop that never seals, Pass C §3.3) answers `Failed`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum FireOutcome {
-    Done,
-    Superseded,
-    /// The due is armed in the pool that holds its database, and ends here.
-    HandedOver,
-    /// The pool that holds the database did not take the due, so it stays here. A failure, whatever the kind of the due:
-    /// nothing runs it until that pool has it.
-    NotHandedOver { error: String },
-    /// Precondition not yet satisfied, with no time it will be (e.g. a pin or fork whose
-    /// time the cell's fork floor has not passed): re-checked at the escalation ceiling, and not a failure.
-    NotYet,
-    /// The act made its progress and asks to fire again at `at` (milliseconds), as disposal does while storage remains:
-    /// re-armed at `at`, and not a failure.
-    Later { at: Millis },
-    /// Deferred without dropping (Amendment 7: row deadline while database is `Suspended`): re-checked at the escalation
-    /// ceiling, and not a failure.
-    Deferred,
-    /// The act belongs to the shard's next owner (a control replica's membership view ranks another node first during
-    /// churn), or a row deadline found no free wake here: re-checked after a shard review, and not a failure.
-    Rerouted,
-    /// The node drains and stopped the act, or the act failed because the node drains. The item is due at once for the
-    /// shard's next owner, and it is no failure.
-    GivenBack,
-    /// Transient/outage failure: advances T34 backoff toward `Escalated`.
-    Failed { error: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]

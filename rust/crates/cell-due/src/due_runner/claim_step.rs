@@ -5,6 +5,37 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Result of firing one due item. Only `Failed` counts toward escalation (T34): an act whose precondition never comes
+/// and which must escalate as an incident (an admitted drop that never seals, Pass C §3.3) answers `Failed`.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum FireOutcome {
+    Done,
+    Superseded,
+    /// The due is armed in the pool that holds its database, and ends here.
+    HandedOver,
+    /// The pool that holds the database did not take the due, so it stays here. A failure, whatever the kind of the due:
+    /// nothing runs it until that pool has it.
+    NotHandedOver { error: String },
+    /// Precondition not yet satisfied, with no time it will be (e.g. a pin or fork whose
+    /// time the cell's fork floor has not passed): re-checked at the escalation ceiling, and not a failure.
+    NotYet,
+    /// The act made its progress and asks to fire again at `at` (milliseconds), as disposal does while storage remains:
+    /// re-armed at `at`, and not a failure.
+    Later { at: i64 },
+    /// Deferred without dropping (Amendment 7: row deadline while database is `Suspended`): re-checked at the escalation
+    /// ceiling, and not a failure.
+    Deferred,
+    /// The act belongs to the shard's next owner (a control replica's membership view ranks another node first during
+    /// churn), or a row deadline found no free wake here: re-checked after a shard review, and not a failure.
+    Rerouted,
+    /// The node drains and stopped the act, or the act failed because the node drains. The item is due at once for the
+    /// shard's next owner, and it is no failure.
+    GivenBack,
+    /// Transient/outage failure: advances T34 backoff toward `Escalated`.
+    Failed { error: String },
+}
+
 /// What the act of a due item answered. A failure that a node gives back while it drains is `GivenBack`.
 #[derive(Clone, Copy)]
 pub(super) enum Fired {
@@ -85,4 +116,37 @@ pub(super) fn claim_end(fired: Fired, after: PlaceAfter) -> ClaimEnd {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> fired is NotYet || after is Away))]
 pub(super) fn waits_after_fire(fired: Fired, after: PlaceAfter) -> bool {
     matches!(fired, Fired::NotYet) || matches!(after, PlaceAfter::Away)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out >= now, out >= requested, out == now || out == requested))]
+fn next_fire_at(requested: i64, now: i64) -> i64 {
+    if requested < now { now } else { requested }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0 is Done <==> (outcome is Done || outcome is Superseded),
+        out.0 is HandedOver <==> outcome is HandedOver,
+        out.0 is Later <==> outcome is Later,
+        out.0 is NotYet <==> (outcome is NotYet || outcome is Deferred),
+        out.0 is GivenBack <==> outcome is GivenBack,
+        out.0 is Rerouted <==> outcome is Rerouted,
+        out.0 is Failed <==> outcome is Failed,
+        out.0 is NotHandedOver <==> outcome is NotHandedOver,
+        outcome matches FireOutcome::Later { at } ==> out.1 == if at >= now { at } else { now },
+        !(outcome is Later) ==> out.1 == now,
+        outcome matches FireOutcome::Failed { error } ==> out.2 == error,
+        outcome matches FireOutcome::NotHandedOver { error } ==> out.2 == error,
+))]
+pub(super) fn fired_outcome(outcome: FireOutcome, now: i64) -> (Fired, i64, String) {
+    match outcome {
+        FireOutcome::Done | FireOutcome::Superseded => (Fired::Done, now, String::new()),
+        FireOutcome::HandedOver => (Fired::HandedOver, now, String::new()),
+        FireOutcome::Later { at } => (Fired::Later, next_fire_at(at, now), String::new()),
+        FireOutcome::NotYet | FireOutcome::Deferred => (Fired::NotYet, now, String::new()),
+        FireOutcome::GivenBack => (Fired::GivenBack, now, String::new()),
+        FireOutcome::Rerouted => (Fired::Rerouted, now, String::new()),
+        FireOutcome::Failed { error } => (Fired::Failed, now, error),
+        FireOutcome::NotHandedOver { error } => (Fired::NotHandedOver, now, error),
+    }
 }
