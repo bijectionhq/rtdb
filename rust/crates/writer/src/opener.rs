@@ -399,7 +399,7 @@ impl DatabaseOpener {
             record_keys: self.record_keys(),
             reclaim: Arc::new(self.clone()),
             lineage_keys: self.lineage_keys(db_id).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::catalog::database_id(db_id)),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_catalog::page_names::database_id(db_id)),
             erase_ledger_bytes: self.settings.erase_ledger_bytes,
             hold_lease: self.settings.hold_lease,
             adapter_receipt_retention: self.settings.adapter_receipt_retention,

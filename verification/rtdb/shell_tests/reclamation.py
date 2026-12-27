@@ -2521,8 +2521,8 @@ class ReclamationShellTests(ShellCase):
         shell = "owner-catalog-maintenance"
         for law, original, mutants in (
             ("a Home job reads its root under the database catalog id",
-             "rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(self.through)",
-             ("rtdb_fold_persisted::catalog::database_id(Uuid::nil()), rtdb_value::coord::Lsn(self.through)",)),
+             "rtdb_catalog::page_names::database_id(db_id), rtdb_value::coord::Lsn(self.through)",
+             ("rtdb_catalog::page_names::database_id(Uuid::nil()), rtdb_value::coord::Lsn(self.through)",)),
             ("a job pass plans at the newest Home root",
              "passed = self.pass_at(db_id, &db_writer, root, turns, cancellation).await;", ("passed = Ok(false);",)),
             ("a built job is published against the root it was planned at (SHARD-v2 §2)",

@@ -324,7 +324,7 @@ impl ForkRoot {
 
     pub fn catalog_root(&self) -> rtdb_value::object::ObjectRef {
         rtdb_value::object::ObjectRef {
-            name: crate::catalog::root_name(crate::catalog::database_id(self.catalog_owner()), self.catalog_at()),
+            name: rtdb_catalog::page_names::root_name(rtdb_catalog::page_names::database_id(self.catalog_owner()), self.catalog_at()),
             digest: self.filtered.as_ref().map(|image| image.digest)
                 .or_else(|| self.shared.as_ref().map(|image| image.digest)).unwrap_or(self.root),
         }
@@ -696,14 +696,14 @@ impl ColdImage {
     fn is_owned_by(&self, db: Uuid) -> bool { owned_by(db.as_u128(), self.basis.own_checkpoint().map(|cp| cp.log_ref.log.0)) }
 
     fn check_reference(&self, root: &ColdRoot) -> Result<()> {
-        if !crate::catalog::readback::admits_masking(root.last_masking().0, self.last_masking.0, self.through.0) {
+        if !rtdb_catalog::page_names::readback::admits_masking(root.last_masking().0, self.last_masking.0, self.through.0) {
             return Err(malformed("the head disagrees with its root's masking position"));
         }
         if let ColdRoot::Root(own) = root {
             let Some(cp) = self.basis.own_checkpoint() else {
                 return Err(malformed("an owned root requires its checkpoint"));
             };
-            if !crate::catalog::readback::reference_agrees(
+            if !rtdb_catalog::page_names::readback::reference_agrees(
                 names_root(cp, &self.root), own.through.0, self.through.0, cp.through.0,
             ) {
                 return Err(malformed("the checkpoint disagrees with its root bytes or cut"));

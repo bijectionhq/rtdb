@@ -855,7 +855,7 @@ mod tests {
 
     #[test]
     fn a_disposal_sweeps_the_directory_that_holds_the_catalog_pages() {
-        use rtdb_fold_persisted::catalog::{database_id, page_directory};
+        use rtdb_catalog::page_names::{database_id, page_directory};
         let db = Uuid::from_u128(9);
         assert_eq!(ScopedObjectPath::catalog("catalog", db).unwrap().into_key(), page_directory(database_id(db)).unwrap());
     }

@@ -37,7 +37,8 @@ use std::{
 use rtdb_log::physical::{Head, Lsn, Versioned};
 use futures::StreamExt;
 use rtdb_fold_persisted::durable_roots;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, database_id, page_directory, reachable_index_pages, reachable_pages, recorded_pages};
+use rtdb_catalog::page_names::{database_id, page_directory};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, reachable_index_pages, reachable_pages, recorded_pages};
 use rtdb_catalog::Successors;
 use rtdb_blob::{Dated, Listing, Observed, ReadSince, Walked, key::ObjectKey};
 use rtdb_blob::error::Error as StorageError;
@@ -105,7 +106,7 @@ use family_points::FamilyPoints;
 use pass_step::Names;
 use root_names::{Remembered, RootNames};
 
-use rtdb_fold_persisted::catalog::root_ref;
+use rtdb_catalog::page_names::root_ref;
 
 
 const OBJECTS: &str = "~objects";
@@ -4194,7 +4195,7 @@ impl Reclamation<'_> {
         let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(
             Arc::clone(self.storage.keys()),
             db_id,
-            rtdb_fold_persisted::catalog::database_id(db_id),
+            rtdb_catalog::page_names::database_id(db_id),
         );
         db_keys.destroy_series(retirement, condemned).await?;
         let mut deleted = 0;

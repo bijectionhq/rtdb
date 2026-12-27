@@ -46,7 +46,7 @@ impl Node {
             Self::Manifest(chunk) => series_catalog_step::is_filled(chunk.len(), CHUNK),
             Self::Directory(items) => series_catalog_step::is_filled(items.len(), FANOUT),
         };
-        if !valid || node.children().any(|child| !crate::catalog::readback::nested(
+        if !valid || node.children().any(|child| !rtdb_catalog::page_names::readback::nested(
             page.name.seq, child.name.space == page.name.space, child.name.seq,
         )) {
             return Err(corrupt("Invalid series metadata children"));

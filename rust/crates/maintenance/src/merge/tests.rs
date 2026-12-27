@@ -2752,8 +2752,9 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
     use std::collections::BTreeSet;
     use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication};
     use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_catalog::page_names::database_id;
     use rtdb_fold_persisted::{
-        catalog::{BoundedCatalog, PageCache, database_id}, head::HeadState, history::DbHead, index::derive::version_of, live::LiveIndex,
+        catalog::{BoundedCatalog, PageCache}, head::HeadState, history::DbHead, index::derive::version_of, live::LiveIndex,
     };
     use rtdb_index::{occupancy, section::{Section, SectionKey}};
     use rtdb_value::{coord::{Lsn, Version}, object::ObjectRef, position::TxId, time::EventPosition, key_id::KeyId};
@@ -2837,8 +2838,9 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
 #[tokio::test]
 async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()> {
     use rtdb_catalog::{CatalogEvent, ColdArchiveRoot, ColdManifest, ColdRunEntry, ColdSource, TableCatalog, publish::Publication, put_cold_manifest};
+    use rtdb_catalog::page_names::database_id;
     use rtdb_fold_persisted::{
-        catalog::{BoundedCatalog, PageCache, database_id, roots::base_inventory}, head::HeadState, history::DbHead, index::SectionDerivation as _,
+        catalog::{BoundedCatalog, PageCache, roots::base_inventory}, head::HeadState, history::DbHead, index::SectionDerivation as _,
         live::LiveIndex, sections::HistoryFloorRaised,
     };
     use rtdb_index::section::{Section, SectionKey, Sign};

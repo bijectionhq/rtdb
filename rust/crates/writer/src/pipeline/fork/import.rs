@@ -30,8 +30,9 @@ mod import_step;
 
 use std::sync::Arc;
 
+use rtdb_catalog::page_names::database_id;
 use rtdb_fold_persisted::{
-    catalog::{PageCache, database_id, roots::{Catalogs, FollowedSuccessors}},
+    catalog::{PageCache, roots::{Catalogs, FollowedSuccessors}},
     durable_roots::{ColdImage, ColdRoot, ImportedRoot, birth_object},
 };
 use rtdb_domain::names::CellName;

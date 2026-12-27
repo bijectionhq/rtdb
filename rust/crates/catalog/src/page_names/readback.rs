@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(super) const TOP_PAGE_SEQ: u64 = 0xc000_0000_0000_0000;
+pub const TOP_PAGE_SEQ: u64 = 0xc000_0000_0000_0000;
 pub const LEAF_PAGE_SEQ: u64 = 0x8000_0000_0000_0000;
 const PAGE_CAPACITY: u64 = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
 
@@ -15,7 +15,7 @@ const PAGE_CAPACITY: u64 = TOP_PAGE_SEQ - LEAF_PAGE_SEQ;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (next <= 0x4000_0000_0000_0000u64),
 ))]
-pub(super) fn valid_count(next: u64) -> bool {
+pub fn valid_count(next: u64) -> bool {
     next <= PAGE_CAPACITY
 }
 
@@ -30,7 +30,7 @@ pub(super) fn valid_count(next: u64) -> bool {
             None => *final(next) == *old(next),
         },
 ))]
-pub(super) fn issue(next: &mut u64) -> Option<u64> {
+pub fn issue(next: &mut u64) -> Option<u64> {
     if !representable(*next) { return None; }
     let seq = LEAF_PAGE_SEQ + *next;
     *next += 1;
@@ -42,7 +42,7 @@ pub(super) fn issue(next: &mut u64) -> Option<u64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (seq >= 0xc000_0000_0000_0000u64),
 ))]
-pub(super) fn top(seq: u64) -> bool {
+pub fn top(seq: u64) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert((seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ) == (seq >= TOP_PAGE_SEQ)) by (bit_vector);
@@ -56,7 +56,7 @@ pub(super) fn top(seq: u64) -> bool {
     ensures out == (0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64
         && (!local || (seq as int) < 0x8000_0000_0000_0000u64 + next as int)),
 ))]
-pub(super) fn child(seq: u64, local: bool, next: u64) -> bool {
+pub fn child(seq: u64, local: bool, next: u64) -> bool {
     seq >= LEAF_PAGE_SEQ && !top(seq) && (!local || seq - LEAF_PAGE_SEQ < next)
 }
 
@@ -71,7 +71,7 @@ pub(super) fn child(seq: u64, local: bool, next: u64) -> bool {
             seq as int - 0x8000_0000_0000_0000u64 + 1
         } else { next as int },
 ))]
-pub(super) fn include(next: u64, seq: u64) -> u64 {
+pub fn include(next: u64, seq: u64) -> u64 {
     if child(seq, true, PAGE_CAPACITY) {
         let spent = seq - LEAF_PAGE_SEQ + 1;
         if spent > next { return spent; }
@@ -86,7 +86,7 @@ pub(super) fn include(next: u64, seq: u64) -> u64 {
         && 0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64
         && (!same || seq < parent)),
 ))]
-pub(super) fn nested(parent: u64, same: bool, seq: u64) -> bool {
+pub fn nested(parent: u64, same: bool, seq: u64) -> bool {
     child(parent, false, 0) && child(seq, false, 0) && (!same || seq < parent)
 }
 
@@ -95,7 +95,7 @@ pub(super) fn nested(parent: u64, same: bool, seq: u64) -> bool {
     ensures out == (local && seq < 0xc000_0000_0000_0000u64 &&
         0x8000_0000_0000_0000u64 + (base as int) <= (seq as int) < 0x8000_0000_0000_0000u64 + next as int),
 ))]
-pub(super) fn fresh(seq: u64, local: bool, base: u64, next: u64) -> bool {
+pub fn fresh(seq: u64, local: bool, base: u64, next: u64) -> bool {
     local && child(seq, true, next) && seq - LEAF_PAGE_SEQ >= base
 }
 
@@ -106,19 +106,19 @@ pub(super) fn fresh(seq: u64, local: bool, base: u64, next: u64) -> bool {
         out.is_some() == (next as int + shift as int <= 0x4000_0000_0000_0000u64),
         out matches Some(end) ==> end as int == next as int + shift as int,
 ))]
-pub(super) fn shifted(next: u64, shift: u64) -> Option<u64> {
+pub fn shifted(next: u64, shift: u64) -> Option<u64> {
     let end = next.checked_add(shift)?;
     if valid_count(end) { Some(end) } else { None }
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn restart(base: u64, next: u64, after: u64, observed: u64) -> int {
+    pub open spec fn restart(base: u64, next: u64, after: u64, observed: u64) -> int {
         let minimum = if next == base { after as int + 1 } else { after as int };
         if observed as int > minimum { observed as int } else { minimum }
     }
 
-    pub(super) open spec fn fits(base: u64, next: u64, after: u64, observed: u64) -> bool {
+    pub open spec fn fits(base: u64, next: u64, after: u64, observed: u64) -> bool {
         base <= next <= after &&
             next as int + restart(base, next, after, observed) - base as int <= 0x4000_0000_0000_0000u64
     }
@@ -132,7 +132,7 @@ verus! {
         out.is_some() == fits(base, next, after, observed),
         out matches Some(shift) ==> shift as int == restart(base, next, after, observed) - base as int,
 ))]
-pub(super) fn replacement(base: u64, next: u64, after: u64, observed: u64) -> Option<u64> {
+pub fn replacement(base: u64, next: u64, after: u64, observed: u64) -> Option<u64> {
     if base > next || next > after { return None; }
     let floor = if next == base { after.checked_add(1)? } else { after };
     let start = if observed > floor { observed } else { floor };
@@ -157,7 +157,7 @@ pub(super) fn replacement(base: u64, next: u64, after: u64, observed: u64) -> Op
             _ => *final(inventory) == *old(inventory),
         },
 ))]
-pub(super) fn retry<E>(
+pub fn retry<E>(
     base: u64, next: u64, after: u64, inventory: &mut (u64, u64), refusal: E,
 ) -> Result<Option<u64>, E> {
     let Some(shift) = replacement(base, next, after, inventory.0) else { return Ok(None); };
@@ -174,7 +174,7 @@ pub(super) fn retry<E>(
             (next == published || next as int - base as int <= published as int - next as int)),
         out matches Some(shift) ==> published as int == next as int + shift as int,
 ))]
-pub(super) fn published_shift(base: u64, next: u64, published: u64) -> Option<u64> {
+pub fn published_shift(base: u64, next: u64, published: u64) -> Option<u64> {
     if !valid_count(published) { return None; }
     let width = next.checked_sub(base)?;
     let shift = published.checked_sub(next)?;
@@ -193,7 +193,7 @@ pub(super) fn published_shift(base: u64, next: u64, published: u64) -> Option<u6
                 seq as int + shift as int
             } else { seq as int },
 ))]
-pub(super) fn relocate(seq: u64, local: bool, base: u64, next: u64, shift: u64) -> Option<u64> {
+pub fn relocate(seq: u64, local: bool, base: u64, next: u64, shift: u64) -> Option<u64> {
     shifted(next, shift)?;
     if fresh(seq, local, base, next) { Some(seq + shift) } else { Some(seq) }
 }
@@ -203,7 +203,7 @@ pub(super) fn relocate(seq: u64, local: bool, base: u64, next: u64, shift: u64) 
         out >= 0xc000_0000_0000_0000u64,
         through < 0x4000_0000_0000_0000u64 ==> out as int == 0xc000_0000_0000_0000u64 + through,
 ))]
-pub(super) fn sequence(through: u64) -> u64 {
+pub fn sequence(through: u64) -> u64 {
     let seq = TOP_PAGE_SEQ | through;
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -219,14 +219,14 @@ pub(super) fn sequence(through: u64) -> u64 {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (through < 0x4000_0000_0000_0000u64),
 ))]
-pub(crate) fn representable(through: u64) -> bool {
+pub fn representable(through: u64) -> bool {
     TOP_PAGE_SEQ.checked_add(through).is_some()
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (left@ == right@),
 ))]
-pub(super) fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
+pub fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
     let equal = *left == *right;
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -240,7 +240,7 @@ pub(super) fn same_digest(left: &[u8; 32], right: &[u8; 32]) -> bool {
     ensures out == (seq >= 13_835_058_055_282_163_712u64 && database@ == space@),
 ))]
 // lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.topInSpace
-pub(super) fn top_in_space(seq: u64, database: &[u8; 32], space: &[u8; 32]) -> bool {
+pub fn top_in_space(seq: u64, database: &[u8; 32], space: &[u8; 32]) -> bool {
     top(seq) && same_digest(database, space)
 }
 
@@ -248,7 +248,7 @@ pub(super) fn top_in_space(seq: u64, database: &[u8; 32], space: &[u8; 32]) -> b
     ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@),
 ))]
 // lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.namesPublication
-pub(super) fn names_publication(seq: u64, through: u64, stored: &[u8; 32], expected: &[u8; 32]) -> bool {
+pub fn names_publication(seq: u64, through: u64, stored: &[u8; 32], expected: &[u8; 32]) -> bool {
     seq.checked_sub(TOP_PAGE_SEQ) == Some(through) && same_digest(stored, expected)
 }
 
@@ -256,7 +256,7 @@ pub(super) fn names_publication(seq: u64, through: u64, stored: &[u8; 32], expec
     ensures out == (observed_top@ == top@ && observed_fold@ == fold@),
 ))]
 // lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.sameImage
-pub(super) fn same_image(
+pub fn same_image(
     observed_top: &[u8; 32], observed_fold: &[u8; 32], top: &[u8; 32], fold: &[u8; 32],
 ) -> bool {
     same_digest(observed_top, top) && same_digest(observed_fold, fold)
@@ -266,7 +266,7 @@ pub(super) fn same_image(
     ensures out == (applied <= frontier && recorded == published),
 ))]
 // lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.coveredHead
-pub(super) fn covered_head(applied: u64, frontier: u64, recorded: i64, published: i64) -> bool {
+pub fn covered_head(applied: u64, frontier: u64, recorded: i64, published: i64) -> bool {
     applied <= frontier && recorded == published
 }
 
@@ -279,7 +279,7 @@ pub(super) fn covered_head(applied: u64, frontier: u64, recorded: i64, published
     ensures out == (own <= named && named <= through),
 ))]
 // lean-link: checkpoint_readback = RTDB.Recovery.CheckpointReadback.admitsMasking
-pub(crate) fn admits_masking(own: u64, named: u64, through: u64) -> bool {
+pub fn admits_masking(own: u64, named: u64, through: u64) -> bool {
     own <= named && named <= through
 }
 
@@ -293,7 +293,7 @@ pub(crate) fn admits_masking(own: u64, named: u64, through: u64) -> bool {
     ensures out == (names_root && own_through == through && cp_through == through),
 ))]
 // lean-link: cold_image_reference = RTDB.System.Multi.NativeOpening.referenceAgrees
-pub(crate) fn reference_agrees(
+pub fn reference_agrees(
     names_root: bool, own_through: u64, through: u64, cp_through: u64,
 ) -> bool {
     names_root && own_through == through && cp_through == through

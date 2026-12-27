@@ -8,7 +8,8 @@ mod roots_step;
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use crate::catalog::{BoundedCatalog, HeadMemory, root_name};
+use rtdb_catalog::page_names::root_name;
+use crate::catalog::{BoundedCatalog, HeadMemory};
 use rtdb_catalog::CatalogEvent;
 use crate::head::HeadState;
 use crate::HeadExtension;
@@ -25,7 +26,8 @@ use {
 };
 use uuid::Uuid;
 
-use crate::catalog::{PageCache, database_id};
+use rtdb_catalog::page_names::database_id;
+use crate::catalog::PageCache;
 use roots_step::{Imported, Owner, Request, Writing};
 use rtdb_catalog::Successors;
 use rtdb_layout::FIXED;
@@ -220,7 +222,7 @@ pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
 /// Every failure but unavailable storage and an unreadable schema is refused `INSTALL_REFUSED`.
 pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
-    if !super::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root) {
+    if !rtdb_catalog::page_names::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root) {
         return Err(refused(&"the catalog object does not name its published cut and digest"));
     }
     let flushed = root_publish.frontier.transaction_key(root_publish.t_through)
@@ -236,7 +238,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     if head.catalog().database_id() != database_id(Uuid::from_bytes(head.meta.head().basis.database_id())) {
         return Err(refused(&"the installed fold belongs to another database"));
     }
-    if !super::readback::covered_head(
+    if !rtdb_catalog::page_names::readback::covered_head(
         head.meta.head().basis.version().0, root_publish.frontier.0, head.meta.head().system_time.0, root_publish.t_through.0,
     ) {
         return Err(refused(&"the installed fold metadata disagrees with the published frontier or system time"));
@@ -623,7 +625,7 @@ async fn write_salted(
         };
         // Closed tops are opaque. Charge each refusal against the same
         // finite inventory even when it discloses no child ordinal.
-        let shift = super::readback::retry(
+        let shift = rtdb_catalog::page_names::readback::retry(
             since.next_page(), catalog.next_page(), candidate.next_page(), &mut state, refusal,
         )?.ok_or(super::decision::PageLimit)?;
         inventory = Some(state);
@@ -1386,8 +1388,8 @@ mod tests {
         // A later preparation from the same base reserved a higher ordinal
         // without ever sending its bytes. The entire interval is unavailable.
         let reserved = image.next_page() + 17;
-        let key = crate::catalog::page_key(&rtdb_value::object::ObjectName {
-            space: image.database_id().into(), seq: crate::catalog::readback::LEAF_PAGE_SEQ + reserved,
+        let key = rtdb_catalog::page_names::page_key(&rtdb_value::object::ObjectName {
+            space: image.database_id().into(), seq: rtdb_catalog::page_names::readback::LEAF_PAGE_SEQ + reserved,
         }).unwrap();
         store.admit_object(&key).await.unwrap();
         let (rebased_root, sealed) = write_root(&image, &before, through, &store).await.unwrap();
@@ -1414,7 +1416,7 @@ mod tests {
         assert!(!resealed.matches_publication(&publish).unwrap());
         let second = RootPublish { root: again.digest, fold: resealed.fold_digest(through).unwrap(), ..publish.clone() };
         assert!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap().unwrap().matches_publication(&second).unwrap());
-        let top = crate::catalog::root_key(&again, catalogs.lineage_keys.object_names()).unwrap();
+        let top = rtdb_catalog::page_names::root_key(&again, catalogs.lineage_keys.object_names()).unwrap();
         assert!(RetirementProbe::begin(&store, &top).await.unwrap().close(&store).await.unwrap());
         retirement.retire(&store, &top).await.unwrap();
         assert_eq!(adopted.clone().for_publication(adopted.next_page(), &second).await.unwrap_err().code, crate::errors::ROOT_COLLECTED);

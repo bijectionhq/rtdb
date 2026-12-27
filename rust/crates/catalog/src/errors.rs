@@ -30,3 +30,6 @@ pub const UNIT_SET: Code = Code::new("rtdb.catalog/unit-set", Kind::Fault(FaultK
 /// A unit segment index is not in its wire form (SHARD-v2 §5.1 K11).
 pub const UNIT_SEGMENT_INDEX: Code = Code::new("rtdb.catalog/unit-segment-index", Kind::Fault(FaultKind::Internal));
 pub const UNPUBLISHED_LIMIT: Code = Code::new("rtdb.index/unpublished-limit", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PAGE_KEY: Code = Code::new("rtdb.catalog/page-key", Kind::Fault(FaultKind::Internal));
+pub const ROOT_NAME: Code = Code::new("rtdb.catalog/root-name", Kind::Incorrect(IncorrectKind::Invalid));
+pub const TOP_PAGE_KEY: Code = Code::new("rtdb.catalog/top-page-key", Kind::Incorrect(IncorrectKind::Invalid));

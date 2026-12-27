@@ -1010,7 +1010,7 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     rtdb_lineage::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
     let pinned: Vec<_> = rtdb_fold_persisted::catalog::reachable_index_pages(
-        rtdb_fold_persisted::catalog::root_ref(DATABASE, rtdb_value::coord::Lsn(at), root),
+        rtdb_catalog::page_names::root_ref(DATABASE, rtdb_value::coord::Lsn(at), root),
         cell.units(), cell.storage.object_names(DATABASE).await.unwrap(),
         rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         &rtdb_fold_persisted::BaseHead,
@@ -1269,7 +1269,7 @@ async fn the_parent_files_go_once_the_child_has_published() {
     child.flush_writer().park().await.unwrap();
 
     parent.erasure_work().reclaim_keys().await.unwrap();
-    let database_id: String = rtdb_fold_persisted::catalog::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_catalog::page_names::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
         let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
         async move { store.list(Some(&rtdb_blob::key::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
@@ -2846,7 +2846,8 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
 
 #[tokio::test]
 async fn cold_fork_restore_uses_the_inherited_version_before_the_first_frame() {
-    use rtdb_fold_persisted::{catalog::database_id, history::DbHead};
+    use rtdb_catalog::page_names::database_id;
+    use rtdb_fold_persisted::history::DbHead;
     use rtdb_catalog::publish::ForkEdge;
     use rtdb_frame_evidence::frame_header::FrameCoordinates;
 
@@ -3020,7 +3021,7 @@ async fn a_follower_that_meets_the_record_of_a_collected_root_goes_on_from_a_new
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let newest = writer.state().root_publishes.clone().unwrap().1.root;
     assert_ne!(collected, newest);
-    let top = rtdb_fold_persisted::catalog::root_key(&collected, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
+    let top = rtdb_catalog::page_names::root_key(&collected, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
     cell.lose(&top).await;
 
     follower.refresh().await.unwrap();
@@ -3108,7 +3109,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let prefix: Vec<_> = writer.db_log.records(Lsn(1)..=Lsn(cut.through())).try_collect().await.unwrap();
     assert_eq!(prefix.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.iter().fold(
-        rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(DATABASE)),
+        rtdb_fold_core::digest::chain_seed(rtdb_catalog::page_names::database_id(DATABASE)),
         |chain, (_, bytes)| rtdb_fold_core::digest::chain_link(chain, rtdb_log::segment_log::commitment::frame_digest(bytes).unwrap()),
     );
 
@@ -4677,7 +4678,7 @@ async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_reclaim_ledger::collect
 /// What is left under `db_id`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
 async fn database_id_objects(cell: &Cell, db_id: Uuid) -> Vec<rtdb_blob::key::ObjectKey> {
-    let database_id: String = rtdb_fold_persisted::catalog::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_catalog::page_names::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
     for prefix in [format!("collection/roots/{}", db_id.simple()), format!("catalog/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()),
         format!("db/{db_id}")]
@@ -5834,11 +5835,11 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
             .write_root_register(db_id, epoch.0, [(root_publish.through.0, root_publish.root)], None)
             .await.unwrap();
         let root = rtdb_value::object::ObjectRef {
-            name: rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(db_id), root_publish.through),
+            name: rtdb_catalog::page_names::root_name(rtdb_catalog::page_names::database_id(db_id), root_publish.through),
             digest: root_publish.root,
         };
         let names = rtdb_keys::lineage::ObjectNameKey::derive(&secret).unwrap();
-        tops.push(rtdb_fold_persisted::catalog::root_key(&root, &names).unwrap());
+        tops.push(rtdb_catalog::page_names::root_key(&root, &names).unwrap());
         let pages: Vec<rtdb_blob::key::ObjectKey> = rtdb_fold_persisted::catalog::reachable_pages(
             root, store.clone(), names, rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), &rtdb_fold_persisted::BaseHead
         ).try_collect().await.unwrap();
@@ -5938,7 +5939,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
 
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_blob::key::ObjectKey> {
-    let database_id: String = rtdb_fold_persisted::catalog::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_catalog::page_names::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut objects = std::collections::BTreeSet::new();
     for prefix in [format!("catalog/{database_id}"), format!("db/{db}"), format!("collection/roots/{}", db.simple()),
         format!("collection/claims/{}", db.simple()), format!("collection/retired/{}", db.simple()), format!("lineage/{}", db.simple())]
@@ -6006,10 +6007,10 @@ async fn a_released_root_holds_only_the_files_it_names() {
     let publish = writer.state().root_publishes.clone().unwrap().1.root_publish;
     let epoch = writer.authority().unwrap().epoch.0;
     let root = rtdb_value::object::ObjectRef {
-        name: rtdb_fold_persisted::catalog::root_name(rtdb_fold_persisted::catalog::database_id(DATABASE), publish.through),
+        name: rtdb_catalog::page_names::root_name(rtdb_catalog::page_names::database_id(DATABASE), publish.through),
         digest: publish.root,
     };
-    let top = rtdb_fold_persisted::catalog::root_key(&root, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
+    let top = rtdb_catalog::page_names::root_key(&root, &cell.passes.object_names(DATABASE).await.unwrap()).unwrap();
     let object = crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, Lsn(publish.through.0)).await;
     let unrelated = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/unrelated", DATABASE.simple())).unwrap();
     let store = cell.units();

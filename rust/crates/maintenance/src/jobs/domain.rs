@@ -1904,9 +1904,10 @@ mod tests {
         use std::io::BufWriter;
         use rtdb_blob::key::ObjectKey;
         use rtdb_catalog::{CatalogEvent, TableCatalog, publish::Publication, read_cold_manifest};
+        use rtdb_catalog::page_names::database_id;
         use rtdb_fold_persisted::{
             HeadExtension as _,
-            catalog::{database_id, roots::write_root},
+            catalog::roots::write_root,
             history::DbHead,
             meta::{BranchTable, HistoryAccess, IndexDefinition},
         };

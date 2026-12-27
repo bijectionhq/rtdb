@@ -74,7 +74,6 @@ pub const OVERLAY_ORDER: Code = Code::new("rtdb.index/overlay-order", Kind::Inco
 pub const PAGE_DIRECTORY: Code = Code::new("rtdb.query/page-directory", Kind::Fault(FaultKind::Internal));
 pub const PIN_MISSING: Code = Code::new("rtdb.shard/pin-missing", Kind::Busy(BusyKind::Busy));
 pub const PAGE_ENCODE: Code = Code::new("rtdb.catalog/page-encode", Kind::Fault(FaultKind::Internal));
-pub const PAGE_KEY: Code = Code::new("rtdb.catalog/page-key", Kind::Fault(FaultKind::Internal));
 pub const PAGE_METADATA: Code = Code::new("rtdb.query/page-metadata", Kind::Fault(FaultKind::Internal));
 pub const PAGE_NUMBERS: Code =
     Code::new("rtdb.catalog/page-numbers", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
@@ -127,7 +126,6 @@ pub const ROOT_STORE_BOUND: Code = Code::new("rtdb/root-store-bound", Kind::Inco
 pub const ROOT_FORMAT: Code = Code::new("rtdb/root-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const ROOT_MALFORMED: Code = Code::new("rtdb/root-malformed", Kind::Fault(FaultKind::Internal));
 pub const ROOT_MISMATCH: Code = Code::new("rtdb/root-mismatch", Kind::Fault(FaultKind::Internal));
-pub const ROOT_NAME: Code = Code::new("rtdb.catalog/root-name", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RTDB_HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCAN_LIMIT: Code = Code::new("rtdb/scan-limit", Kind::Fault(FaultKind::Internal));
 pub const SCHEMA_KEY: Code = Code::new("rtdb/schema-key", Kind::Incorrect(IncorrectKind::Invalid));
@@ -154,7 +152,6 @@ pub const UNIT_ERASING: Code = Code::new("rtdb.shard/unit-erasing", Kind::Busy(B
 /// A write decided before a fold that closes a unit it lands, refused at its append (SHARD-v2 §5.1 K9, K10): retryable, and
 /// its retry is decided under the closure, so it is refused `Erased` there.
 pub const UNIT_ERASED_SINCE_DECISION: Code = Code::new("rtdb.shard/unit-erased-since-decision", Kind::Conflict(ConflictKind::UnitErasedSinceDecision));
-pub const TOP_PAGE_KEY: Code = Code::new("rtdb.catalog/top-page-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TOTALS_OUT_OF_RANGE: Code = Code::new("rtdb.census/totals-out-of-range", Kind::Fault(FaultKind::Internal));
 pub const TRANSACTION_ORDER: Code = Code::new("rtdb/transaction-order", Kind::Fault(FaultKind::Internal));
 pub const UNADDRESSED_EFFECT: Code = Code::new("rtdb.fold/unaddressed-effect", Kind::Fault(FaultKind::Internal));

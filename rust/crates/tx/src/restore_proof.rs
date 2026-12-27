@@ -70,7 +70,7 @@ fn a_structural_restore_record_still_requires_log_evidence() {
 #[cfg(test)]
 #[test]
 fn a_fork_restore_proof_matches_the_folded_version_above_the_birth_lsn() {
-    use rtdb_fold_persisted::catalog::database_id;
+    use rtdb_catalog::page_names::database_id;
     use rtdb_catalog::publish::ForkEdge;
     use uuid::Uuid;
 

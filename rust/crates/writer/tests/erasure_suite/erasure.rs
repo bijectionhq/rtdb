@@ -1280,7 +1280,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let table = table();
     let catalog = child.applied_head().await.unwrap().catalog().clone();
-    let site = Site::Catalog { table: &table, catalog: catalog.as_ref(), issuer: rtdb_fold_persisted::catalog::database_id(DATABASE), position: Version(position) };
+    let site = Site::Catalog { table: &table, catalog: catalog.as_ref(), issuer: rtdb_catalog::page_names::database_id(DATABASE), position: Version(position) };
     let reached = SketchLocator.reach(&site, &subjects, &rtdb_erasure::Unrouted).await.unwrap();
     let oid = catalog.table_catalog().entry(&table).unwrap().oid;
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
@@ -1289,7 +1289,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(CHILD).await;
     let after = reader.applied_head().await.unwrap().catalog().clone();
-    let site = Site::Catalog { table: &table, catalog: after.as_ref(), issuer: rtdb_fold_persisted::catalog::database_id(DATABASE), position: Version(position) };
+    let site = Site::Catalog { table: &table, catalog: after.as_ref(), issuer: rtdb_catalog::page_names::database_id(DATABASE), position: Version(position) };
     assert!(SketchLocator.reach(&site, &subjects, &rtdb_erasure::Unrouted).await.unwrap().is_empty()
         || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
         "once punctured, the child reads no sketch of the erased table");
@@ -2180,7 +2180,7 @@ async fn erase_unit(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit
 async fn erase_unit_as(cell: &Cell, writer: &mut WriterHandle, database: Uuid, unit: &[u8], retry: u8) {
     let epoch = cell.logs.observer(database).observe_head().await.unwrap().writer_epoch.0;
     let submit = rtdb_typed::submit::Submit {
-        database_id: rtdb_fold_persisted::catalog::database_id(database).0,
+        database_id: rtdb_catalog::page_names::database_id(database).0,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([retry; 16]).unwrap(),
         guards: vec![],
         ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
@@ -2556,7 +2556,7 @@ async fn an_unregistered_catalog_page_holds_the_evidence_of_an_erase() {
         cell.advance_by(60_000_000);
         Reclamation::over(&cell.erasure(), cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).collect_db(&log).await.unwrap();
     }
-    let space: String = rtdb_fold_persisted::catalog::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let space: String = rtdb_catalog::page_names::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let stray = rtdb_blob::key::ObjectKey::new(format!("catalog/{space}/census-stray")).unwrap();
     cell.plant(&stray, bytes::Bytes::from_static(b"stray")).await;
     let collector = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE));
@@ -4064,9 +4064,9 @@ async fn a_disposed_issuer_with_a_fork_child() -> (Cell, u64, [u8; 32]) {
 #[tokio::test]
 async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_files() {
     let (cell, at, digest) = a_disposed_issuer_with_a_fork_child().await;
-    let catalog = rtdb_fold_persisted::catalog::root_ref(DATABASE, rtdb_value::coord::Lsn(at), digest);
+    let catalog = rtdb_catalog::page_names::root_ref(DATABASE, rtdb_value::coord::Lsn(at), digest);
     let names = cell.erasure().object_names(DATABASE).await.unwrap();
-    let private_top = rtdb_fold_persisted::catalog::root_key(&catalog, &names).unwrap();
+    let private_top = rtdb_catalog::page_names::root_key(&catalog, &names).unwrap();
     cell.lose(&private_top).await;
     assert!(rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, logkeeper_contract::Lsn(at), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest)).await.is_ok());
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
@@ -6293,7 +6293,7 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     census_tag.release_all().await.unwrap();
 
     // (b) Late-completed ciphertext catalog page whose upload keyring is already retired in both regions.
-    let db_hex: String = rtdb_fold_persisted::catalog::database_id(DATABASE).0.iter()
+    let db_hex: String = rtdb_catalog::page_names::database_id(DATABASE).0.iter()
         .map(|byte| format!("{byte:02x}")).collect();
     let late_page = rtdb_blob::key::ObjectKey::new(format!("catalog/{db_hex}/c14-late-page")).unwrap();
     let late_tag = UploadTag::erase_job(Arc::clone(&cell.store), DATABASE, position + 2);
@@ -6343,8 +6343,8 @@ async fn c14_4_wide_fork_lineage_preserves_shared_ancestor_data_without_truncati
     parent.transact(put_many(1, 1..=3)).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     let names = cell.erasure().object_names(DATABASE).await.unwrap();
-    let birth_top = rtdb_fold_persisted::catalog::root_key(
-        &rtdb_fold_persisted::catalog::root_ref(DATABASE, rtdb_value::coord::Lsn(at), root),
+    let birth_top = rtdb_catalog::page_names::root_key(
+        &rtdb_catalog::page_names::root_ref(DATABASE, rtdb_value::coord::Lsn(at), root),
         &names,
     ).unwrap();
 

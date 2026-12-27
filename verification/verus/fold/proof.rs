@@ -77,7 +77,7 @@ mod placement;
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/version_line.rs"]
 mod version_line;
 
-#[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
+#[path = "../../../rust/crates/catalog/src/page_names/readback.rs"]
 mod readback;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/value_line.rs"]

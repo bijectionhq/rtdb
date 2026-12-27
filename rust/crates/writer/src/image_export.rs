@@ -13,8 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use futures::StreamExt;
 use logkeeper_contract::{Head, Lsn, Versioned};
+use rtdb_catalog::page_names::{database_id, root_name};
 use rtdb_fold_persisted::{
-    catalog::{BoundedCatalog, database_id, reachable_pages, root_name},
+    catalog::{BoundedCatalog, reachable_pages},
     durable_roots::{ColdRoot, newest_replay_base},
 };
 use rtdb_recovery_proof::HeldRows;

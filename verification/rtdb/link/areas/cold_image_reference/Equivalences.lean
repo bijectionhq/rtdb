@@ -1,7 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.System.Multi.NativeOpening
 
-/-! The reference an owned root is published under. `fold-persisted/src/catalog/readback.rs`
+/-! The reference an owned root is published under. `catalog/src/page_names/readback.rs`
 `reference_agrees` is the decision `durable_roots::ColdImage::check_reference` takes on every owned
 root (writer encoding and recovery decoding); it is Lean `NativeOpening.referenceAgrees`, from which
 `ColdImageReference.ofAgrees` builds the `ColdImageReference` that `Protected.emitted` rests on. -/

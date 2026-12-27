@@ -145,7 +145,7 @@ impl RootImage {
 
     /// Reserve exactly one leaf number, without entering the top subspace.
     pub(super) fn next_name(&mut self) -> PageAllocation<ObjectName> {
-        let seq = crate::catalog::readback::issue(&mut self.next_page).ok_or(PageLimit)?;
+        let seq = rtdb_catalog::page_names::readback::issue(&mut self.next_page).ok_or(PageLimit)?;
         Ok(ObjectName { space: self.database_id.into(), seq })
     }
 
@@ -644,7 +644,7 @@ impl BoundedCatalog {
     /// Move only local children in the prepared interval [since_next_page, next_page).
     /// Rebuild parent references and their digests after moving the children.
     pub(in crate::catalog) fn with_shifted_fresh_pages(&self, since_next_page: u64, shift: u64) -> Result<Self> {
-        use crate::catalog::readback;
+        use rtdb_catalog::page_names::readback;
         let end = self.root.next_page;
         if !root_step::shift_start_valid(since_next_page, end) {
             return Err(Anomaly::from_code(
@@ -693,7 +693,7 @@ impl BoundedCatalog {
     pub async fn for_publication(
         self, base: u64, publish: &rtdb_catalog::publish::RootPublish,
     ) -> Result<Option<Self>> {
-        use crate::catalog::readback;
+        use rtdb_catalog::page_names::readback;
         if base > self.next_page() || !readback::representable(publish.through.0) {
             return Ok(None);
         }
@@ -802,7 +802,7 @@ impl BoundedCatalog {
     /// Reconstruct the top page once. The fold must bind that same reconstruction.
     pub fn matches_publication(&self, publish: &rtdb_catalog::publish::RootPublish) -> Result<bool> {
         let (top, fold) = self.publication_digests(publish.through)?;
-        Ok(crate::catalog::readback::same_image(&top, &fold, &publish.root, &publish.fold))
+        Ok(rtdb_catalog::page_names::readback::same_image(&top, &fold, &publish.root, &publish.fold))
     }
 
     /// Validate the cut and interval before sealing a sketch or creating a page.
@@ -814,10 +814,10 @@ impl BoundedCatalog {
         ) {
             return Err(Anomaly::from_code(crate::errors::DELTA_BASE, "A catalog delta must start from an earlier image of the same catalog"));
         }
-        if !crate::catalog::readback::representable(through.0) {
+        if !rtdb_catalog::page_names::readback::representable(through.0) {
             return Err(Anomaly::from_code(crate::errors::ROOT_CUT, "A catalog root's cut exceeds the top-page name space"));
         }
-        if !crate::catalog::readback::valid_count(self.root.next_page) {
+        if !rtdb_catalog::page_names::readback::valid_count(self.root.next_page) {
             return Err(PageLimit.into());
         }
         Ok(())
@@ -862,7 +862,7 @@ impl BoundedCatalog {
     }
 
     fn fresh_page(&self, since: &BoundedCatalog, page: &PageRef) -> bool {
-        crate::catalog::readback::fresh(
+        rtdb_catalog::page_names::readback::fresh(
             page.name.seq, page.name.space == ObjectSpace::from(self.root.database_id), since.root.next_page, self.root.next_page,
         )
     }

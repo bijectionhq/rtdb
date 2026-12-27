@@ -159,10 +159,10 @@ theorem fromWinner (pub : Published line src store i cut s ref) (binding : Bindi
     Post line src store i cut s ref :=
   reclaim pub binding read (ReaderRelease.winner pub binding read placement advance applied)
 
-/-- The placement production names: `catalog::root_name(database_id(db), through)` is the
+/-- The placement production names: `page_names::root_name(database_id(db), through)` is the
 database's catalog space and the top-page sequence `TOP_PAGE_SEQ | through`. The catalog
 digest is not part of the name (`durable_roots::object_keys_at` lists every root object at
-one `through`). `space` is `catalog::database_id`. -/
+one `through`). `space` is `page_names::database_id`. -/
 def rootPlacement (space : Nat → Core.Incarnation) : Nat → Nat → D → Core.ObjectName :=
   fun db cut _ => ⟨space db, _root_.RTDB.Recovery.CheckpointReadback.topPage + cut⟩
 

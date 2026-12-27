@@ -107,7 +107,7 @@ pub struct RootPublish(pub KernelRootPublish);
 
 impl RootPublish {
     pub(crate) fn to_proto(&self) -> Result<proto::RootPublish> {
-        if !crate::catalog::readback::representable(self.0.through.0) {
+        if !rtdb_catalog::page_names::readback::representable(self.0.through.0) {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
         if !catalog_step::covers_floor(self.0.writer_history_floor, self.0.frontier.0) {
@@ -156,7 +156,7 @@ impl TryFrom<proto::RootPublish> for RootPublish {
                 .map_err(|_| invalid("A root publish digest has 32 bytes"))
         };
         let through = through.ok_or_else(missing)?;
-        if !crate::catalog::readback::representable(through) {
+        if !rtdb_catalog::page_names::readback::representable(through) {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
         let writer_history_floor = writer_history_floor.ok_or_else(missing)?;

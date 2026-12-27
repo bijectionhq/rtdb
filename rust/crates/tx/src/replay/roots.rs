@@ -17,7 +17,7 @@
 //! to `PublicationStep.factsAdmit` and `leaseWithin` (`link_publication_facts_admit`, `link_publication_lease_within`).
 //!
 //! Reclamation keeps the objects of the roots a replay holds: `durable_roots::object_keys_at` lists the root objects at
-//! one `through`, and the top page of each is `catalog::root_name(database, through)`, so the placement a release names
+//! one `through`, and the top page of each is `page_names::root_name(database, through)`, so the placement a release names
 //! is a function of the database and the cut alone (Lean `HistoryReclamation.rootPlacement`).
 
 #[cfg(verus_keep_ghost)]

@@ -123,7 +123,7 @@ pub fn seeded_chain(database: Uuid, birth: Lsn) -> FrameChain {
 }
 
 fn chain_seed(database: Uuid) -> rtdb_value::hash::Digest {
-    rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(database))
+    rtdb_fold_core::digest::chain_seed(rtdb_catalog::page_names::database_id(database))
 }
 
 /// Why a replay stopped short of the position it was asked to reach.
@@ -1072,7 +1072,7 @@ impl Committed {
         let Some(AdmittedImage { mut image, cover, window, fresh }) = install else { return Ok(()) };
         let head = self.transactions.head();
         let root = ObjectRef {
-            name: rtdb_fold_persisted::catalog::root_name(image.database_id(), publish.through), digest: publish.root,
+            name: rtdb_catalog::page_names::root_name(image.database_id(), publish.through), digest: publish.root,
         };
         if fresh {
             Arc::make_mut(&mut image).release_stored_bodies();
@@ -2283,7 +2283,7 @@ impl Committed {
             let catalog = fork.catalog();
             // The first frame stands at the version right after the one that the inherited root covers.
             let expected = ForkEdge {
-                predecessor: rtdb_fold_persisted::catalog::database_id(parent),
+                predecessor: rtdb_catalog::page_names::database_id(parent),
                 through: catalog.through,
                 frontier: Version(frame_version.0.checked_sub(1).ok_or_else(|| invalid("A fork genesis follows a version"))?),
                 evidence: catalog.root,

@@ -3,14 +3,15 @@ use rtdb_reclaim::{CatalogRoot, OutsideMember, PunctureScope};
 use rtdb_fold_persisted::durable_roots::ColdRoot;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_fold_persisted::catalog::root_ref;
+use rtdb_catalog::page_names::root_ref;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use rtdb_lineage::{lineage, lineage::lineage};
 use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries, database_id}, history::DbHead, persisted::HeldVersions};
+use rtdb_catalog::page_names::database_id;
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead, persisted::HeldVersions};
 use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
@@ -519,7 +520,7 @@ impl Erased<'_> {
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog, head: Option<&DbHead>) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in &self.subjects.table_refs() {
-            let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::catalog::database_id(self.issuer), position: Version(self.position) };
+            let site = Site::Catalog { table, catalog, issuer: rtdb_catalog::page_names::database_id(self.issuer), position: Version(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }

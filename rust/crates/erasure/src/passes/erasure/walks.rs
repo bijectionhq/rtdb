@@ -15,7 +15,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, root_ref}, durable_roots::{self, ColdRoot}, history::StagingPageReader};
+use rtdb_catalog::page_names::root_ref;
+use rtdb_fold_persisted::{catalog::BoundedCatalog, durable_roots::{self, ColdRoot}, history::StagingPageReader};
 use rtdb_erase_ledger::{erase_ledger, settled::Joined};
 use rtdb_lineage::lineage::{self, Inherits, NamedRoot};
 use rtdb_unit_store::unit_store::UnitStore;

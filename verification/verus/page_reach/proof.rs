@@ -4,9 +4,8 @@
 mod catalog_candidates;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/walk.rs"]
 mod tasks;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/readback.rs"]
+#[path = "../../../rust/crates/catalog/src/page_names/readback.rs"]
 pub(crate) mod readback;
-mod catalog { pub(crate) use crate::readback; }
 #[path = "../../../rust/crates/scalar/src/ordered_hex/fixed.rs"]
 pub mod fixed;
 extern crate self as rtdb_value;
@@ -17,7 +16,7 @@ mod lex;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
 pub mod ordered_hex { pub use crate::fixed; }
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/address.rs"]
+#[path = "../../../rust/crates/catalog/src/page_names/address.rs"]
 mod address;
 #[path = "../../../rust/crates/value/src/object/path.rs"]
 pub mod key_path;

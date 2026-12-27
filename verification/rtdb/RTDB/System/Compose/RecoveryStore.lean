@@ -9,7 +9,7 @@ The recovery store read off the deployment's object store.
 reference. In the deployment (`Compose.State.store`, `Resources.Store`) both are bytes under an object key. `Reading`
 says where each lives and how its bytes decode; `Reading.store` is then the `RecoveredImage.Store` of an object store.
 
-* A root object lives at production's placement `HistoryReclamation.rootPlacement space` (`catalog::root_name`: the
+* A root object lives at production's placement `HistoryReclamation.rootPlacement space` (`page_names::root_name`: the
   catalog space of the database and `TOP_PAGE_SEQ + through`, no digest), so the key of a reference is fixed by its
   database and cut.
 * Pages live under `pageKey` of their digest.
@@ -116,7 +116,7 @@ theorem deleted_root_unread {before after : Store} {ref : RootRef Nat D} (r : Re
 /-! ## Production's root upload as a deployment step
 
 `CertifiedRoot::of` builds the root's `ColdImage`, refuses unless its bytes read back as the
-root (`image.decode() == root`) and `publication::put_root` then writes those bytes at `catalog::root_name`, which is
+root (`image.decode() == root`) and `publication::put_root` then writes those bytes at `page_names::root_name`, which is
 `rootKey`. In the deployment that write is one `.object` step whose action is `putRoot`. -/
 
 /-- The object action of production's root upload: the root object's bytes at the placement of its reference.

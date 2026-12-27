@@ -17,7 +17,7 @@
         "rust/crates/maintenance/src/jobs.rs"
       ],
       "require": {
-        "a Home job reads its root under the database catalog id": "catalog::root_name\\(\\s*rtdb_fold_persisted::catalog::database_id\\(db_id\\), rtdb_value::coord::Lsn\\(self\\.through\\),\\s*\\)",
+        "a Home job reads its root under the database catalog id": "page_names::root_name\\(\\s*rtdb_catalog::page_names::database_id\\(db_id\\), rtdb_value::coord::Lsn\\(self\\.through\\),\\s*\\)",
         "a job root preserves the Home wire field and refuses a non-Home owner": "\\#\\[serde\\(default, deserialize_with = \"home_job_owner\"\\)\\]\\s*owner: Option<u32>,[\\s\\S]*?if owner\\.is_some_and\\(\\|owner\\| owner != HOME_OWNER\\) \\{\\s*return Err\\(serde::de::Error::custom\\(\"The job root must name Home\"\\)\\);"
       }
     },

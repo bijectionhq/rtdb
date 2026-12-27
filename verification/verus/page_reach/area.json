@@ -68,22 +68,22 @@
     "proof::visits::visit": "verification/verus/page_reach/visits.rs",
     "proof::visits::prefix": "verification/verus/page_reach/visits.rs",
     "proof::visits::projection": "verification/verus/page_reach/visits.rs",
-    "proof::readback::representable": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::valid_count": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::child": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::fresh": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::sequence": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::representable": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::valid_count": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::child": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::fresh": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::sequence": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::names::distinct": "verification/verus/page_reach/names.rs",
     "proof::names::partition": "verification/verus/page_reach/names.rs",
     "proof::names::delta": "verification/verus/page_reach/names.rs",
     "proof::names::full": "verification/verus/page_reach/names.rs",
     "proof::names::staged": "verification/verus/page_reach/names.rs",
     "proof::names::allocation": "verification/verus/page_reach/names.rs",
-    "proof::readback::issue": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::nested": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::issue": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::nested": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::names::descendants": "verification/verus/page_reach/names.rs",
     "proof::names::directory": "verification/verus/page_reach/names.rs",
-    "proof::readback::include": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::include": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::names::resume": "verification/verus/page_reach/names.rs",
     "proof::names::after_listing": "verification/verus/page_reach/names.rs",
     "proof::fixed::room": "rust/crates/scalar/src/ordered_hex/fixed.rs",
@@ -106,14 +106,14 @@
     "proof::fixed::text_len": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::append": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::write_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-    "proof::address::start": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-    "proof::address::prefix": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-    "proof::address::key": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-    "proof::address::snapshot": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-    "proof::address::listed": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::address::start": "rust/crates/catalog/src/page_names/address.rs",
+    "proof::address::prefix": "rust/crates/catalog/src/page_names/address.rs",
+    "proof::address::key": "rust/crates/catalog/src/page_names/address.rs",
+    "proof::address::snapshot": "rust/crates/catalog/src/page_names/address.rs",
+    "proof::address::listed": "rust/crates/catalog/src/page_names/address.rs",
     "proof::names::separates": "verification/verus/page_reach/names.rs",
     "proof::names::locations": "verification/verus/page_reach/names.rs",
-    "proof::address::observe": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::address::observe": "rust/crates/catalog/src/page_names/address.rs",
     "proof::fixed::spelling": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::key_path::allowed": "rust/crates/value/src/object/path.rs",
     "proof::key_path::starts": "rust/crates/value/src/object/path.rs",
@@ -147,19 +147,19 @@
     "proof::pagination::consume": "verification/verus/page_reach/pagination.rs",
     "proof::pagination::extend": "verification/verus/page_reach/pagination.rs",
     "proof::pagination::fresh": "verification/verus/page_reach/pagination.rs",
-    "proof::readback::shifted": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::relocate": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::shifted": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::relocate": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::names::full_shift": "verification/verus/page_reach/names.rs",
     "proof::names::shift": "verification/verus/page_reach/names.rs",
-    "proof::readback::replacement": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::address::reservation": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::readback::replacement": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::address::reservation": "rust/crates/catalog/src/page_names/address.rs",
     "proof::names::replace": "verification/verus/page_reach/names.rs",
     "proof::names::last_replacement": "verification/verus/page_reach/names.rs",
-    "proof::readback::published_shift": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::published_shift": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::names::adoption": "verification/verus/page_reach/names.rs",
     "proof::names::possible": "verification/verus/page_reach/names.rs",
     "proof::names::rejected_shift": "verification/verus/page_reach/names.rs",
-    "proof::readback::retry": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::retry": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::retry::successor": "verification/verus/page_reach/retry.rs",
     "proof::retry::attempts": "verification/verus/page_reach/retry.rs",
     "proof::retry::tops": "verification/verus/page_reach/retry.rs",
@@ -188,14 +188,14 @@
     "proof::permanent::project": "rust/crates/unit-store/src/retirement/permanent.rs",
     "proof::fixed::ascii_push": "rust/crates/scalar/src/ordered_hex/fixed.rs",
     "proof::fixed::push_digit": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-    "proof::address::sequence": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+    "proof::address::sequence": "rust/crates/catalog/src/page_names/address.rs",
     "proof::mounted::scope": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::leaf": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::suffix": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::named": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::reproject": "verification/verus/page_reach/mounted.rs",
     "proof::mounted::opaque_record": "verification/verus/page_reach/mounted.rs",
-    "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::top": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::space::FamilySpace::spelling": "rust/crates/blob/src/key/space.rs",
     "proof::space::FamilySpace::prefix": "rust/crates/blob/src/key/space.rs",
     "proof::mounted::coordinate": "verification/verus/page_reach/mounted.rs",
@@ -818,14 +818,14 @@
       "defect": "Require a top digest for every issued leaf.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "\n    seq & TOP_PAGE_SEQ == TOP_PAGE_SEQ\n",
           "replace": "\n    seq >= LEAF_PAGE_SEQ\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "top",
           "category": "postcondition not satisfied"
         }
@@ -835,14 +835,14 @@
       "defect": "Reuse bytes left over in the supplied text allocation.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": "    out.clear();",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "start",
           "category": "assertion failed"
         }
@@ -852,14 +852,14 @@
       "defect": "Reverse the digits of the fixed-width sequence.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": "let byte = digits[i];",
           "replace": "let byte = digits[15 - i];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "sequence",
           "category": "assertion failed"
         }
@@ -869,14 +869,14 @@
       "defect": "Leave no room for the delimiter before the opaque top name.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": "TOP_BYTES: usize = CHILD_BYTES + 1 + 64;",
           "replace": "TOP_BYTES: usize = CHILD_BYTES + 64;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "key",
           "category": "postcondition not satisfied"
         }
@@ -1243,14 +1243,14 @@
       "defect": "Authorize another upload without consuming a row.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "inventory.1 = left;",
           "replace": "inventory.1 = inventory.1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "retry",
           "category": "postcondition not satisfied"
         }
@@ -1260,14 +1260,14 @@
       "defect": "Report physical exhaustion on a refusal after the final row.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "inventory.1.checked_sub(1) else { return Err(refusal); }",
           "replace": "inventory.1.checked_sub(1) else { return Ok(None); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "retry",
           "category": "postcondition not satisfied"
         }
@@ -1277,14 +1277,14 @@
       "defect": "Report an unobserved reservation instead of physical exhaustion.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "replacement(base, next, after, inventory.0) else { return Ok(None); }",
           "replace": "replacement(base, next, after, inventory.0) else { return Err(refusal); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "retry",
           "category": "postcondition not satisfied"
         }
@@ -1294,14 +1294,14 @@
       "defect": "Accept a shift overlapping the stale preparation.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "if shift != 0 && shift < width { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "published_shift",
           "category": "postcondition not satisfied"
         }
@@ -1311,14 +1311,14 @@
       "defect": "Reject a clean unchanged publication.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "if shift != 0 && shift < width { return None; }",
           "replace": "if shift < width { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "published_shift",
           "category": "postcondition not satisfied"
         }
@@ -1328,14 +1328,14 @@
       "defect": "Permit an oversized counter to select a candidate.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "if !valid_count(published) { return None; }",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "published_shift",
           "category": "postcondition not satisfied"
         }
@@ -1345,14 +1345,14 @@
       "defect": "Move the candidate into the preceding prepared interval.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "after.checked_add(1)? } else { after }",
           "replace": "after.checked_add(1)? } else { base }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "replacement",
           "category": "postcondition not satisfied"
         }
@@ -1362,14 +1362,14 @@
       "defect": "Reuse the address of a previously admitted child.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "let start = if observed > floor { observed } else { floor };",
           "replace": "let start = floor;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "replacement",
           "category": "postcondition not satisfied"
         }
@@ -1379,14 +1379,14 @@
       "defect": "Retry a retired top with the same counter.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "after.checked_add(1)? } else { after }",
           "replace": "after } else { after }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "replacement",
           "category": "postcondition not satisfied"
         }
@@ -1396,14 +1396,14 @@
       "defect": "Fail to count an observed admission towards the retry limit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": "state.1.saturating_add(1)",
           "replace": "state.1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "reservation",
           "category": "postcondition not satisfied"
         }
@@ -1413,14 +1413,14 @@
       "defect": "Forbid moving a child into the final slot.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "if valid_count(end) { Some(end) } else { None }",
           "replace": "if representable(end) { Some(end) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "shifted",
           "category": "postcondition not satisfied"
         }
@@ -1430,14 +1430,14 @@
       "defect": "Move a foreign reference in the same interval.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "if fresh(seq, local, base, next) { Some(seq + shift) }",
           "replace": "if fresh(seq, true, base, next) { Some(seq + shift) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "relocate",
           "category": "postcondition not satisfied"
         }
@@ -1872,14 +1872,14 @@
       "defect": "Change every catalog caller to a different directory.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": "out.push_str(\"catalog/\");",
           "replace": "out.push_str(\"katalog/\");"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "start",
           "category": "assertion failed"
         }
@@ -1889,14 +1889,14 @@
       "defect": "Omit the hierarchy boundary in published page names.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": "out.push('/');",
           "replace": "out.push('-');"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "key",
           "category": "assertion failed"
         }
@@ -1906,14 +1906,14 @@
       "defect": "Accept a sequence under any other catalog.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": " || &raw[..72] != directory",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "listed",
           "category": "assertion failed"
         }
@@ -2195,14 +2195,14 @@
       "defect": "Accept an unrepresentable page count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "    next <= PAGE_CAPACITY",
           "replace": "    true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "valid_count",
           "category": "postcondition not satisfied"
         }
@@ -2212,14 +2212,14 @@
       "defect": "Allow a child to use the next unissued local number.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "seq - LEAF_PAGE_SEQ < next)",
           "replace": "seq - LEAF_PAGE_SEQ <= next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "child",
           "category": "postcondition not satisfied"
         }
@@ -2229,14 +2229,14 @@
       "defect": "Compare an inherited page to the fork-local counter.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "(!local || seq - LEAF_PAGE_SEQ < next)",
           "replace": "(seq - LEAF_PAGE_SEQ < next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "child",
           "category": "postcondition not satisfied"
         }
@@ -2246,14 +2246,14 @@
       "defect": "Rewrite a page before the base cursor in a delta.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": " && seq - LEAF_PAGE_SEQ >= base",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "fresh",
           "category": "postcondition not satisfied"
         }
@@ -2263,14 +2263,14 @@
       "defect": "Allocate the first top slot in a full catalog.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "if !representable(*next) { return None; }",
           "replace": "if *next > PAGE_CAPACITY { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "issue",
           "category": "postcondition not satisfied"
         }
@@ -2280,14 +2280,14 @@
       "defect": "Leave the issued number available for reuse.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "    *next += 1;",
           "replace": "    *next += 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "issue",
           "category": "postcondition not satisfied"
         }
@@ -2314,14 +2314,14 @@
       "defect": "Admit a directory as its own same-space child.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "&& (!same || seq < parent)\n}",
           "replace": "&& (!same || seq <= parent)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "nested",
           "category": "postcondition not satisfied"
         }
@@ -2331,14 +2331,14 @@
       "defect": "Admit a top page from an inherited space as a child.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "&& child(seq, false, 0) && (!same",
           "replace": "&& (!same || child(seq, false, 0)) && (!same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "nested",
           "category": "postcondition not satisfied"
         }
@@ -2348,14 +2348,14 @@
       "defect": "Treat an observed name as the next available one.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "let spent = seq - LEAF_PAGE_SEQ + 1;",
           "replace": "let spent = seq - LEAF_PAGE_SEQ;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "include",
           "category": "postcondition not satisfied"
         }
@@ -2365,14 +2365,14 @@
       "defect": "Move the cursor down when the listing includes an earlier attempt.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "if spent > next { return spent; }",
           "replace": "if spent != next { return spent; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "include",
           "category": "postcondition not satisfied"
         }
@@ -2679,14 +2679,14 @@
       "defect": "`same_digest` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "equal\n}",
           "replace": "true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "same_digest",
           "category": "postcondition not satisfied"
         }
@@ -2866,14 +2866,14 @@
       "defect": "`prefix` omits `start(space, &mut buffer)`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "find": "start(space, &mut buffer);",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "prefix",
           "category": "postcondition not satisfied"
         }
@@ -2883,31 +2883,31 @@
       "defect": "`snapshot` omits `start(space, &mut out)`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-          "find": "pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    start(space, &mut out);",
-          "replace": "pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    ;"
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "pub fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    start(space, &mut out);",
+          "replace": "pub fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {\n    ;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "snapshot",
           "category": "assertion failed"
         }
       ]
     },
     "observe_confuses_some_seq": {
-      "defect": "`observe` answers `next` where it must answer `crate::catalog::readback::include(next, seq)` for `Some(seq)`.",
+      "defect": "`observe` answers `next` where it must answer `super::readback::include(next, seq)` for `Some(seq)`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
-          "find": "Some(seq) => crate::catalog::readback::include(next, seq),",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
+          "find": "Some(seq) => super::readback::include(next, seq),",
           "replace": "Some(seq) => next,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/address.rs",
+          "file": "rust/crates/catalog/src/page_names/address.rs",
           "function": "observe",
           "category": "assertion failed"
         }
@@ -2951,14 +2951,14 @@
       "defect": "`sequence` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "seq\n}",
           "replace": "0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "sequence",
           "category": "postcondition not satisfied"
         }

@@ -164,8 +164,8 @@ impl JobRoot {
 
     /// The top page of the database at the job's physical position.
     pub fn top_page(&self, db_id: uuid::Uuid) -> rtdb_value::object::ObjectName {
-        rtdb_fold_persisted::catalog::root_name(
-            rtdb_fold_persisted::catalog::database_id(db_id), rtdb_value::coord::Lsn(self.through),
+        rtdb_catalog::page_names::root_name(
+            rtdb_catalog::page_names::database_id(db_id), rtdb_value::coord::Lsn(self.through),
         )
     }
 }
@@ -655,7 +655,7 @@ use std::sync::Mutex;
 
     #[test]
     fn a_home_job_root_keeps_its_wire_field_and_refuses_another_owner() {
-        use rtdb_fold_persisted::catalog::{database_id, root_name};
+        use rtdb_catalog::page_names::{database_id, root_name};
 
         let db = uuid::Uuid::from_bytes([5; 16]);
         let home = JobRoot::covering(9, 9, [2; 32], Timestamp::MIN, 1);
@@ -932,7 +932,7 @@ use std::sync::Mutex;
         let trie = rtdb_catalog::CatalogTrie::published(&file).unwrap().with_first(Version(1));
         let mut run = ColdRunEntry::from_catalog_trie(&trie, Timestamp(0), Timestamp(864_000_000_000),
             Timestamp(0), Timestamp(864_000_000_000), None, Version(0)).unwrap();
-        let space = rtdb_fold_persisted::catalog::database_id(uuid::Uuid::from_bytes([1; 16]));
+        let space = rtdb_catalog::page_names::database_id(uuid::Uuid::from_bytes([1; 16]));
         run.source = Some(rtdb_catalog::ColdSource {
             descriptor: file.descriptor_body(), producer: space, source_catalog: space, admitted: Version(2), sections_view: None,
         });

@@ -110,13 +110,13 @@
     "proof::laws::the_raw_log_head_regresses_a_fresh_reader": "verification/verus/fold/laws.rs",
     "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
     "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
-    "proof::readback::child": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::covered_head": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::names_publication": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::representable": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::same_digest": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::same_image": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::sequence": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::child": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::covered_head": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::names_publication": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::representable": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::same_digest": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::same_image": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::sequence": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::placement::origin": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::placement::position": "rust/crates/frame-evidence/src/frame_header/placement.rs",
     "proof::ready::readiness": "verification/verus/fold/ready.rs",
@@ -149,13 +149,13 @@
     "proof::charges::Charges::rollback": "rust/crates/tx/src/replay/charges.rs",
     "proof::laws::replay_charges": "verification/verus/fold/laws.rs",
     "proof::laws::retained_after_retry": "verification/verus/fold/laws.rs",
-    "proof::readback::top": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::top_in_space": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::top": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::top_in_space": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::checkpoint::opening": "rust/crates/tx/src/replay/checkpoint.rs",
     "proof::journal_checkpoint::installed_opening": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_checkpoint::newest_below_target": "verification/verus/fold/journal_checkpoint.rs",
-    "proof::readback::admits_masking": "rust/crates/fold-persisted/src/catalog/readback.rs",
-    "proof::readback::reference_agrees": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "proof::readback::admits_masking": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::readback::reference_agrees": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::head": "rust/crates/tx/src/replay/visit.rs",
@@ -261,13 +261,13 @@
   "controls": {
     "a_matching_digest_overrides_the_space": {
       "defect": "A valid top is installed from another database's object name.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","find":"top(seq) && same_digest(database, space)","replace":"top(seq) && same_digest(database, database)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","function":"top_in_space","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/catalog/src/page_names/readback.rs","find":"top(seq) && same_digest(database, space)","replace":"top(seq) && same_digest(database, database)"}],
+      "expect": [{"file":"rust/crates/catalog/src/page_names/readback.rs","function":"top_in_space","category":"postcondition not satisfied"}]
     },
     "a_child_name_is_read_as_a_top": {
       "defect": "A leaf name in the right database is admitted as a catalog top.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","find":"top(seq) && same_digest(database, space)","replace":"same_digest(database, space)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/catalog/readback.rs","function":"top_in_space","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/catalog/src/page_names/readback.rs","find":"top(seq) && same_digest(database, space)","replace":"same_digest(database, space)"}],
+      "expect": [{"file":"rust/crates/catalog/src/page_names/readback.rs","function":"top_in_space","category":"postcondition not satisfied"}]
     },
     "a_trim_keeps_only_what_is_below": {
       "defect": "A trim forgets the roots at the floor and keeps those below.",
@@ -1926,14 +1926,14 @@
       "defect": "An owned root whose own cut is not the image's passes the reference check.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "    names_root && own_through == through && cp_through == through\n}",
           "replace": "    names_root && cp_through == through\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "reference_agrees",
           "category": "postcondition not satisfied"
         }
@@ -1943,14 +1943,14 @@
       "defect": "Allow the first physical cut that overlaps a top-page tag bit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "TOP_PAGE_SEQ.checked_add(through).is_some()",
           "replace": "through <= 0x4000_0000_0000_0000u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "representable",
           "category": "postcondition not satisfied"
         }
@@ -1960,14 +1960,14 @@
       "defect": "Accept a name by re-encoding a cut whose high bits are discarded.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "seq.checked_sub(TOP_PAGE_SEQ) == Some(through)",
           "replace": "seq == sequence(through)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "names_publication",
           "category": "postcondition not satisfied"
         }
@@ -1977,14 +1977,14 @@
       "defect": "Accept a different object digest in the right slot.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "Some(through) && same_digest(stored, expected)",
           "replace": "Some(through)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "names_publication",
           "category": "postcondition not satisfied"
         }
@@ -1994,14 +1994,14 @@
       "defect": "Accept a matching top page without checking the fold digest.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "same_digest(observed_top, top) && same_digest(observed_fold, fold)",
           "replace": "same_digest(observed_top, top)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "same_image",
           "category": "postcondition not satisfied"
         }
@@ -2011,14 +2011,14 @@
       "defect": "Accept a matching fold without checking the top digest.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "same_digest(observed_top, top) && same_digest(observed_fold, fold)",
           "replace": "same_digest(observed_fold, fold)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "same_image",
           "category": "postcondition not satisfied"
         }
@@ -2028,14 +2028,14 @@
       "defect": "Restore at a time differing from the published cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "    applied <= frontier && recorded == published\n",
           "replace": "    applied <= frontier\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "covered_head",
           "category": "postcondition not satisfied"
         }
@@ -2045,14 +2045,14 @@
       "defect": "Restore metadata beyond the published version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "    applied <= frontier && recorded == published\n",
           "replace": "    recorded == published\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "covered_head",
           "category": "postcondition not satisfied"
         }
@@ -2062,12 +2062,12 @@
       "defect": "Drop slot identity from both the runtime guard and its contract.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "seq.checked_sub(TOP_PAGE_SEQ) == Some(through) && same_digest(stored, expected)",
           "replace": "same_digest(stored, expected)"
         },
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@",
           "replace": "stored@ == expected@"
         }
@@ -3122,14 +3122,14 @@
       "defect": "A root names a mark past its own cut, and the mark is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "find": "    own <= named && named <= through\n}",
           "replace": "    own <= named\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+          "file": "rust/crates/catalog/src/page_names/readback.rs",
           "function": "admits_masking",
           "category": "postcondition not satisfied"
         }

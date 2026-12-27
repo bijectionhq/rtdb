@@ -212,7 +212,7 @@ mod tests {
         let restored = loaded.restored(rewind).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
-            predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), frontier: Version(2), evidence: [5; 32],
+            predecessor: rtdb_catalog::page_names::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), frontier: Version(2), evidence: [5; 32],
         }, HeadLimits::default());
         let child = child.unwrap();
         assert_eq!(child.named_generation(key, Version(2)), Some(Version(1)));

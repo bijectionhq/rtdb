@@ -3917,7 +3917,7 @@ class WriterShellTests(ShellCase):
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
         for comparison in (
-            "!super::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root)",
+            "!rtdb_catalog::page_names::readback::names_publication(root.name.seq, root_publish.through.0, &root.digest, &root_publish.root)",
             "!head.catalog().matches_publication(root_publish).map_err(|error| refused(&error))?",
         ):
             self.check_rejected_replacements(
@@ -3926,8 +3926,8 @@ class WriterShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             shell, "catalog comparison recomputes both digests from the same top page",
-            "        Ok(crate::catalog::readback::same_image(&top, &fold, &publish.root, &publish.fold)",
-            ("        Ok(crate::catalog::readback::same_image(&top, &fold, &top, &publish.fold)", "        Ok(crate::catalog::readback::same_image(&top, &fold, &publish.root, &fold)"),
+            "        Ok(rtdb_catalog::page_names::readback::same_image(&top, &fold, &publish.root, &publish.fold)",
+            ("        Ok(rtdb_catalog::page_names::readback::same_image(&top, &fold, &top, &publish.fold)", "        Ok(rtdb_catalog::page_names::readback::same_image(&top, &fold, &publish.root, &fold)"),
         )
 
     def test_multi_replay_resume_checks_digest_epoch_and_payload(self):

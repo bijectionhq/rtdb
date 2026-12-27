@@ -400,7 +400,7 @@ async fn a_disposal_that_stops_between_any_two_key_series_is_finished_by_the_nex
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.apply_transaction(&put(1, 1, "disposed")).await.unwrap();
         drop(writer);
-        let keys = DatabaseKeys::new(cell.keys.clone(), DATABASE, rtdb_fold_persisted::catalog::database_id(DATABASE));
+        let keys = DatabaseKeys::new(cell.keys.clone(), DATABASE, rtdb_catalog::page_names::database_id(DATABASE));
         for generation in 1..=SERIES { keys.create(generation).await.unwrap(); }
         let log = cell.logs.observer(DATABASE);
         let ended = cell.end(DATABASE).await;

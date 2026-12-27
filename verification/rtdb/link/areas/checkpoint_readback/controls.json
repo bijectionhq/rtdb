@@ -8,7 +8,7 @@
   },
   {
     "name": "a_top_drops_the_space_comparison",
-    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "file": "rust/crates/catalog/src/page_names/readback.rs",
     "find": "seq >= 13_835_058_055_282_163_712u64 && database@ == space@",
     "replace": "seq >= 13_835_058_055_282_163_712u64",
     "theorem": "link_top_in_space"
@@ -64,28 +64,28 @@
   },
   {
     "name": "stale_catalog_ignores_the_stored_digest",
-    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "file": "rust/crates/catalog/src/page_names/readback.rs",
     "find": "ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@),",
     "replace": "ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through),",
     "theorem": "link_names_publication"
   },
   {
     "name": "wrong_file_ignores_the_named_cut",
-    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "file": "rust/crates/catalog/src/page_names/readback.rs",
     "find": "ensures out == (seq as int == 13_835_058_055_282_163_712u64 + through && stored@ == expected@),",
     "replace": "ensures out == (stored@ == expected@),",
     "theorem": "link_names_publication"
   },
   {
     "name": "stale_catalog_ignores_the_visited_pages",
-    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "file": "rust/crates/catalog/src/page_names/readback.rs",
     "find": "ensures out == (observed_top@ == top@ && observed_fold@ == fold@),",
     "replace": "ensures out == (observed_fold@ == fold@),",
     "theorem": "link_same_image"
   },
   {
     "name": "metadata_ignores_the_published_time",
-    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "file": "rust/crates/catalog/src/page_names/readback.rs",
     "find": "ensures out == (applied <= frontier && recorded == published),",
     "replace": "ensures out == (applied <= frontier),",
     "theorem": "link_covered_head"
@@ -134,14 +134,14 @@
   },
   {
     "name": "masking_past_the_cut",
-    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "file": "rust/crates/catalog/src/page_names/readback.rs",
     "find": "    ensures out == (own <= named && named <= through),",
     "replace": "    ensures out == (own <= named),",
     "theorem": "link_admits_masking"
   },
   {
     "name": "masking_lower",
-    "file": "rust/crates/fold-persisted/src/catalog/readback.rs",
+    "file": "rust/crates/catalog/src/page_names/readback.rs",
     "find": "    ensures out == (own <= named && named <= through),",
     "replace": "    ensures out == (named <= through),",
     "theorem": "link_admits_masking"

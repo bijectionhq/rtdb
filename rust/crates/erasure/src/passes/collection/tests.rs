@@ -1571,7 +1571,8 @@ async fn an_unversioned_disposal_tombstone_is_refused() {
 /// owes the removal. An object that the owner dropped without a record is answered by nobody.
 #[tokio::test]
 async fn an_owner_answers_by_its_roots_and_by_its_open_records() {
-    use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
+    use rtdb_catalog::page_names::database_id;
+    use rtdb_fold_persisted::catalog::BoundedCatalog;
     use rtdb_value::coord::Lsn;
 
     let (cell, store) = fixture();
@@ -1599,7 +1600,8 @@ async fn an_owner_answers_by_its_roots_and_by_its_open_records() {
 /// so the collector asks the child. A current root that misses the same page refuses.
 #[tokio::test]
 async fn a_birth_catalog_without_its_page_is_a_gap_and_a_current_root_without_it_refuses() {
-    use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
+    use rtdb_catalog::page_names::database_id;
+    use rtdb_fold_persisted::catalog::BoundedCatalog;
     use rtdb_value::coord::Lsn;
 
     let (cell, store) = fixture();
@@ -2829,7 +2831,7 @@ async fn late_completed_retired_keyring_catalog_page_is_swept_and_recorded() {
     let (keyrings, _recovery) = keyrings_with_interruptible_recovery().await;
     let (cell, store) = fixture_with_keyrings(Arc::clone(&keyrings));
     cell.create(CHILD).await;
-    let db_hex: String = rtdb_fold_persisted::catalog::database_id(CHILD).0.iter()
+    let db_hex: String = rtdb_catalog::page_names::database_id(CHILD).0.iter()
         .map(|byte| format!("{byte:02x}")).collect();
     let dead_page = ObjectKey::new(format!("catalog/{db_hex}/late-page")).unwrap();
     let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), CHILD, 1);

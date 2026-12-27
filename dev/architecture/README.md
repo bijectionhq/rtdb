@@ -343,9 +343,10 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 **Crates.** `rtdb-catalog`, `rtdb-dues`, `rtdb-erase-ledger`, `rtdb-file-rewrite`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadlines`.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
-`rtdb-catalog` owns the table and trie catalogs, publication records and decisions, the table registry, write pressure and derived artefacts.
+`rtdb-catalog` owns the table and trie catalogs, the names, numbers and store keys of catalog pages (`page_names`), publication records and decisions, the table registry, write pressure and derived artefacts.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
 `rtdb_fold_persisted::router_rows` reads the rows that commit the routers of vector sections, which `rtdb-tx` writes.
+The top page of a catalog binds the registers of the history, so its page images stay with the state machine that writes them and do not move below it.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 `rtdb-row-deadlines` owns folded row-deadline slots, automatic expiry timers and declared change interests.

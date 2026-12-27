@@ -428,7 +428,7 @@ theorem ColdImageReference.other_root_refused {store : Store A D}
     ¬ ColdImageReference store src cp s frontier mask ref :=
   fun r => other r.names
 
-/-- `catalog::readback::reference_agrees` (link area `cold_image_reference`), the decision
+/-- `page_names::readback::reference_agrees` (link area `cold_image_reference`), the decision
 `durable_roots::ColdImage::check_reference` takes on every owned root, on the writer's encoding
 and on recovery's decoding: the checkpoint names the root bytes (`namesRoot`, `names_root`), and
 the root's own cut, the image's cut and the checkpoint's cut are one position. -/

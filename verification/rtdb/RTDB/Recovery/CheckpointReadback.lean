@@ -27,7 +27,7 @@ namespace RTDB.Recovery.CheckpointReadback
 open RTDB.Recovery.Cover
 open _root_.Logkeeper.Recovery (Resumable cut_parts)
 
-/-- `catalog::readback::TOP_PAGE_SEQ`: the two high tag bits of the top-page subspace. -/
+/-- `page_names::readback::TOP_PAGE_SEQ`: the two high tag bits of the top-page subspace. -/
 def topPage : Nat := 0xc000000000000000
 
 /-- The object name and digest of a fetched root name the published cut and root. -/

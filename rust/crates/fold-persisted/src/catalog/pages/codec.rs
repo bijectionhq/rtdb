@@ -1,7 +1,7 @@
 //! Descriptors for the persisted catalog pages and their canonical encodings.
 
 use super::{*, walk::TopDependencies};
-use crate::catalog::readback;
+use rtdb_catalog::page_names::readback;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec_step;

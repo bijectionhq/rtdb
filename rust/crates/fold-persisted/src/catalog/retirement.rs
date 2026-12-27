@@ -15,7 +15,8 @@ use rtdb_keys::{lineage::ObjectNameKey, names::UnitSeal};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::Result, object::{ObjectName, ObjectRef, published_object_key}};
 
-use crate::catalog::{BoundedCatalog, root_key};
+use rtdb_catalog::page_names::root_key;
+use crate::catalog::BoundedCatalog;
 use crate::history::StagingPageReader;
 
 /// The object keys a root retires and adds relative to the root it supersedes.

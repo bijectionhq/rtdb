@@ -92,7 +92,7 @@ impl FootprintInventory {
 
 fn catalog_of(database: Uuid, cold: &ColdRoot) -> Option<ObjectRef> {
     match cold {
-        ColdRoot::Root(root) => Some(catalog::root_ref(database, root.root_publish.through, root.root_publish.root)),
+        ColdRoot::Root(root) => Some(rtdb_catalog::page_names::root_ref(database, root.root_publish.through, root.root_publish.root)),
         ColdRoot::Fork(fork) => Some(fork.catalog_root()),
         ColdRoot::Imported(imported) => Some(imported.catalog_root()),
         ColdRoot::Empty { .. } => None,

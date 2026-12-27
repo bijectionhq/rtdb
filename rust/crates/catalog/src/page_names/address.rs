@@ -6,18 +6,18 @@ use rtdb_value::ordered_hex::fixed;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::is_ascii_spec_bytes, utf8::{self, encode_utf8}};
 
-pub(super) const DIRECTORY_BYTES: usize = 72;
-pub(super) const CHILD_BYTES: usize = DIRECTORY_BYTES + 1 + 16;
-pub(super) const TOP_BYTES: usize = CHILD_BYTES + 1 + 64;
-pub(super) const SNAPSHOT_BYTES: usize = DIRECTORY_BYTES + 8 + 64;
+pub const DIRECTORY_BYTES: usize = 72;
+pub const CHILD_BYTES: usize = DIRECTORY_BYTES + 1 + 16;
+pub const TOP_BYTES: usize = CHILD_BYTES + 1 + 64;
+pub const SNAPSHOT_BYTES: usize = DIRECTORY_BYTES + 8 + 64;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn directory(space: Seq<u8>) -> Seq<u8> {
+    pub open spec fn directory(space: Seq<u8>) -> Seq<u8> {
         seq![99u8, 97, 116, 97, 108, 111, 103, 47] + fixed::hex(space)
     }
 
-    pub(super) open spec fn base(space: Seq<u8>, seq: u64) -> Seq<u8> {
+    pub open spec fn base(space: Seq<u8>, seq: u64) -> Seq<u8> {
         directory(space).push(47u8) + fixed::digits(seq, 16)
     }
 }
@@ -42,7 +42,7 @@ fn start(space: &[u8; 32], out: &mut String) {
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures encode_utf8(result@) == directory(space@), encode_utf8(result@).len() == 72, encode_utf8(result@).len() == DIRECTORY_BYTES,
 ))]
-pub(super) fn prefix(space: &[u8; 32], mut buffer: String) -> String {
+pub fn prefix(space: &[u8; 32], mut buffer: String) -> String {
     start(space, &mut buffer);
     #[cfg(verus_keep_ghost)]
     proof! { fixed::width(space@); }
@@ -89,7 +89,7 @@ fn sequence(out: &mut String, seq: u64) {
         encode_utf8(result@).len() == if suffix.is_some() { 154nat } else { 89nat },
         encode_utf8(result@).len() == if suffix.is_some() { TOP_BYTES } else { CHILD_BYTES },
 ))]
-pub(super) fn key(space: &[u8; 32], seq: u64, suffix: Option<&[u8; 32]>, mut out: String) -> String {
+pub fn key(space: &[u8; 32], seq: u64, suffix: Option<&[u8; 32]>, mut out: String) -> String {
     start(space, &mut out);
     #[cfg(verus_keep_ghost)]
     let dir = verus_exec_expr!(Ghost(out@));
@@ -122,7 +122,7 @@ pub(super) fn key(space: &[u8; 32], seq: u64, suffix: Option<&[u8; 32]>, mut out
         encode_utf8(result@) == directory(space@) + seq![47u8, 99, 101, 110, 115, 117, 115, 45] + fixed::hex(name@),
         encode_utf8(result@).len() == 144, encode_utf8(result@).len() == SNAPSHOT_BYTES,
 ))]
-pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {
+pub fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> String {
     start(space, &mut out);
     #[cfg(verus_keep_ghost)]
     let dir = verus_exec_expr!(Ghost(out@));
@@ -149,7 +149,7 @@ pub(super) fn snapshot(space: &[u8; 32], name: &[u8; 32], mut out: String) -> St
             forall|i: int| 73 <= i < 89 ==> fixed::valid(#[trigger] raw@[i])),
         out matches Some(seq) ==> raw@ == directory@.push(47u8) + fixed::digits(seq, 16),
 ))]
-pub(super) fn listed(directory: &[u8], raw: &[u8]) -> Option<u64> {
+pub fn listed(directory: &[u8], raw: &[u8]) -> Option<u64> {
     if directory.len() != 72 || raw.len() != 89 || &raw[..72] != directory || raw[72] != b'/' {
         return None;
     }
@@ -176,7 +176,7 @@ pub(super) fn listed(directory: &[u8], raw: &[u8]) -> Option<u64> {
 verus! {
     // All reservations visible in these bytes lie below the proposed count.
     // Malformed names, other spaces and non-child slots create no obligation.
-    pub(super) open spec fn covered(directory: Seq<u8>, raw: Seq<u8>, bound: u64) -> bool {
+    pub open spec fn covered(directory: Seq<u8>, raw: Seq<u8>, bound: u64) -> bool {
         forall|seq: u64| 0x8000_0000_0000_0000u64 <= seq < 0xc000_0000_0000_0000u64 &&
             raw == directory.push(47u8) + (#[trigger] fixed::digits(seq, 16)) ==>
                 (seq as int) < 0x8000_0000_0000_0000u64 + bound as int
@@ -193,10 +193,10 @@ verus! {
         directory.len() == 72 ==> forall|bound: u64|
             (out <= bound) == (next <= bound && #[trigger] covered(directory@, raw@, bound)),
 ))]
-pub(super) fn observe(directory: &[u8], raw: &[u8], next: u64) -> u64 {
+pub fn observe(directory: &[u8], raw: &[u8], next: u64) -> u64 {
     let found = listed(directory, raw);
     let out = match found {
-        Some(seq) => crate::catalog::readback::include(next, seq),
+        Some(seq) => super::readback::include(next, seq),
         None => next,
     };
     #[cfg(verus_keep_ghost)]
@@ -246,6 +246,6 @@ pub(super) fn observe(directory: &[u8], raw: &[u8], next: u64) -> u64 {
             (out.0 <= bound) == (state.0 <= bound && #[trigger] covered(directory@, raw@, bound)),
         out.1 as int == if state.1 == u64::MAX { u64::MAX as int } else { state.1 as int + 1 },
 ))]
-pub(super) fn reservation(directory: &[u8], raw: &[u8], state: (u64, u64)) -> (u64, u64) {
+pub fn reservation(directory: &[u8], raw: &[u8], state: (u64, u64)) -> (u64, u64) {
     (observe(directory, raw, state.0), state.1.saturating_add(1))
 }

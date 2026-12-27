@@ -24,6 +24,7 @@ mod erasure_stage_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_cap;
+pub mod page_names;
 mod page_view;
 mod pressure;
 pub mod publish;

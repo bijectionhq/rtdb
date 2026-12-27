@@ -107,7 +107,7 @@ The [projection](../../rust/crates/writer/src/pipeline/fork.rs) visits these rec
 A full source count covers every possible destination reservation and needs no request.
 A count above capacity refuses before listing.
 The next count is the greater of the source count and one past the largest observed child ordinal.
-The [catalog address codec](../../rust/crates/fold-persisted/src/catalog/pages/address.rs) builds one directory for publication, collection, disposal and admission recovery.
+The [catalog address codec](../../rust/crates/catalog/src/page_names/address.rs) builds one directory for publication, collection, disposal and admission recovery.
 This directory occupies 72 bytes including the 64 lowercase digits of the space.
 Only a slash followed by exactly sixteen lowercase hexadecimal digits identifies a direct sequence in that directory.
 A child key occupies 89 bytes, a top key with its opaque name occupies 154 and a census snapshot key occupies 144.
@@ -131,7 +131,7 @@ The [retry bound](../../verification/rtdb/RTDB/Reclaim/CatalogRetry.lean) gives 
 At width w and original base b, reaching retry k requires b + k × max(1, w) + w slots.
 A high observed reservation can require more.
 An inventory of n closed top keys with no higher child reservations can force all n retries even when w = 0.
-The [physical transition](../../rust/crates/fold-persisted/src/catalog/readback.rs) consumes one row only when it authorizes a move.
+The [physical transition](../../rust/crates/catalog/src/page_names/readback.rs) consumes one row only when it authorizes a move.
 When no moves fit, physical exhaustion takes precedence over an empty retry budget.
 With space left, a refusal beyond the budget returns the original error.
 On a stable, complete listing with distinct physical keys for distinct top images, every permanent refusal consumes a different listed name.
