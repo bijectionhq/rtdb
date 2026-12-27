@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/live/state/staged/staged_step.rs"]
 mod staged_step;
-#[path = "../../../rust/crates/deploy/src/iam/iam_step.rs"]
+#[path = "../../../rust/crates/iam/src/iam_step.rs"]
 mod iam_step;
 extern crate self as rtdb_plan;
 #[path = "../../../rust/crates/plan/src/binary_op.rs"]

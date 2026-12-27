@@ -87,7 +87,10 @@ class Architecture(unittest.TestCase):
                     self.assertFalse(ideal.permits(leaf, owner, 'normal'))
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
-        self.assertTrue(ideal.permits('rtdb-cli', 'rtdb-host', 'normal'))
+        for name in ('adapter-api', 'deploy', 'host', 'iam'):
+            self.assertTrue(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
+        for name in ('adapter-server', 'cell', 'cell-records', 'engine', 'head-look', 'identity', 'net', 'wire'):
+            self.assertFalse(ideal.permits('rtdb-cli', f'rtdb-{name}', 'normal'), name)
         self.assertTrue(ideal.permits('rtdb-acceptance', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-pgwire', 'rtdb-host', 'dev'))
         self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))

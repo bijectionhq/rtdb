@@ -6,7 +6,7 @@
 //! - `verification/storage_rights.py` reads this file and the Terraform text. An act without a grant is an error, because it
 //!   fails for ever. A grant without an act is an error too, because it is more right than the process needs. A difference
 //!   that stays has its reason in that script.
-//! - The registers buckets, RTDB's and Logkeeper's, are here for a keeper only. For every other role [`crate::iam`] is its table, and the policies are
+//! - The registers buckets, RTDB's and Logkeeper's, are here for a keeper only. For every other role [`crate`] is its table, and the policies are
 //!   rendered from it.
 //! - S3 uses the KMS key of a bucket for every object that it writes or reads there: the log's key in the log's key buckets,
 //!   and the domain key in every other. The script derives those two rights.

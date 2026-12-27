@@ -3,7 +3,7 @@
 //! - An SDK call is written here and nowhere else. A caller names the act and adds what the request says.
 //! - An act carries its own condition, so a caller cannot send a create, a replacement or a tagged delete without it.
 //! - Each function has the act of the same name, and [`Act::right`] is the AWS right it needs.
-//! - Which process sends which act on which path is the table in `rtdb-deploy` (`storage_rights.rs`).
+//! - Which process sends which act on which path is the table in `rtdb-iam` (`storage_rights.rs`).
 //!   `verification/storage_rights.py` compares that table with the Terraform grants, in both directions.
 
 use aws_sdk_dynamodb::operation::{get_item::builders::GetItemFluentBuilder, put_item::builders::PutItemFluentBuilder};

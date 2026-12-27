@@ -896,6 +896,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(iam,deploy,s3,cli,host)!: the policies of a cell are a crate of values, and the `rtdb` binary reaches a cell through one operator facade (2026-12-27, by reading). Nothing was compiled, linted, tested or proved.
+  Owes `cargo test --locked` of `rtdb-iam`, `rtdb-deploy`, `rtdb-s3`, `rtdb-host --lib` and `rtdb-cli`, and `cargo metadata --locked` here and in `bench`, whose lock files were edited by hand.
+  Owes the Verus areas `credential_life`, `register_rights`, `write_discipline`, `control_family`, `w15_c03`, `w21_c18`, `w26_c15`, `w27_c15` and `w27_c17`, whose source paths moved, the in-place proofs of `rtdb-iam`, `rtdb-s3` and `rtdb-deploy`, and the regenerated census, inventory and trace.
 - refactor(typed,adapter-api,tx,proto)!: a unique condition names no holder, and ScopedUnique is gone (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read the changed messages.
   Owes `cargo test --locked` of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-tx`, `rtdb-typed-memory`, `rtdb-client-api`, `rtdb-client`, `rtdb-database`, `rtdb-fold-persisted` and `rtdb-writer pipeline::tests::adapter`, `cargo test --locked -p rtdb-host --test typed_engine_equivalence`, and `cargo check --locked -p rtdb-conformance --features adapter --all-targets`.
   Owes the Verus areas `read_pieces`, `submit_order`, `told`, `typed_engine_steps`, `typed_fold_core_steps`, `w8_tx_steps`, `w11_ttqel_steps`, `w12_ta_steps`, `w13_c08_steps`, `w13_c10_steps`, `w14_c04_steps` and `w15_c10_steps` with their controls, and the in-place proofs of `rtdb-typed`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-tx` and `rtdb-typed-memory`.

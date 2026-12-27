@@ -1,7 +1,7 @@
 {
   "summary": "What a role may do with the register records of a grant class. A process of a pool writes only in its own pool and none of the records by which Control rules the cell, an ingress writes nothing, trust is written once, no role lists a class of the cell that it may not read, and the bucket's own policy refuses a node every replacement of what it may only read or create. Premises: the statements that iam.rs renders from the table mean to S3 what their names say, and Principal::ALL and CLASSES name every role and class.",
   "caller_sources": [
-    "rust/crates/deploy/src/iam.rs"
+    "rust/crates/iam/src/lib.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -11,12 +11,12 @@
     "laws"
   ],
   "required_functions": {
-    "proof::right_step::Grant::read": "rust/crates/deploy/src/iam/right_step.rs",
-    "proof::right_step::Grant::write": "rust/crates/deploy/src/iam/right_step.rs",
-    "proof::right_step::grant": "rust/crates/deploy/src/iam/right_step.rs",
-    "proof::right_step::may_list": "rust/crates/deploy/src/iam/right_step.rs",
-    "proof::right_step::shields": "rust/crates/deploy/src/iam/right_step.rs",
-    "proof::right_step::scope_of": "rust/crates/deploy/src/iam/right_step.rs",
+    "proof::right_step::Grant::read": "rust/crates/iam/src/right_step.rs",
+    "proof::right_step::Grant::write": "rust/crates/iam/src/right_step.rs",
+    "proof::right_step::grant": "rust/crates/iam/src/right_step.rs",
+    "proof::right_step::may_list": "rust/crates/iam/src/right_step.rs",
+    "proof::right_step::shields": "rust/crates/iam/src/right_step.rs",
+    "proof::right_step::scope_of": "rust/crates/iam/src/right_step.rs",
     "proof::laws::a_pool_stays_within_itself": "verification/verus/register_rights/laws.rs",
     "proof::laws::the_bucket_shields_what_a_node_must_not_replace": "verification/verus/register_rights/laws.rs",
     "proof::laws::every_grant_has_a_pattern": "verification/verus/register_rights/laws.rs",
@@ -28,14 +28,14 @@
       "defect": "A node replaces records of another pool.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),",
           "replace": "(Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, EveryPool),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -45,14 +45,14 @@
       "defect": "A node replaces the records by which Control rules the cell.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Node, CellAdmin | CellTrustCreateOnly) => Grant::read(Scope),",
           "replace": "(Node, CellAdmin | CellTrustCreateOnly) => Grant::write(Scope, Write::Conditional, Scope),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "A node replaces a record that is created once.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Node, CellCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),",
           "replace": "(Node, CellCreateOnly) => Grant::write(Scope, Write::Conditional, Scope),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "A read follower writes more than its presence.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Follower, PoolCreateOnly | PoolMutable) => Grant::read(EveryPool),",
           "replace": "(Follower, PoolCreateOnly | PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "A role other than Control reads the records that are for Control alone.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,",
           "replace": "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::read(Scope),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "Control replaces a trust fact that is told once.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Control, CellTrustCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),",
           "replace": "(Control, CellTrustCreateOnly) => Grant::write(Scope, Write::Conditional, Scope),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "Control deletes the presence of a member.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Control, SelfOwned) => Grant::write(EveryPool, Write::Swap, EveryPool),",
           "replace": "(Control, SelfOwned) => Grant::write(EveryPool, Write::Conditional, EveryPool),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -147,14 +147,14 @@
       "defect": "A grant to write gives no right to read, and a write without an answer stays unsettled.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "Self { read: Some(read), write: Some((write, reach)) }",
           "replace": "Self { read: None, write: Some((write, reach)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "write",
           "category": "postcondition not satisfied"
         }
@@ -164,14 +164,14 @@
       "defect": "A grant to read also creates.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "Self { read: Some(reach), write: None }",
           "replace": "Self { read: Some(reach), write: Some((Write::CreateOnly, reach)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "read",
           "category": "postcondition not satisfied"
         }
@@ -181,14 +181,14 @@
       "defect": "The bucket's policy leaves out what a node may create and not replace.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "Some((Write::Conditional | Write::Membership, _))",
           "replace": "Some((Write::Conditional | Write::Membership | Write::CreateOnly, _))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "shields",
           "category": "postcondition not satisfied"
         }
@@ -198,14 +198,14 @@
       "defect": "A follower reads the trust facts, and so lists them.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(Follower, CellTrustCreateOnly) => Grant::NONE,",
           "replace": "(Follower, CellTrustCreateOnly) => Grant::read(Scope),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "grant",
           "category": "postcondition not satisfied"
         }
@@ -215,14 +215,14 @@
       "defect": "A role lists the names of records that it may not read.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "-> bool { own.read.is_some() }",
           "replace": "-> bool { own.read.is_some() || own.write.is_none() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "may_list",
           "category": "postcondition not satisfied"
         }
@@ -232,14 +232,14 @@
       "defect": "A right within one pool is rendered for all pools.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "find": "(ScopeKind::Pool, OwnPool) => Some(RegisterScope::OwnPool),",
           "replace": "(ScopeKind::Pool, OwnPool) => Some(RegisterScope::EveryPool),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/right_step.rs",
+          "file": "rust/crates/iam/src/right_step.rs",
           "function": "scope_of",
           "category": "postcondition not satisfied"
         }

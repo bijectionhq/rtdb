@@ -50,6 +50,7 @@ default-members = [
     "rust/crates/head-look",
     "rust/crates/history",
     "rust/crates/host",
+    "rust/crates/iam",
     "rust/crates/identity",
     "rust/crates/identity-aws",
     "rust/crates/identity-issuer",
@@ -210,6 +211,7 @@ rtdb-pgwire = { path = "rust/crates/pgwire" }
 rtdb-engine = { path = "rust/crates/engine" }
 rtdb-engine-memory = { path = "rust/crates/engine-memory" }
 rtdb-host = { path = "rust/crates/host" }
+rtdb-iam = { path = "rust/crates/iam" }
 rtdb-grpc = { path = "rust/crates/grpc" }
 rtdb-native-api = { path = "rust/crates/native-api" }
 rtdb-flight-sql = { path = "rust/crates/flight-sql" }

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/cell-records/src/records.rs",
     "rust/crates/store/src/register.rs",
-    "rust/crates/deploy/src/iam/register_access.rs"
+    "rust/crates/iam/src/register_access.rs"
   ],
   "flags": [
     "--no-external-by-default"

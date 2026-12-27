@@ -5,7 +5,7 @@
     "rust/crates/adapter-api/src/evidence/database_end.rs",
     "rust/crates/query-operators/src/literals.rs",
     "rust/crates/query/src/scan/open.rs",
-    "rust/crates/deploy/src/iam/register_access.rs",
+    "rust/crates/iam/src/register_access.rs",
     "rust/crates/fold-persisted/src/persisted/open_basis.rs"
   ],
   "flags": [
@@ -58,14 +58,14 @@
     "proof::open_step::prefetch": "rust/crates/query/src/scan/open/open_step.rs",
     "proof::open_step::keep_pending": "rust/crates/query/src/scan/open/open_step.rs",
     "proof::open_step::exhausted": "rust/crates/query/src/scan/open/open_step.rs",
-    "proof::register_access_step::separator": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-    "proof::register_access_step::sid_letter": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-    "proof::register_access_step::sid_step": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-    "proof::register_access_step::deny_swap": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-    "proof::register_access_step::deny_removal": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-    "proof::register_access_step::foreign_deletes": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-    "proof::register_access_step::denials": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-    "proof::register_access_step::statement_count": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+    "proof::register_access_step::separator": "rust/crates/iam/src/register_access/register_access_step.rs",
+    "proof::register_access_step::sid_letter": "rust/crates/iam/src/register_access/register_access_step.rs",
+    "proof::register_access_step::sid_step": "rust/crates/iam/src/register_access/register_access_step.rs",
+    "proof::register_access_step::deny_swap": "rust/crates/iam/src/register_access/register_access_step.rs",
+    "proof::register_access_step::deny_removal": "rust/crates/iam/src/register_access/register_access_step.rs",
+    "proof::register_access_step::foreign_deletes": "rust/crates/iam/src/register_access/register_access_step.rs",
+    "proof::register_access_step::denials": "rust/crates/iam/src/register_access/register_access_step.rs",
+    "proof::register_access_step::statement_count": "rust/crates/iam/src/register_access/register_access_step.rs",
     "proof::open_basis_step::after_cap": "rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs",
     "proof::open_basis_step::before_marker": "rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs",
     "proof::open_basis_step::locally_undone": "rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs",
@@ -773,14 +773,14 @@
       "defect": "Splits SID words on underscores instead of hyphens.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "    code == 45\n",
           "replace": "    code == 95\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "separator",
           "category": "postcondition not satisfied"
         }
@@ -790,14 +790,14 @@
       "defect": "Copies a separator into the SID.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "    if separator(code) { None } else { Some(initial) }\n",
           "replace": "    Some(initial)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "sid_letter",
           "category": "postcondition not satisfied"
         }
@@ -807,14 +807,14 @@
       "defect": "Leaves a word after a hyphen in lowercase.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "None => (true, None),",
           "replace": "None => (false, None),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "sid_step",
           "category": "postcondition not satisfied"
         }
@@ -824,14 +824,14 @@
       "defect": "Denies only the replacements allowed by the discipline.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "    !replace\n",
           "replace": "    replace\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "deny_swap",
           "category": "postcondition not satisfied"
         }
@@ -841,14 +841,14 @@
       "defect": "Allows deletion of permanent registers.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "    !delete\n",
           "replace": "    delete\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "deny_removal",
           "category": "postcondition not satisfied"
         }
@@ -858,14 +858,14 @@
       "defect": "Omits foreign deletion when Control may delete.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "    !deny_removal(delete)\n",
           "replace": "    deny_removal(delete)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "foreign_deletes",
           "category": "postcondition not satisfied"
         }
@@ -875,14 +875,14 @@
       "defect": "Applies Control-only policy to the other grant classes.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "if control {\n        Some(Denials",
           "replace": "if !control {\n        Some(Denials"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "denials",
           "category": "postcondition not satisfied"
         }
@@ -892,14 +892,14 @@
       "defect": "Reserves only two statements for three denials.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "find": "(true, true) => 3,",
           "replace": "(true, true) => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
           "function": "statement_count",
           "category": "postcondition not satisfied"
         }

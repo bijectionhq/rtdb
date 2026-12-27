@@ -1,7 +1,6 @@
 //! `rtdb members`: one Cell's advertised processes, read pool by pool from Control.
 
-use rtdb_adapter_server::admin::root_admin::OperatorDialer;
-use rtdb_cell::admin::{PoolPopulation, Reply, Request};
+use rtdb_deploy::operator::{OperatorDialer, PoolPopulation, Reply, Request};
 use rtdb_value::error::{Anomaly, Result};
 
 const SCHEMA: &str = "rtdb/cell-members/v1";

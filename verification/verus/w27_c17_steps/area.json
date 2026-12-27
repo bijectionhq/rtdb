@@ -4,7 +4,7 @@
     "rust/crates/fold-persisted/src/catalog/placed.rs",
     "rust/crates/query/src/text_scores.rs",
     "rust/crates/cell/src/seat/maintenance.rs",
-    "rust/crates/deploy/src/aws_credentials/refresh.rs",
+    "rust/crates/s3/src/aws_credentials/refresh.rs",
     "rust/crates/maintenance/src/jobs/untaken.rs",
     "rust/crates/query-scan/src/side_index.rs"
   ],
@@ -40,14 +40,14 @@
     "proof::maintenance_step::defer_sections": "rust/crates/cell/src/seat/maintenance_step.rs",
     "proof::maintenance_step::section_plan": "rust/crates/cell/src/seat/maintenance_step.rs",
     "proof::maintenance_step::compacted": "rust/crates/cell/src/seat/maintenance_step.rs",
-    "proof::refresh_step::fits_margin": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-    "proof::refresh_step::exact_margin": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-    "proof::refresh_step::margin_micros": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-    "proof::refresh_step::lifetime": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-    "proof::refresh_step::available": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-    "proof::refresh_step::cached": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-    "proof::refresh_step::fallback": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-    "proof::refresh_step::replacement": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::fits_margin": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::exact_margin": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::margin_micros": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::lifetime": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::available": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::cached": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::fallback": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+    "proof::refresh_step::replacement": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
     "proof::untaken_step::counter": "rust/crates/maintenance/src/jobs/untaken_step.rs",
     "proof::untaken_step::report_order": "rust/crates/maintenance/src/jobs/untaken_step.rs",
     "proof::untaken_step::compaction": "rust/crates/maintenance/src/jobs/untaken_step.rs",
@@ -488,14 +488,14 @@
       "defect": "Rejects the largest exact margin.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "micros <= u64::MAX as u128",
           "replace": "micros < u64::MAX as u128"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "fits_margin",
           "category": "postcondition not satisfied"
         }
@@ -505,14 +505,14 @@
       "defect": "Drops a representable refresh margin.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "    micros as u64",
           "replace": "    0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "exact_margin",
           "category": "postcondition not satisfied"
         }
@@ -522,14 +522,14 @@
       "defect": "Wraps an oversized margin to zero.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "else { u64::MAX }",
           "replace": "else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "margin_micros",
           "category": "postcondition not satisfied"
         }
@@ -539,14 +539,14 @@
       "defect": "Treats provider expiry as a file reread.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "Some(instant) => CredentialLifetime::ExpiresAt(instant),",
           "replace": "Some(instant) => CredentialLifetime::ReadAgainAt(instant),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "lifetime",
           "category": "postcondition not satisfied"
         }
@@ -556,14 +556,14 @@
       "defect": "Returns a credential only when unusable.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "if usable { return Some(credential); }",
           "replace": "if !usable { return Some(credential); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "available",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +573,14 @@
       "defect": "Ignores the early refresh margin.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "life_step::reuses(life, now, margin)",
           "replace": "life_step::reuses(life, now, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "cached",
           "category": "postcondition not satisfied"
         }
@@ -590,14 +590,14 @@
       "defect": "Serves cached credentials after an explicit refusal.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "life_step::stands_in(life, unavailable, now)",
           "replace": "life_step::stands_in(life, true, now)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "fallback",
           "category": "postcondition not satisfied"
         }
@@ -607,14 +607,14 @@
       "defect": "Loses expiry when installing a refreshed credential.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "find": "    Some((credential, life))",
           "replace": "    Some((credential, CredentialLifetime::Unbounded))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
           "function": "replacement",
           "category": "postcondition not satisfied"
         }

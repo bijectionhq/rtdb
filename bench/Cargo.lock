@@ -3819,6 +3819,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-net",
  "logkeeper-proto",
+ "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-azure",
  "rtdb-blob",
@@ -3826,6 +3827,7 @@ dependencies = [
  "rtdb-cell",
  "rtdb-cell-records",
  "rtdb-domain",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-gcs",
  "rtdb-head-look",
@@ -3836,6 +3838,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-net",
  "rtdb-outbound",
+ "rtdb-recovery-proof",
  "rtdb-s3",
  "rtdb-store",
  "rtdb-store-fs",
@@ -3859,6 +3862,34 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-dr-recovery"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "bytes",
+ "futures",
+ "keyhome",
+ "logkeeper-contract",
+ "logkeeper-proto",
+ "parking_lot",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-keys",
+ "rtdb-recovery-proof",
+ "rtdb-seal",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -4953,6 +4984,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-recovery-proof"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-crypto",
+ "rtdb-domain",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-resolve"
 version = "0.1.0"
 dependencies = [
@@ -5018,6 +5063,7 @@ dependencies = [
  "logkeeper-net",
  "logkeeper-proto",
  "rtdb-blob",
+ "rtdb-dr-recovery",
  "rtdb-effects",
  "rtdb-keys",
  "rtdb-outbound",
@@ -5026,6 +5072,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tracing",
  "url",
  "zeroize",
 ]

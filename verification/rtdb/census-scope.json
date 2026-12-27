@@ -848,9 +848,9 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/delivery/src/delivery.rs::a_relayed_answer_past_its_keeper_deadline_is_refused_whatever_the_wall_clock_says"
     },
-    "rust/crates/deploy/src/aws_credentials/refresh.rs::get_or_refresh": {
+    "rust/crates/s3/src/aws_credentials/refresh.rs::get_or_refresh": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/deploy/src/aws_credentials/refresh.rs::only_transient_refresh_failure_can_use_a_still_live_credential"
+      "test": "rust/crates/s3/src/aws_credentials/refresh.rs::only_transient_refresh_failure_can_use_a_still_live_credential"
     },
     "rust/crates/deploy/src/providers.rs::issued_identity": {
       "model": "IdentityAndMembershipConcurrency",

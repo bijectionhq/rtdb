@@ -112,7 +112,7 @@ async fn controls(
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
     cfg.region = Some(scope.region().to_owned());
     cfg.endpoint = endpoint.map(str::to_owned);
-    let creds = Arc::new(crate::aws_credentials::AwsBoundCredentials::from_provider(
+    let creds = Arc::new(rtdb_s3::aws_credentials::AwsBoundCredentials::from_provider(
         scope.credentials().clone(), Arc::clone(effects.wall()),
     ));
     let opened = cfg.open(scope.http().clone(), creds, rtdb_blob::IoRegion::new(Arc::clone(effects.monotonic())), &StorageRoot::root()).await?;

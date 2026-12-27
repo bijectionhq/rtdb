@@ -6,7 +6,7 @@
 //! Every action uses Control's operator listener and a named operator certificate.
 //! Control registers the deployment assignment key at genesis.
 
-use rtdb_adapter_server::admin::root_admin::OperatorRootAdmin;
+use rtdb_deploy::operator::OperatorRootAdmin;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::arguments::{Arguments, io, usage};

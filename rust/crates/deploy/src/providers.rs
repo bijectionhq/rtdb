@@ -38,7 +38,7 @@ mod providers_step;
 
 use providers_step::{self as step, LocalPair, Role};
 
-pub use head_look::{look_at_head, look_at_signed_birth};
+pub(crate) use head_look::{look_at_head, look_at_signed_birth};
 pub use keepers::{KeeperTransport, keeper_zones};
 pub use recovery::{DeclaredLossReader, DeclaredLossSource};
 pub use registers::{bind_pool_domain, move_domain_media, pool_domains};
@@ -288,7 +288,7 @@ async fn identity(bound: &Bound<'_>) -> Result<(NodeIdentity, Certification)> {
 
 /// An operator's own identity from `source`, under the anchors at `trust`. An issued identity binds the operator
 /// process's AWS composition from `environment`, the snapshot its root captured; a certificate binds none.
-pub async fn open_operator(
+pub(crate) async fn open_operator(
     trust: &Path, source: &IdentitySource, environment: &Environment, effects: &Effects,
 ) -> Result<rtdb_identity::OperatorIdentity> {
     let trust = read_trust(trust)?;
@@ -537,7 +537,7 @@ async fn cloud_objects(
             config.prefix = location.prefix.clone();
             config.region = Some(scope.region().to_owned());
             let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
-                Arc::new(crate::aws_credentials::AwsBoundCredentials::from_provider(scope.credentials().clone(), wall));
+                Arc::new(rtdb_s3::aws_credentials::AwsBoundCredentials::from_provider(scope.credentials().clone(), wall));
             let http = scope.http().clone();
             let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
             let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };

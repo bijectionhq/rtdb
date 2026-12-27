@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/deploy/src/iam.rs"
+        "rust/crates/iam/src/lib.rs"
       ],
       "require": {
         "head resources derive only from the registered domain": "ScopeId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated\\ domain\\ name\"\\),[\\s\\S]*?self\\.keeper_paths\\(Part::Id\\(\\&cluster\\),\\ Part::Id\\(\\&scope\\)\\)[\\s\\S]*?Self::DomainHeads\\ =>\\ vec!\\[scope_prefixes\\(cluster,\\ scope\\)\\.heads\\.pattern\\(\\)\\],[\\s\\S]*?list\\(\\&resource\\.keeper_paths\\(Part::Symbol\\(\"\\$\\{cell\\}\"\\),\\ Part::Symbol\\(\"\\$\\{domain\\}\"\\)\\)\\)"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam.rs"
+        "rust/crates/iam/src/lib.rs"
       ],
       "require": {
         "the node swap is an If-Match put of only heads in its domain": "\"NodeKeeperHeadSwap\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainMaintenanceCursors\\],\\ Some\\(Condition::CompareAndSwap\\)"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam.rs"
+        "rust/crates/iam/src/lib.rs"
       ],
       "require": {
         "the node create requires absence within its registered domain": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads, Resource::DomainMaintenanceCursors\\],\\ Some\\(Condition::CreateOnly\\)"

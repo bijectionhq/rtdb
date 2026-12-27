@@ -31,7 +31,7 @@ BANDS = {
     'Data plane': 'session',
     'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire',
     'Provider leaves': 'azure gcs s3 store-fs',
-    'Assembly': 'deploy engine engine-memory host',
+    'Assembly': 'deploy engine engine-memory host iam',
     'Artifacts': 'acceptance cli conformance ffi identity-issuer sim',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -133,10 +133,9 @@ USES = {
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'net',  # The HTTP/2 listener serves NetStream connections.
     'native-api': 'grpc tx',
-    'deploy': 'host',
+    'deploy': 'host iam',  # A test holds the registers that a provider writes against the policy.
     'engine-memory': 'engine',
     'host': 'engine',
-    'cli': 'deploy engine host',
     'ffi': 'engine engine-memory',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
@@ -146,6 +145,9 @@ EXCLUSIVE = {
     'log-release': {'log', 'reclaim-ledger'},
     'derivation': {'client-api', 'typed-memory'},  # The custody of derived copies, which `CUSTODY_CONSUMERS` keeps out of the servers.
 }
+# What the `rtdb` binary takes: the process that a document names, the acts of an operator and the policies, each behind the crate
+# that owns it, and the wire contract that it prints.
+CLI_USES = {'adapter-api', 'deploy', 'effects', 'host', 'iam', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
 SIM_USES = {'client-api', 'effects', 'embedded', 'typed', 'value'}
@@ -278,6 +280,8 @@ def permits(src_crate, dst_crate, kind):
                 or src == 'host' and kind == 'dev')
     if src == 'ffi' and kind != 'dev':
         return target in PASSIVE or dst in FFI_USES
+    if src == 'cli' and kind != 'dev':
+        return dst in CLI_USES
     if src == 'sim' and kind != 'dev':
         return dst in SIM_USES
     if dst in EXCLUSIVE:

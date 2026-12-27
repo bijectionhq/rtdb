@@ -3999,16 +3999,10 @@ version = "0.1.0"
 dependencies = [
  "mimalloc",
  "rtdb-adapter-api",
- "rtdb-adapter-server",
- "rtdb-cell",
- "rtdb-cell-records",
  "rtdb-deploy",
  "rtdb-effects",
- "rtdb-engine",
- "rtdb-head-look",
  "rtdb-host",
- "rtdb-identity",
- "rtdb-net",
+ "rtdb-iam",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -4264,6 +4258,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-net",
  "logkeeper-proto",
+ "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-azure",
  "rtdb-blob",
@@ -4276,6 +4271,7 @@ dependencies = [
  "rtdb-gcs",
  "rtdb-head-look",
  "rtdb-host",
+ "rtdb-iam",
  "rtdb-identity",
  "rtdb-identity-aws",
  "rtdb-keys",
@@ -4980,6 +4976,26 @@ dependencies = [
  "url",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-iam"
+version = "0.1.0"
+dependencies = [
+ "logkeeper",
+ "logkeeper-contract",
+ "logkeeper-proto",
+ "rtdb-blob",
+ "rtdb-cell-records",
+ "rtdb-domain",
+ "rtdb-identity",
+ "rtdb-keys",
+ "rtdb-log",
+ "rtdb-s3",
+ "rtdb-store",
+ "rtdb-value",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -5788,7 +5804,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
+ "tracing",
  "url",
  "uuid",
  "zeroize",

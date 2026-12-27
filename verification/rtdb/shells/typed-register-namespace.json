@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam.rs"
+        "rust/crates/iam/src/lib.rs"
       ],
       "require": {
         "all typed register denies reach the qualified typed namespace": "format!\\(\"\\{\\}/\\{\\}/\\*\", managed_register_prefix\\(\\), RegisterNamespace::ROOT\\)",

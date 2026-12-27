@@ -8,7 +8,7 @@ mod seal_step;
 mod literals_step;
 #[path = "../../../rust/crates/query/src/scan/open/open_step.rs"]
 mod open_step;
-#[path = "../../../rust/crates/deploy/src/iam/register_access/register_access_step.rs"]
+#[path = "../../../rust/crates/iam/src/register_access/register_access_step.rs"]
 mod register_access_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/open_basis/open_basis_step.rs"]
 mod open_basis_step;

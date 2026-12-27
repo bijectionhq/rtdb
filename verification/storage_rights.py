@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares what the code can send to storage, keys and the witness with what the Terraform text grants.
 
-- The acts are in `rust/crates/s3/src/acts.rs`, the table in `rust/crates/deploy/src/storage_rights.rs`.
+- The acts are in `rust/crates/s3/src/acts.rs`, the table in `rust/crates/iam/src/storage_rights.rs`.
 - An act without a grant is an error: the call is refused for ever. A grant without an act is an error: it is more right than
   the process needs. `KNOWN` holds the differences that stay, each with its reason. A known difference that is gone is an error.
 - The Terraform text is read by `terraform_text.py` for one cell, its partner cell and one member account. Terraform does not run.
@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from terraform_text import Module, Unknown  # noqa: E402
 
 ACTS = "rust/crates/s3/src/acts.rs"
-TABLE = "rust/crates/deploy/src/storage_rights.rs"
+TABLE = "rust/crates/iam/src/storage_rights.rs"
 UPSTREAM = "aws/terraform/rtdb-cell/keeper-fleet/UPSTREAM"
 HOME, PARTNER, MEMBER = "111111111111", "222222222222", "333333333333"
 SERVING, RECOVERY = "eu-west-1", "eu-central-1"

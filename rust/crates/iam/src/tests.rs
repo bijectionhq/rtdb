@@ -743,7 +743,7 @@ fn the_terraform_text_names_no_register_and_no_key() {
         let text = std::fs::read_to_string(&file).unwrap();
         for (number, line) in text.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with('#')) {
             for named in ["registers/rtdb", "/keys/", "due-signing/", "session-state/", "EncryptionContext:domain", "EncryptionContext:scope", "keyhome-context"] {
-                assert!(!line.contains(named), "{}:{}: `{named}` belongs to rtdb-deploy", file.display(), number + 1);
+                assert!(!line.contains(named), "{}:{}: `{named}` belongs to its owner in Rust", file.display(), number + 1);
             }
         }
     }

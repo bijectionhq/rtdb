@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam/right_step.rs"
+        "rust/crates/iam/src/right_step.rs"
       ],
       "require": {
         "writers can read and only Control can conditionally create terminal rows": "\\(Node, CellAdmin \\| CellTrustCreateOnly\\) => Grant::read\\(Scope\\),[\\s\\S]+?\\(Control, CellTrustCreateOnly\\) => Grant::write\\(Scope, Write::CreateOnly, Scope\\),"
@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam/register_access.rs"
+        "rust/crates/iam/src/register_access.rs"
       ],
       "require": {
         "the bucket denies writes by other principals and all swaps and deletions at the revocation prefix": "const\\ REVOCATION:\\ RegisterAccess\\ =\\ cell_family\\(ControlFamily::TerminalPrincipalRevocation\\.declaration\\(\\)\\);[\\s\\S]*?\\(vec!\\[REVOCATION\\.resource\\(\\)\\],\\ \"DenyForeignTerminalPrincipalRevocationWrites\",\\ Some\\(\"DenyTerminalPrincipalRevocationSwap\"\\),\\ Some\\(\"DenyTerminalPrincipalRevocationDelete\"\\)\\),[\\s\\S]*?Some\\(_\\)\\ =>\\ vec!\\[\"s3:PutObject\"\\],[\\s\\S]*?Statement::deny\\(foreign,\\ foreign_actions,\\ resources\\.clone\\(\\),\\ Condition::OutsideControl\\)[\\s\\S]*?swap\\.map\\(\\|sid\\|\\ Statement::deny\\(sid,\\ vec!\\[\"s3:PutObject\"\\],\\ resources\\.clone\\(\\),\\ Condition::CompareAndSwap\\)\\)[\\s\\S]*?delete\\.map\\(\\|sid\\|\\ Statement::deny\\(sid,\\ vec!\\[\"s3:DeleteObject\",\\ \"s3:DeleteObjectVersion\"\\],\\ resources\\.clone\\(\\),\\ None\\)\\)"

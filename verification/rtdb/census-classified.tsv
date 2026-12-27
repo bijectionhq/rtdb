@@ -9891,12 +9891,12 @@ rust/crates/delivery/src/delivery.rs	suspend_cutoff	shell	samples monotonic susp
 rust/crates/delivery/src/delivery.rs	take_region	shell	takes the stored RegionServed option
 rust/crates/delivery/src/delivery.rs	track_protected_cut	shell	reserves memory and pushes protected cut under mutex
 rust/crates/delivery/src/delivery.rs	track_release_check_until	shell	reserves memory and records first release check per subject under mutex
-rust/crates/deploy/src/aws_credentials/mod.rs	credential	shell	Fetches provider or file credentials through the refresh monitor and maps validated windows to wall time
-rust/crates/deploy/src/aws_credentials/mod.rs	credential_pair	shell	Converts the issued expiry to wall time and assembles the S3 credential and lifetime.
-rust/crates/deploy/src/aws_credentials/mod.rs	new	shell	Binds the file path, refresh monitor and bounded reuse interval
-rust/crates/deploy/src/aws_credentials/mod.rs	parse_token	shell	Deserializes the zeroized file contents and reports only the error location.
-rust/crates/deploy/src/aws_credentials/refresh.rs	from	shell	Reads the provider wall time in microseconds for the lifetime step.
-rust/crates/deploy/src/aws_credentials/refresh.rs	micros	shell	Supplies the duration in microseconds to the bounded margin conversion.
+rust/crates/s3/src/aws_credentials/mod.rs	credential	shell	Fetches provider or file credentials through the refresh monitor and maps validated windows to wall time
+rust/crates/s3/src/aws_credentials/mod.rs	credential_pair	shell	Converts the issued expiry to wall time and assembles the S3 credential and lifetime.
+rust/crates/s3/src/aws_credentials/mod.rs	new	shell	Binds the file path, refresh monitor and bounded reuse interval
+rust/crates/s3/src/aws_credentials/mod.rs	parse_token	shell	Deserializes the zeroized file contents and reports only the error location.
+rust/crates/s3/src/aws_credentials/refresh.rs	from	shell	Reads the provider wall time in microseconds for the lifetime step.
+rust/crates/s3/src/aws_credentials/refresh.rs	micros	shell	Supplies the duration in microseconds to the bounded margin conversion.
 rust/crates/deploy/src/config.rs	agent	shell	copies settings over the defaults; config_step::chosen decides
 rust/crates/deploy/src/config.rs	configuration	shell	adds the disk cache where config_step::takes_cache says so
 rust/crates/deploy/src/config.rs	configure_metrics	shell	adds the sink of a cloud deployment
@@ -9937,56 +9937,56 @@ rust/crates/deploy/src/deployment.rs	to_bounds	shell	passes the three bounds to 
 rust/crates/deploy/src/deployment.rs	trust	shell	gives the trust of either deployment
 rust/crates/deploy/src/deployment.rs	try_from	shell	parses a field of the document; epoch_millis, names_key, custom_namespace and spells decide
 rust/crates/deploy/src/deployment.rs	validate	shell	asks each part of the document in turn; shipping_named, periods_hold, source_named, another_cell and spells decide
-rust/crates/deploy/src/iam.rs	allow	shell	puts its arguments in the fields of an allowing statement
-rust/crates/deploy/src/iam.rs	arn	shell	gives the fact that names the callers
-rust/crates/deploy/src/iam.rs	arns	shell	puts the ARN of the bucket in front of each path
-rust/crates/deploy/src/iam.rs	bucket_profile	shell	makes one constant statement
-rust/crates/deploy/src/iam.rs	bucket_statements	shell	lists the constant statements of the bucket policy
-rust/crates/deploy/src/iam.rs	callers	shell	names the test of the callers in each condition
-rust/crates/deploy/src/iam.rs	class_prefixes	shell	grant decides the reach; lists the prefixes of the classes that are read
-rust/crates/deploy/src/iam.rs	class_statements	shell	grant decides the reach; makes the statements of one class
-rust/crates/deploy/src/iam.rs	concrete	shell	writes a statement, a condition or a root as JSON; lacks_pool and section_pool decide the pool
-rust/crates/deploy/src/iam.rs	concrete_binding	shell	names the fact of each scope
-rust/crates/deploy/src/iam.rs	deny	shell	puts its arguments in the fields of a denying statement
-rust/crates/deploy/src/iam.rs	deny_insecure_transport	shell	makes one constant statement
-rust/crates/deploy/src/iam.rs	head_create	shell	makes one constant statement
-rust/crates/deploy/src/iam.rs	head_swap	shell	makes one constant statement
-rust/crates/deploy/src/iam.rs	keeper_paths	shell	writes the path of each object of Logkeeper with the facts of a deployment
-rust/crates/deploy/src/iam.rs	keeper_sidecars_path	shell	writes the constant directory in front of a path
-rust/crates/deploy/src/iam.rs	list_expression	shell	stands_alone decides; joins the expressions of the resources
-rust/crates/deploy/src/iam.rs	literal	shell	escapes the interpolation of Terraform
-rust/crates/deploy/src/iam.rs	log_bucket_statements	shell	lists the constant statements of the bucket policy of Logkeeper
-rust/crates/deploy/src/iam.rs	managed_register_prefix	shell	gives the constant mount of the registers
-rust/crates/deploy/src/iam.rs	member_prefixes	shell	may_list decides the classes; lists the prefixes of a pool member
-rust/crates/deploy/src/iam.rs	new	shell	scope_of decides the scope of the locator
-rust/crates/deploy/src/iam.rs	node_protected	shell	shields decides the classes; lists their resources
-rust/crates/deploy/src/iam.rs	of	shell	names the root of each role
-rust/crates/deploy/src/iam.rs	parse	shell	finds the root of a name
-rust/crates/deploy/src/iam.rs	path	shell	writes the parts of a register path in their order
-rust/crates/deploy/src/iam.rs	paths	shell	writes the paths of a resource with the facts of a deployment
-rust/crates/deploy/src/iam.rs	paths_expression	shell	writes each path behind the variable of its bucket
-rust/crates/deploy/src/iam.rs	prefixes	shell	gives the prefixes of a condition that has them
-rust/crates/deploy/src/iam.rs	register_resource	shell	wraps the locator of RegisterLocator::new
-rust/crates/deploy/src/iam.rs	request	shell	names the constant tests of the request in each condition
-rust/crates/deploy/src/iam.rs	resource_expression	shell	writes the expression of a resource
-rust/crates/deploy/src/iam.rs	role_statements	shell	head_right, reads_heads and lists_bucket decide; puts the statements of a role in order
-rust/crates/deploy/src/iam.rs	sections	shell	hosts_role decides the roles; puts the sections of a root in order
-rust/crates/deploy/src/iam.rs	store	shell	names the bucket of each resource
-rust/crates/deploy/src/iam.rs	template	shell	writes a statement or a condition as a line of the template
-rust/crates/deploy/src/iam.rs	template_binding	shell	names the variable of each scope
-rust/crates/deploy/src/iam.rs	terraform_template	shell	joins the lines of each section
-rust/crates/deploy/src/iam.rs	typed_registers_path	shell	writes the constant pattern of the typed registers
-rust/crates/deploy/src/iam.rs	write_form	shell	names the form of each write
-rust/crates/deploy/src/iam.rs	write_statements	shell	put_tag, deletes_as_it_puts and deletes_by_tag decide; makes the statements
-rust/crates/deploy/src/iam/register_access.rs	bindings	shell	Lists the two register resources used to bind a pool.
-rust/crates/deploy/src/iam/register_access.rs	break_glass	shell	Builds the domain rebind deletion grant.
-rust/crates/deploy/src/iam/register_access.rs	bucket_denials	shell	Combines the fixed bucket guards and per-family register denials.
-rust/crates/deploy/src/iam/register_access.rs	cell_control_only_denials	shell	Emits the action lists selected by the register discipline plan.
-rust/crates/deploy/src/iam/register_access.rs	control	shell	Emits the fixed Control role grants and prefix conditions.
-rust/crates/deploy/src/iam/register_access.rs	family_sid_stem	shell	Applies the SID character steps with Unicode uppercase expansion.
-rust/crates/deploy/src/iam/register_access.rs	issuer	shell	Emits point reads of the two issuer registers.
-rust/crates/deploy/src/iam/register_access.rs	resource	shell	Projects the register family, reach and selection into a policy resource.
-rust/crates/deploy/src/iam/register_access.rs	worker	shell	Builds the worker read statement for its pool and domain media.
+rust/crates/iam/src/lib.rs	allow	shell	puts its arguments in the fields of an allowing statement
+rust/crates/iam/src/lib.rs	arn	shell	gives the fact that names the callers
+rust/crates/iam/src/lib.rs	arns	shell	puts the ARN of the bucket in front of each path
+rust/crates/iam/src/lib.rs	bucket_profile	shell	makes one constant statement
+rust/crates/iam/src/lib.rs	bucket_statements	shell	lists the constant statements of the bucket policy
+rust/crates/iam/src/lib.rs	callers	shell	names the test of the callers in each condition
+rust/crates/iam/src/lib.rs	class_prefixes	shell	grant decides the reach; lists the prefixes of the classes that are read
+rust/crates/iam/src/lib.rs	class_statements	shell	grant decides the reach; makes the statements of one class
+rust/crates/iam/src/lib.rs	concrete	shell	writes a statement, a condition or a root as JSON; lacks_pool and section_pool decide the pool
+rust/crates/iam/src/lib.rs	concrete_binding	shell	names the fact of each scope
+rust/crates/iam/src/lib.rs	deny	shell	puts its arguments in the fields of a denying statement
+rust/crates/iam/src/lib.rs	deny_insecure_transport	shell	makes one constant statement
+rust/crates/iam/src/lib.rs	head_create	shell	makes one constant statement
+rust/crates/iam/src/lib.rs	head_swap	shell	makes one constant statement
+rust/crates/iam/src/lib.rs	keeper_paths	shell	writes the path of each object of Logkeeper with the facts of a deployment
+rust/crates/iam/src/lib.rs	keeper_sidecars_path	shell	writes the constant directory in front of a path
+rust/crates/iam/src/lib.rs	list_expression	shell	stands_alone decides; joins the expressions of the resources
+rust/crates/iam/src/lib.rs	literal	shell	escapes the interpolation of Terraform
+rust/crates/iam/src/lib.rs	log_bucket_statements	shell	lists the constant statements of the bucket policy of Logkeeper
+rust/crates/iam/src/lib.rs	managed_register_prefix	shell	gives the constant mount of the registers
+rust/crates/iam/src/lib.rs	member_prefixes	shell	may_list decides the classes; lists the prefixes of a pool member
+rust/crates/iam/src/lib.rs	new	shell	scope_of decides the scope of the locator
+rust/crates/iam/src/lib.rs	node_protected	shell	shields decides the classes; lists their resources
+rust/crates/iam/src/lib.rs	of	shell	names the root of each role
+rust/crates/iam/src/lib.rs	parse	shell	finds the root of a name
+rust/crates/iam/src/lib.rs	path	shell	writes the parts of a register path in their order
+rust/crates/iam/src/lib.rs	paths	shell	writes the paths of a resource with the facts of a deployment
+rust/crates/iam/src/lib.rs	paths_expression	shell	writes each path behind the variable of its bucket
+rust/crates/iam/src/lib.rs	prefixes	shell	gives the prefixes of a condition that has them
+rust/crates/iam/src/lib.rs	register_resource	shell	wraps the locator of RegisterLocator::new
+rust/crates/iam/src/lib.rs	request	shell	names the constant tests of the request in each condition
+rust/crates/iam/src/lib.rs	resource_expression	shell	writes the expression of a resource
+rust/crates/iam/src/lib.rs	role_statements	shell	head_right, reads_heads and lists_bucket decide; puts the statements of a role in order
+rust/crates/iam/src/lib.rs	sections	shell	hosts_role decides the roles; puts the sections of a root in order
+rust/crates/iam/src/lib.rs	store	shell	names the bucket of each resource
+rust/crates/iam/src/lib.rs	template	shell	writes a statement or a condition as a line of the template
+rust/crates/iam/src/lib.rs	template_binding	shell	names the variable of each scope
+rust/crates/iam/src/lib.rs	terraform_template	shell	joins the lines of each section
+rust/crates/iam/src/lib.rs	typed_registers_path	shell	writes the constant pattern of the typed registers
+rust/crates/iam/src/lib.rs	write_form	shell	names the form of each write
+rust/crates/iam/src/lib.rs	write_statements	shell	put_tag, deletes_as_it_puts and deletes_by_tag decide; makes the statements
+rust/crates/iam/src/register_access.rs	bindings	shell	Lists the two register resources used to bind a pool.
+rust/crates/iam/src/register_access.rs	break_glass	shell	Builds the domain rebind deletion grant.
+rust/crates/iam/src/register_access.rs	bucket_denials	shell	Combines the fixed bucket guards and per-family register denials.
+rust/crates/iam/src/register_access.rs	cell_control_only_denials	shell	Emits the action lists selected by the register discipline plan.
+rust/crates/iam/src/register_access.rs	control	shell	Emits the fixed Control role grants and prefix conditions.
+rust/crates/iam/src/register_access.rs	family_sid_stem	shell	Applies the SID character steps with Unicode uppercase expansion.
+rust/crates/iam/src/register_access.rs	issuer	shell	Emits point reads of the two issuer registers.
+rust/crates/iam/src/register_access.rs	resource	shell	Projects the register family, reach and selection into a policy resource.
+rust/crates/iam/src/register_access.rs	worker	shell	Builds the worker read statement for its pool and domain media.
 rust/crates/deploy/src/providers.rs	apple_sync	shell	reads one setting; AppleSync::from_setting decides
 rust/crates/deploy/src/providers.rs	aws	shell	gives the bound composition or refuses
 rust/crates/deploy/src/providers.rs	bind_aws	shell	binds the composition over a new network

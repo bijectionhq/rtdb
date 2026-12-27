@@ -976,7 +976,7 @@ A refusal is an error: the caller still owes the due, and a hand-over that fails
 A node that another pool refuses for an hour without one success between logs an incident under `rtdb.incident`, and once an hour while it lasts.
 The operator checks that the pool runs, that it published its membership, and why its log refuses the request.
 
-These are the objects that a node of either side of a move touches, with what the node role grants (`rust/crates/deploy/src/iam.rs`).
+These are the objects that a node of either side of a move touches, with what the node role grants (`rust/crates/iam/src/lib.rs`).
 A read of a missing key in another pool answers 403, because a node may list only its own pool, so a step may read another pool's key only where a refusal is safe.
 A change to a move that needs another row changes the test `a_node_may_do_all_that_a_pool_move_asks_of_it` in the same commit.
 
@@ -1967,7 +1967,7 @@ The home bucket matches a member task role to its pool tag, account, organizatio
 Nodes and followers can read the heads and annexes in the cell's storage domain and the cell's keeper hints.
 A node's head and annex grants require `If-None-Match: *` for creation or `If-Match` for replacement.
 Changing the pool set leaves the cell policy and existing pool role policies unchanged.
-`rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
+`rtdb_iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Its concrete and Terraform renderers share the storage owners' register prefix, scope, class and family parts.
 The deployment compiler chooses the action and reach, including which statements name an exact register or list operand and which cover descendants.
 The home issuer's point reads use the same physical register mount as these grants.

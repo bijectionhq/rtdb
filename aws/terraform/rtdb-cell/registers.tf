@@ -9,7 +9,7 @@
 #
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell's statements (ingress, control, the
 # control role's break-glass statement and the policies of the two buckets) into `registers-policy.generated.json.tftpl`
-# (`rtdb iam-policy cell registers`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
+# (`rtdb iam-policy cell registers`), and `cargo test -p rtdb-iam` fails when the checked-in template differs from the
 # rendering. The member head grants use the cell's one storage domain.
 # A pool's own role statements are rtdb-pool's (`rtdb iam-policy pool registers`).
 

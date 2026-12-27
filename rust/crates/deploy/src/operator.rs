@@ -1,0 +1,120 @@
+//! What an operator does to a cell: calls to Control's operator listener, statements recorded in the cell's registers, and a
+//! look at one head.
+//!
+//! Each opens the identity or the media that it needs. A caller names no crate of the cell, no server, no network and no
+//! certificate, only what is exported here.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use rtdb_cell::peer::{own_cell, own_pool};
+use rtdb_cell_records::grant_roots::GrantRoots;
+use rtdb_cell_records::records::{Cell, ControlRecords, NodeId, Pool};
+use rtdb_cell_records::timing::{ACT_TIMEOUT, wall_millis};
+use rtdb_effects::Effects;
+use rtdb_head_look::{AskedHead, BirthLook, HeadReport, told_end::NamedPlace};
+use rtdb_identity::PoolAddress;
+use rtdb_net::MemberNetwork;
+use rtdb_value::error::Result;
+use serde_json::{Value, json};
+
+use crate::deployment::{Deployment, IdentitySource};
+use crate::providers::{self, Bound};
+use crate::secret::Environment;
+
+pub use rtdb_adapter_server::admin::root_admin::{OperatorDialer, OperatorRootAdmin};
+pub use rtdb_cell::admin::{PoolPopulation, Reply, Request, RevisionSet};
+pub use rtdb_cell::peer::parse_db_id;
+pub use rtdb_cell_records::records::{DestroyedKeeperStore, StoreAdmissionRecord};
+
+/// Dials the operator listeners of a cell with the operator's own identity from `source`, under the anchors at `trust`.
+pub async fn dial(trust: &Path, source: &IdentitySource, environment: &Environment, effects: &Effects) -> Result<OperatorDialer> {
+    let identity = providers::open_operator(trust, source, environment, effects).await?;
+    let network = Arc::new(MemberNetwork::new(effects.monotonic().clone()));
+    Ok(OperatorDialer::new(network, identity, ACT_TIMEOUT, Arc::clone(effects.wall())))
+}
+
+/// The head that a look reads: Logkeeper's registers bucket, and the database by its text.
+#[derive(Clone, Copy, Debug)]
+pub struct Head<'a> {
+    pub bucket: &'a str,
+    pub region: &'a str,
+    pub cell: &'a str,
+    pub domain: &'a str,
+    pub database: &'a str,
+}
+
+impl Head<'_> {
+    fn asked(&self) -> Result<AskedHead> { AskedHead::new(self.cell, self.domain, parse_db_id(self.database)?) }
+}
+
+/// What a look answers, and the exit code of a program that prints it.
+#[derive(Debug)]
+pub struct Answer<R> {
+    pub report: R,
+    pub exit_code: u8,
+}
+
+/// Reads `head` with the caller's own AWS credentials, and asks no pool and no node. The caller can name the version and the
+/// position that it was told.
+pub async fn look_at_head(
+    head: Head<'_>, head_version: Option<u64>, position: Option<u64>, environment: &Environment, effects: &Effects,
+) -> Result<Answer<HeadReport>> {
+    let named = NamedPlace { head_version, position };
+    let looked = providers::look_at_head(head.bucket, head.region, &head.asked()?, named, environment, effects).await?;
+    Ok(Answer { report: looked.report, exit_code: looked.exit_code })
+}
+
+/// Reads the birth of the database of `head` as its first writer signed it, and nothing else that the head holds.
+pub async fn look_at_birth(head: Head<'_>, environment: &Environment, effects: &Effects) -> Result<Answer<Value>> {
+    let looked = providers::look_at_signed_birth(head.bucket, head.region, &head.asked()?, environment, effects).await?;
+    let report = match &looked {
+        BirthLook::Signed(birth) => json!({
+            "answer": "signed", "database_id": head.database,
+            "birth_evidence": rtdb_value::ordered_hex::hex_bytes(
+                &rtdb_adapter_server::protocol::seal_evidence::birth_evidence_bytes(birth)?,
+            ),
+        }),
+        BirthLook::Unsigned => json!({ "answer": "unsigned" }),
+        BirthLook::NeverBorn => json!({ "answer": "never_born" }),
+        BirthLook::Unreadable { because } => json!({ "answer": "unreadable", "because": because }),
+    };
+    Ok(Answer { report, exit_code: looked.exit_code() })
+}
+
+/// Provisions or rotates the wrapped key that a pool signs its due tickets under. The key lies in the key home of the storage
+/// domain of `deployment`, which must be the pool's before the key is stored and still once it is.
+pub async fn activate_due_signing_key(
+    deployment: &Deployment, cell: &str, pool: &str, version: u64, effects: &Effects,
+) -> Result<()> {
+    let scope = PoolAddress::new(cell, pool)?;
+    let pool = own_pool(&scope)?;
+    let bound = Bound::open(deployment, effects.clone()).await?;
+    let space = providers::register_store(&bound).await?;
+    let records = ControlRecords::new(space.clone());
+    let opened = deployment.binding()?;
+    records.confirm_pool_domain(&pool, &opened).await?;
+    let keys = providers::key_home(&bound).await?.due_signing_keys(&scope.cell, &scope.pool)?;
+    GrantRoots::new(space, own_cell(&scope))
+        .activate_signer(&pool, version, &keys, records.confirm_pool_domain(&pool, &opened)).await
+}
+
+/// Records an operator's statement that one keeper's store no longer exists.
+pub async fn record_destroyed_keeper_store(
+    deployment: &Deployment, cell: &str, destroyed: &DestroyedKeeperStore, effects: &Effects,
+) -> Result<()> {
+    control_records(deployment, effects).await?.record_destroyed_keeper_store(&Cell::new(cell), destroyed).await
+}
+
+/// Records an operator's statement that what the logs of an ended node still held is given up.
+pub async fn give_up_node_logs(
+    deployment: &Deployment, cell: &str, pool: &str, node: &str, statement: &str, effects: &Effects,
+) -> Result<()> {
+    let records = control_records(deployment, effects).await?;
+    records.give_up_node_logs(&Cell::new(cell), &Pool::new(pool), &NodeId::new(node), statement, wall_millis(effects.wall().as_ref())).await
+}
+
+async fn control_records(deployment: &Deployment, effects: &Effects) -> Result<ControlRecords> {
+    let bound = Bound::open(deployment, effects.clone()).await?;
+    Ok(ControlRecords::new(providers::register_store(&bound).await?))
+}

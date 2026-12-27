@@ -232,7 +232,7 @@ Head swaps use an explicit pool-to-storage-domain map:
 
 `rtdb-deploy` renders every statement that names a register, a key or the encryption context of a key, and Terraform attaches it.
 Each module has two checked-in templates, `registers-policy.generated.json.tftpl` and `key-home-policy.generated.json.tftpl`.
-After changing `rust/crates/deploy/src/iam.rs` or a module below it, regenerate the four from the repository root:
+After changing `rust/crates/iam/src/lib.rs` or a module below it, regenerate the four from the repository root:
 
 [source,bash]
 ----
@@ -255,7 +255,7 @@ If the command stops halfway, also when it cannot list the pools after it took t
 Nothing is lost then. Run the same `move-domain-media` command with the same two files again until it returns, and then start the pools.
 Start the pools with the new configuration and unset `allow_domain_rebind`.
 For a break-glass domain rebind, drain the pool and revoke grants using the old binding before deleting it or admitting the pool under another binding.
-`cargo test --locked -p rtdb-deploy --lib iam::tests` checks that the checked-in policy matches the IAM owner's rendering.
+`cargo test --locked -p rtdb-iam --lib tests` checks that the checked-in policy matches the IAM owner's rendering.
 
 == Cell accounts
 

@@ -30153,34 +30153,6 @@
     },
     "rust/crates/deploy": {
       "required": {
-        "rtdb_deploy::aws_credentials::credential_step::exact_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::credential_step::expose": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::credential_step::file_window": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::credential_step::fits_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::credential_step::nonempty": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::credential_step::provider_lifetime": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::credential_step::ttl_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::credential_step::valid_keys": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-        "rtdb_deploy::aws_credentials::life_step::end": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-        "rtdb_deploy::aws_credentials::life_step::of_file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-        "rtdb_deploy::aws_credentials::life_step::reuses": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-        "rtdb_deploy::aws_credentials::life_step::stands_in": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::available": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::cached": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::exact_margin": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::fallback": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::fits_margin": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::lifetime": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::margin_micros": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::refresh::refresh_step::replacement": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::file_issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::file_keys": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::json_location": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::key_pair": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::keys": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::provider_issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-        "rtdb_deploy::aws_credentials::source_step::refresh_margin_secs": "rust/crates/deploy/src/aws_credentials/source_step.rs",
         "rtdb_deploy::config::config_step::chosen": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::collide": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::combined": "rust/crates/deploy/src/config/config_step.rs",
@@ -30204,30 +30176,6 @@
         "rtdb_deploy::deployment::deployment_step::source_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::spells": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::zones_suffice": "rust/crates/deploy/src/deployment/deployment_step.rs",
-        "rtdb_deploy::iam::iam_step::deletes_as_it_puts": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::deletes_by_tag": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::head_right": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::hosts_role": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::lacks_pool": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::lists_bucket": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::put_tag": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::reads_heads": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::section_pool": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::iam_step::stands_alone": "rust/crates/deploy/src/iam/iam_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::denials": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::deny_removal": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::deny_swap": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::foreign_deletes": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::separator": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::sid_letter": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::sid_step": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::register_access::register_access_step::statement_count": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-        "rtdb_deploy::iam::right_step::Grant::read": "rust/crates/deploy/src/iam/right_step.rs",
-        "rtdb_deploy::iam::right_step::Grant::write": "rust/crates/deploy/src/iam/right_step.rs",
-        "rtdb_deploy::iam::right_step::grant": "rust/crates/deploy/src/iam/right_step.rs",
-        "rtdb_deploy::iam::right_step::may_list": "rust/crates/deploy/src/iam/right_step.rs",
-        "rtdb_deploy::iam::right_step::scope_of": "rust/crates/deploy/src/iam/right_step.rs",
-        "rtdb_deploy::iam::right_step::shields": "rust/crates/deploy/src/iam/right_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::covers": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::has_room": "rust/crates/deploy/src/providers/evidence_step.rs",
         "rtdb_deploy::providers::evidence::evidence_step::issuer_missing": "rust/crates/deploy/src/providers/evidence_step.rs",
@@ -30291,47 +30239,17 @@
         "rtdb_deploy::secret::secret_step::tagged_source": "rust/crates/deploy/src/secret_step.rs"
       },
       "controls": {
-        "a_credential_is_used_up_to_its_end": {
-          "function": "rtdb_deploy::aws_credentials::life_step::reuses",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "now as i128 + (margin as i128) < end as i128,",
-          "replace": "(now as i128) < end as i128,"
-        },
-        "a_file_gives_an_ended_credential": {
-          "function": "rtdb_deploy::aws_credentials::life_step::of_file",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "if end <= now as i128 || end > i64::MAX as i128 { return None; }",
-          "replace": "if end > i64::MAX as i128 || end < 0 { return None; }"
-        },
-        "a_file_is_not_read_again": {
-          "function": "rtdb_deploy::aws_credentials::life_step::reuses",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "CredentialLifetime::ReadAgainAt(end) => now < end,\n    }\n}",
-          "replace": "CredentialLifetime::ReadAgainAt(end) => now <= end,\n    }\n}"
-        },
         "a_longer_name_counts": {
           "function": "rtdb_deploy::providers::recovery::read_step::listed",
           "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
           "find": "FirstName::One { begins: true, equal } => Some(equal),",
           "replace": "FirstName::One { begins: true, .. } => Some(true),"
         },
-        "a_read_again_has_no_end": {
-          "function": "rtdb_deploy::aws_credentials::life_step::end",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "        CredentialLifetime::Unbounded => None,\n        CredentialLifetime::ExpiresAt(end) | CredentialLifetime::ReadAgainAt(end) => Some(end),\n    }\n}\n\n#[cfg(all(",
-          "replace": "        CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => None,\n        CredentialLifetime::ExpiresAt(end) => Some(end),\n    }\n}\n\n#[cfg(all("
-        },
         "a_refusal_is_missing": {
           "function": "rtdb_deploy::providers::recovery::read_step::unread",
           "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
           "find": "Some(403) => Unread::Denied,",
           "replace": "Some(403) => Unread::Missing,"
-        },
-        "a_refused_credential_stands_in": {
-          "function": "rtdb_deploy::aws_credentials::life_step::stands_in",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "CredentialLifetime::ExpiresAt(end) => out_of_reach && now < end,",
-          "replace": "CredentialLifetime::ExpiresAt(end) => now < end,"
         },
         "a_session_outlives_the_cut": {
           "function": "rtdb_deploy::providers::recovery::read_step::session_seconds",
@@ -30345,35 +30263,17 @@
           "find": "if left == 0 { None } else if left <= 900",
           "replace": "if left <= 900"
         },
-        "a_stated_end_is_forgotten": {
-          "function": "rtdb_deploy::aws_credentials::life_step::of_file",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "Some(if stated.is_some() {",
-          "replace": "Some(if stated.is_none() {"
-        },
         "an_ended_certificate_expires_later": {
           "function": "rtdb_deploy::providers::standing_step::phase",
           "file": "rust/crates/deploy/src/providers/standing_step.rs",
           "find": "if now >= not_after { Phase::Expired }",
           "replace": "if now > not_after { Phase::Expired }"
         },
-        "an_ended_credential_stands_in": {
-          "function": "rtdb_deploy::aws_credentials::life_step::stands_in",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "CredentialLifetime::ExpiresAt(end) => out_of_reach && now < end,",
-          "replace": "CredentialLifetime::ExpiresAt(_) => out_of_reach,"
-        },
         "an_unfinished_listing_shows_absence": {
           "function": "rtdb_deploy::providers::recovery::read_step::listed",
           "file": "rust/crates/deploy/src/providers/recovery/read_step.rs",
           "find": "        FirstName::None { more: false } => Some(false),\n        FirstName::One { begins: false, .. } | FirstName::None { more: true } | FirstName::Several => None,",
           "replace": "        FirstName::None { .. } => Some(false),\n        FirstName::One { begins: false, .. } | FirstName::Several => None,"
-        },
-        "an_unstated_end_stands_in": {
-          "function": "rtdb_deploy::aws_credentials::life_step::stands_in",
-          "file": "rust/crates/deploy/src/aws_credentials/life_step.rs",
-          "find": "CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => false,",
-          "replace": "CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => out_of_reach,"
         },
         "any_404_is_missing": {
           "function": "rtdb_deploy::providers::recovery::read_step::unread",
@@ -30513,66 +30413,6 @@
           "find": "    distinct >= members\n",
           "replace": "    distinct > members\n"
         },
-        "w15_c03_iam_deletes_as_it_puts": {
-          "function": "rtdb_deploy::iam::iam_step::deletes_as_it_puts",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "        WriteForm::Presence => false,",
-          "replace": "        WriteForm::Presence => true,"
-        },
-        "w15_c03_iam_deletes_by_tag": {
-          "function": "rtdb_deploy::iam::iam_step::deletes_by_tag",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "        WriteForm::Replace => false,",
-          "replace": "        WriteForm::Replace => true,"
-        },
-        "w15_c03_iam_head_right": {
-          "function": "rtdb_deploy::iam::iam_step::head_right",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "    } else if follower {\n        HeadRight::Read\n",
-          "replace": "    } else if follower {\n        HeadRight::Write\n"
-        },
-        "w15_c03_iam_hosts_role": {
-          "function": "rtdb_deploy::iam::iam_step::hosts_role",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "    pool_root == pool_role\n",
-          "replace": "    pool_root || !pool_role\n"
-        },
-        "w15_c03_iam_lacks_pool": {
-          "function": "rtdb_deploy::iam::iam_step::lacks_pool",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "    pool_root && !bound\n",
-          "replace": "    !bound\n"
-        },
-        "w15_c03_iam_lists_bucket": {
-          "function": "rtdb_deploy::iam::iam_step::lists_bucket",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "    prefixes > 0\n",
-          "replace": "    prefixes > 1\n"
-        },
-        "w15_c03_iam_put_tag": {
-          "function": "rtdb_deploy::iam::iam_step::put_tag",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "        WriteForm::Presence => None,",
-          "replace": "        WriteForm::Presence => Some(PutTag::Seen),"
-        },
-        "w15_c03_iam_reads_heads": {
-          "function": "rtdb_deploy::iam::iam_step::reads_heads",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "        HeadRight::Write => true,",
-          "replace": "        HeadRight::Write => false,"
-        },
-        "w15_c03_iam_section_pool": {
-          "function": "rtdb_deploy::iam::iam_step::section_pool",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "    if member { SectionPool::Caller }",
-          "replace": "    if !member { SectionPool::Caller }"
-        },
-        "w15_c03_iam_stands_alone": {
-          "function": "rtdb_deploy::iam::iam_step::stands_alone",
-          "file": "rust/crates/deploy/src/iam/iam_step.rs",
-          "find": "    resources == 1\n",
-          "replace": "    resources <= 1\n"
-        },
         "w16_c06_config_chosen": {
           "function": "rtdb_deploy::config::config_step::chosen",
           "file": "rust/crates/deploy/src/config/config_step.rs",
@@ -30698,54 +30538,6 @@
           "file": "rust/crates/deploy/src/providers/evidence_step.rs",
           "find": "    has_room(count, limit) && !known\n",
           "replace": "    has_room(count, limit)\n"
-        },
-        "w21_c18_register_access_denials": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::denials",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "if control {\n        Some(Denials",
-          "replace": "if !control {\n        Some(Denials"
-        },
-        "w21_c18_register_access_deny_removal": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::deny_removal",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "    !delete\n",
-          "replace": "    delete\n"
-        },
-        "w21_c18_register_access_deny_swap": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::deny_swap",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "    !replace\n",
-          "replace": "    replace\n"
-        },
-        "w21_c18_register_access_foreign_deletes": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::foreign_deletes",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "    !deny_removal(delete)\n",
-          "replace": "    deny_removal(delete)\n"
-        },
-        "w21_c18_register_access_separator": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::separator",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "    code == 45\n",
-          "replace": "    code == 95\n"
-        },
-        "w21_c18_register_access_sid_letter": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::sid_letter",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "    if separator(code) { None } else { Some(initial) }\n",
-          "replace": "    Some(initial)\n"
-        },
-        "w21_c18_register_access_sid_step": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::sid_step",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "None => (true, None),",
-          "replace": "None => (false, None),"
-        },
-        "w21_c18_register_access_statement_count": {
-          "function": "rtdb_deploy::iam::register_access::register_access_step::statement_count",
-          "file": "rust/crates/deploy/src/iam/register_access/register_access_step.rs",
-          "find": "(true, true) => 3,",
-          "replace": "(true, true) => 2,"
         },
         "w22_c06_secret_is_single": {
           "function": "rtdb_deploy::secret::secret_step::is_single",
@@ -30980,150 +30772,6 @@
           "file": "rust/crates/deploy/src/providers/head_look_step.rs",
           "find": "    Target { bucket, region }\n",
           "replace": "    Target { bucket: region, region: bucket }\n"
-        },
-        "w26_c15_credential_exact_micros": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::exact_micros",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "    seconds * 1_000_000\n",
-          "replace": "    seconds * 1_000\n"
-        },
-        "w26_c15_credential_expose": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::expose",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "    (life_step::end(life), life)\n",
-          "replace": "    (None, life)\n"
-        },
-        "w26_c15_credential_file_window": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::file_window",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "        Some(life) => Some(expose(life)),\n",
-          "replace": "        Some(life) => Some((None, life)),\n"
-        },
-        "w26_c15_credential_fits_micros": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::fits_micros",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "    seconds <= u64::MAX / 1_000_000\n",
-          "replace": "    seconds < u64::MAX / 1_000_000\n"
-        },
-        "w26_c15_credential_nonempty": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::nonempty",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "    length > 0\n",
-          "replace": "    length > 1\n"
-        },
-        "w26_c15_credential_provider_lifetime": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::provider_lifetime",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "        Some(instant) => CredentialLifetime::ExpiresAt(instant),\n",
-          "replace": "        Some(instant) => CredentialLifetime::ReadAgainAt(instant),\n"
-        },
-        "w26_c15_credential_ttl_micros": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::ttl_micros",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "    if fits_micros(seconds) { exact_micros(seconds) } else { u64::MAX }\n",
-          "replace": "    if fits_micros(seconds) { exact_micros(seconds) } else { 0 }\n"
-        },
-        "w26_c15_credential_valid_keys": {
-          "function": "rtdb_deploy::aws_credentials::credential_step::valid_keys",
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-          "find": "    nonempty(id) && nonempty(secret)\n",
-          "replace": "    nonempty(id)\n"
-        },
-        "w27_c15_source_file_issue": {
-          "function": "rtdb_deploy::aws_credentials::source_step::file_issue",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    match window { Some(w) => Some(issue(keys, w)), None => None }\n",
-          "replace": "    match window { Some(_) => None, None => None }\n"
-        },
-        "w27_c15_source_file_keys": {
-          "function": "rtdb_deploy::aws_credentials::source_step::file_keys",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    if valid { Some(keys(key_pair(id, secret), token)) } else { None }\n",
-          "replace": "    if !valid { Some(keys(key_pair(id, secret), token)) } else { None }\n"
-        },
-        "w27_c15_source_issue": {
-          "function": "rtdb_deploy::aws_credentials::source_step::issue",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    let (expires_at, lifetime) = window;\n    Issued { keys, expires_at, lifetime }\n",
-          "replace": "    let (_, lifetime) = window;\n    Issued { keys, expires_at: None, lifetime }\n"
-        },
-        "w27_c15_source_json_location": {
-          "function": "rtdb_deploy::aws_credentials::source_step::json_location",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    (line, column)\n",
-          "replace": "    (column, line)\n"
-        },
-        "w27_c15_source_key_pair": {
-          "function": "rtdb_deploy::aws_credentials::source_step::key_pair",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    (id, secret)\n",
-          "replace": "    (secret, id)\n"
-        },
-        "w27_c15_source_keys": {
-          "function": "rtdb_deploy::aws_credentials::source_step::keys",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: token }\n",
-          "replace": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: None }\n"
-        },
-        "w27_c15_source_provider_issue": {
-          "function": "rtdb_deploy::aws_credentials::source_step::provider_issue",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    issue(keys(key_pair(id, secret), token), window)\n",
-          "replace": "    issue(keys(key_pair(secret, id), token), window)\n"
-        },
-        "w27_c15_source_refresh_margin_secs": {
-          "function": "rtdb_deploy::aws_credentials::source_step::refresh_margin_secs",
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-          "find": "    60\n",
-          "replace": "    0\n"
-        },
-        "w27_c17_refresh_available": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::available",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "if usable { return Some(credential); }",
-          "replace": "if !usable { return Some(credential); }"
-        },
-        "w27_c17_refresh_cached": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::cached",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "life_step::reuses(life, now, margin)",
-          "replace": "life_step::reuses(life, now, 0)"
-        },
-        "w27_c17_refresh_exact_margin": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::exact_margin",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "    micros as u64",
-          "replace": "    0"
-        },
-        "w27_c17_refresh_fallback": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::fallback",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "life_step::stands_in(life, unavailable, now)",
-          "replace": "life_step::stands_in(life, true, now)"
-        },
-        "w27_c17_refresh_fits_margin": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::fits_margin",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "micros <= u64::MAX as u128",
-          "replace": "micros < u64::MAX as u128"
-        },
-        "w27_c17_refresh_lifetime": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::lifetime",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "Some(instant) => CredentialLifetime::ExpiresAt(instant),",
-          "replace": "Some(instant) => CredentialLifetime::ReadAgainAt(instant),"
-        },
-        "w27_c17_refresh_margin_micros": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::margin_micros",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "else { u64::MAX }",
-          "replace": "else { 0 }"
-        },
-        "w27_c17_refresh_replacement": {
-          "function": "rtdb_deploy::aws_credentials::refresh::refresh_step::replacement",
-          "file": "rust/crates/deploy/src/aws_credentials/refresh_step.rs",
-          "find": "    Some((credential, life))",
-          "replace": "    Some((credential, CredentialLifetime::Unbounded))"
         }
       }
     },
@@ -65739,6 +65387,144 @@
         }
       }
     },
+    "rust/crates/iam": {
+      "required": {
+        "rtdb_iam::iam_step::deletes_as_it_puts": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::deletes_by_tag": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::head_right": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::hosts_role": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::lacks_pool": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::lists_bucket": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::put_tag": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::reads_heads": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::section_pool": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::iam_step::stands_alone": "rust/crates/iam/src/iam_step.rs",
+        "rtdb_iam::register_access::register_access_step::denials": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::deny_removal": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::deny_swap": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::foreign_deletes": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::separator": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::sid_letter": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::sid_step": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::register_access::register_access_step::statement_count": "rust/crates/iam/src/register_access/register_access_step.rs",
+        "rtdb_iam::right_step::Grant::read": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::right_step::Grant::write": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::right_step::grant": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::right_step::may_list": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::right_step::scope_of": "rust/crates/iam/src/right_step.rs",
+        "rtdb_iam::right_step::shields": "rust/crates/iam/src/right_step.rs"
+      },
+      "controls": {
+        "w15_c03_iam_deletes_as_it_puts": {
+          "function": "rtdb_iam::iam_step::deletes_as_it_puts",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "        WriteForm::Presence => false,",
+          "replace": "        WriteForm::Presence => true,"
+        },
+        "w15_c03_iam_deletes_by_tag": {
+          "function": "rtdb_iam::iam_step::deletes_by_tag",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "        WriteForm::Replace => false,",
+          "replace": "        WriteForm::Replace => true,"
+        },
+        "w15_c03_iam_head_right": {
+          "function": "rtdb_iam::iam_step::head_right",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    } else if follower {\n        HeadRight::Read\n",
+          "replace": "    } else if follower {\n        HeadRight::Write\n"
+        },
+        "w15_c03_iam_hosts_role": {
+          "function": "rtdb_iam::iam_step::hosts_role",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    pool_root == pool_role\n",
+          "replace": "    pool_root || !pool_role\n"
+        },
+        "w15_c03_iam_lacks_pool": {
+          "function": "rtdb_iam::iam_step::lacks_pool",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    pool_root && !bound\n",
+          "replace": "    !bound\n"
+        },
+        "w15_c03_iam_lists_bucket": {
+          "function": "rtdb_iam::iam_step::lists_bucket",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    prefixes > 0\n",
+          "replace": "    prefixes > 1\n"
+        },
+        "w15_c03_iam_put_tag": {
+          "function": "rtdb_iam::iam_step::put_tag",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "        WriteForm::Presence => None,",
+          "replace": "        WriteForm::Presence => Some(PutTag::Seen),"
+        },
+        "w15_c03_iam_reads_heads": {
+          "function": "rtdb_iam::iam_step::reads_heads",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "        HeadRight::Write => true,",
+          "replace": "        HeadRight::Write => false,"
+        },
+        "w15_c03_iam_section_pool": {
+          "function": "rtdb_iam::iam_step::section_pool",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    if member { SectionPool::Caller }",
+          "replace": "    if !member { SectionPool::Caller }"
+        },
+        "w15_c03_iam_stands_alone": {
+          "function": "rtdb_iam::iam_step::stands_alone",
+          "file": "rust/crates/iam/src/iam_step.rs",
+          "find": "    resources == 1\n",
+          "replace": "    resources <= 1\n"
+        },
+        "w21_c18_register_access_denials": {
+          "function": "rtdb_iam::register_access::register_access_step::denials",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "if control {\n        Some(Denials",
+          "replace": "if !control {\n        Some(Denials"
+        },
+        "w21_c18_register_access_deny_removal": {
+          "function": "rtdb_iam::register_access::register_access_step::deny_removal",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "    !delete\n",
+          "replace": "    delete\n"
+        },
+        "w21_c18_register_access_deny_swap": {
+          "function": "rtdb_iam::register_access::register_access_step::deny_swap",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "    !replace\n",
+          "replace": "    replace\n"
+        },
+        "w21_c18_register_access_foreign_deletes": {
+          "function": "rtdb_iam::register_access::register_access_step::foreign_deletes",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "    !deny_removal(delete)\n",
+          "replace": "    deny_removal(delete)\n"
+        },
+        "w21_c18_register_access_separator": {
+          "function": "rtdb_iam::register_access::register_access_step::separator",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "    code == 45\n",
+          "replace": "    code == 95\n"
+        },
+        "w21_c18_register_access_sid_letter": {
+          "function": "rtdb_iam::register_access::register_access_step::sid_letter",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "    if separator(code) { None } else { Some(initial) }\n",
+          "replace": "    Some(initial)\n"
+        },
+        "w21_c18_register_access_sid_step": {
+          "function": "rtdb_iam::register_access::register_access_step::sid_step",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "None => (true, None),",
+          "replace": "None => (false, None),"
+        },
+        "w21_c18_register_access_statement_count": {
+          "function": "rtdb_iam::register_access::register_access_step::statement_count",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "(true, true) => 3,",
+          "replace": "(true, true) => 2,"
+        }
+      }
+    },
     "rust/crates/identity": {
       "required": {
         "rtdb_identity::cell_authority::cell_authority_step::forgets": "rust/crates/identity/src/cell_authority/cell_authority_step.rs",
@@ -96293,6 +96079,34 @@
     },
     "rust/crates/s3": {
       "required": {
+        "rtdb_s3::aws_credentials::credential_step::exact_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::credential_step::expose": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::credential_step::file_window": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::credential_step::fits_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::credential_step::nonempty": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::credential_step::provider_lifetime": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::credential_step::ttl_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::credential_step::valid_keys": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+        "rtdb_s3::aws_credentials::life_step::end": "rust/crates/s3/src/aws_credentials/life_step.rs",
+        "rtdb_s3::aws_credentials::life_step::of_file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+        "rtdb_s3::aws_credentials::life_step::reuses": "rust/crates/s3/src/aws_credentials/life_step.rs",
+        "rtdb_s3::aws_credentials::life_step::stands_in": "rust/crates/s3/src/aws_credentials/life_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::available": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::cached": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::exact_margin": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::fallback": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::fits_margin": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::lifetime": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::margin_micros": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::refresh::refresh_step::replacement": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+        "rtdb_s3::aws_credentials::source_step::file_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
+        "rtdb_s3::aws_credentials::source_step::file_keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
+        "rtdb_s3::aws_credentials::source_step::issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
+        "rtdb_s3::aws_credentials::source_step::json_location": "rust/crates/s3/src/aws_credentials/source_step.rs",
+        "rtdb_s3::aws_credentials::source_step::key_pair": "rust/crates/s3/src/aws_credentials/source_step.rs",
+        "rtdb_s3::aws_credentials::source_step::keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
+        "rtdb_s3::aws_credentials::source_step::provider_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
+        "rtdb_s3::aws_credentials::source_step::refresh_margin_secs": "rust/crates/s3/src/aws_credentials/source_step.rs",
         "rtdb_s3::blob_store_step::child_pagination_step": "rust/crates/s3/src/blob_store_step.rs",
         "rtdb_s3::blob_store_step::child_request_scope_matches": "rust/crates/s3/src/blob_store_step.rs",
         "rtdb_s3::blob_store_step::clamp_s3_list_limit": "rust/crates/s3/src/blob_store_step.rs",
@@ -96336,6 +96150,54 @@
         "rtdb_s3::witness_registers::witness_registers_step::version_syntax": "rust/crates/s3/src/witness_registers_step.rs"
       },
       "controls": {
+        "a_credential_is_used_up_to_its_end": {
+          "function": "rtdb_s3::aws_credentials::life_step::reuses",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "now as i128 + (margin as i128) < end as i128,",
+          "replace": "(now as i128) < end as i128,"
+        },
+        "a_file_gives_an_ended_credential": {
+          "function": "rtdb_s3::aws_credentials::life_step::of_file",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "if end <= now as i128 || end > i64::MAX as i128 { return None; }",
+          "replace": "if end > i64::MAX as i128 || end < 0 { return None; }"
+        },
+        "a_file_is_not_read_again": {
+          "function": "rtdb_s3::aws_credentials::life_step::reuses",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::ReadAgainAt(end) => now < end,\n    }\n}",
+          "replace": "CredentialLifetime::ReadAgainAt(end) => now <= end,\n    }\n}"
+        },
+        "a_read_again_has_no_end": {
+          "function": "rtdb_s3::aws_credentials::life_step::end",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "        CredentialLifetime::Unbounded => None,\n        CredentialLifetime::ExpiresAt(end) | CredentialLifetime::ReadAgainAt(end) => Some(end),\n    }\n}\n\n#[cfg(all(",
+          "replace": "        CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => None,\n        CredentialLifetime::ExpiresAt(end) => Some(end),\n    }\n}\n\n#[cfg(all("
+        },
+        "a_refused_credential_stands_in": {
+          "function": "rtdb_s3::aws_credentials::life_step::stands_in",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::ExpiresAt(end) => out_of_reach && now < end,",
+          "replace": "CredentialLifetime::ExpiresAt(end) => now < end,"
+        },
+        "a_stated_end_is_forgotten": {
+          "function": "rtdb_s3::aws_credentials::life_step::of_file",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "Some(if stated.is_some() {",
+          "replace": "Some(if stated.is_none() {"
+        },
+        "an_ended_credential_stands_in": {
+          "function": "rtdb_s3::aws_credentials::life_step::stands_in",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::ExpiresAt(end) => out_of_reach && now < end,",
+          "replace": "CredentialLifetime::ExpiresAt(_) => out_of_reach,"
+        },
+        "an_unstated_end_stands_in": {
+          "function": "rtdb_s3::aws_credentials::life_step::stands_in",
+          "file": "rust/crates/s3/src/aws_credentials/life_step.rs",
+          "find": "CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => false,",
+          "replace": "CredentialLifetime::Unbounded | CredentialLifetime::ReadAgainAt(_) => out_of_reach,"
+        },
         "s3_allow_empty": {
           "function": "rtdb_s3::version_step::valid_object_version",
           "file": "rust/crates/s3/src/version_step.rs",
@@ -96377,6 +96239,54 @@
           "file": "rust/crates/s3/src/key_bucket_step.rs",
           "find": "None => false,",
           "replace": "None => true,"
+        },
+        "w26_c15_credential_exact_micros": {
+          "function": "rtdb_s3::aws_credentials::credential_step::exact_micros",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "    seconds * 1_000_000\n",
+          "replace": "    seconds * 1_000\n"
+        },
+        "w26_c15_credential_expose": {
+          "function": "rtdb_s3::aws_credentials::credential_step::expose",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "    (life_step::end(life), life)\n",
+          "replace": "    (None, life)\n"
+        },
+        "w26_c15_credential_file_window": {
+          "function": "rtdb_s3::aws_credentials::credential_step::file_window",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "        Some(life) => Some(expose(life)),\n",
+          "replace": "        Some(life) => Some((None, life)),\n"
+        },
+        "w26_c15_credential_fits_micros": {
+          "function": "rtdb_s3::aws_credentials::credential_step::fits_micros",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "    seconds <= u64::MAX / 1_000_000\n",
+          "replace": "    seconds < u64::MAX / 1_000_000\n"
+        },
+        "w26_c15_credential_nonempty": {
+          "function": "rtdb_s3::aws_credentials::credential_step::nonempty",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "    length > 0\n",
+          "replace": "    length > 1\n"
+        },
+        "w26_c15_credential_provider_lifetime": {
+          "function": "rtdb_s3::aws_credentials::credential_step::provider_lifetime",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "        Some(instant) => CredentialLifetime::ExpiresAt(instant),\n",
+          "replace": "        Some(instant) => CredentialLifetime::ReadAgainAt(instant),\n"
+        },
+        "w26_c15_credential_ttl_micros": {
+          "function": "rtdb_s3::aws_credentials::credential_step::ttl_micros",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "    if fits_micros(seconds) { exact_micros(seconds) } else { u64::MAX }\n",
+          "replace": "    if fits_micros(seconds) { exact_micros(seconds) } else { 0 }\n"
+        },
+        "w26_c15_credential_valid_keys": {
+          "function": "rtdb_s3::aws_credentials::credential_step::valid_keys",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+          "find": "    nonempty(id) && nonempty(secret)\n",
+          "replace": "    nonempty(id)\n"
         },
         "w27_c14_witness_registers_binary": {
           "function": "rtdb_s3::witness_registers::witness_registers_step::binary",
@@ -96473,6 +96383,102 @@
           "file": "rust/crates/s3/src/prefix_step.rs",
           "find": "    match root { Some(r) => Prefix::Root(r), None => Prefix::Bare }\n",
           "replace": "    match root { Some(_) => Prefix::Bare, None => Prefix::Bare }\n"
+        },
+        "w27_c15_source_file_issue": {
+          "function": "rtdb_s3::aws_credentials::source_step::file_issue",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    match window { Some(w) => Some(issue(keys, w)), None => None }\n",
+          "replace": "    match window { Some(_) => None, None => None }\n"
+        },
+        "w27_c15_source_file_keys": {
+          "function": "rtdb_s3::aws_credentials::source_step::file_keys",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    if valid { Some(keys(key_pair(id, secret), token)) } else { None }\n",
+          "replace": "    if !valid { Some(keys(key_pair(id, secret), token)) } else { None }\n"
+        },
+        "w27_c15_source_issue": {
+          "function": "rtdb_s3::aws_credentials::source_step::issue",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    let (expires_at, lifetime) = window;\n    Issued { keys, expires_at, lifetime }\n",
+          "replace": "    let (_, lifetime) = window;\n    Issued { keys, expires_at: None, lifetime }\n"
+        },
+        "w27_c15_source_json_location": {
+          "function": "rtdb_s3::aws_credentials::source_step::json_location",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    (line, column)\n",
+          "replace": "    (column, line)\n"
+        },
+        "w27_c15_source_key_pair": {
+          "function": "rtdb_s3::aws_credentials::source_step::key_pair",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    (id, secret)\n",
+          "replace": "    (secret, id)\n"
+        },
+        "w27_c15_source_keys": {
+          "function": "rtdb_s3::aws_credentials::source_step::keys",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: token }\n",
+          "replace": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: None }\n"
+        },
+        "w27_c15_source_provider_issue": {
+          "function": "rtdb_s3::aws_credentials::source_step::provider_issue",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    issue(keys(key_pair(id, secret), token), window)\n",
+          "replace": "    issue(keys(key_pair(secret, id), token), window)\n"
+        },
+        "w27_c15_source_refresh_margin_secs": {
+          "function": "rtdb_s3::aws_credentials::source_step::refresh_margin_secs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
+          "find": "    60\n",
+          "replace": "    0\n"
+        },
+        "w27_c17_refresh_available": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::available",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "if usable { return Some(credential); }",
+          "replace": "if !usable { return Some(credential); }"
+        },
+        "w27_c17_refresh_cached": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::cached",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "life_step::reuses(life, now, margin)",
+          "replace": "life_step::reuses(life, now, 0)"
+        },
+        "w27_c17_refresh_exact_margin": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::exact_margin",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "    micros as u64",
+          "replace": "    0"
+        },
+        "w27_c17_refresh_fallback": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::fallback",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "life_step::stands_in(life, unavailable, now)",
+          "replace": "life_step::stands_in(life, true, now)"
+        },
+        "w27_c17_refresh_fits_margin": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::fits_margin",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "micros <= u64::MAX as u128",
+          "replace": "micros < u64::MAX as u128"
+        },
+        "w27_c17_refresh_lifetime": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::lifetime",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "Some(instant) => CredentialLifetime::ExpiresAt(instant),",
+          "replace": "Some(instant) => CredentialLifetime::ReadAgainAt(instant),"
+        },
+        "w27_c17_refresh_margin_micros": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::margin_micros",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "else { u64::MAX }",
+          "replace": "else { 0 }"
+        },
+        "w27_c17_refresh_replacement": {
+          "function": "rtdb_s3::aws_credentials::refresh::refresh_step::replacement",
+          "file": "rust/crates/s3/src/aws_credentials/refresh_step.rs",
+          "find": "    Some((credential, life))",
+          "replace": "    Some((credential, CredentialLifetime::Unbounded))"
         },
         "w8_s3_child_pagination_treats_untruncated_cursor_consistent": {
           "function": "rtdb_s3::blob_store_step::child_pagination_step",

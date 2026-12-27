@@ -1,7 +1,8 @@
 //! Amazon S3 byte provider leaf, KMS/S3 key-bucket adapters (Pass L §3.1, §3.5) and the DynamoDB recovery
 //! witness registers.
 //!
-//! Single native `aws-sdk-s3` client stack over the host-supplied [`credential_port::S3CredentialPort`].
+//! Single native `aws-sdk-s3` client stack over the host-supplied [`credential_port::S3CredentialPort`], which [`aws_credentials`] implements
+//! over the provider that the process bound.
 //! Reads no environment, assumes no `"us-east-1"` region, and probes capabilities once at open.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -13,6 +14,7 @@
 mod prefix_step;
 
 pub mod acts;
+pub mod aws_credentials;
 pub mod blob_store;
 pub mod credential_port;
 pub mod errors;

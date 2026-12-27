@@ -1,7 +1,7 @@
 {
   "summary": "AWS credential binding, operator cases, recovery cadence, cancellation cuts, log trim prefixes and S3 object prefixes.",
   "caller_sources": [
-    "rust/crates/deploy/src/aws_credentials/mod.rs",
+    "rust/crates/s3/src/aws_credentials/mod.rs",
     "rust/crates/typed/src/read/operator_cases.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/assembly.rs",
     "rust/crates/effects/src/cancel.rs",
@@ -24,14 +24,14 @@
     "proof::assembly_step::shipper_period": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
     "proof::assembly_step::designated": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
     "proof::assembly_step::source_periods": "rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs",
-    "proof::source_step::refresh_margin_secs": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-    "proof::source_step::json_location": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-    "proof::source_step::key_pair": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-    "proof::source_step::keys": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-    "proof::source_step::file_keys": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-    "proof::source_step::issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-    "proof::source_step::provider_issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
-    "proof::source_step::file_issue": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+    "proof::source_step::refresh_margin_secs": "rust/crates/s3/src/aws_credentials/source_step.rs",
+    "proof::source_step::json_location": "rust/crates/s3/src/aws_credentials/source_step.rs",
+    "proof::source_step::key_pair": "rust/crates/s3/src/aws_credentials/source_step.rs",
+    "proof::source_step::keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
+    "proof::source_step::file_keys": "rust/crates/s3/src/aws_credentials/source_step.rs",
+    "proof::source_step::issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
+    "proof::source_step::provider_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
+    "proof::source_step::file_issue": "rust/crates/s3/src/aws_credentials/source_step.rs",
     "proof::cancel_step::drop_now": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::after_wait": "rust/crates/effects/src/cancel_step.rs",
     "proof::cancel_step::pending": "rust/crates/effects/src/cancel_step.rs",
@@ -213,14 +213,14 @@
       "defect": "Waits until expiry to refresh credentials.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    60\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "refresh_margin_secs",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "Transposes the only two fields disclosed for a parse error.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    (line, column)\n",
           "replace": "    (column, line)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "json_location",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "Exposes the secret as the key identifier.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    (id, secret)\n",
           "replace": "    (secret, id)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "key_pair",
           "category": "postcondition not satisfied"
         }
@@ -264,14 +264,14 @@
       "defect": "Loses a temporary credential's session token.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: token }\n",
           "replace": "    Keys { access_key_id: pair.0, secret_access_key: pair.1, session_token: None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "keys",
           "category": "postcondition not satisfied"
         }
@@ -281,14 +281,14 @@
       "defect": "Accepts a file with missing key material.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    if valid { Some(keys(key_pair(id, secret), token)) } else { None }\n",
           "replace": "    if !valid { Some(keys(key_pair(id, secret), token)) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "file_keys",
           "category": "postcondition not satisfied"
         }
@@ -298,14 +298,14 @@
       "defect": "Hides the expiry of a bounded credential.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    let (expires_at, lifetime) = window;\n    Issued { keys, expires_at, lifetime }\n",
           "replace": "    let (_, lifetime) = window;\n    Issued { keys, expires_at: None, lifetime }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "issue",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Binds provider credentials with exchanged key fields.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    issue(keys(key_pair(id, secret), token), window)\n",
           "replace": "    issue(keys(key_pair(secret, id), token), window)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "provider_issue",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "Rejects a live token file.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "find": "    match window { Some(w) => Some(issue(keys, w)), None => None }\n",
           "replace": "    match window { Some(_) => None, None => None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/source_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/source_step.rs",
           "function": "file_issue",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "summary": "Copy publication, credential lifetimes, routed origins, successor replacement, peer framing and ranked join prefixes.",
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/copy_export.rs",
-    "rust/crates/deploy/src/aws_credentials/mod.rs",
+    "rust/crates/s3/src/aws_credentials/mod.rs",
     "rust/crates/grpc/src/origin.rs",
     "rust/crates/keys/src/keyrings/keyring/rotation.rs",
     "rust/crates/tx/src/transact/peer.rs",
@@ -24,14 +24,14 @@
     "proof::copy_export_step::proof_fresh": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
     "proof::copy_export_step::observation_live": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
     "proof::copy_export_step::may_publish": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::credential_step::nonempty": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::valid_keys": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::fits_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::exact_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::ttl_micros": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::provider_lifetime": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::expose": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::file_window": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::nonempty": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::valid_keys": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::fits_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::exact_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::ttl_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::provider_lifetime": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::expose": "rust/crates/s3/src/aws_credentials/credential_step.rs",
+    "proof::credential_step::file_window": "rust/crates/s3/src/aws_credentials/credential_step.rs",
     "proof::origin_step::forged": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
@@ -252,14 +252,14 @@
       "defect": "Refuses a one-byte field.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "    length > 0\n",
           "replace": "    length > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "nonempty",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "Accepts an empty secret.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "    nonempty(id) && nonempty(secret)\n",
           "replace": "    nonempty(id)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "valid_keys",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "Excludes the largest exact whole-second lifetime.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "    seconds <= u64::MAX / 1_000_000\n",
           "replace": "    seconds < u64::MAX / 1_000_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "fits_micros",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "Converts seconds into milliseconds.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "    seconds * 1_000_000\n",
           "replace": "    seconds * 1_000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "exact_micros",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "Wraps an oversized file lifetime to zero.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "    if fits_micros(seconds) { exact_micros(seconds) } else { u64::MAX }\n",
           "replace": "    if fits_micros(seconds) { exact_micros(seconds) } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "ttl_micros",
           "category": "postcondition not satisfied"
         }
@@ -337,14 +337,14 @@
       "defect": "Treats provider expiry as a local reread deadline.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "        Some(instant) => CredentialLifetime::ExpiresAt(instant),\n",
           "replace": "        Some(instant) => CredentialLifetime::ReadAgainAt(instant),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "provider_lifetime",
           "category": "postcondition not satisfied"
         }
@@ -354,14 +354,14 @@
       "defect": "Hides the expiry of a bounded credential.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "    (life_step::end(life), life)\n",
           "replace": "    (None, life)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "expose",
           "category": "postcondition not satisfied"
         }
@@ -371,14 +371,14 @@
       "defect": "Drops the file expiry from the credential while keeping the cache deadline.",
       "mutate": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "find": "        Some(life) => Some(expose(life)),\n",
           "replace": "        Some(life) => Some((None, life)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/deploy/src/aws_credentials/credential_step.rs",
+          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
           "function": "file_window",
           "category": "postcondition not satisfied"
         }

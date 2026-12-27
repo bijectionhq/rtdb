@@ -1,4 +1,4 @@
-// What the readers of a control-plane register rely on (`rtdb_cell_records::records`, `rtdb_deploy::iam`).
+// What the readers of a control-plane register rely on (`rtdb_cell_records::records`, `rtdb_iam`).
 use crate::control_family::{ControlFamily, CreateOnlyScope};
 use crate::family::{creates_only, GrantClass, RegisterFamily, ScopeKind};
 use vstd::prelude::*;

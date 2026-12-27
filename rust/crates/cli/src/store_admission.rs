@@ -3,8 +3,7 @@
 //! `set` records the next generation. Repeating it moves the floor: the generation every new append is held to by the
 //! keepers, even from a process that paused before it could observe the edit.
 
-use rtdb_cell::admin::{Reply, Request, RevisionSet};
-use rtdb_cell_records::records::StoreAdmissionRecord;
+use rtdb_deploy::operator::{Reply, Request, RevisionSet, StoreAdmissionRecord};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::arguments::{Arguments, usage};

@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the IAM policy"
+description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the acts of an operator"
 
 [package.metadata.verus]
 verify = true
@@ -14,6 +14,7 @@ verify = true
 verus = [
     "logkeeper-effects/verus",
     "logkeeper-contract/verus",
+    "rtdb-adapter-server/verus",
     "rtdb-auth/verus",
     "rtdb-blob/verus",
     "rtdb-budget/verus",
@@ -53,6 +54,7 @@ logkeeper-proto.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net = { workspace = true, features = ["s3"] }
+rtdb-adapter-server.workspace = true
 rtdb-auth.workspace = true
 rtdb-blob.workspace = true
 rtdb-cell.workspace = true
@@ -82,6 +84,7 @@ zeroize.workspace = true
 [dev-dependencies]
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
+rtdb-iam.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 uuid.workspace = true

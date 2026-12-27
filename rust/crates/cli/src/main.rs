@@ -19,15 +19,14 @@ mod store_admission;
 mod members;
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use arguments::{Arguments, help, io, usage};
-use rtdb_cell::peer::parse_db_id;
-use rtdb_adapter_server::admin::root_admin::OperatorDialer;
 use rtdb_deploy::config::{Config, LocalProcess, Process};
 use rtdb_deploy::deployment::Deployment;
+use rtdb_deploy::operator::{self, OperatorDialer, parse_db_id};
 use rtdb_deploy::providers;
+use rtdb_deploy::secret::Environment;
 use rtdb_host::driver::Addresses;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
@@ -45,7 +44,7 @@ fn main() -> std::process::ExitCode {
         eprintln!("Could not turn off core dumps: {error}");
         return ExitCode::FAILURE;
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_engine::process_runtime::WORKER_STACK_BYTES).enable_all().build() {
+    let runtime = match rtdb_host::host_effects::runtime() {
         Ok(runtime) => runtime,
         Err(error) => { eprintln!("{error}"); return ExitCode::FAILURE; }
     };
@@ -72,46 +71,29 @@ async fn execute(arguments: Vec<String>) -> Result<std::process::ExitCode> {
     }
 }
 
-fn asked_head(arguments: &Arguments) -> Result<rtdb_head_look::AskedHead> {
-    rtdb_head_look::AskedHead::new(
-        arguments.required("cell")?, arguments.required("domain")?, parse_db_id(arguments.required("db-id")?)?,
-    )
+fn named_head(arguments: &Arguments) -> Result<operator::Head<'_>> {
+    Ok(operator::Head {
+        bucket: arguments.required("bucket")?, region: arguments.required("region")?,
+        cell: arguments.required("cell")?, domain: arguments.required("domain")?, database: arguments.required("db-id")?,
+    })
 }
 
 /// `birth-look`: prints the birth of one database as its first writer signed it, with the caller's own AWS credentials. It prints
 /// nothing else of the head, and asks no pool and no node.
 async fn birth_look(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<std::process::ExitCode> {
-    use rtdb_head_look::BirthLook;
-    let asked = asked_head(arguments)?;
-    let looked = providers::look_at_signed_birth(
-        arguments.required("bucket")?, arguments.required("region")?, &asked,
-        &rtdb_deploy::secret::Environment::from_process(), effects,
-    ).await?;
-    print(&match &looked {
-        BirthLook::Signed(birth) => serde_json::json!({
-            "answer": "signed", "database_id": arguments.required("db-id")?,
-            "birth_evidence": rtdb_value::ordered_hex::hex_bytes(
-                &rtdb_adapter_server::protocol::seal_evidence::birth_evidence_bytes(birth)?,
-            ),
-        }),
-        BirthLook::Unsigned => serde_json::json!({ "answer": "unsigned" }),
-        BirthLook::NeverBorn => serde_json::json!({ "answer": "never_born" }),
-        BirthLook::Unreadable { because } => serde_json::json!({ "answer": "unreadable", "because": because }),
-    })?;
-    Ok(std::process::ExitCode::from(looked.exit_code()))
+    answered(operator::look_at_birth(named_head(arguments)?, &Environment::from_process(), effects).await?)
 }
 
 /// `head-look`: reads the head of one database with the caller's own AWS credentials, and asks no pool and no node.
 async fn head_look(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<std::process::ExitCode> {
     let number = |name: &str| if arguments.present(name) { arguments.required_number::<u64>(name).map(Some) } else { Ok(None) };
-    let named = rtdb_head_look::told_end::NamedPlace { head_version: number("head-version")?, position: number("position")? };
-    let asked = asked_head(arguments)?;
-    let looked = providers::look_at_head(
-        arguments.required("bucket")?, arguments.required("region")?, &asked, named,
-        &rtdb_deploy::secret::Environment::from_process(), effects,
-    ).await?;
-    print(&looked.report)?;
-    Ok(std::process::ExitCode::from(looked.exit_code))
+    let (head_version, position) = (number("head-version")?, number("position")?);
+    answered(operator::look_at_head(named_head(arguments)?, head_version, position, &Environment::from_process(), effects).await?)
+}
+
+fn answered(answer: operator::Answer<impl serde::Serialize>) -> Result<std::process::ExitCode> {
+    print(&answer.report)?;
+    Ok(std::process::ExitCode::from(answer.exit_code))
 }
 
 async fn run(arguments: Vec<String>) -> Result<()> {
@@ -150,7 +132,7 @@ fn print_build_info() -> Result<()> {
 }
 
 fn run_iam_policy(arguments: &[String]) -> Result<()> {
-    use rtdb_deploy::iam::{Policy, Root, terraform_template};
+    use rtdb_iam::{Policy, Root, terraform_template};
     let named = match arguments {
         [root, policy] => Root::parse(root).zip(Policy::parse(policy)),
         _ => None,
@@ -255,7 +237,7 @@ async fn run_process(arguments: &Arguments, effects: rtdb_effects::Effects) -> R
     let config = arguments.config()?;
     let ready = local_ready_file(arguments, &config)?;
     install_process_logging(&config)?;
-    rtdb_engine::process_runtime::remove_abandoned_files();
+    rtdb_host::host_effects::remove_abandoned_files();
     let cancellation = process_cancellation(arguments)?;
     let payload: fn(&Addresses) -> serde_json::Value = match &config.process {
         Process::Local(process) => return run_local(&config.deployment, process, effects, ready, cancellation).await,
@@ -379,10 +361,10 @@ fn install_process_logging(config: &Config) -> Result<()> {
     install_logging(LogConfig::from_environment(process_environment())?, output)
 }
 
-fn node_ready_payload(addresses: &Addresses, control: Option<(&rtdb_net::NetAddress, &rtdb_net::NetAddress)>) -> serde_json::Value {
+fn node_ready_payload(addresses: &Addresses, control: Option<(&dyn std::fmt::Display, &dyn std::fmt::Display)>) -> serde_json::Value {
     let mut payload = serde_json::Map::new();
     let mut set = |field: &str, value: serde_json::Value| payload.insert(field.to_owned(), value);
-    let text = |address: &Option<rtdb_net::NetAddress>| serde_json::json!(address.as_ref().map(ToString::to_string));
+    fn text(address: &Option<impl std::fmt::Display>) -> serde_json::Value { serde_json::json!(address.as_ref().map(ToString::to_string)) }
     set("format", serde_json::json!(LOCAL_PROCESS_PROTOCOL));
     set("probe", text(&addresses.probe));
     set("peer", text(&addresses.peer));
@@ -404,9 +386,7 @@ fn now(effects: &rtdb_effects::Effects) -> SystemTime {
 /// Builds a mutual TLS dialer for one operator command (`admin`, `move`, or `drain`).
 async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<OperatorDialer> {
     let (trust, source) = arguments.operator()?;
-    let environment = rtdb_deploy::secret::Environment::from_process();
-    let identity = providers::open_operator(&trust, &source, &environment, effects).await?;
-    Ok(OperatorDialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall())))
+    operator::dial(&trust, &source, &Environment::from_process(), effects).await
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
@@ -417,44 +397,28 @@ fn print(answer: &impl serde::Serialize) -> Result<()> {
 /// `due-signing-key`: provisions or rotates the pool's wrapped due-ticket signing key, kept in the key home of the
 /// document's storage domain, which must be the pool's before the key is stored and still once it is.
 async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let config = arguments.config()?;
-    let scope = rtdb_identity::PoolAddress::new(arguments.required("cell")?, arguments.required("pool")?)?;
-    let pool = rtdb_cell::peer::own_pool(&scope)?;
-    let version = arguments.required_number("version")?;
-    let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
-    let space = providers::register_store(&bound).await?;
-    let records = rtdb_cell_records::records::ControlRecords::new(space.clone());
-    let opened = config.deployment.binding()?;
-    records.confirm_pool_domain(&pool, &opened).await?;
-    let keys = providers::key_home(&bound).await?.due_signing_keys(&scope.cell, &scope.pool)?;
-    rtdb_cell_records::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope))
-        .activate_signer(&pool, version, &keys, records.confirm_pool_domain(&pool, &opened)).await
+    operator::activate_due_signing_key(
+        &arguments.config()?.deployment, arguments.required("cell")?, arguments.required("pool")?,
+        arguments.required_number("version")?, effects,
+    ).await
 }
 
 /// `destroyed-keeper-store`: records an operator's statement that one keeper's store no longer exists.
 async fn destroyed_keeper_store(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let config = arguments.config()?;
-    let cell = rtdb_cell_records::records::Cell::new(arguments.required("cell")?);
-    let destroyed = rtdb_cell_records::records::DestroyedKeeperStore {
+    let destroyed = operator::DestroyedKeeperStore {
         keeper: arguments.required("keeper")?.parse().map_err(|_| usage("--keeper must be a UUID".into()))?,
         store: arguments.required("store")?.parse().map_err(|_| usage("--store must be a UUID".into()))?,
         statement: arguments.required("statement")?.to_owned(),
     };
-    let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
-    rtdb_cell_records::records::ControlRecords::new(providers::register_store(&bound).await?)
-        .record_destroyed_keeper_store(&cell, &destroyed).await
+    operator::record_destroyed_keeper_store(&arguments.config()?.deployment, arguments.required("cell")?, &destroyed, effects).await
 }
 
 /// `ended-node-logs`: records an operator's statement that what the logs of an ended node still held is given up.
 async fn ended_node_logs(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
-    let config = arguments.config()?;
-    let cell = rtdb_cell_records::records::Cell::new(arguments.required("cell")?);
-    let pool = rtdb_cell_records::records::Pool::new(arguments.required("pool")?);
-    let node = rtdb_cell_records::records::NodeId::new(arguments.required("node")?);
-    let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
-    let now = rtdb_cell_records::timing::wall_millis(effects.wall().as_ref());
-    rtdb_cell_records::records::ControlRecords::new(providers::register_store(&bound).await?)
-        .give_up_node_logs(&cell, &pool, &node, arguments.required("statement")?, now).await
+    operator::give_up_node_logs(
+        &arguments.config()?.deployment, arguments.required("cell")?, arguments.required("pool")?, arguments.required("node")?,
+        arguments.required("statement")?, effects,
+    ).await
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.
@@ -544,8 +508,7 @@ mod tests {
 
     #[test]
     fn combined_readiness_names_control_and_node_and_reports_each_local_listener_independently() {
-        let endpoint = |address: &str| rtdb_net::NetAddress::from(address.parse::<std::net::SocketAddr>().unwrap());
-        let control = endpoint("[::1]:3005");
+        let endpoint = |address: &str| address.parse::<std::net::SocketAddr>().unwrap().into();
         let mut addresses = Addresses {
             peer: Some(endpoint("[::1]:3001")),
             probe: Some(endpoint("[::1]:8081")),
@@ -554,7 +517,7 @@ mod tests {
             local_grpc: Some(endpoint("[::1]:50051")),
             ..Addresses::default()
         };
-        let receipt = node_ready_payload(&addresses, Some((&control, &endpoint("[::1]:3006"))));
+        let receipt = node_ready_payload(&addresses, Some((&"[::1]:3005", &"[::1]:3006")));
         assert_eq!(receipt, serde_json::json!({
             "format": 3, "probe": "[::1]:8081", "controlPeer": "[::1]:3005", "operator": "[::1]:3006", "node": "node-id", "peer": "[::1]:3001",
             "client": "[::1]:6432", "localPgwire": null, "localGrpc": "[::1]:50051",

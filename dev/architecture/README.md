@@ -241,7 +241,7 @@ It is the crate's only RTDB edge outside Foundation, so clients in other reposit
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
 - `rtdb-identity-aws -> rtdb-net` binds each AWS service scope and the selected credential exchange to the injected network.
 - `rtdb-s3` uses `rtdb-outbound` for the process-provided AWS transport and may use `rtdb-net` in transport contract tests.
-- `rtdb-deploy` uses the AWS credential SDK to implement the S3 credential port.
+- `rtdb-s3` implements its own credential port over the AWS credential SDK, for a provider that the process bound and for a token file.
 
 The host assembles certificate identity with the keeper transport.
 
@@ -556,15 +556,17 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 ## 14. Assembly
 
-**Crates.** `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-host`.
+**Crates.** `rtdb-deploy`, `rtdb-engine`, `rtdb-engine-memory`, `rtdb-host`, `rtdb-iam`.
 
 **Owns.** The libraries that select concrete implementations and assemble a process from them.
 
 - `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
-  It opens S3 and filesystem storage providers over the process's bound AWS composition (`providers::Bound`) and owns the bound-provider, static and token-file S3 credential sources.
+  It opens S3 and filesystem storage providers over the process's bound AWS composition (`providers::Bound`).
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
-  `rtdb-deploy` also renders the IAM statements of the registers buckets from the register-family grant classes, and those of the key homes from the key directories and the pool keys of `rtdb-keys`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
+  `rtdb_deploy::operator` owns what an operator does to a cell: the calls to Control, the statements that go into the registers, and the look at one head.
   The host assembles memory media, and a node presents its own identity on client listeners.
+- `rtdb-iam` renders the IAM statements of the registers buckets from the register-family grant classes, and those of the key homes from the key directories and the pool keys of `rtdb-keys`, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each pool, `aws/terraform/rtdb-pool` (control-plane record, "Deployment roots").
+  It also has the table of who sends which act to storage, `storage_rights`. It opens no provider and knows no process.
 - `rtdb-engine` opens the session node of a process with the built-in side indexes and their scalars, and owns the stack size and the start-up sweep of temporary directories of such a process.
   It knows no cell, account, listener or provider, and `rtdb-host` serves its node from a cell.
 - `rtdb-engine-memory` opens one database over that node, in-process keepers and memory objects, with its writer and its erasure and due work, for a process that has no cell.
@@ -583,7 +585,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 **Forbidden knowledge.** Keep database policy and reusable service implementations with their owning libraries, outside process assembly.
 
-**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-host` `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
+**Allowed dependencies.** Every lower band, including Provider leaves, plus `rtdb-deploy -> rtdb-host`, `rtdb-deploy -> rtdb-iam` for a test, `rtdb-host -> rtdb-engine` and `rtdb-engine-memory -> rtdb-engine`.
 
 ## 15. Artifacts
 
@@ -607,7 +609,8 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 - `rtdb-cli`, `rtdb-deploy` and the bench workspace's `rtdb-filesystem-observer` may use `rtdb-host` for shared process startup and teardown, and so may the tests of `rtdb-sim`.
 - `rtdb-sim` takes only `rtdb-client-api`, `rtdb-effects`, `rtdb-embedded`, `rtdb-typed` and `rtdb-value`, and Logkeeper's simulated disk.
-- `rtdb-host`, `rtdb-cli` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
+- `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-deploy`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`. It reaches a cell through `rtdb_deploy::operator`, and never a cell crate, the adapter server or the network.
+- `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
 - `rtdb-ffi` takes above Foundation only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-typed-memory` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-principal` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
   `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.

@@ -15,9 +15,9 @@
 #
 # There are two key homes, each with two buckets and a multi-Region KMS key of its own. The log's (`log_key_buckets`,
 # `log_keys`) holds the segment keys and the pools' KEKs that wrap them, and the keepers read it. RTDB's (`key_buckets`,
-# `domain_keys`) holds every other key. `rtdb-deploy` renders who reads, creates, replaces and unwraps which key into
-# `key-home-policy.generated.json.tftpl` (`rtdb iam-policy cell key-home`, `rust/crates/deploy/src/iam/key_home.rs`), and
-# `cargo test -p rtdb-deploy` fails when the checked-in template differs from the rendering. A pool's own keys are
+# `domain_keys`) holds every other key. `rtdb-iam` renders who reads, creates, replaces and unwraps which key into
+# `key-home-policy.generated.json.tftpl` (`rtdb iam-policy cell key-home`, `rust/crates/iam/src/key_home.rs`), and
+# `cargo test -p rtdb-iam` fails when the checked-in template differs from the rendering. A pool's own keys are
 # rtdb-pool's (`rtdb iam-policy pool key-home`). Terraform names no key and no encryption context of a key: it attaches the
 # sections, and adds how S3 itself uses the KMS keys and what the buckets refuse of every caller (storage.tf).
 #

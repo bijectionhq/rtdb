@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/deploy/src/iam/register_access.rs"
+        "rust/crates/iam/src/register_access.rs"
       ],
       "require": {
         "provider custody follows the authority-cut locator": "let authority_cut = cell_family\\(ControlFamily::AuthorityCut\\.declaration\\(\\)\\)\\.resource\\(\\);",

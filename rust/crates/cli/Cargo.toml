@@ -19,31 +19,19 @@ path = "src/main.rs"
 cloudwatch = ["rtdb-host/cloudwatch"]
 verus = [
     "rtdb-adapter-api/verus",
-    "rtdb-adapter-server/verus",
-    "rtdb-cell/verus",
-    "rtdb-cell-records/verus",
     "rtdb-deploy/verus",
     "rtdb-effects/verus",
-    "rtdb-head-look/verus",
-    "rtdb-engine/verus",
     "rtdb-host/verus",
-    "rtdb-identity/verus",
-    "rtdb-net/verus",
+    "rtdb-iam/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
-rtdb-head-look.workspace = true
-rtdb-net.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
-rtdb-engine.workspace = true
 rtdb-host.workspace = true
-rtdb-cell.workspace = true
-rtdb-cell-records.workspace = true
-rtdb-adapter-server.workspace = true
-rtdb-identity.workspace = true
+rtdb-iam.workspace = true
 rtdb-deploy.workspace = true
 serde.workspace = true
 serde_json.workspace = true

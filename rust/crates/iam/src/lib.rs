@@ -3,7 +3,7 @@
 //! Each typed register key is relative to the provider register space (`registers/` at the bucket root).
 //! Its suffix is `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` (`rtdb_store::register::RegisterFamily`),
 //! so a grant is one decision per (principal, grant class) and names no family.
-//! [`grant`] is that decision, an exhaustive match under contract (`iam/right_step.rs`), and every statement here is derived from it.
+//! [`grant`] is that decision, an exhaustive match under contract (`right_step.rs`), and every statement here is derived from it.
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
 //!
 //! A cell deploys as one module that runs a pool module for each pool, so the statements split by [`Root`]: the cell
@@ -19,6 +19,16 @@
 //! [`terraform_template`] is one policy of a root as a Terraform template over the deployment's facts, the fields of [`Facts`];
 //! `aws/terraform/rtdb-cell` and `aws/terraform/rtdb-pool` render theirs with `templatefile`, and
 //! `rtdb iam-policy cell|pool registers|key-home` prints them.
+
+//!
+//! Everything here is a value over the names that other crates declare. It opens no provider, reads no environment and knows no process.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+pub mod storage_rights;
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
 use logkeeper::locator::{Part, cluster_prefixes, scope_prefixes};

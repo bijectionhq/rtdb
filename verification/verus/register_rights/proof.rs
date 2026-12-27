@@ -12,7 +12,7 @@ pub mod register {
     pub use crate::{family::*, write_discipline::WriteDiscipline};
 }
 
-#[path = "../../../rust/crates/deploy/src/iam/right_step.rs"]
+#[path = "../../../rust/crates/iam/src/right_step.rs"]
 mod right_step;
 
 mod laws;
