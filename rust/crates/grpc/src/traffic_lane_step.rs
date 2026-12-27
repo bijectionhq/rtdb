@@ -1,40 +1,32 @@
+//! Only an absent lane header selects the default.
+
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// How many values a header has.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Values {
-    None,
-    One,
-    More,
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: data_call_step = RTDB.Read.DataAdmission.laneHeader
+pub(super) open spec fn lane_admitted(unknown: bool, repeated: bool) -> bool {
+    !unknown && !repeated
+}
 }
 
-/// Which lane a call runs in.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum LaneNamed {
-    /// It names none.
-    Interactive,
-    Named,
-    Refused,
-}
-
-/// `known` says that the first value of the header is a lane. Two lanes, or one that nobody knows, are refused and never read
-/// as the interactive one.
+/// The outer option records presence even when the value cannot be decoded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Interactive <==> values is None,
-    out is Named <==> values is One && known,
+    (out is Some <==> lane_admitted(first == Some(None), repeated)),
+    out == if repeated { None } else {
+        match first { None => Some(interactive), Some(parsed) => parsed }
+    },
 ))]
-pub(super) fn lane_named(values: Values, known: bool) -> LaneNamed {
-    match values {
-        Values::None => LaneNamed::Interactive,
-        Values::One => if known { LaneNamed::Named } else { LaneNamed::Refused },
-        Values::More => LaneNamed::Refused,
+pub(super) fn lane_named<T>(first: Option<Option<T>>, repeated: bool, interactive: T) -> Option<T> {
+    if repeated {
+        return None;
+    }
+    match first {
+        None => Some(interactive),
+        Some(parsed) => parsed,
     }
 }
 
@@ -43,10 +35,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_lane_that_nobody_knows_is_refused() {
-        assert_eq!(lane_named(Values::None, false), LaneNamed::Interactive);
-        assert_eq!(lane_named(Values::One, true), LaneNamed::Named);
-        assert_eq!(lane_named(Values::One, false), LaneNamed::Refused);
-        assert_eq!(lane_named(Values::More, true), LaneNamed::Refused);
+    fn only_absence_uses_the_default() {
+        assert_eq!(lane_named(None, false, 1), Some(1));
+        assert_eq!(lane_named(Some(Some(2)), false, 1), Some(2));
+        assert_eq!(lane_named(Some(None), false, 1), None);
+        assert_eq!(lane_named(Some(Some(2)), true, 1), None);
+        assert_eq!(lane_named(Some(None), true, 1), None);
     }
 }

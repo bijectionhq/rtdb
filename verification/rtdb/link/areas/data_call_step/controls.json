@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_known_lane_can_be_repeated",
+    "file": "rust/crates/grpc/src/traffic_lane_step.rs",
+    "find": "!unknown && !repeated",
+    "replace": "!unknown || !repeated",
+    "theorem": "link_lane_admitted"
+  },
+  {
     "name": "undo_survives_in_a_foreign_database",
     "file": "rust/crates/adapter-server/src/verbs/data/reply_step.rs",
     "find": "out == (valid && expected != Some(false))",

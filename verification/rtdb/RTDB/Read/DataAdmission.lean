@@ -2,6 +2,13 @@ import Std
 
 namespace RTDB.Read.DataAdmission
 
+/-- Only a single known lane or the absence of a lane passes admission. -/
+def laneHeader (unknown repeated : Bool) : Prop :=
+  repeated = false ∧ unknown = false
+
+theorem repeated_lane_refused (unknown : Bool) : ¬ laneHeader unknown true := by
+  simp [laneHeader]
+
 /-- Only the leading full commits have been checked, after deduplication. -/
 def revisions (distinct checked : Nat) : Prop :=
   1 ≤ distinct ∧ distinct ≤ 8 ∧ checked = distinct

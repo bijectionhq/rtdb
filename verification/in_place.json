@@ -61245,8 +61245,8 @@
         "an_unknown_lane_is_interactive": {
           "function": "rtdb_grpc::traffic_lane_step::lane_named",
           "file": "rust/crates/grpc/src/traffic_lane_step.rs",
-          "find": "Values::One => if known { LaneNamed::Named } else { LaneNamed::Refused },",
-          "replace": "Values::One => if known { LaneNamed::Named } else { LaneNamed::Interactive },"
+          "find": "Some(parsed) => parsed,",
+          "replace": "Some(None) => Some(interactive), Some(parsed) => parsed,"
         },
         "w19_c19_status_page_context": {
           "function": "rtdb_grpc::status::status_step::page_context",

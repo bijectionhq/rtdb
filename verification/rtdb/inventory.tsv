@@ -5197,6 +5197,8 @@ rust/crates/grpc/src/server_step.rs	w20_c14_steps	verus	keep	r-w1-core	W20-C14: 
 rust/crates/grpc/src/status.rs	outcome	verus	keep	r-w1-core	RTDB.Core.Outcome: an unknown fate is never told as a refusal or as transient, a refusal is never sent again, and a client reads a private cause as a stand-in made from the fate alone	inferred	active
 rust/crates/grpc/src/status.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19: Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions. (w19_c19_steps)	inferred	active
 rust/crates/grpc/src/status_step.rs	w19_c19_steps	verus	keep	r-w1-core	W19-C19: Keeper release, declared loss, geometry measurements, gRPC status, seal history and pre-warmed handoff decisions. (w19_c19_steps)	design	active
+rust/crates/grpc/src/traffic_lane.rs	data_call_step	verus	keep	r-w1-core	The metadata reader preserves the distinction between absent and undecodable lane values [rtdb-grpc]	inferred	active
+rust/crates/grpc/src/traffic_lane_step.rs	data_call_step	verus	keep	r-w1-core	Only absence defaults to interactive and repeated or unknown lanes fail (RTDB.Read.DataAdmission.laneHeader) [rtdb-grpc]	design	active
 rust/crates/head-look/src/lib.rs	small_crates_rules	verus	keep	r-w1-core	Pure decision steps carved from log release evidence, head-look, delivery, seal, crypto, and pool-feed (small_crates_rules)	inferred	active
 rust/crates/head-look/src/lib.rs	told_end	verus	keep	r-w1-core	Which end of a database its readers are told	inferred	active
 rust/crates/head-look/src/look_step.rs	small_crates_rules	verus	keep	r-w1-core	Pure decision steps carved from log release evidence, head-look, delivery, seal, crypto, and pool-feed (small_crates_rules)	design	active

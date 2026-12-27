@@ -3,6 +3,17 @@ import RTDB.Read.DataAdmission
 
 namespace RTDB.Link.data_call_step
 
+theorem link_lane_admitted (unknown repeated : Bool) :
+    lane_admitted unknown repeated ↔ RTDB.Read.DataAdmission.laneHeader unknown repeated := by
+  cases unknown <;> cases repeated <;> simp [lane_admitted, RTDB.Read.DataAdmission.laneHeader]
+
+theorem duplicate_refused (unknown : Bool) : ¬ lane_admitted unknown true := by
+  rw [link_lane_admitted]
+  exact RTDB.Read.DataAdmission.repeated_lane_refused unknown
+
+#print axioms link_lane_admitted
+#print axioms duplicate_refused
+
 theorem link_revision_set_admits (distinct checked : Nat) :
     revision_set_admits distinct checked ↔ RTDB.Read.DataAdmission.revisions distinct checked := by
   unfold revision_set_admits RTDB.Read.DataAdmission.revisions

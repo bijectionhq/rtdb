@@ -20009,6 +20009,7 @@ rust/crates/grpc/src/status.rs	unavailable	shell	encodes the unavailable anomaly
 rust/crates/grpc/src/status.rs	unsupported	shell	adds the rejected feature to the encoded anomaly
 rust/crates/grpc/src/status.rs	with_write	shell	applies the selected mapping and attaches the write state
 rust/crates/grpc/src/status.rs	write_end	shell	encodes the anomaly of the write ending
+rust/crates/grpc/src/traffic_lane.rs	parse	shell	reads the first two metadata values and passes presence and decoding separately to lane_named for selection or refusal
 rust/crates/head-look/src/lib.rs	decode_birth_step	shell	decodes written birth via rtdb-log and projects into look_step::BirthDecode
 rust/crates/head-look/src/lib.rs	end_of	shell	reads the end of the head with head_end and delegates to read_head_end
 rust/crates/head-look/src/lib.rs	ended_report	shell	assembles HeadReport::Ended from verified classification and metadata

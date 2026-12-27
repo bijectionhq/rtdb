@@ -345,8 +345,8 @@
       "mutate": [
         {
           "file": "rust/crates/grpc/src/traffic_lane_step.rs",
-          "find": "Values::One => if known { LaneNamed::Named } else { LaneNamed::Refused },",
-          "replace": "Values::One => if known { LaneNamed::Named } else { LaneNamed::Interactive },"
+          "find": "Some(parsed) => parsed,",
+          "replace": "Some(None) => Some(interactive), Some(parsed) => parsed,"
         }
       ],
       "expect": [
