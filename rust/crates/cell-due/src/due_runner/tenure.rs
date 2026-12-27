@@ -316,53 +316,39 @@ impl<T> Tenure<T> {
             (_, _) => self,
         }
     }
-}
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<T> ExclusiveCore for Tenure<T> {
-    type Source = TenureSource;
-    type Message = TenureNews<T>;
-    type Act = TenureAct;
-
-    fn step(self, message: TenureNews<T>) -> Self {
-        self.turn(message)
-    }
-
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self.phase {
-        Phase::Waiting | Phase::Batch => out is Resting,
-        Phase::Merging => out == Posture::Acting(TenureAct::Merge),
-        Phase::Splitting => out == Posture::Acting(TenureAct::Split),
-        Phase::Firing => out == Posture::Acting(TenureAct::Fire { split: self.split }),
-        Phase::Paging => out == Posture::Acting(TenureAct::ReadPage { acquire: self.acquire }),
-        Phase::Closing { prune } => out == Posture::Acting(TenureAct::CloseListing { prune }),
-        Phase::Ended => out is Ended,
-    }))]
-    fn posture(&self) -> Posture<TenureAct> {
-        match self.phase {
-            Phase::Waiting | Phase::Batch => Posture::Resting,
-            Phase::Merging => Posture::Acting(TenureAct::Merge),
-            Phase::Splitting => Posture::Acting(TenureAct::Split),
-            Phase::Firing => Posture::Acting(TenureAct::Fire { split: self.split }),
-            Phase::Paging => Posture::Acting(TenureAct::ReadPage { acquire: self.acquire }),
-            Phase::Closing { prune } => Posture::Acting(TenureAct::CloseListing { prune }),
-            Phase::Ended => Posture::Ended,
+    /// A batch has no rank to sample after its last invitation.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Next <==> ranks == Some(true),
+            out is Outranked <==> ranks == Some(false),
+            ranks is None ==> out == (TenureNews::<T>::BatchDone { empty }),
+    ))]
+    pub(super) fn batch_news(ranks: Option<bool>, empty: bool) -> TenureNews<T> {
+        match ranks {
+            None => TenureNews::BatchDone { empty },
+            Some(true) => TenureNews::Next,
+            Some(false) => TenureNews::Outranked,
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match source {
-        TenureSource::Stop => if self.hears_a_stop() { Some(0u8) } else { None },
-        TenureSource::Batch => if self.phase is Batch { Some(1u8) } else { None },
-        TenureSource::Child => if self.waits() { Some(3u8) } else { None },
-        TenureSource::Sweep => if self.waits() && self.sweeps() { Some(4u8) } else { None },
-        TenureSource::Pressure => if self.hears_a_stop() && !(self.phase is Batch) && !self.sweeps() { Some(1u8) } else { None },
-        TenureSource::Repair => if self.waits() && !self.sweeps() && self.owes_a_page() {
-            Some(if self.puts_the_page_first() { 2u8 } else { 7u8 })
-        } else { None },
-        TenureSource::Dues => if self.waits() && !self.sweeps() { Some(4u8) } else { None },
-        TenureSource::Ranges => if self.waits() && !self.sweeps() { Some(5u8) } else { None },
-        TenureSource::Invitations => if self.waits() && !self.sweeps() { Some(6u8) } else { None },
-    }))]
-    fn rank(&self, source: TenureSource) -> Option<u8> {
+    /// Smaller ranks go first. A sweep keeps only stop, batch, child and sweep sources.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == match source {
+            TenureSource::Stop => if self.hears_a_stop() { Some(0u8) } else { None },
+            TenureSource::Batch => if self.phase is Batch { Some(1u8) } else { None },
+            TenureSource::Child => if self.waits() { Some(3u8) } else { None },
+            TenureSource::Sweep => if self.waits() && self.sweeps() { Some(4u8) } else { None },
+            TenureSource::Pressure => if self.hears_a_stop() && !(self.phase is Batch) && !self.sweeps() { Some(1u8) } else { None },
+            TenureSource::Repair => if self.waits() && !self.sweeps() && self.owes_a_page() {
+                Some(if self.puts_the_page_first() { 2u8 } else { 7u8 })
+            } else { None },
+            TenureSource::Dues => if self.waits() && !self.sweeps() { Some(4u8) } else { None },
+            TenureSource::Ranges => if self.waits() && !self.sweeps() { Some(5u8) } else { None },
+            TenureSource::Invitations => if self.waits() && !self.sweeps() { Some(6u8) } else { None },
+        },
+    ))]
+    fn priority(&self, source: TenureSource) -> Option<u8> {
         match (self.phase, source) {
             (Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Batch | Phase::Paging, TenureSource::Stop) => Some(0),
             (Phase::Batch, TenureSource::Batch) => Some(1),
@@ -378,6 +364,46 @@ impl<T> ExclusiveCore for Tenure<T> {
             (Phase::Waiting, TenureSource::Invitations) => Some(6),
             (_, _) => None,
         }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self.phase {
+        Phase::Waiting | Phase::Batch => out is Resting,
+        Phase::Merging => out == Posture::Acting(TenureAct::Merge),
+        Phase::Splitting => out == Posture::Acting(TenureAct::Split),
+        Phase::Firing => out == Posture::Acting(TenureAct::Fire { split: self.split }),
+        Phase::Paging => out == Posture::Acting(TenureAct::ReadPage { acquire: self.acquire }),
+        Phase::Closing { prune } => out == Posture::Acting(TenureAct::CloseListing { prune }),
+        Phase::Ended => out is Ended,
+    }))]
+    fn phase_action(&self) -> Posture<TenureAct> {
+        match self.phase {
+            Phase::Waiting | Phase::Batch => Posture::Resting,
+            Phase::Merging => Posture::Acting(TenureAct::Merge),
+            Phase::Splitting => Posture::Acting(TenureAct::Split),
+            Phase::Firing => Posture::Acting(TenureAct::Fire { split: self.split }),
+            Phase::Paging => Posture::Acting(TenureAct::ReadPage { acquire: self.acquire }),
+            Phase::Closing { prune } => Posture::Acting(TenureAct::CloseListing { prune }),
+            Phase::Ended => Posture::Ended,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<T> ExclusiveCore for Tenure<T> {
+    type Source = TenureSource;
+    type Message = TenureNews<T>;
+    type Act = TenureAct;
+
+    fn step(self, message: TenureNews<T>) -> Self {
+        self.turn(message)
+    }
+
+    fn posture(&self) -> Posture<TenureAct> {
+        self.phase_action()
+    }
+
+    fn rank(&self, source: TenureSource) -> Option<u8> {
+        self.priority(source)
     }
 }
 

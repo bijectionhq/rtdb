@@ -4436,7 +4436,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a keeper wake cannot settle outstanding collection",
              "_ if collected.pending != 0 => FireOutcome::NotYet,", ""),
             ("a tenure asks whether it still ranks first before every fire of a batch, and ends when it does not",
-             "} else if self.ranks_first(self.now()) {", "} else if true {"),
+             "self.batch.front().map(|_| self.ranks_first(self.now()))", "self.batch.front().map(|_| true)"),
             ("an outranked batch ends the tenure",
              "(Phase::Batch, TenureNews::Outranked) => Self { phase: Phase::Ended, ..self },",
              "(Phase::Batch, TenureNews::Outranked) => Self { phase: Phase::Waiting, ..self },"),

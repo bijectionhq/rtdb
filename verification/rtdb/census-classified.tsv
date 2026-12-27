@@ -3967,6 +3967,7 @@ rust/crates/cell-due/src/due_runner/ranges.rs	disarm	shell	decides nothing: pass
 rust/crates/cell-due/src/due_runner/ranges.rs	fire_next	shell	chooses by the form of its input and hands on to fire, next_review, watch_first; no arithmetic of its own
 rust/crates/cell-due/src/due_runner/ranges.rs	first_due	shell	decides nothing: builds, reads or hands on what it holds
 rust/crates/cell-due/src/due_runner/ranges.rs	goes_on	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
+rust/crates/cell-due/src/due_runner/ranges.rs	hear	shell	Dispatches shard notices, samples ownership before taking ready work and passes the next invitation’s rank to Tenure::batch_news.
 rust/crates/cell-due/src/due_runner/ranges.rs	invited	shell	chooses by the form of its input and hands on to arm, disarm; no arithmetic of its own
 rust/crates/cell-due/src/due_runner/ranges.rs	learn_deadlines	shell	learns and may_be_tried and tried_until of ranges_step.rs decide; the rest passes values on
 rust/crates/cell-due/src/due_runner/ranges.rs	leave_listing	shell	decides nothing: builds, reads or hands on what it holds
@@ -4019,7 +4020,6 @@ rust/crates/cell-due/src/due_runner/row_deadlines.rs	row_due	shell	names the tim
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	stage_copies	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	stage_move	shell	arms or clears the listed copies; row_step and row_deadlines_step decide
 rust/crates/cell-due/src/due_runner/row_deadlines.rs	unnamed	shell	reads the slots of one head and keeps what they name
-rust/crates/cell-due/src/due_runner/tenure.rs	posture	shell	One posture for each phase.
 rust/crates/cell-due/src/due_store.rs	control_records	shell	hands on the records of the directory
 rust/crates/cell-due/src/due_store.rs	in_memory	shell	builds the store over registers in memory
 rust/crates/cell-due/src/due_store.rs	memory_over	shell	passes the system entropy and the secrets of memory media to on

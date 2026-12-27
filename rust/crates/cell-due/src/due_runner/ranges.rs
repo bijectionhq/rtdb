@@ -227,15 +227,7 @@ impl Desk<Tenure<Instant>, ShardNews> for ShardDesk<'_> {
             ShardNews::Ranges(None) => TenureNews::Unlinked,
             ShardNews::Ranges(Some(latest)) => self.ranges_changed(latest),
             ShardNews::Invitation(invitation) => self.invited(invitation),
-            ShardNews::Batch => {
-                if self.batch.is_empty() {
-                    TenureNews::BatchDone { empty: self.deadlines.is_empty() }
-                } else if self.ranks_first(self.now()) {
-                    TenureNews::Next
-                } else {
-                    TenureNews::Outranked
-                }
-            }
+            ShardNews::Batch => Tenure::batch_news(self.batch.front().map(|_| self.ranks_first(self.now())), self.deadlines.is_empty()),
         }
     }
 

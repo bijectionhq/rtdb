@@ -20802,9 +20802,10 @@
         "rtdb_cell_due::due_runner::runner_step::row_deadlines_ended_has_work": "rust/crates/cell-due/src/due_runner/runner_step.rs",
         "rtdb_cell_due::due_runner::runner_step::until_wall_should_sleep": "rust/crates/cell-due/src/due_runner/runner_step.rs",
         "rtdb_cell_due::due_runner::runner_step::wall_clock_went_backwards": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+        "rtdb_cell_due::due_runner::tenure::Tenure::batch_news": "rust/crates/cell-due/src/due_runner/tenure.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::new": "rust/crates/cell-due/src/due_runner/tenure.rs",
-        "rtdb_cell_due::due_runner::tenure::Tenure::posture": "rust/crates/cell-due/src/due_runner/tenure.rs",
-        "rtdb_cell_due::due_runner::tenure::Tenure::rank": "rust/crates/cell-due/src/due_runner/tenure.rs",
+        "rtdb_cell_due::due_runner::tenure::Tenure::phase_action": "rust/crates/cell-due/src/due_runner/tenure.rs",
+        "rtdb_cell_due::due_runner::tenure::Tenure::priority": "rust/crates/cell-due/src/due_runner/tenure.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::relisting": "rust/crates/cell-due/src/due_runner/tenure.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::repair_at": "rust/crates/cell-due/src/due_runner/tenure.rs",
         "rtdb_cell_due::due_runner::tenure::Tenure::scanned": "rust/crates/cell-due/src/due_runner/tenure.rs",
@@ -20970,14 +20971,14 @@
           "defect": "Reschedules a deferred act in the past."
         },
         "cell_due_posture": {
-          "function": "rtdb_cell_due::due_runner::tenure::Tenure::posture",
+          "function": "rtdb_cell_due::due_runner::tenure::Tenure::phase_action",
           "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
           "find": "Phase::Paging => Posture::Acting(TenureAct::ReadPage { acquire: self.acquire }),",
           "replace": "Phase::Paging => Posture::Acting(TenureAct::ReadPage { acquire: false }),",
           "defect": "Skips acquisition on the first listing."
         },
         "cell_due_rank": {
-          "function": "rtdb_cell_due::due_runner::tenure::Tenure::rank",
+          "function": "rtdb_cell_due::due_runner::tenure::Tenure::priority",
           "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
           "find": "(Phase::Waiting, TenureSource::Sweep) if self.sweeping => Some(4),",
           "replace": "(Phase::Waiting, TenureSource::Sweep) if self.sweeping => None,",
@@ -21143,6 +21144,12 @@
           "find": "EntrySeen::Incoming | EntrySeen::NoHead => EntryLeft::Unjudged,",
           "replace": "EntrySeen::Incoming | EntrySeen::NoHead => EntryLeft::Forget,"
         },
+        "outranked_batch_still_fires": {
+          "function": "rtdb_cell_due::due_runner::tenure::Tenure::batch_news",
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "Some(false) => TenureNews::Outranked,",
+          "replace": "Some(false) => TenureNews::Next,"
+        },
         "published_invitation_ignored": {
           "function": "rtdb_cell_due::pacing::summary_due",
           "file": "rust/crates/cell-due/src/pacing.rs",
@@ -21154,6 +21161,12 @@
           "file": "rust/crates/cell-due/src/bucket_bits.rs",
           "find": "    let shift = 63 - depth as u64;\n",
           "replace": "    let shift = if depth < 63 { 62 - depth as u64 } else { 0 };\n"
+        },
+        "sweep_accepts_new_dues": {
+          "function": "rtdb_cell_due::due_runner::tenure::Tenure::priority",
+          "file": "rust/crates/cell-due/src/due_runner/tenure.rs",
+          "find": "(_, _) if self.sweeping => None,",
+          "replace": "(_, _) if self.sweeping => Some(4),"
         },
         "the_clocks_are_not_reserved": {
           "function": "rtdb_cell_due::due_runner::lease_step::unused",

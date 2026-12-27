@@ -1,5 +1,5 @@
 {
-  "summary": "One tenure of a due shard: a stop ends it from every state that hears one, pressure leaves it a sweep that reads, merges and splits nothing, an owed page is dropped by nothing but reading it and goes first after another turn, and what was cached is dropped only after a listing that nothing changed under. `rank` and `posture` have no contract here: the order of the sources and the act of a state are checked over the exported states in `verification/tla/Tenure`.",
+  "summary": "One tenure of a due shard: a stop ends it from every state that hears one, pressure leaves it a sweep that reads, merges and splits nothing, an owed page is dropped by nothing but reading it and goes first after another turn, and what was cached is dropped only after a listing that nothing changed under. Contracts fix the rank of each enabled source and the action of each phase. Source order and posture are also checked over the exported states in `verification/tla/Tenure`.",
   "caller_sources": [
     "rust/crates/cell-due/src/due_runner/ranges.rs",
     "rust/crates/effects/src/actor.rs"
