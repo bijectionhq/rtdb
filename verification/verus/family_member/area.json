@@ -519,6 +519,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fork_at_head_requires_birth": {
+      "defect": "A fork at the current head spuriously requires a birth record.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "head > position",
+          "replace": "head >= position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "fork_needs_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_drops_last_stamp": {
+      "defect": "A carry at the inclusive cut is omitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "find": "through >= stamp",
+          "replace": "through > stamp"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family_step.rs",
+          "function": "carry_in_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

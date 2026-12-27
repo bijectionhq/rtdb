@@ -164,6 +164,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "owner_checked_without_record": {
+      "defect": "A non-journal target triggers an owner check without a recorded decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "recorded && !journal_target",
+          "replace": "!journal_target"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "function": "check_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_clock_discards_later_head": {
+      "defect": "An ordered head later than the cut fails to advance the expiry clock.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "Some(head) if head > cut => head,",
+          "replace": "Some(head) if head < cut => head,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "function": "expiry_clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "redemption_discloses_basis": {
+      "defect": "A redemption reveals the underlying error.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "find": "if redeeming { None } else { Some(error) }",
+          "replace": "Some(error)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/reads/reads_w31_step.rs",
+          "function": "disclose_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

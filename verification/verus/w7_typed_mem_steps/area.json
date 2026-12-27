@@ -1644,6 +1644,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "live_armed_pin_loses_refusal": {
+      "defect": "A live pin keeps an armed request that requires refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some((request, true)) => PinExpiry::Refuse(request),\n        Some((_, false)) | None => PinExpiry::Keep,\n    }\n}",
+          "replace": "Some((request, false)) => PinExpiry::Refuse(request),\n        Some((_, true)) | None => PinExpiry::Keep,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "pin_expiry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_turn_is_free": {
+      "defect": "A successful read leaves the turn budget unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if remaining == 0 { None } else { Some(remaining - 1) }",
+          "replace": "if remaining == 0 { None } else { Some(remaining) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "take_read_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "series_crosses_table_boundary": {
+      "defect": "A series candidate from another table enters the result.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "find": "if same_table { Some(candidate) } else { None }",
+          "replace": "Some(candidate)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/source_step.rs",
+          "function": "series_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "successful_scope_is_unresolved": {
+      "defect": "A successful scope check is reported as unresolved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "Ok(()) => Ok(true),",
+          "replace": "Ok(()) => Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "resolution_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deferred_turn_is_spent": {
+      "defect": "A deferred submission still spends its reserved turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "find": "if deferred { None } else { turn }",
+          "replace": "turn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/submissions_step.rs",
+          "function": "spent_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1881,6 +1881,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "absent_publication_is_present": {
+      "defect": "An absent publication is indistinguishable from an observed zero stamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "find": "None => (false, 0),",
+          "replace": "None => (true, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
+          "function": "publication_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

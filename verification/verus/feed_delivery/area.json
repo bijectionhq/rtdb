@@ -1834,6 +1834,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "ordinal_leaks_into_next_commit": {
+      "defect": "A later commit skips the ordinal that belongs to the resume commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "find": "if after != commit { 0 } else { ordinal }",
+          "replace": "if after > commit { 0 } else { ordinal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/feeds/feed_step.rs",
+          "function": "resume_skip",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
