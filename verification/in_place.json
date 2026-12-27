@@ -259,11 +259,15 @@
         "rtdb_adapter_api::status::received::received_step::request": "rust/crates/adapter-api/src/status/received/received_step.rs",
         "rtdb_adapter_api::status::received::received_step::states_code": "rust/crates/adapter-api/src/status/received/received_step.rs",
         "rtdb_adapter_api::status::received::received_w42_step::resolve": "rust/crates/adapter-api/src/status/received/received_w42_step.rs",
+        "rtdb_adapter_api::status::refusal_step::absent_database": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::busy_class": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::conflict_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::evidence_feature": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::fallback": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::limit": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::refusal_step::pressure": "rust/crates/adapter-api/src/status/refusal_step.rs",
+        "rtdb_adapter_api::status::refusal_step::query_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs",
         "rtdb_adapter_api::status::storage::storage_step::is_unapplied": "rust/crates/adapter-api/src/status/storage/storage_step.rs",
         "rtdb_adapter_api::status::storage::storage_w42_step::classify": "rust/crates/adapter-api/src/status/storage/storage_w42_step.rs",
         "rtdb_adapter_api::status::verdict::step::final_request": "rust/crates/adapter-api/src/status/verdict/step.rs",
@@ -660,6 +664,12 @@
           "find": "    same(&at, &issuer)\n}",
           "replace": "    true\n}"
         },
+        "busy_detail_loses_its_producer_class": {
+          "function": "rtdb_adapter_api::status::refusal_step::busy_class",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "Some(class) => class,\n        None => family,",
+          "replace": "Some(_) => family,\n        None => family,"
+        },
         "collection_beyond_floor": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::collected_below",
           "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
@@ -749,6 +759,18 @@
           "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
           "find": "if position == 0 { None } else { Some(time) }",
           "replace": "if position == 0 || time == 0 { None } else { Some(time) }"
+        },
+        "every_missing_object_retires_the_database": {
+          "function": "rtdb_adapter_api::status::refusal_step::absent_database",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(NotFoundKind::NotFound, Some(public::NO_HEAD)))",
+          "replace": "(NotFoundKind::NotFound, _))"
+        },
+        "expired_key_reports_retired_basis": {
+          "function": "rtdb_adapter_api::status::refusal_step::missing_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "(NotFoundKind::KeyExpired, _) => Some(Missing::Expired),",
+          "replace": "(NotFoundKind::KeyExpired, _) => Some(Missing::Retired),"
         },
         "floor_chain_remembers_log_position": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::step_back",
@@ -1517,6 +1539,12 @@
           "file": "rust/crates/adapter-api/src/typed_step.rs",
           "find": "    len <= max_wkb_bytes\n}",
           "replace": "    len < max_wkb_bytes\n}"
+        },
+        "unbounded_query_reports_a_witness_error": {
+          "function": "rtdb_adapter_api::status::refusal_step::query_leaf",
+          "file": "rust/crates/adapter-api/src/status/refusal_step.rs",
+          "find": "_ if unbounded => QueryLeaf::Unbounded,",
+          "replace": "_ if unbounded => QueryLeaf::Witness,"
         },
         "unexplained_lower_live_floor": {
           "function": "rtdb_adapter_api::evidence::floors::admission_step::live_floor",

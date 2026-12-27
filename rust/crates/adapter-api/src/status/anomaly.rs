@@ -22,7 +22,7 @@ use proto::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod anomaly_step;
 use anomaly_step::{Early, Signs};
-use super::{refusal_step::{self, Fallback, Limit, Pressure}, storage::class_told};
+use super::{refusal_step::{self, Fallback, Limit, Missing, Pressure, QueryLeaf, absent_database}, storage::class_told};
 
 impl proto::refusal::InvalidPredicateDetail {
     pub fn from_anomaly(error: &Anomaly) -> Self {
@@ -46,7 +46,12 @@ pub fn busy_refusal(kind: BusyKind, detail: Option<public::Detail>, code: &str) 
         Pressure::ErasureBehind => Reason::ErasureBehind(Empty {}),
         Pressure::EraseStagingHeld => Reason::EraseStagingHeld(Empty {}),
         Pressure::ErasureFenced => Reason::ErasureFenced(Empty {}),
-        Pressure::Busy(code) => Reason::Busy(Busy { code: code.to_owned(), class: class_told(match detail { Some(cause) => cause.code().unapplied_class(), None => Kind::Busy(kind).unapplied_class() }) }),
+        Pressure::Busy(code) => Reason::Busy(Busy {
+            code: code.to_owned(),
+            class: class_told(refusal_step::busy_class(
+                detail.map(|cause| cause.code().unapplied_class()), Kind::Busy(kind).unapplied_class(),
+            )),
+        }),
     }
 }
 
@@ -65,11 +70,6 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     non_busy_anomaly_refusal(error)
 }
 
-/// Only a database's own absence permits a reader to retire its state.
-fn absent_database(missing: NotFoundKind, detail: Option<public::Detail>) -> bool {
-    matches!((missing, detail), (NotFoundKind::Database, _) | (NotFoundKind::NotFound, Some(public::NO_HEAD)))
-}
-
 /// A conflict of the whole request with what stands, where RTDB tells it.
 fn conflict(standing: Option<Standing>) -> Reason {
     Reason::Conflict(Conflict { standing, ..Default::default() })
@@ -83,7 +83,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ref kind) => return conflict_refusal(error, kind),
         Kind::Incorrect(_) => incorrect_refusal(error),
         Kind::Forbidden(_) => return forbidden_refusal(error),
-        Kind::NotFound(_) => return missing_refusal(error),
+        Kind::NotFound(missing) => return missing_refusal(error, missing),
         Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
         Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
         _ => return availability_refusal(error),
@@ -192,16 +192,16 @@ fn incorrect_refusal(error: &Anomaly) -> Reason {
 }
 
 fn query_refusal(error: &Anomaly) -> Reason {
-    match error.code.detail {
-        Some(public::UNIT_ID_TOO_SHORT) => Reason::UnitIdTooShort(Empty {}),
-        Some(public::INVALID_PREDICATE) => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
-        _ if matches!(error.kind, Kind::Incorrect(IncorrectKind::RowPageUnbounded)) => Reason::RowPageUnbounded(Empty {}),
-        Some(public::INVALID_READ_WITNESS) => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
+    match refusal_step::query_leaf(error.code.detail, matches!(error.kind, Kind::Incorrect(IncorrectKind::RowPageUnbounded))) {
+        QueryLeaf::ShortId => Reason::UnitIdTooShort(Empty {}),
+        QueryLeaf::Predicate => Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(error)),
+        QueryLeaf::Unbounded => Reason::RowPageUnbounded(Empty {}),
+        QueryLeaf::Witness => Reason::InvalidReadWitness(proto::refusal::InvalidReadWitness {
             guard_index: None, answer_floor: error.answer_floor(),
         }),
-        Some(public::ERASED_AGGREGATE_FIELD) => Reason::ErasedAggregateField(Empty {}),
-        Some(public::PIN_CONFLICT) => Reason::PinConflict(Empty {}),
-        _ => bound_refusal(error),
+        QueryLeaf::Aggregate => Reason::ErasedAggregateField(Empty {}),
+        QueryLeaf::Pin => Reason::PinConflict(Empty {}),
+        QueryLeaf::Bound => bound_refusal(error),
     }
 }
 
@@ -245,15 +245,14 @@ fn unknown_table(error: &Anomaly) -> Reason {
     Reason::UnknownTable(UnknownTable { table: table.as_ref().map(crate::typed::table_to_wire) })
 }
 
-fn missing_refusal(error: &Anomaly) -> Option<Reason> {
-    Some(match error.kind {
-        _ if error.has_detail(public::FOUNDER_UNDECLARED) => Reason::FounderUndeclared(Empty {}),
-        _ if error.has_detail(public::TABLE) => unknown_table(error),
-        Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
-        _ if error.has_detail(public::INCOMPLETE_HISTORY) => Reason::IncompleteHistory(Empty {}),
-        Kind::NotFound(NotFoundKind::NotRetained) => Reason::BasisRetired(Default::default()),
-        Kind::NotFound(missing) if absent_database(missing, error.code.detail) => Reason::Gone(Gone::default()),
-        _ => return None,
+fn missing_refusal(error: &Anomaly, missing: NotFoundKind) -> Option<Reason> {
+    Some(match refusal_step::missing_leaf(missing, error.code.detail)? {
+        Missing::Founder => Reason::FounderUndeclared(Empty {}),
+        Missing::Table => unknown_table(error),
+        Missing::Expired => Reason::KeyExpired(Empty {}),
+        Missing::Incomplete => Reason::IncompleteHistory(Empty {}),
+        Missing::Retired => Reason::BasisRetired(Default::default()),
+        Missing::Gone => Reason::Gone(Gone::default()),
     })
 }
 
