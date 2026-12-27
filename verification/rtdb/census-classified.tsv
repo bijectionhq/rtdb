@@ -3946,10 +3946,12 @@ rust/crates/catalog/src/io/input.rs	open_event_input_with_format	shell	opens the
 rust/crates/catalog/src/io/input.rs	open_input	shell	inspects the file, reserves its opening bound and opens it; open callees: inspect_file_reserved (ipc/src/admission.rs), reserve (catalog/src/pressure.rs)
 rust/crates/catalog/src/io/input.rs	read_event_page	shell	reserves the bound of the page and reads it; open callees: reserve (catalog/src/pressure.rs), admit_transport (columnar/src/funded.rs)
 rust/crates/catalog/src/io/input.rs	read_page	shell	reserves the bound of the page and reads it; open callees: reserve (catalog/src/pressure.rs), admit_transport (columnar/src/funded.rs)
+rust/crates/catalog/src/page_names.rs	database_id	shell	Converts the UUID to a database identity and delegates catalog space derivation to SpaceId::catalog.
 rust/crates/catalog/src/page_names.rs	object_key	shell	Translates ObjectKey validation errors to the catalog page-key anomaly.
 rust/crates/catalog/src/page_names.rs	page_directory	shell	Builds the directory with address::prefix and passes it to object_key.
 rust/crates/catalog/src/page_names.rs	page_key	shell	Requests a direct key from stored_key without a digest.
 rust/crates/catalog/src/page_names.rs	root_key	shell	Passes the root name, lineage key and digest to stored_key.
+rust/crates/catalog/src/page_names.rs	root_ref	shell	Pairs the supplied digest with the top-page name from database_id and root_name for the supplied cut.
 rust/crates/catalog/src/page_names.rs	stored_key	shell	Renders the key selected by page_names_w43_step::select or returns the corresponding typed refusal.
 rust/crates/catalog/src/page_view.rs	overlaid	shell	writes what recorded answers beside the name of the patch
 rust/crates/catalog/src/page_view.rs	page_overlay	shell	writes overlaid for each page of the view
