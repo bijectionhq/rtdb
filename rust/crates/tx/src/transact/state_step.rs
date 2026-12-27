@@ -11,6 +11,16 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An explicit request for reads also defers a decision that did not expose a missing key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is None) <==> (count == 0 && !requested),
+        out matches Some(keys) ==> keys == misses,
+))]
+pub(crate) fn retry_decision<T>(count: usize, requested: bool, misses: T) -> Option<T> {
+    if count > 0 || requested { Some(misses) } else { None }
+}
+
 /// A trailing cut with no recorded timestamp takes the origin of the time domain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

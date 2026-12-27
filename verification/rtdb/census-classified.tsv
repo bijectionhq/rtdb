@@ -35607,6 +35607,7 @@ rust/crates/tx/src/transact/state.rs	apply_prefetched_staged	shell	thin transact
 rust/crates/tx/src/transact/state.rs	apply_staged	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	assemble_adapter_rebind_plan	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	attach_appended_sections	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	attach_emptied_rows	shell	Preserve the staged allocation for an empty update or attach the emptied rows to its owned write.
 rust/crates/tx/src/transact/state.rs	attach_family_erasure_units	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	attach_notice_metadata	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	batch_column_types_unchanged	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
@@ -35648,6 +35649,7 @@ rust/crates/tx/src/transact/state.rs	count_index	shell	thin transaction state an
 rust/crates/tx/src/transact/state.rs	current_generation	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	cut	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	decide	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	decision_misses	shell	Pass the read count and typed NeedReads status to retry_decision along with the exact missing keys.
 rust/crates/tx/src/transact/state.rs	decode_rebindable_adapter_frame	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	derivation_reads	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	effect_epoch_bootstrap_key	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
@@ -35701,7 +35703,9 @@ rust/crates/tx/src/transact/state.rs	plain_rebind_request_matches	shell	thin tra
 rust/crates/tx/src/transact/state.rs	plain_table_def_rebindable	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	position	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	prefetch_index_reads	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	prepare	shell	Stage the decision over the same read set and spent slot, returning missing reads before consuming provisional answers or writes.
 rust/crates/tx/src/transact/state.rs	prepare_adapter_rebind_plan	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
+rust/crates/tx/src/transact/state.rs	prepare_deadlines	shell	Gather cancellations for unframed records and emptied rows, using retry_decision before consuming each read result.
 rust/crates/tx/src/transact/state.rs	put_cell_entity_id	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	put_row_read_keys	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step
 rust/crates/tx/src/transact/state.rs	read_keys	shell	thin transaction state and order-rebind shell delegating pure eligibility and read-planning decisions to verified state_step

@@ -105674,6 +105674,7 @@
         "rtdb_tx::transact::row_step::RowStep::at": "rust/crates/tx/src/transact/row_step.rs",
         "rtdb_tx::transact::state::state_w41_step::keeps_grant": "rust/crates/tx/src/transact/state/state_w41_step.rs",
         "rtdb_tx::transact::state::state_w41_step::stands_on": "rust/crates/tx/src/transact/state/state_w41_step.rs",
+        "rtdb_tx::transact::state_step::retry_decision": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::trailing_time": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::group_predecessor": "rust/crates/tx/src/transact/state_step.rs",
         "rtdb_tx::transact::state_step::has_successor": "rust/crates/tx/src/transact/state_step.rs",
@@ -105803,6 +105804,12 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_retry_decision": {
+          "function": "rtdb_tx::transact::state_step::retry_decision",
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "if count > 0 || requested { Some(misses) } else { None }",
+          "replace": "if requested { Some(misses) } else { None }"
+        },
         "tx_trailing_time": {
           "function": "rtdb_tx::transact::state_step::trailing_time",
           "file": "rust/crates/tx/src/transact/state_step.rs",

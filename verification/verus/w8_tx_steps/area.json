@@ -89,6 +89,7 @@
     "proof::derive_step::begun_text_table_eligible": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::place_after_erase_takes_event": "rust/crates/tx/src/typed/derive_step.rs",
     "proof::derive_step::event_replaces_newest": "rust/crates/tx/src/typed/derive_step.rs",
+    "proof::state_step::retry_decision": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::trailing_time": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::group_predecessor": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::has_successor": "rust/crates/tx/src/transact/state_step.rs",
@@ -127,6 +128,23 @@
     "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs"
   },
   "controls": {
+    "tx_retry_decision": {
+      "defect": "Accept a provisional result despite unfilled reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "if count > 0 || requested { Some(misses) } else { None }",
+          "replace": "if requested { Some(misses) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "retry_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_trailing_time": {
       "defect": "Lose a trailing cut's retained time.",
       "mutate": [
