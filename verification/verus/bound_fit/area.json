@@ -350,6 +350,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "armed_cutoff_uses_admission": {
+      "defect": "An armed erase loses its grace period.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "find": "Some(end) => end,\n        None => admission,",
+          "replace": "Some(_) => admission,\n        None => admission,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
+          "function": "inflight_cutoff",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

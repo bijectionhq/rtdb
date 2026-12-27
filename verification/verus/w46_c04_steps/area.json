@@ -53,6 +53,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "empty_contribution_skips_projection": {
+      "defect": "Replay mistakes empty bytes for an absent contribution.",
+      "mutate": [
+        {
+          "file": "verification/verus/w46_c04_steps/laws.rs",
+          "find": "replayed(true, empty)",
+          "replace": "replayed(!empty, empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w46_c04_steps/laws.rs",
+          "function": "a_contribution_is_always_applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stopped_writer_reopens_only_when_uncertain": {
+      "defect": "The restart decision forgets that the writer stopped.",
+      "mutate": [
+        {
+          "file": "verification/verus/w46_c04_steps/laws.rs",
+          "find": "reopens(uncertain, true)",
+          "replace": "reopens(uncertain, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w46_c04_steps/laws.rs",
+          "function": "a_stopped_writer_is_opened_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

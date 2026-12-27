@@ -155,6 +155,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fired_seat_forgets_next_deadline": {
+      "defect": "The seat disarms even when the fire returns a new deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "find": "Some(at) => Invited::At(at),",
+          "replace": "Some(_) => Invited::Never,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/expiry/invitation_step.rs",
+          "function": "after_fire",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

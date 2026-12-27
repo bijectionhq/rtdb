@@ -80,7 +80,9 @@
     "proof::movement_step::selected": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::successor": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
     "proof::movement_step::exact_version": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
-    "proof::movement_step::seal_evidence": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
+    "proof::movement_step::seal_evidence": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::deadline_roots": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+    "proof::movement_step::move_gone": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
   },
   "controls": {
     "window_projection_keeps_a_computed_key": {
@@ -1070,6 +1072,40 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
           "function": "seal_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_deadline_loses_its_roots": {
+      "defect": "An open deadline refuses the roots it already holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "match open { Some(roots) => Ok(roots), None => Err(()) }\n}",
+          "replace": "match open { Some(_) => Err(()), None => Err(()) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "deadline_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "absent_move_remains_live": {
+      "defect": "A selected move with no record still counts as live.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "find": "Some(None) | Some(Some(false)) => true,",
+          "replace": "Some(None) => false,\n        Some(Some(false)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/movement_step.rs",
+          "function": "move_gone",
           "category": "postcondition not satisfied"
         }
       ]

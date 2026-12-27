@@ -18,7 +18,8 @@
     "proof::same_kind::same_conflict": "rust/crates/value/src/error/same_kind.rs",
     "proof::same_kind::same_route": "rust/crates/value/src/error/same_kind.rs",
     "proof::same_kind::a_clone_is_of_one_kind": "rust/crates/value/src/error/same_kind.rs",
-    "proof::same_kind::one_kind_of_a_third": "rust/crates/value/src/error/same_kind.rs"
+    "proof::same_kind::one_kind_of_a_third": "rust/crates/value/src/error/same_kind.rs",
+    "proof::code::same_detail": "rust/crates/value/src/error/code.rs"
   },
   "controls": {
     "two_kinds_have_one_code": {
@@ -170,6 +171,23 @@
         {
           "file": "verification/verus/error_codes/proof.rs",
           "function": "name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unequal_details_match": {
+      "defect": "Different public details count as the same error.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "find": "(Some(a), Some(b)) => a == b,",
+          "replace": "(Some(a), Some(b)) => a != b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/code.rs",
+          "function": "same_detail",
           "category": "postcondition not satisfied"
         }
       ]
