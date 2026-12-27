@@ -1,11 +1,7 @@
 //! What a page with event positions gives of a put whose image is erased.
 use super::{Adapter, Decision, Result, now, typed, wire};
 use crate::{Change, vectors::{Fixture, HERE, row, table_unit}};
-use rtdb_typed::{
-    changes::ChangeAction,
-    interest::{ChangeProjection, Selection},
-    submit::{EraseUnits, Mutation},
-};
+use rtdb_typed_model::{changes::ChangeAction, interest::{ChangeProjection, Selection}, submit::{EraseUnits, Mutation}};
 
 fn applied(decision: Decision) -> Result<u64> {
     match decision {

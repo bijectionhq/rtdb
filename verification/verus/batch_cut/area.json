@@ -1,7 +1,7 @@
 {
   "summary": "The one cut that the cursors of a batch name. The batch is refused exactly where two of them name different cuts or one names another database, in any order, and a ranked page among them is told that it has ended.",
   "caller_sources": [
-    "rust/crates/typed/src/read/page_cuts.rs",
+    "rust/crates/typed-model/src/read/page_cuts.rs",
     "rust/crates/value/src/coord/cut.rs",
     "rust/crates/value/src/coord/line.rs"
   ],
@@ -9,33 +9,33 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::batch_cut::names_database": "rust/crates/typed/src/read/batch_cut.rs",
-    "proof::batch_cut::joined": "rust/crates/typed/src/read/batch_cut.rs",
-    "proof::batch_cut::stands_at": "rust/crates/typed/src/read/batch_cut.rs"
+    "proof::batch_cut::names_database": "rust/crates/typed-model/src/read/batch_cut.rs",
+    "proof::batch_cut::joined": "rust/crates/typed-model/src/read/batch_cut.rs",
+    "proof::batch_cut::stands_at": "rust/crates/typed-model/src/read/batch_cut.rs"
   },
   "controls": {
     "a_matching_prefix_identifies_a_database": {
       "defect": "A shorter request can stand for a complete database identifier.",
-      "mutate": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "find": "matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)", "replace": "!matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Greater)"}],
-      "expect": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "function": "names_database", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/read/batch_cut.rs", "find": "matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Equal)", "replace": "!matches!(rtdb_value::lex::compare(asked, id.as_slice()), std::cmp::Ordering::Greater)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/read/batch_cut.rs", "function": "names_database", "category": "postcondition not satisfied"}]
     },
     "a_batch_drops_the_named_database": {
       "defect": "The first cursor can name a different database from the request.",
-      "mutate": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "find": "if !names_database(next, database)", "replace": "if !names_database(next, None)"}],
-      "expect": [{"file": "rust/crates/typed/src/read/batch_cut.rs", "function": "joined", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/read/batch_cut.rs", "find": "if !names_database(next, database)", "replace": "if !names_database(next, None)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/read/batch_cut.rs", "function": "joined", "category": "postcondition not satisfied"}]
     },
     "a_cursor_of_another_database_joins": {
       "defect": "Two cursors at one version of two databases count as one cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "find": " || !had.database.same(asked.database)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "function": "joined",
           "category": "assertion failed"
         }
@@ -45,14 +45,14 @@
       "defect": "A section cursor after a ranked one takes its place, so the ended page is told as a bad request.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "find": "CursorCut::Ranked(_) => one,\n                CursorCut::Section(_) => next,",
           "replace": "CursorCut::Ranked(_) => next,\n                CursorCut::Section(_) => next,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "function": "joined",
           "category": "assertion failed"
         }
@@ -62,14 +62,14 @@
       "defect": "A ranked page whose cut the read has left is told as a request that contradicts itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "find": "CursorCut::Ranked(_) => Stands::PageEnded,",
           "replace": "CursorCut::Ranked(_) => Stands::Disagrees,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "function": "stands_at",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "CursorCut::cut zeroes the cut version.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "find": "            Self::Section(cut) | Self::Ranked(cut) => cut,",
           "replace": "            Self::Section(cut) | Self::Ranked(cut) => Cut { database: cut.database, version: Version(0) },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/batch_cut.rs",
+          "file": "rust/crates/typed-model/src/read/batch_cut.rs",
           "function": "cut",
           "category": "postcondition not satisfied"
         }

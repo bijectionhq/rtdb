@@ -1,10 +1,10 @@
 {
   "summary": "Pure decision state machines carved from typed submit, read, ranked_state, and typed-memory memory engines: submit scoping/sweep/fence/refusal decisions, ranked-state page/seed/partner/join transitions, read admission/paging/seek/membership decisions, and memory-table feed/visibility/purge/receipt transitions.",
   "caller_sources": [
-    "rust/crates/typed/src/place_census.rs",
-    "rust/crates/typed/src/submit.rs",
-    "rust/crates/typed/src/maintained/ranked_state.rs",
-    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed-engine/src/place_census.rs",
+    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/typed-engine/src/maintained/ranked_state.rs",
+    "rust/crates/typed-engine/src/read.rs",
     "rust/crates/typed-memory/src/memory.rs",
     "rust/crates/typed-memory/src/memory/table_versions.rs",
     "rust/crates/typed-memory/src/memory/points.rs",
@@ -22,14 +22,14 @@
     "proof::laws::point_split_load_boundary": "verification/verus/typed_engine_steps/laws.rs",
     "proof::memory_step::epoch_gates_erasure": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::laws::epoch_removal_invalidates_erasure": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::census_admission::table_admitted": "rust/crates/typed/src/place_census/admission.rs",
-    "proof::census_admission::range_admitted": "rust/crates/typed/src/place_census/admission.rs",
-    "proof::census_admission::retained_resume": "rust/crates/typed/src/place_census/admission.rs",
-    "proof::census_admission::held_cut": "rust/crates/typed/src/place_census/admission.rs",
-    "proof::census_admission::page_end": "rust/crates/typed/src/place_census/admission.rs",
+    "proof::census_admission::table_admitted": "rust/crates/typed-engine/src/place_census/admission.rs",
+    "proof::census_admission::range_admitted": "rust/crates/typed-engine/src/place_census/admission.rs",
+    "proof::census_admission::retained_resume": "rust/crates/typed-engine/src/place_census/admission.rs",
+    "proof::census_admission::held_cut": "rust/crates/typed-engine/src/place_census/admission.rs",
+    "proof::census_admission::page_end": "rust/crates/typed-engine/src/place_census/admission.rs",
     "proof::laws::held_page_admission": "verification/verus/typed_engine_steps/laws.rs",
-    "proof::census_admission::held_resume": "rust/crates/typed/src/place_census/admission.rs",
-    "proof::census_admission::conflict": "rust/crates/typed/src/place_census/admission.rs",
+    "proof::census_admission::held_resume": "rust/crates/typed-engine/src/place_census/admission.rs",
+    "proof::census_admission::conflict": "rust/crates/typed-engine/src/place_census/admission.rs",
     "proof::laws::lost_generation_blocks_ranges": "verification/verus/typed_engine_steps/laws.rs",
     "proof::memory_step::placement_admitted": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::visibility_admission": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -66,52 +66,52 @@
     "proof::memory_step::table_coverage_counts": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::valid_feed_ordinal": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::witness_boundary_invalidated": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::ranked_state_step::admits_seed_page": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::check_clear_row_verdict": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::check_spatial_version": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::decide_fingerprint_verdict": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::decide_page_gate": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::decide_tighten_ceiling": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::decimal_holds_all": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::fused_bounds_valid": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::join_key_kinds_compatible": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::joined_snapshot_mode": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::partner_describe_eligible": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::partner_repair_supported": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::partner_resume_action": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::partner_row_capacity": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::remaining_partner_page_limit": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::remaining_window_rows": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::seed_continuation": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::seed_item_action": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::single_leg_join_eligible": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::ranked_state_step::vector_served_exact": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
-    "proof::read_step::admits_describe_scope": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::admits_ordered_operator": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::admits_page_byte_cap": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::admits_point_key_query": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::aggregate_batch_splits": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::check_membership_table": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::coverage_is_unbounded": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::join_cursor_in_bounds": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::join_probe_step": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::join_resume_mode": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::opens_candidate_directly": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::ranked_meta_admitted": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::restricts_primary": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::seek_outcome_kind": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::seek_stops_early": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::stage_failure_replaces": "rust/crates/typed/src/read/read_step.rs",
-    "proof::read_step::text_meta_admitted": "rust/crates/typed/src/read/read_step.rs",
-    "proof::submit_step::admits_canonical_page": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::admits_stage_expiry": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::decision_record_total": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::delete_coverage": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::fence_lineage_matches": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::is_fence_only": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::requires_actor": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::valid_seed_page": "rust/crates/typed/src/submit/submit_step.rs",
-    "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed/src/submit/submit_step.rs"
+    "proof::ranked_state_step::admits_seed_page": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::check_clear_row_verdict": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::check_spatial_version": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::decide_fingerprint_verdict": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::decide_page_gate": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::decide_tighten_ceiling": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::decimal_holds_all": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::fused_bounds_valid": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::join_key_kinds_compatible": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::joined_snapshot_mode": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::partner_describe_eligible": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::partner_repair_supported": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::partner_resume_action": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::partner_row_capacity": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::remaining_partner_page_limit": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::remaining_window_rows": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::seed_continuation": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::seed_item_action": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::single_leg_join_eligible": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::ranked_state_step::vector_served_exact": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
+    "proof::read_step::admits_describe_scope": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::admits_ordered_operator": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::admits_page_byte_cap": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::admits_point_key_query": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::aggregate_batch_splits": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::check_membership_table": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::coverage_is_unbounded": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::join_cursor_in_bounds": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::join_probe_step": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::join_resume_mode": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::opens_candidate_directly": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::ranked_meta_admitted": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::restricts_primary": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::seek_outcome_kind": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::seek_stops_early": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::stage_failure_replaces": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::read_step::text_meta_admitted": "rust/crates/typed-model/src/read/read_step.rs",
+    "proof::submit_step::admits_canonical_page": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::admits_stage_expiry": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::decision_record_total": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::delete_coverage": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::fence_lineage_matches": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::is_fence_only": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::requires_actor": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::valid_seed_page": "rust/crates/typed-model/src/submit/submit_step.rs",
+    "proof::submit_step::valid_sweep_key_parts": "rust/crates/typed-model/src/submit/submit_step.rs"
   },
   "controls": {
     "memory_point_first_slot_is_split": {
@@ -220,14 +220,14 @@
       "defect": "A different live generation inherits a witness.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "&& old_generation == sealed && now == sealed,",
           "replace": "&& old_generation == sealed,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "table_admitted",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "A witness above the predecessor is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "since >= floor && since <= predecessor && table_ok",
           "replace": "since >= floor && table_ok"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "range_admitted",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "A plain continuation ignores the retained context.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "    same_context && same_cut",
           "replace": "    same_cut"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "retained_resume",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "A held page with lookahead witnesses the entire remaining range.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "(Some(h), tail) => PageEnd::Held(h, tail)",
           "replace": "(Some(h), tail) => PageEnd::Held(h, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "page_end",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Lookahead without an emitted place yields a complete census.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "None => return PageEnd::MissingLast,",
           "replace": "None => return PageEnd::Complete,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "page_end",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "The first page at the lower bound of a live hold is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "current >= lower",
           "replace": "current > lower"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "held_cut",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "A held continuation goes backwards.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "current >= previous && same_context",
           "replace": "same_context"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "held_resume",
           "category": "postcondition not satisfied"
         }
@@ -356,14 +356,14 @@
       "defect": "One new place goes unreported.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "find": "if count > 0 { Some(predecessor) }",
           "replace": "if count > 1 { Some(predecessor) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/place_census/admission.rs",
+          "file": "rust/crates/typed-engine/src/place_census/admission.rs",
           "function": "conflict",
           "category": "postcondition not satisfied"
         }
@@ -407,14 +407,14 @@
       "defect": "An oversized row id passes sweep key validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": ") -> bool {\n    place_len > 0 && place_len <= max_key_bytes && id_len > 0 && id_len <= max_key_bytes\n}",
           "replace": ") -> bool {\n    place_len > 0 && place_len <= max_key_bytes && id_len > 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "valid_sweep_key_parts",
           "category": "postcondition not satisfied"
         }
@@ -424,14 +424,14 @@
       "defect": "A non-alone submission passes canonical upkeep page admission.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": ") -> bool {\n    alone && filled && ascends && all_valid\n}",
           "replace": ") -> bool {\n    filled && ascends && all_valid\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "admits_canonical_page",
           "category": "postcondition not satisfied"
         }
@@ -441,14 +441,14 @@
       "defect": "Out-of-bounds seed keys pass bound-seed page validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": ") -> bool {\n    keys_len <= max_keys && bounds_non_empty && lies_between\n}",
           "replace": ") -> bool {\n    keys_len <= max_keys && bounds_non_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "valid_seed_page",
           "category": "postcondition not satisfied"
         }
@@ -458,14 +458,14 @@
       "defect": "A fence write without lineage passes lineage matching.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": ") -> bool {\n    has_lineage == has_fence_writes\n}",
           "replace": ") -> bool {\n    has_lineage || has_fence_writes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "fence_lineage_matches",
           "category": "postcondition not satisfied"
         }
@@ -475,14 +475,14 @@
       "defect": "A guarded submission passes fence-only check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": ") -> bool {\n    guards_len == 0 && ops_len > 0 && all_fence\n}",
           "replace": ") -> bool {\n    ops_len > 0 && all_fence\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "is_fence_only",
           "category": "postcondition not satisfied"
         }
@@ -492,14 +492,14 @@
       "defect": "The scheduling estimate drops the operation count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": "if guards <= usize::MAX - ops { guards + ops } else { usize::MAX }",
           "replace": "guards"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "decision_record_total",
           "category": "postcondition not satisfied"
         }
@@ -509,14 +509,14 @@
       "defect": "A valid-time table delete covers all valid time instead of from-commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": "if valid_time { DeleteCoverage::FromCommit } else { DeleteCoverage::All }",
           "replace": "DeleteCoverage::All"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "delete_coverage",
           "category": "postcondition not satisfied"
         }
@@ -526,14 +526,14 @@
       "defect": "Owner counter additions bypass the actor requirement.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": ") -> bool {\n    has_fence_lineage || adds_owner_counters\n}",
           "replace": ") -> bool {\n    has_fence_lineage\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "requires_actor",
           "category": "postcondition not satisfied"
         }
@@ -543,14 +543,14 @@
       "defect": "A mismatched perpetual stamp passes stage-expiry admission.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "find": ") -> bool {\n    alone && stamp_matches\n}",
           "replace": ") -> bool {\n    alone\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_step.rs",
           "function": "admits_stage_expiry",
           "category": "postcondition not satisfied"
         }
@@ -560,14 +560,14 @@
       "defect": "A restored change page proceeds instead of invalidating.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    } else if restored {\n        PageGate::Restored",
           "replace": "    } else if false {\n        PageGate::Restored"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "decide_page_gate",
           "category": "postcondition not satisfied"
         }
@@ -577,14 +577,14 @@
       "defect": "A changed fingerprint reports Quiet.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if !any_changed || same_fingerprint {\n        FingerprintVerdict::Quiet\n    } else {\n        FingerprintVerdict::Changed\n    }",
           "replace": "    FingerprintVerdict::Quiet"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "decide_fingerprint_verdict",
           "category": "postcondition not satisfied"
         }
@@ -594,14 +594,14 @@
       "defect": "Retained bytes exceeding the tightened bound are kept instead of cleared.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if retained > bound {\n        TightenVerdict::ClearAndRefuse(bound)",
           "replace": "    if false {\n        TightenVerdict::ClearAndRefuse(bound)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "decide_tighten_ceiling",
           "category": "postcondition not satisfied"
         }
@@ -611,14 +611,14 @@
       "defect": "A row carrying erasure units is treated as clear.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if has_units {\n        ClearRowVerdict::ErasureInvalidated",
           "replace": "    if false {\n        ClearRowVerdict::ErasureInvalidated"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "check_clear_row_verdict",
           "category": "postcondition not satisfied"
         }
@@ -628,14 +628,14 @@
       "defect": "A seed fetches a page when pages_fetched already reached max_pages.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": ") -> bool {\n    pages_fetched < max_pages\n}",
           "replace": ") -> bool {\n    pages_fetched <= max_pages\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "admits_seed_page",
           "category": "postcondition not satisfied"
         }
@@ -645,14 +645,14 @@
       "defect": "Items past target are admitted instead of setting the unseen cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if current_len == target {\n        SeedItemAction::SetCutoffAndDone",
           "replace": "    if false {\n        SeedItemAction::SetCutoffAndDone"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "seed_item_action",
           "category": "postcondition not satisfied"
         }
@@ -662,14 +662,14 @@
       "defect": "A seed leg with a resume cursor marks itself exhausted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    } else if has_resume {\n        SeedContinuation::FetchNext",
           "replace": "    } else if false {\n        SeedContinuation::FetchNext"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "seed_continuation",
           "category": "postcondition not satisfied"
         }
@@ -679,14 +679,14 @@
       "defect": "Per-key fanout overflow is admitted instead of degrading.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if total_rows >= max_total || fanout >= max_fanout {\n        PartnerCapacity::Degrade",
           "replace": "    if total_rows >= max_total {\n        PartnerCapacity::Degrade"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "partner_row_capacity",
           "category": "postcondition not satisfied"
         }
@@ -696,14 +696,14 @@
       "defect": "A partner leg at max_total continues paging instead of degrading.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    } else if total_rows >= max_total {\n        PartnerResume::Degrade",
           "replace": "    } else if false {\n        PartnerResume::Degrade"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "partner_resume_action",
           "category": "postcondition not satisfied"
         }
@@ -713,14 +713,14 @@
       "defect": "A Place join key enables partner repair.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "        && !is_place_key\n        && pair_limit > 0",
           "replace": "        && pair_limit > 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "partner_repair_supported",
           "category": "postcondition not satisfied"
         }
@@ -730,14 +730,14 @@
       "defect": "A fused watch with one leg passes bounds validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": ") -> bool {\n    legs_len >= 2 && legs_len <= max_components && limit > 0 && limit <= max_limit\n}",
           "replace": ") -> bool {\n    legs_len >= 1 && legs_len <= max_components && limit > 0 && limit <= max_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "fused_bounds_valid",
           "category": "postcondition not satisfied"
         }
@@ -747,14 +747,14 @@
       "defect": "Utf8Id is allowed to join against raw Id or Place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    !matches!(\n        (left, right),\n        (KeyColumnKind::Utf8Id, KeyColumnKind::Id | KeyColumnKind::Place)\n            | (KeyColumnKind::Id | KeyColumnKind::Place, KeyColumnKind::Utf8Id)\n    )",
           "replace": "    true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "join_key_kinds_compatible",
           "category": "postcondition not satisfied"
         }
@@ -764,14 +764,14 @@
       "defect": "An unexhausted left leg is deemed eligible for partner seeding.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": ") -> bool {\n    exhausted && items_len <= limit\n}",
           "replace": ") -> bool {\n    items_len <= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "single_leg_join_eligible",
           "category": "postcondition not satisfied"
         }
@@ -781,14 +781,14 @@
       "defect": "A truncated left watch materializes a full joined snapshot.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if partner_complete && left_complete && !left_truncated && has_output {\n        JoinedSnapshotMode::Full",
           "replace": "    if partner_complete && left_complete && has_output {\n        JoinedSnapshotMode::Full"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "joined_snapshot_mode",
           "category": "postcondition not satisfied"
         }
@@ -798,14 +798,14 @@
       "defect": "A poisoned spatial operator passes version check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if poisoned {\n        VersionGate::Poisoned",
           "replace": "    if false {\n        VersionGate::Poisoned"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "check_spatial_version",
           "category": "postcondition not satisfied"
         }
@@ -815,14 +815,14 @@
       "defect": "Partner page limit ignores max_answer_rows ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if want <= max_answer_rows { want } else { max_answer_rows }",
           "replace": "    want"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "remaining_partner_page_limit",
           "category": "postcondition not satisfied"
         }
@@ -832,14 +832,14 @@
       "defect": "Remaining window rows returns 0 when held meets target.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": "    if read_target > held_items { read_target - held_items } else { 1 }",
           "replace": "    if read_target > held_items { read_target - held_items } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "remaining_window_rows",
           "category": "postcondition not satisfied"
         }
@@ -849,14 +849,14 @@
       "defect": "Decimals of different scales are treated as compatible.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": ") -> bool {\n    target_scale == held_scale && held_prec <= target_prec\n}",
           "replace": ") -> bool {\n    held_prec <= target_prec\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "decimal_holds_all",
           "category": "postcondition not satisfied"
         }
@@ -866,14 +866,14 @@
       "defect": "A partner table with row expiry passes describe eligibility.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": ") -> bool {\n    same_table && !valid_time && !expires && all_fields_present\n}",
           "replace": ") -> bool {\n    same_table && !valid_time && all_fields_present\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "partner_describe_eligible",
           "category": "postcondition not satisfied"
         }
@@ -883,14 +883,14 @@
       "defect": "A routed vector page passes exact-serving verification.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "find": ") -> bool {\n    !has_router && exact && requires_exact\n}",
           "replace": ") -> bool {\n    exact && requires_exact\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_state_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_state_step.rs",
           "function": "vector_served_exact",
           "category": "postcondition not satisfied"
         }
@@ -900,14 +900,14 @@
       "defect": "A scoped reader is allowed to describe tables.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    !has_describe || is_unrestricted\n}",
           "replace": ") -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "admits_describe_scope",
           "category": "postcondition not satisfied"
         }
@@ -917,14 +917,14 @@
       "defect": "A zero max_page_bytes cap is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "        Some(cap) => cap > 0,",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "admits_page_byte_cap",
           "category": "postcondition not satisfied"
         }
@@ -934,14 +934,14 @@
       "defect": "A query requiring an ordered operator accepts a non-ordered one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    !needs_ordered || is_ordered\n}",
           "replace": ") -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "admits_ordered_operator",
           "category": "postcondition not satisfied"
         }
@@ -951,14 +951,14 @@
       "defect": "A legal-hold table passes point-key admission.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    placed && !is_retention_hold && has_closed_places && is_row_shape\n}",
           "replace": ") -> bool {\n    placed && has_closed_places && is_row_shape\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "admits_point_key_query",
           "category": "postcondition not satisfied"
         }
@@ -968,14 +968,14 @@
       "defect": "A waiting failure replaces a final stage failure.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "    matches!(held, FailureSeverity::None)\n        || (matches!(held, FailureSeverity::Waits) && matches!(next, FailureSeverity::Final))",
           "replace": "    true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "stage_failure_replaces",
           "category": "postcondition not satisfied"
         }
@@ -985,14 +985,14 @@
       "defect": "Candidate opens directly when width equals max_prefixes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    width > max_prefixes\n}",
           "replace": ") -> bool {\n    width >= max_prefixes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "opens_candidate_directly",
           "category": "postcondition not satisfied"
         }
@@ -1002,14 +1002,14 @@
       "defect": "A zero count reports StaticOrder instead of CompleteZero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "        Some(0) => SeekOutcomeKind::CompleteZero,",
           "replace": "        Some(0) => SeekOutcomeKind::StaticOrder,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "seek_outcome_kind",
           "category": "postcondition not satisfied"
         }
@@ -1019,14 +1019,14 @@
       "defect": "A zero-count seek fails to stop early.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "    matches!(count, None | Some(0))",
           "replace": "    count.is_none()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "seek_stops_early",
           "category": "postcondition not satisfied"
         }
@@ -1036,14 +1036,14 @@
       "defect": "A first place with an unchanged window is treated as a restricted primary seek.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "points || matches!(narrowed, Some(true))",
           "replace": "points || narrowed.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "restricts_primary",
           "category": "postcondition not satisfied"
         }
@@ -1053,14 +1053,14 @@
       "defect": "A query with staged edits emits RankedPageMeta.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    unrestricted && no_visibility && !valid_time && !expires && staged_empty && !has_membership\n}",
           "replace": ") -> bool {\n    unrestricted && no_visibility && !valid_time && !expires && !has_membership\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "ranked_meta_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1070,14 +1070,14 @@
       "defect": "A text query with wildcard patterns emits RankedPageMeta.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    base_admitted && all_access && !has_patterns\n}",
           "replace": ") -> bool {\n    base_admitted && all_access\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "text_meta_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1087,14 +1087,14 @@
       "defect": "A skip at or past total passes cursor bounds check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    (skip == 0 && !has_right) || skip < total\n}",
           "replace": ") -> bool {\n    (skip == 0 && !has_right) || skip <= total\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "join_cursor_in_bounds",
           "category": "postcondition not satisfied"
         }
@@ -1104,14 +1104,14 @@
       "defect": "A dense right page continues instead of stopping at the current fact.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "    if has_dense {\n        JoinProbeStep::StopDense",
           "replace": "    if false {\n        JoinProbeStep::StopDense"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "join_probe_step",
           "category": "postcondition not satisfied"
         }
@@ -1121,14 +1121,14 @@
       "defect": "An in-page stop jumps past the rest of the left page.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "        Some(next) if next < total => JoinResumeMode::WithinLeftPage(next),",
           "replace": "        Some(next) if next < total => JoinResumeMode::AfterLeftPage,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "join_resume_mode",
           "category": "postcondition not satisfied"
         }
@@ -1138,14 +1138,14 @@
       "defect": "A membership table with row expiry passes validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": "    if expires {\n        MembershipTableCheck::HasExpiry",
           "replace": "    if false {\n        MembershipTableCheck::HasExpiry"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "check_membership_table",
           "category": "postcondition not satisfied"
         }
@@ -1155,14 +1155,14 @@
       "defect": "An explicit CellRange::ALL fails to collapse coverage.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    windows_empty || contains_all\n}",
           "replace": ") -> bool {\n    windows_empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "coverage_is_unbounded",
           "category": "postcondition not satisfied"
         }
@@ -1172,14 +1172,14 @@
       "defect": "An empty aggregate batch splits on a single large prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "find": ") -> bool {\n    next_bytes > byte_limit && !batch_empty\n}",
           "replace": ") -> bool {\n    next_bytes > byte_limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_step.rs",
+          "file": "rust/crates/typed-model/src/read/read_step.rs",
           "function": "aggregate_batch_splits",
           "category": "postcondition not satisfied"
         }

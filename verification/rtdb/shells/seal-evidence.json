@@ -338,7 +338,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/submit.rs"
+        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"
       ],
       "require": {
         "a recorded outcome takes its cut from the proved step": "let head = self\\.reply_cut\\(head\\)\\?;\\s*match self \\{\\s*Self::Applied \\{ head: _, [^}]*\\} => Some\\(Recorded::Applied \\{\\s*head, branch: \\*branch, batch_digest: \\*batch_digest,[\\s\\S]*?Self::Refused\\(cause\\) => Some\\(Recorded::Refused \\{ head, cause: cause\\.clone\\(\\) \\}\\),"

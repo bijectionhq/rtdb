@@ -4,7 +4,7 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/typed/src/read/read_w43_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/read_w43_step.rs"]
 mod read_w43_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs"]
 mod timeseries_store_w43_step;

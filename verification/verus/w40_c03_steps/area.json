@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/iam/src/key_home.rs",
     "rust/crates/local-log/src/site.rs",
-    "rust/crates/typed/src/read/series.rs",
+    "rust/crates/typed-model/src/read/series.rs",
     "rust/crates/row-deadlines/src/interest_cuts.rs",
     "rust/crates/adapter-server/src/cell/lifecycle/in_place.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
@@ -29,9 +29,9 @@
     "proof::site_w40_step::fits": "rust/crates/local-log/src/site/site_w40_step.rs",
     "proof::site_w40_step::claiming": "rust/crates/local-log/src/site/site_w40_step.rs",
     "proof::site_w40_step::opening": "rust/crates/local-log/src/site/site_w40_step.rs",
-    "proof::series_w40_step::prior_end": "rust/crates/typed/src/read/series/series_w40_step.rs",
-    "proof::series_w40_step::meets_window": "rust/crates/typed/src/read/series/series_w40_step.rs",
-    "proof::series_w40_step::committed_at": "rust/crates/typed/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::prior_end": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::meets_window": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
+    "proof::series_w40_step::committed_at": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::interest_cuts_w40_step::newest": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
     "proof::in_place_w40_step::is_judged": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::in_place_w40_step::is_same": "rust/crates/adapter-server/src/cell/lifecycle/in_place/in_place_w40_step.rs",
@@ -263,14 +263,14 @@
       "defect": "Looks for an earlier frame where the lookback leaves none.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
           "find": "    if frames && lo < from { Some(from - 1) } else { None }\n",
           "replace": "    if lo < from { Some(from - 1) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
           "function": "prior_end",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "Counts the end of the window as a part of it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
           "find": "        Some(to) => extent.0 < to,\n",
           "replace": "        Some(to) => extent.0 <= to,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
           "function": "meets_window",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "Tells a staged sample as committed at the position zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
           "find": "    if version == 0 { None } else { Some(version) }\n",
           "replace": "    Some(version)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/series/series_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
           "function": "committed_at",
           "category": "postcondition not satisfied"
         }

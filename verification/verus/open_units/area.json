@@ -1,15 +1,15 @@
 {
   "summary": "The units of a put, a removal, a sample or a bound row are admitted only where neither the batch nor the erase ledger closes one of them, and a refusal names a closed unit. Link area open_units proves the rule equal to Lean RTDB.Erase.ClosedUnits.barred, on which nothing_lands_under_a_closed_unit rests.",
   "caller_sources": [
-    "rust/crates/typed/src/judge.rs",
-    "rust/crates/typed/src/erase.rs"
+    "rust/crates/typed-engine/src/judge.rs",
+    "rust/crates/typed-engine/src/erase.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::open_units::open_units": "rust/crates/typed/src/erase/open_units.rs",
-    "proof::open_units::open_in_ledger": "rust/crates/typed/src/erase/open_units.rs",
+    "proof::open_units::open_units": "rust/crates/typed-engine/src/erase/open_units.rs",
+    "proof::open_units::open_in_ledger": "rust/crates/typed-engine/src/erase/open_units.rs",
     "proof::laws::a_unit_that_the_ledger_closed_is_refused": "verification/verus/open_units/laws.rs",
     "proof::laws::a_unit_that_the_batch_closes_is_refused": "verification/verus/open_units/laws.rs"
   },
@@ -18,14 +18,14 @@
       "defect": "A write under a unit that an earlier erase closed is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "file": "rust/crates/typed-engine/src/erase/open_units.rs",
           "find": "            Ok(true) => return Err(Barred::Closed(unit)),\n            Ok(false) => {}",
           "replace": "            Ok(_) => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "file": "rust/crates/typed-engine/src/erase/open_units.rs",
           "function": "open_in_ledger",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -35,14 +35,14 @@
       "defect": "A write under a unit that its own batch closes is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "file": "rust/crates/typed-engine/src/erase/open_units.rs",
           "find": "        if closing(unit) { return Err(Barred::Closed(unit)); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "file": "rust/crates/typed-engine/src/erase/open_units.rs",
           "function": "open_units",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -52,14 +52,14 @@
       "defect": "A write is refused for a unit that nothing closed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "file": "rust/crates/typed-engine/src/erase/open_units.rs",
           "find": "            Ok(false) => {}\n",
           "replace": "            Ok(false) => return Err(Barred::Closed(unit)),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/open_units.rs",
+          "file": "rust/crates/typed-engine/src/erase/open_units.rs",
           "function": "open_in_ledger",
           "category": "postcondition not satisfied"
         }

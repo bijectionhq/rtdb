@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/summary_witness/quiet.rs"]
+#[path = "../../../rust/crates/typed-model/src/summary_witness/quiet.rs"]
 mod quiet;
 
 mod laws;

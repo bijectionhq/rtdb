@@ -8,7 +8,7 @@
     "rust/crates/cell/src/lifecycle/acts/reads.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
     "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
-    "rust/crates/typed/src/summary_witness.rs"
+    "rust/crates/typed-model/src/summary_witness.rs"
   ],
   "flags": [
     "--edition",
@@ -27,7 +27,7 @@
     "proof::reads_w41_step::course": "rust/crates/cell/src/lifecycle/acts/reads/reads_w41_step.rs",
     "proof::key_home_w41_step::lies_below": "rust/crates/deploy/src/providers/key_home/key_home_w41_step.rs",
     "proof::deadlines_w41_step::may_empty": "rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs",
-    "proof::summary_witness_w41_step::outcome": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+    "proof::summary_witness_w41_step::outcome": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
     "proof::laws::a_burst_reads_its_interests_once": "verification/verus/w41_c06_steps/laws.rs",
     "proof::laws::rows_open_the_interests_by_themselves": "verification/verus/w41_c06_steps/laws.rs",
     "proof::laws::a_stamp_is_not_before_its_ceiling": "verification/verus/w41_c06_steps/laws.rs",
@@ -192,14 +192,14 @@
       "defect": "Keeps an answer that a commit changed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
           "find": "if changed { Outcome::Asked } else { Outcome::Stands }",
           "replace": "if changed { Outcome::Stands } else { Outcome::Stands }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs",
           "function": "outcome",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/maintained/text_top_k/text_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs"]
 mod text_step;
 #[path = "../../../rust/crates/domain/src/principal_revocation/revocation_step.rs"]
 mod revocation_step;

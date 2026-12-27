@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for change pages, late reads and writer evidence.",
   "caller_sources": [
-    "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/typed-model/src/changes/page.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs"
   ],
@@ -13,12 +13,12 @@
     "silent"
   ],
   "required_functions": {
-    "proof::page_admit_step::group_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
-    "proof::page_admit_step::end_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
-    "proof::page_admit_step::is_of_cut": "rust/crates/typed/src/changes/page_admit_step.rs",
-    "proof::page_admit_step::fragments_agree": "rust/crates/typed/src/changes/page_admit_step.rs",
-    "proof::page_admit_step::fragment_admitted": "rust/crates/typed/src/changes/page_admit_step.rs",
-    "proof::page_admit_step::range_agrees": "rust/crates/typed/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::group_admitted": "rust/crates/typed-model/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::end_admitted": "rust/crates/typed-model/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::is_of_cut": "rust/crates/typed-model/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::fragments_agree": "rust/crates/typed-model/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::fragment_admitted": "rust/crates/typed-model/src/changes/page_admit_step.rs",
+    "proof::page_admit_step::range_agrees": "rust/crates/typed-model/src/changes/page_admit_step.rs",
     "proof::adapter_read_w30_step::may_cover": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
     "proof::adapter_read_w30_step::walks_columns": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
     "proof::adapter_read_w30_step::is_counted": "rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w30_step.rs",
@@ -45,14 +45,14 @@
       "defect": "Admits one group past the limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "find": "pub(super) fn group_admitted(index: usize, limit: usize, within: bool, advances: bool) -> bool {\n    index < limit && within && advances\n}",
           "replace": "pub(super) fn group_admitted(index: usize, limit: usize, within: bool, advances: bool) -> bool {\n    index <= limit && within && advances\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "function": "group_admitted",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "Takes a partial end that names no delivery.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "find": "pub(super) fn end_admitted(partial: bool, stops: bool) -> bool {\n    !partial || stops\n}",
           "replace": "pub(super) fn end_admitted(partial: bool, stops: bool) -> bool {\n    partial || stops\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "function": "end_admitted",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "Takes the cursor of another database.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "find": "pub(super) fn is_of_cut(database: bool, version: bool) -> bool {\n    database && version\n}",
           "replace": "pub(super) fn is_of_cut(database: bool, version: bool) -> bool {\n    version\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "function": "is_of_cut",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
       "defect": "Lets one receipt name two rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "find": "pub(super) fn fragments_agree(receipt: bool, table: bool, place: bool, id: bool) -> bool {\n    !receipt || (table && place && id)\n}",
           "replace": "pub(super) fn fragments_agree(receipt: bool, table: bool, place: bool, id: bool) -> bool {\n    !receipt || (table && place)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "function": "fragments_agree",
           "category": "postcondition not satisfied"
         }
@@ -113,14 +113,14 @@
       "defect": "Takes a receipt of another commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "find": "pub(super) fn fragment_admitted(follows: bool, placed: bool) -> bool {\n    follows && placed\n}",
           "replace": "pub(super) fn fragment_admitted(follows: bool, placed: bool) -> bool {\n    follows\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "function": "fragment_admitted",
           "category": "postcondition not satisfied"
         }
@@ -130,14 +130,14 @@
       "defect": "Lets a range claim more than the page completes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "find": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated == admitted\n}",
           "replace": "pub(super) fn range_agrees(stated: u64, admitted: u64) -> bool {\n    stated >= admitted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_admit_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_admit_step.rs",
           "function": "range_agrees",
           "category": "postcondition not satisfied"
         }

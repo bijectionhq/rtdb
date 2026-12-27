@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for maintained top-k lists, restores, search indexes, receipt reclamation, catalog births and page tests.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained/top_k.rs",
+    "rust/crates/typed-engine/src/maintained/top_k.rs",
     "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/sql-indexes/src/search.rs",
     "rust/crates/cell-registers/src/records/receipt_reclamation.rs",
@@ -18,19 +18,19 @@
   "required_functions": {
     "proof::page_limit::beyond": "rust/crates/fold-persisted/src/catalog/roots/page_limit.rs",
     "proof::laws::an_admitted_page_has_room_for_sealing": "verification/verus/w17_c04_steps/laws.rs",
-    "proof::top_k_step::has_places": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::seeding": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::one_more": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::one_less": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::rescoring": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::stays_unseen": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::dropped_behind": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::same_answer": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::goes_on": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::total_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::entry_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::index_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
-    "proof::top_k_step::told_bytes": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::has_places": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::seeding": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::one_more": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::one_less": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::rescoring": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::stays_unseen": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::dropped_behind": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::same_answer": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::goes_on": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::total_bytes": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::entry_bytes": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::index_bytes": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
+    "proof::top_k_step::told_bytes": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
     "proof::restore_step::releases_all": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::staging_release": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
     "proof::restore_step::birth_cut": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
@@ -110,14 +110,14 @@
       "defect": "Shows rows of a list that has no place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "{ limit > 0 }",
           "replace": "{ let _ = limit; true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "has_places",
           "category": "postcondition not satisfied"
         }
@@ -127,14 +127,14 @@
       "defect": "Certifies a list by a cutoff that nobody gave.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "else if bounded { Seeding::Bounded } else { Seeding::Unbounded }",
           "replace": "else if bounded { Seeding::Bounded } else { Seeding::Bounded }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "seeding",
           "category": "postcondition not satisfied"
         }
@@ -144,14 +144,14 @@
       "defect": "Counts a row that does not count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "if !counts { Some(count) } else if count < u64::MAX { Some(count + 1) }",
           "replace": "if !counts && count == 0 { Some(count) } else if count < u64::MAX { Some(count + 1) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "one_more",
           "category": "postcondition not satisfied"
         }
@@ -161,14 +161,14 @@
       "defect": "Takes a row off an empty count without a word.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "else if count > 0 { Some(count - 1) } else { None }",
           "replace": "else if count > 0 { Some(count - 1) } else { Some(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "one_less",
           "category": "postcondition not satisfied"
         }
@@ -178,14 +178,14 @@
       "defect": "Rescores a window that does not hold every row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "else if whole { Rescoring::Rescore } else { Rescoring::Drifted }",
           "replace": "else if whole { Rescoring::Rescore } else { Rescoring::Rescore }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "rescoring",
           "category": "postcondition not satisfied"
         }
@@ -195,14 +195,14 @@
       "defect": "Skips a change of a row that the window holds.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "        Some(behind) => !resident && behind,",
           "replace": "        Some(behind) => behind,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "stays_unseen",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Forgets that an earlier change dropped a row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "    dropped || (resident && !before)",
           "replace": "    let _ = dropped;\n    resident && !before"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "dropped_behind",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "Tells a reader nothing of a list that is cut off now.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "    same_rows && truncated == truncates",
           "replace": "    let _ = (truncated, truncates);\n    same_rows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "same_answer",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Walks past the end of the other list.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "Some(ahead) => ahead, None => false",
           "replace": "Some(ahead) => ahead, None => true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "goes_on",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "Drops what no longer fits in the count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "{ Some(total + more) } else { None }",
           "replace": "{ Some(total + more) } else { Some(total) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "total_bytes",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "Leaves out what the parts of an entry own.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "row as u128 + owned as u128 + 64;",
           "replace": "row as u128 + 64;\n    let _ = owned;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "Leaves out the place of an entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "id as u128 + place as u128 + 64;",
           "replace": "id as u128 + 64;\n    let _ = place;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "index_bytes",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "Tells an uncounted list as an empty one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "find": "match total { Some(total) => total, None => u64::MAX }\n",
           "replace": "match total { Some(total) => total, None => 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/top_k/top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs",
           "function": "told_bytes",
           "category": "postcondition not satisfied"
         }

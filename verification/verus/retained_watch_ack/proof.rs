@@ -6,7 +6,7 @@ extern crate self as rtdb_history;
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_tx_contract;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_schema_vocab;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
@@ -42,9 +42,9 @@ mod transaction_api {
     }
 }
 
-#[path = "../../../rust/crates/typed/src/submit/evidence.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/evidence.rs"]
 mod submission_evidence;
-#[path = "../../../rust/crates/typed/src/submit/reply_cut.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/reply_cut.rs"]
 mod reply_cut;
 #[path = "../../../rust/crates/tx-contract/src/receipt.rs"]
 mod receipt;

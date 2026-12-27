@@ -3,10 +3,9 @@
 use std::collections::BTreeMap;
 
 use prost::Message;
-use rtdb_typed::fence::{
-    issued::{issued_form, issued_of, IssuedForm},
-    FenceAuthority, FenceId, FenceIncarnation, FenceIssuer, FenceKey, FenceLineage, FenceNamespace,
-    FenceRegister, FenceSpan, FenceUpper, FenceValue, LineageStamp,
+use rtdb_typed_model::fence::{
+    issued::{issued_form, issued_of, IssuedForm}, FenceAuthority, FenceId, FenceIncarnation, FenceIssuer, FenceKey,
+    FenceLineage, FenceNamespace, FenceRegister, FenceSpan, FenceUpper, FenceValue, LineageStamp,
 };
 use rtdb_value::{
     coord::{DatabaseId, Version},

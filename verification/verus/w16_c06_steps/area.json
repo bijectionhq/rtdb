@@ -6,7 +6,7 @@
     "rust/crates/deploy/src/config.rs",
     "rust/crates/lineage/src/lineage/fork_fence/gate.rs",
     "rust/crates/cell/src/lifecycle/seats/restore.rs",
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed-engine/src/read.rs"
   ],
   "flags": [
     "--edition",
@@ -63,19 +63,19 @@
     "proof::restore_step::settling": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::after_mark": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
     "proof::restore_step::after_fence": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
-    "proof::answer_step::batch_rows": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::selector_fits": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::column_admits": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::is_narrowed": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::points_at_fact": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::router_fits": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::ignores_routers": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::required_cells": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::cells_left": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::statistics_bytes": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::window_loses": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::reported": "rust/crates/typed/src/read/answer_step.rs",
-    "proof::answer_step::may_order": "rust/crates/typed/src/read/answer_step.rs",
+    "proof::answer_step::batch_rows": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::selector_fits": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::column_admits": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::is_narrowed": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::points_at_fact": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::router_fits": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::ignores_routers": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::required_cells": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::cells_left": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::statistics_bytes": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::window_loses": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::reported": "rust/crates/typed-engine/src/read/answer_step.rs",
+    "proof::answer_step::may_order": "rust/crates/typed-engine/src/read/answer_step.rs",
     "proof::laws::a_held_unit_keeps_its_anchor": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::held_units_differ_by_their_digests": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_named_user_is_not_found_by_its_id": "verification/verus/w16_c06_steps/laws.rs",
@@ -87,7 +87,7 @@
     "proof::laws::an_open_page_asks_for_a_row": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_strict_page_stops_at_its_end": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_first_window_is_kept": "verification/verus/w16_c06_steps/laws.rs",
-    "proof::answer_step::registry_matches": "rust/crates/typed/src/read/answer_step.rs"
+    "proof::answer_step::registry_matches": "rust/crates/typed-engine/src/read/answer_step.rs"
   },
   "controls": {
     "w16_c06_units_carried": {
@@ -893,14 +893,14 @@
       "defect": "an ordered page does not look one row past its end",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "limit - held + 1;",
           "replace": "limit - held;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "batch_rows",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "an empty selector names every member",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "    values != 0 && values <= columns",
           "replace": "    values <= columns"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "selector_fits",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "a null passes for a column that holds none",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "if null { nullable } else { typed }\n}",
           "replace": "if null { typed } else { nullable }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "column_admits",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "a cursor of a full budget is bound again",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "    remaining < limit",
           "replace": "    remaining <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "is_narrowed",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "a cursor inside the first fact binds nothing",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "    skip != 0 || inside",
           "replace": "    skip != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "points_at_fact",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "a router of an earlier generation is used",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "    table && generation && projection && admitted",
           "replace": "    table && projection && admitted"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "router_fits",
           "category": "postcondition not satisfied"
         }
@@ -995,14 +995,14 @@
       "defect": "an exact page wakes with each router",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "    exact || !unscoped",
           "replace": "    exact && !unscoped"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "ignores_routers",
           "category": "postcondition not satisfied"
         }
@@ -1012,14 +1012,14 @@
       "defect": "cells that recall does not need are required",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "if calibrated <= cells { calibrated } else { cells }",
           "replace": "if calibrated <= cells { cells } else { cells }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "required_cells",
           "category": "postcondition not satisfied"
         }
@@ -1029,14 +1029,14 @@
       "defect": "an optional cell ends the obligation",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "if required { remaining - 1 } else { remaining }",
           "replace": "if required { remaining - 1 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "cells_left",
           "category": "postcondition not satisfied"
         }
@@ -1046,14 +1046,14 @@
       "defect": "a page without statistics pays for a place",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "        None => Some(0),",
           "replace": "        None => Some(128),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "statistics_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1063,14 +1063,14 @@
       "defect": "a window without a count displaces the held one",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "    incumbent && (!counted || dearer)",
           "replace": "    incumbent && dearer"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "window_loses",
           "category": "postcondition not satisfied"
         }
@@ -1080,14 +1080,14 @@
       "defect": "a wide seek reports no candidates",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "{ candidates as u16 } else { 65535 }",
           "replace": "{ candidates as u16 } else { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "reported",
           "category": "postcondition not satisfied"
         }
@@ -1097,14 +1097,14 @@
       "defect": "an index page misses the expired rows",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "    !unit && unstaged && !expiry",
           "replace": "    !unit && unstaged"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "may_order",
           "category": "postcondition not satisfied"
         }
@@ -1114,14 +1114,14 @@
       "defect": "Replays a retained section against another key width.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "find": "same_section && columns == arity",
           "replace": "same_section"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/answer_step.rs",
           "function": "registry_matches",
           "category": "postcondition not satisfied"
         }

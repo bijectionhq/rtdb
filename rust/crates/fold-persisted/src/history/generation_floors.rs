@@ -1,7 +1,7 @@
 //! The non-rewindable generation floor register (R80).
 
 use prost::Message;
-use rtdb_typed::generation_floor::GenerationFloors;
+use rtdb_typed_model::generation_floor::GenerationFloors;
 use rtdb_value::{error::Result, schema::{Schema, SchemaId}};
 
 use super::snapshots::{invalid, malformed, SNAPSHOT};
@@ -55,7 +55,7 @@ impl super::DbHead {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed::generation_floor::GenerationFloor;
+    use rtdb_typed_model::generation_floor::GenerationFloor;
     use rtdb_value::{coord::{Cut, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
 
     use super::*;
@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn equal_rows_after_reopen_do_not_authorize_reusing_a_closed_generation() -> Result<()> {
-        use rtdb_typed::generation_floor::GenerationLease;
+        use rtdb_typed_model::generation_floor::GenerationLease;
         use rtdb_value::key_id::GenerationUnit;
 
         let unit = GenerationUnit { protection: [7; 32], generation: 0 };
@@ -93,7 +93,7 @@ mod tests {
             |key| head.generation_floors().get(key), lease.at(Timestamp(19)), &[unit.to_unit()].into(), 0,
         );
         assert!(admit(&base).is_ok());
-        assert!(matches!(admit(&reopened), Err(rtdb_typed::submit::Refusal::GenerationBelowFloor {
+        assert!(matches!(admit(&reopened), Err(rtdb_typed_model::submit::Refusal::GenerationBelowFloor {
             floor: GenerationFloor::AtLeast(1), ..
         })));
         assert_eq!(reopened.generation_floors().purged().get(&unit.protection), Some(0));

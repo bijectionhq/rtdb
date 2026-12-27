@@ -1,9 +1,9 @@
 {
   "summary": "Which pane holds an instant, which samples of a frame lie in a range, and which samples decide a reading between them. Read, not proved: that a caller pushes every visible sample once and in order, and the merge of the panes of a rolling window.",
   "caller_sources": [
-    "rust/crates/typed/src/series_buckets.rs",
-    "rust/crates/typed/src/series_frames.rs",
-    "rust/crates/typed/src/series_resample.rs"
+    "rust/crates/typed-model/src/series_buckets.rs",
+    "rust/crates/typed-model/src/series_frames.rs",
+    "rust/crates/typed-model/src/series_resample.rs"
   ],
   "flags": [
     "--edition",
@@ -13,48 +13,48 @@
     "silent"
   ],
   "required_functions": {
-    "proof::series_axis::grid_times": "rust/crates/typed/src/series_axis.rs",
+    "proof::series_axis::grid_times": "rust/crates/typed-model/src/series_axis.rs",
     "proof::laws::planned_is_listed": "verification/verus/series_axis/laws.rs",
-    "proof::series_axis::grid_plan": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::grid_range": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::frame_size_valid": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::column_aligned": "rust/crates/typed/src/series_axis.rs",
+    "proof::series_axis::grid_plan": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::grid_range": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::frame_size_valid": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::column_aligned": "rust/crates/typed-model/src/series_axis.rs",
     "proof::laws::clipped_column": "verification/verus/series_axis/laws.rs",
     "proof::laws::listed_endpoints": "verification/verus/series_axis/laws.rs",
-    "proof::series_axis::steps_rise": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::offsets_rise": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::ascending": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::Cut::every": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::Cut::edges": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::Cut::count": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::Cut::edge": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::Cut::pane": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::place": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::instant": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::before": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::basis": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::support": "rust/crates/typed/src/series_axis.rs",
+    "proof::series_axis::steps_rise": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::offsets_rise": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::ascending": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::Cut::every": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::Cut::edges": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::Cut::count": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::Cut::edge": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::Cut::pane": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::place": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::instant": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::before": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::basis": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::support": "rust/crates/typed-model/src/series_axis.rs",
     "proof::laws::panes_follow": "verification/verus/series_axis/laws.rs",
     "proof::laws::a_sample_has_one_pane": "verification/verus/series_axis/laws.rs",
     "proof::laws::a_range_of_a_frame": "verification/verus/series_axis/laws.rs",
     "proof::laws::the_support_is_enough": "verification/verus/series_axis/laws.rs",
-    "proof::series_axis::frame_bounds": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::reading_due": "rust/crates/typed/src/series_axis.rs",
-    "proof::series_axis::listed_grid": "rust/crates/typed/src/series_axis.rs"
+    "proof::series_axis::frame_bounds": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::reading_due": "rust/crates/typed-model/src/series_axis.rs",
+    "proof::series_axis::listed_grid": "rust/crates/typed-model/src/series_axis.rs"
   },
   "controls": {
     "first_reading_repeated": {
       "defect": "The grid duplicates its first instant in every slot.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "times.push(instant as i64);",
           "replace": "times.push(first);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "grid_times",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -64,14 +64,14 @@
       "defect": "A zero-width interval reaches grid alignment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "    every > 0 && from < to\n}",
           "replace": "    every > 0 && from <= to\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "grid_range",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "An origin one full step behind the start loses the first aligned reading.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "let shift = if origin >= from || rem == 0",
           "replace": "let shift = if origin >= from"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "grid_plan",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "A zero-based final index equal to the maximum count slips through.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if last >= MAX_RESAMPLE_INSTANTS as u64",
           "replace": "if last > MAX_RESAMPLE_INSTANTS as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "grid_plan",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "An empty frame reaches the last-sample calculation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "samples != 0 && samples <= MAX_FRAME_SAMPLES",
           "replace": "samples <= MAX_FRAME_SAMPLES"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "frame_size_valid",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "An emitted index can lack a slot in a present column.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "    entries == samples\n}",
           "replace": "    entries <= samples\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "column_aligned",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "Two edges at one instant cut a range.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if at[next - 1] >= at[next] {",
           "replace": "if at[next - 1] > at[next] {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "ascending",
           "category": "assertion failed"
         }
@@ -166,14 +166,14 @@
       "defect": "A range that starts inside a pane of its origin is cut from its own start.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if off % width != 0 || long % width != 0",
           "replace": "if long % width != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "every",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "The edges are taken in the order they come.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if edges.len() < 2 || !ascending(edges.as_slice()) {",
           "replace": "if edges.len() < 2 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "edges",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "A range has as many panes as edges.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "Self::Edges(edges) => edges.len() - 1,",
           "replace": "Self::Edges(edges) => edges.len(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "A window is named by the instant behind its start.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "(*from as i128 + *every as i128 * index as i128) as i64",
           "replace": "(*from as i128 + *every as i128 * index as i128 + 1) as i64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "edge",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "A sample at the start of a pane counts in the one before it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if edges[mid] <= at {",
           "replace": "if edges[mid] < at {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "pane",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -251,14 +251,14 @@
       "defect": "A sample at the end of an even range is given a pane behind the last.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if index < *count as u64 {",
           "replace": "if index <= *count as u64 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "pane",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "A frame that ends at the end of the axis is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if at as i128 + length >= i64::MAX as i128 {",
           "replace": "if at as i128 + length > i64::MAX as i128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Offsets are admitted without their order.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if offsets.len() != samples || offsets[0] != 0 || !ascending(offsets.as_slice()) {",
           "replace": "if offsets.len() != samples || offsets[0] != 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "A sample stands at its offset without the start of its frame.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "Spacing::Offsets(offsets) => at + offsets[index],",
           "replace": "Spacing::Offsets(offsets) => offsets[index],"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "instant",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "The sample at the end of a range counts as before it, so two ranges have it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if instant(at, samples, spacing, mid) < end {",
           "replace": "if instant(at, samples, spacing, mid) <= end {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "before",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -336,14 +336,14 @@
       "defect": "A sample is held at the end of the gap too.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if at as i128 - (before as i128) < gap as i128 {",
           "replace": "if at as i128 - (before as i128) <= gap as i128 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "basis",
           "category": "postcondition not satisfied"
         }
@@ -353,14 +353,14 @@
       "defect": "A caller is not told of the furthest sample that is held to the first instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "i64::MIN } else { first - (gap - 1) }",
           "replace": "i64::MIN } else { first - (gap - 1) + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "support",
           "category": "postcondition not satisfied"
         }
@@ -370,14 +370,14 @@
       "defect": "A caller is not told of a line that ends behind the last instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "i64::MAX } else { last + gap }",
           "replace": "i64::MAX } else { last + gap - 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "support",
           "category": "postcondition not satisfied"
         }
@@ -404,14 +404,14 @@
       "defect": "Samples of an earlier frame survive the next start.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if next < to { next } else { to }",
           "replace": "if next > to { next } else { to }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "frame_bounds",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "The walk starts at the end of the range.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "before(at, samples, spacing, from), before(at, samples, spacing, end)",
           "replace": "before(at, samples, spacing, end), before(at, samples, spacing, end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "frame_bounds",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "A reading at the incoming sample is left pending and loses its observed basis.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "    instant <= sample\n}",
           "replace": "    instant < sample\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "reading_due",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "An exactly full grid is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "if times.len() > MAX_RESAMPLE_INSTANTS",
           "replace": "if times.len() >= MAX_RESAMPLE_INSTANTS"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "listed_grid",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "The exclusive end of the axis becomes a reading.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "return Listed::OffAxis;",
           "replace": "return Listed::Ready;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "listed_grid",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Unordered instants pass the grid check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "find": "times.is_empty() || !ascending(times)",
           "replace": "times.is_empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_axis.rs",
+          "file": "rust/crates/typed-model/src/series_axis.rs",
           "function": "listed_grid",
           "category": "postcondition not satisfied"
         }

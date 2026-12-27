@@ -8,7 +8,7 @@
     "rust/crates/typed-memory/src/memory/snapshot/materialized.rs",
     "rust/crates/lineage/src/lineage/fork_retention.rs",
     "rust/crates/log/src/ended.rs",
-    "rust/crates/typed/src/model.rs"
+    "rust/crates/typed-model/src/model.rs"
   ],
   "flags": [
     "--edition",
@@ -28,7 +28,7 @@
     "proof::fork_retention_w41_step::handed_on": "rust/crates/lineage/src/lineage/fork_retention/fork_retention_w41_step.rs",
     "proof::ended_w41_step::memo_of": "rust/crates/log/src/ended/ended_w41_step.rs",
     "proof::ended_w41_step::end_of": "rust/crates/log/src/ended/ended_w41_step.rs",
-    "proof::model_w41_step::row_bytes": "rust/crates/typed/src/model/model_w41_step.rs",
+    "proof::model_w41_step::row_bytes": "rust/crates/typed-model/src/model/model_w41_step.rs",
     "proof::laws::two_charges_fit_as_one": "verification/verus/w41_c09_steps/laws.rs",
     "proof::laws::a_floor_never_falls": "verification/verus/w41_c09_steps/laws.rs",
     "proof::laws::the_order_of_fences_does_not_matter": "verification/verus/w41_c09_steps/laws.rs",
@@ -215,14 +215,14 @@
       "defect": "Leaves the units of a row out of its bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/model_w41_step.rs",
+          "file": "rust/crates/typed-model/src/model/model_w41_step.rs",
           "find": " + units as u128 + fields as u128;",
           "replace": " + fields as u128;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/model_w41_step.rs",
+          "file": "rust/crates/typed-model/src/model/model_w41_step.rs",
           "function": "row_bytes",
           "category": "postcondition not satisfied"
         }

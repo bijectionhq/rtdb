@@ -474,7 +474,7 @@ It is one database without a cell. Placement, pools, failover, a keeper quorum a
 
 ## What may depend on what
 
-`rtdb-client-api` is Foundation. It depends on the Arrow arrays and on `rtdb-derivation`, `rtdb-effects`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed` and `rtdb-value`.
+`rtdb-client-api` is a wire contract. It depends on the Arrow arrays and on `rtdb-derivation`, `rtdb-effects`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed-model` and `rtdb-value`, and links no query execution.
 Another repository links none of `rtdb-derivation`, `rtdb-frame-evidence` and `rtdb-history` ([internal crates](README.md#internal-crates)).
 `rtdb-client` is a protocol client.
 It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, `rtdb-identity` for the authority that certifies the writers of a cell, and the Arrow crates for scans.

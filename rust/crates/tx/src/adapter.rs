@@ -1,6 +1,6 @@
 //! Durable adapter frame encoding.
 
-use rtdb_typed::submit::{Refusal, SUBMIT_ENVELOPE};
+use rtdb_typed_model::submit::{Refusal, SUBMIT_ENVELOPE};
 use rtdb_value::timestamp::Timestamp;
 
 use crate::system_time::TimeRefusal;

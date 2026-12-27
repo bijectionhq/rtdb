@@ -13,7 +13,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
 use rtdb_columnar::ArrowCell;
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
-use rtdb_typed::{erase::row_ends::ShownEnd, filter::ValidSelect, model::EXPIRES, seek as index};
+use rtdb_typed_model::{erase::row_ends::ShownEnd, filter::ValidSelect, model::EXPIRES, seek as index};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     coord::TimedCut, error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, timestamp::Timestamp,

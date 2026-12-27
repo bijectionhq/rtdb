@@ -21,7 +21,7 @@ use checked_step as step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_typed::{client_write::posts_units, model::TableName};
+use rtdb_typed_model::{client_write::posts_units, model::TableName};
 use rtdb_value::{coord::{Cut as Basis, DatabaseId}, error::{Anomaly, FaultKind, Kind, Result}};
 
 use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::{Occasion, Piece}, held::Records, record_shape};
@@ -88,7 +88,7 @@ fn units_are_posted(effects: &[Effect]) -> Result<()> {
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     let is_posted = |effect: &Effect| match effect {
         Effect::Put { table, cells, .. } => posting::put_units(
-            rtdb_value::key_id::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len()),
+            rtdb_value::key_id::attached(cells.get(rtdb_typed_model::model::UNITS), |_| ()).map(|listed| listed.len()),
             *table == receipts, posts_units(table),
         ),
         Effect::Delete { table, units, .. } | Effect::DeletePlaced { table, units, .. } =>
@@ -227,7 +227,7 @@ fn check_row_addresses(position: u64, tx: &ResolvedTransact) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed::model::UNITS;
+    use rtdb_typed_model::model::UNITS;
     use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, time::Interval, value::Value};
 
     use super::*;

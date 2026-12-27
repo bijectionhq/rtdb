@@ -26,7 +26,9 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
-use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
+use rtdb_typed_model::model::{
+    ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value,
+};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cells_step;
@@ -268,7 +270,7 @@ fn read_columns(
         let cell = match (source, default) {
             (ColumnSource::Stored, _) => value(&column.name, &column.ty)?,
             (ColumnSource::Default, Some(default)) => {
-                admit_default(rtdb_typed::workspace::checked_field_bytes(&column.name, default)?)?;
+                admit_default(rtdb_typed_engine::workspace::checked_field_bytes(&column.name, default)?)?;
                 default.clone()
             }
             (ColumnSource::Default | ColumnSource::Absent, _) => continue,
@@ -282,17 +284,17 @@ fn read_columns(
 
 /// The stored typed row encoding's payload-free kept groups (SHARD-v2 R44): the version is read as a typed row under its
 /// definition, and only the fields a grouped kept total's admission leaves uncovered reach its group
-/// ([`rtdb_typed::index_projection::kept_group`]). What an inherited mask's evidence carries of a grouped total.
+/// ([`rtdb_typed_model::index_projection::kept_group`]). What an inherited mask's evidence carries of a grouped total.
 pub struct StoredGroups;
 
 impl rtdb_fold_persisted::head::StoredKeptGroups for StoredGroups {
     fn group(
-        &self, defined: &Defined, projection: &rtdb_index::projection::Projection, added: &[rtdb_typed::model::ColumnDef],
+        &self, defined: &Defined, projection: &rtdb_index::projection::Projection, added: &[rtdb_typed_model::model::ColumnDef],
         key: &[u8], valid: Interval, version: rtdb_index::projection::VersionId, cells: &StructFields<Stored>,
     ) -> Result<Option<rtdb_index::kept_total::KeptGroup>> {
         use rtdb_index::derive::ProjectableImage;
-        let image = rtdb_typed::index_projection::Image { row: row(defined, key, valid, cells)?, version };
-        rtdb_typed::index_projection::kept_group(defined, projection, &image.project(added))
+        let image = rtdb_typed_model::index_projection::Image { row: row(defined, key, valid, cells)?, version };
+        rtdb_typed_model::index_projection::kept_group(defined, projection, &image.project(added))
     }
 }
 
@@ -341,7 +343,7 @@ pub(crate) fn visible_versions_as<'e>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::model::{ColumnDef, FieldType};
+    use rtdb_typed_model::model::{ColumnDef, FieldType};
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
@@ -379,7 +381,7 @@ mod tests {
         assert_eq!(untold, BTreeSet::from([PLACE.to_owned()]));
         assert_eq!(erased_row(&defined, &row_of.key(), valid, &cells, &untold).unwrap().place, b"p");
         let untold = untold_columns(&defined, BTreeSet::from([SystemColumn::WrittenBasis.name().to_owned()]));
-        assert!(untold.contains("owner") && untold.contains(rtdb_typed::model::WRITTEN_BASIS) && !untold.contains("at"));
+        assert!(untold.contains("owner") && untold.contains(rtdb_typed_model::model::WRITTEN_BASIS) && !untold.contains("at"));
     }
 
     #[test]
@@ -562,7 +564,8 @@ mod tests {
 
     #[test]
     fn a_change_scan_admits_only_needed_defaults_before_copying_them() {
-        use rtdb_typed::workspace::{Workspace, checked_field_bytes};
+        use rtdb_typed_model::workspace::Workspace;
+        use rtdb_typed_engine::workspace::checked_field_bytes;
         use rtdb_budget::admission::Admission;
         let mut defined = backfilled();
         let key = rtdb_value::place::row_key(b"p", b"k");

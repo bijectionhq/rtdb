@@ -231,14 +231,14 @@ fn put(key: u8) -> GuardedWrite {
 }
 
 /// A submit that needs no row and no table before it: it defines a table of its own.
-fn submit(database_id: [u8; 16], key: u8) -> rtdb_typed::submit::Submit {
-    use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName};
-    rtdb_typed::submit::Submit {
+fn submit(database_id: [u8; 16], key: u8) -> rtdb_typed_model::submit::Submit {
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName};
+    rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
         retry_key: RetryIdentity::perpetual(vec![key; 16]).unwrap(),
         guards: vec![],
-        ops: vec![rtdb_typed::submit::Mutation::Define(TableDef {
+        ops: vec![rtdb_typed_model::submit::Mutation::Define(TableDef {
             table: TableName::new("app", &format!("notes{key}")).unwrap(),
             columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,

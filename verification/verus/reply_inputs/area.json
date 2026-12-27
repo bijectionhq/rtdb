@@ -12,7 +12,7 @@
   "caller_sources": [
     "rust/crates/value/src/hashing.rs",
     "rust/crates/domain/src/retry_identity.rs",
-    "rust/crates/typed/src/submit.rs",
+    "rust/crates/typed-model/src/submit.rs",
     "rust/crates/trust/src/principal/receipt_owner.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",

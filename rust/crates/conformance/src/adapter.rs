@@ -20,12 +20,8 @@ use rtdb_adapter_api::{
     data::v1::{self as wire, refusal::Reason},
     typed,
 };
-use rtdb_typed::{
-    interest::Selection,
-    model::{Defined, TableName},
-    place_census::{Next, Start},
-    query::{Answer, Query},
-};
+use rtdb_typed_model::{interest::Selection, model::{Defined, TableName}, query::{Answer, Query}};
+use rtdb_typed_engine::place_census::{Next, Start};
 use rtdb_value::{
     coord::DatabaseId,
     place::{place_key_range, split_key},
@@ -150,7 +146,7 @@ impl Adapter {
         &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool, cursor_pin: Option<u64>,
     ) -> Result<InterestEvents> {
         use wire::{changes_command::Command, changes_reply::Outcome};
-        use rtdb_typed::interest::ChangeProjection;
+        use rtdb_typed_model::interest::ChangeProjection;
         let registration = match &target {
             wire::interest::Target::Selection(selection) => match typed::change_selection(selection)? {
                 typed::ChangeSelection::Rows(rows) => Some(rows),
@@ -223,7 +219,7 @@ impl Adapter {
                                 },
                                 typed::changes::HostedChange::ErasedAddress { .. } => Change {
                                     matched, place: Vec::new(), id: Vec::new(), before: Vec::new(),
-                                    action: rtdb_typed::changes::ChangeAction::ErasedAddress,
+                                    action: rtdb_typed_model::changes::ChangeAction::ErasedAddress,
                                 },
                                 other => return Err(format!("unexpected change {other:?}").into()),
                             };
@@ -264,7 +260,7 @@ impl Adapter {
                 return Err(format!("unexpected due reply {reply:?}").into());
             };
             use wire::pending_row_dues_page::Remainder;
-            use rtdb_typed::pending::PendingCut;
+            use rtdb_typed_engine::pending::PendingCut;
             let position = page.through.as_ref().map(|cut| {
                 if cut.database_id.as_ref() != self.target.id.as_slice() { return Err("foreign pending cut"); }
                 cut.position.ok_or("missing pending position")
@@ -538,7 +534,7 @@ impl Runner for Adapter {
             position: cut.position,
             answer,
             witness: decoded.section_footprint.and_then(|footprint| footprint.derived).map(|seal| seal.to_vec()),
-            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed::recorded_answer::AnswerObservation {
+            recorded_answer: decoded.recorded_answer.map(|seal| rtdb_typed_model::recorded_answer::AnswerObservation {
                 sealed: seal.to_vec(), recipe: decoded.answer_recipe.to_vec(),
             }),
             count_contributors: decoded.count_contributors,

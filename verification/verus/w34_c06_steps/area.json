@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/columnar/src/gather.rs",
     "rust/crates/derivation/src/custody.rs",
-    "rust/crates/typed/src/suspension.rs"
+    "rust/crates/typed-engine/src/suspension.rs"
   ],
   "flags": [
     "--edition",
@@ -19,8 +19,8 @@
     "proof::custody_step::follows": "rust/crates/derivation/src/custody/custody_step.rs",
     "proof::custody_step::succeeds": "rust/crates/derivation/src/custody/custody_step.rs",
     "proof::custody_step::accepted": "rust/crates/derivation/src/custody/custody_step.rs",
-    "proof::suspension_w34_step::opening": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
-    "proof::suspension_w34_step::no_receipt": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+    "proof::suspension_w34_step::opening": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
+    "proof::suspension_w34_step::no_receipt": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
     "proof::gather_w34_step::visible_after": "rust/crates/columnar/src/gather/gather_w34_step.rs",
     "proof::gather_w34_step::known_visible": "rust/crates/columnar/src/gather/gather_w34_step.rs",
     "proof::laws::one_population_fits_a_phase": "verification/verus/w34_c06_steps/laws.rs",
@@ -138,14 +138,14 @@
       "defect": "Opens a register suspended.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
           "find": "    (1, false)\n",
           "replace": "    (1, true)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
           "function": "opening",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "States a digest where the register keeps no receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
           "find": "    [0; 32]\n",
           "replace": "    [1; 32]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/suspension_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/suspension_w34_step.rs",
           "function": "no_receipt",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
@@ -38,37 +39,37 @@ pub mod index_key {
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
 pub mod selection;
-#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
-#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/position.rs"]
 pub mod position;
-#[path = "../../../rust/crates/typed/src/ordered_merge/keyset.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/keyset.rs"]
 pub mod keyset;
 pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 
 pub mod seek { pub use crate::term; }
 
-#[path = "../../../rust/crates/typed/src/filter/byte_match.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/byte_match.rs"]
 pub mod byte_match;
 pub mod leaf;
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
 pub mod unkeyed_order;
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 pub mod cells;
 
-#[path = "../../../rust/crates/typed/src/filter/kernels.rs"]
+#[path = "../../../rust/crates/typed-engine/src/filter/kernels.rs"]
 pub mod kernels;
 
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
@@ -101,21 +102,24 @@ pub mod filter {
         Spatial { column: u64, area: u64 },
     }
     }
+    pub(crate) use crate::byte_match;
+    pub(crate) use crate::leaf;
+    pub(crate) use crate::meaning;
 }
 
 #[path = "../typed_value_order/model.rs"]
 pub mod model;
 
-#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
 pub mod index_value;
 
-#[path = "../../../rust/crates/typed/src/filter/kind.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/kind.rs"]
 pub mod kind;
 
-#[path = "../../../rust/crates/typed/src/filter/meaning.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/meaning.rs"]
 pub mod meaning;
 
-#[path = "../../../rust/crates/typed/src/filter/mask.rs"]
+#[path = "../../../rust/crates/typed-engine/src/filter/mask.rs"]
 pub mod mask;
 
 pub mod expiry;

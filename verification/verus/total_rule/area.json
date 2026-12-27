@@ -1,33 +1,33 @@
 {
   "summary": "What a signed total counts. A total that folds expiry counts a row after its expiry, and only at a place whose carry the reader may see. A total carries what left it exactly where it folds expiry or keeps erased rows, by group where it has a group or a sum. A moving total reads the valid instant as far after its first one as its clock moved. An erase leaves a row that was alive in the totals that keep erased rows, and one that had expired in those that fold expired rows, in the issuing database and in a fork alike.",
   "caller_sources": [
-    "rust/crates/typed/src/total_basis.rs",
-    "rust/crates/typed/src/index_projection.rs"
+    "rust/crates/typed-engine/src/total_basis.rs",
+    "rust/crates/typed-model/src/index_projection.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::production::carry": "rust/crates/typed/src/total_rule.rs",
-    "proof::production::reaches": "rust/crates/typed/src/total_rule.rs",
-    "proof::production::counts": "rust/crates/typed/src/total_rule.rs",
-    "proof::production::moved": "rust/crates/typed/src/total_rule.rs",
-    "proof::production::counts_ended": "rust/crates/typed/src/total_rule.rs",
-    "proof::production::counts_erased": "rust/crates/typed/src/total_rule.rs"
+    "proof::production::carry": "rust/crates/typed-model/src/total_rule.rs",
+    "proof::production::reaches": "rust/crates/typed-model/src/total_rule.rs",
+    "proof::production::counts": "rust/crates/typed-model/src/total_rule.rs",
+    "proof::production::moved": "rust/crates/typed-model/src/total_rule.rs",
+    "proof::production::counts_ended": "rust/crates/typed-model/src/total_rule.rs",
+    "proof::production::counts_erased": "rust/crates/typed-model/src/total_rule.rs"
   },
   "controls": {
     "a_hidden_carry_is_counted": {
       "defect": "A total counts rows at a place whose carry the reader may not see, so a sweep there changes the answer.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "{ !folds || admits_carry }",
           "replace": "{ let _ = (folds, admits_carry); true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "reaches",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "A total that folds expiry loses a row at its expiry, before the sweep carries it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "if folds { live_at < i64::MAX } else { live_at < end }",
           "replace": "live_at < end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "counts",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "A total counts a row at the instant that it expires.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "else { live_at < end }",
           "replace": "else { live_at <= end }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "counts",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "A total with groups carries one count for a place, which loses the group.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "(true, true) => Carry::Groups",
           "replace": "(true, true) => Carry::Count"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "carry",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "A moving total reads the instant of the first read again at a later commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "    if ordered_at <= read_at { return start; }",
           "replace": "    if ordered_at <= read_at || start < i64::MAX { return start; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "An erase puts a row that had expired into a total that keeps erased rows, which did not count it any more.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "        Some(end) if end <= ended_at => folds,",
           "replace": "        Some(end) if end <= ended_at && keeps_erased && !folds => true,\n        Some(end) if end <= ended_at => folds,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "counts_ended",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "A fork and the database that issued the erase judge a row at its expiry differently.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "Some(end) if end <= ended_at => folds",
           "replace": "Some(end) if end < ended_at => folds"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "counts_ended",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "The record of an erase carries a row that had expired, and the issuer's fold of expired rows counts it again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "find": "Some(end) => keeps_erased && ended_at < end",
           "replace": "Some(end) => keeps_erased && ended_at <= end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/total_rule.rs",
+          "file": "rust/crates/typed-model/src/total_rule.rs",
           "function": "counts_erased",
           "category": "postcondition not satisfied"
         }

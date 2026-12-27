@@ -7,9 +7,9 @@
 //! Its record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
 use std::borrow::Cow;
-use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::WitnessSelection;
-use rtdb_typed::place_census;
+use rtdb_typed_model::summary_witness::SummaryWitness;
+use rtdb_typed_model::filter::WitnessSelection;
+use rtdb_typed_engine::place_census;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
 use rtdb_value::coord::{LogCut, LogId, Version};
@@ -24,18 +24,25 @@ use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
 use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
 use super::*;
-use {rtdb_typed::judge::{BatchOutcome, Resolution, SubmitJudge}, crate::adapter::SubmitFrame};
+use rtdb_typed_model::judge::BatchOutcome;
+use rtdb_typed_engine::judge::{Resolution, SubmitJudge};
+use crate::adapter::SubmitFrame;
 use super::frame::GrantedTime;
-use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Predecessor, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt};
-use {
-    crate::typed::cells,
-    rtdb_index::lifecycle::SectionCoverage,
-    rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
+use rtdb_typed_model::submit::{
+    self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
+    IndexedGuardSelection, Refusal, RetainedReceipt, TableChanges, UniqueRead, UnitVersion, VersionAt,
 };
+use rtdb_typed_engine::submit::Predecessor;
+use crate::typed::cells;
+use rtdb_index::lifecycle::SectionCoverage;
+use rtdb_typed_model::{
+    filter::Predicate, model::{self as typed, Defined, TableDef, TableName}, seek::{self as index, Index},
+};
+use rtdb_typed_engine::seek::PlaceSeeks;
 use crate::erased_units;
 use rtdb_index::section::{SectionKey, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect as Matched, Use}, witness::WitnessEvidence};
-use rtdb_typed::recorded_answer::RecordedAnswer;
+use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 
 
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do, and at most.

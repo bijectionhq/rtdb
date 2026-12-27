@@ -1959,7 +1959,7 @@ async fn verify_cold_parquet_corruption_controls(
 async fn typed_batches(world: &World) {
     use rtdb_tx::transact::batches::{ACTOR, Batch, Batches, FENCE, Feature, possible};
     use rtdb_index::projection::OtherBuild;
-    use rtdb_typed::{erase::binding, submit::{Evidence, Mutation, Submit}};
+    use rtdb_typed_model::{erase::binding, submit::{Evidence, Mutation, Submit}};
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
     const QUARTER: i64 = 5_000;
@@ -3292,9 +3292,8 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
 
 #[test]
 fn typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts() {
-    use rtdb_typed::{
-        filter::{Predicate, ValidSelect},
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
+    use rtdb_typed_model::{
+        filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
         submit::{self as adapter, Evidence, Guard, Refusal, Term},
     };
     use rtdb_domain::scope::DecisionScope;

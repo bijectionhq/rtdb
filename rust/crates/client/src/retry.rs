@@ -93,7 +93,7 @@ fn unsettled() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use logkeeper_effects::EntropyFailed;
-    use rtdb_typed::submit::Refusal;
+    use rtdb_typed_model::submit::Refusal;
     use rtdb_value::error::{BusyKind, ConflictKind, FaultKind, IncorrectKind};
 
     use super::*;

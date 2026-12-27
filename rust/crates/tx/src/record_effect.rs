@@ -8,7 +8,7 @@ use rtdb_fold_persisted::{
     persisted::ReadKey,
 };
 use rtdb_format::event::StoredEvent;
-use rtdb_typed::{client_write::keeps_version, instant::Edit};
+use rtdb_typed_model::{client_write::keeps_version, instant::Edit};
 use {rtdb_value::{coord::TimedCut, id::{EntityId, Iid, TableRef}, ordered::StructFields, time::Interval, timestamp::Timestamp, key_id::KeyId, value::Value}, rtdb_domain::table_versions::Entry};
 
 use crate::erased_units::is_marker_table;
@@ -101,18 +101,18 @@ pub enum Effect {
     /// ahead of an erase, is the erase that keeps them, or takes away those that no erase kept.
     HeldCopies { unit: [u8; 32], step: HeldCopiesStep },
     FoldExpired {
-        table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],
-        events: BTreeSet<rtdb_typed::submit::ExpiredEvent>,
+        table: rtdb_typed_model::model::TableName, place: Vec<u8>, projection: [u8; 32],
+        events: BTreeSet<rtdb_typed_model::submit::ExpiredEvent>,
     },
     /// The binding point and verdict the carrier owner folds with its registered write.
     BindingPremise {
         carrier: rtdb_domain::cell::Cell,
-        point: rtdb_typed::erase::binding::BindingPoint,
-        decision: rtdb_typed::erase::binding::BindingDecision,
+        point: rtdb_typed_model::erase::binding::BindingPoint,
+        decision: rtdb_typed_model::erase::binding::BindingDecision,
         adopted_from: Option<rtdb_value::coord::DatabaseId>,
     },
     /// The recorded basis of a journal attachment, with no live binding premise.
-    LineageAttach(rtdb_typed::erase::binding::LineageAttach),
+    LineageAttach(rtdb_typed_model::erase::binding::LineageAttach),
 }
 
 impl Effect {
@@ -220,7 +220,7 @@ impl Effect {
 /// or deletes, erases or writes a non-live row of the unit binding or lineage attachment tables (creating a live binding or
 /// lineage attachment row advances no erasure version), and the version of each table that it defines or drops, or a row of
 /// which it puts, deletes or erases. A table that only the database writes has no version
-/// ([`rtdb_typed::client_write::keeps_version`]). `instant_edits` are its samples, which no effect names. The samples that end
+/// ([`rtdb_typed_model::client_write::keeps_version`]). `instant_edits` are its samples, which no effect names. The samples that end
 /// with a closed unit advance erasure alone, as the rows that a family's erase does not name.
 /// The leader's resolve and every replica's apply stage the same record over the same head, so they advance alike.
 pub fn version_change(defines: &[(TableRef, BranchTable)], effects: &[Effect], instant_edits: &[Edit]) -> VersionMask {
@@ -266,23 +266,23 @@ fn version_entry(effect: &Effect) -> (Entry, Option<&TableRef>) {
 
 /// The tables that a put of a held copy writes: `rtdb.held` and its index tables.
 pub(crate) fn held_tables() -> BTreeSet<TableRef> {
-    let held = rtdb_typed::model::retention_hold_definition().table;
-    rtdb_typed::seek::Index::ALL.map(|kind| kind.of(&held)).into_iter().chain([held.table_ref()]).collect()
+    let held = rtdb_typed_model::model::retention_hold_definition().table;
+    rtdb_typed_model::seek::Index::ALL.map(|kind| kind.of(&held)).into_iter().chain([held.table_ref()]).collect()
 }
 
 /// Whether `effect` on `table` writes retention hold storage or changes non-live state of the unit binding or lineage
 /// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
 /// does not advance the erasure version.
 fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
-    let live_put = rtdb_typed::model::TableName::new(&table.schema, &table.table)
-        .filter(rtdb_typed::erase::binding::is_system_table)
+    let live_put = rtdb_typed_model::model::TableName::new(&table.schema, &table.table)
+        .filter(rtdb_typed_model::erase::binding::is_system_table)
         .map(|name| is_live_binding_put(&name, effect));
     effect_step::gates(table.stores_retention_holds(), live_put)
 }
 
-fn is_live_binding_put(name: &rtdb_typed::model::TableName, effect: &Effect) -> bool {
+fn is_live_binding_put(name: &rtdb_typed_model::model::TableName, effect: &Effect) -> bool {
     let Effect::Put { valid, cells, .. } = effect else { return false };
-    if !effect_step::is_lasting(*valid == Interval::ALL, cells.get(rtdb_typed::model::EXPIRES).is_some()) {
+    if !effect_step::is_lasting(*valid == Interval::ALL, cells.get(rtdb_typed_model::model::EXPIRES).is_some()) {
         return false;
     }
     let (Some(id), Some(unit), Some(subject)) = (placed_id(cells), bound_unit(cells), bound_subject(cells)) else { return false };
@@ -290,8 +290,8 @@ fn is_live_binding_put(name: &rtdb_typed::model::TableName, effect: &Effect) -> 
     effect_step::is_keyed_live(binding_table(name), effect_step::is_same(id, subject), is_anchor, descendant_length(cells))
 }
 
-fn binding_table(name: &rtdb_typed::model::TableName) -> BindingTable {
-    use rtdb_typed::erase::binding;
+fn binding_table(name: &rtdb_typed_model::model::TableName) -> BindingTable {
+    use rtdb_typed_model::erase::binding;
     if *name == binding::table() {
         BindingTable::Bindings
     } else if *name == binding::attachment_table() {
@@ -305,26 +305,26 @@ fn binding_table(name: &rtdb_typed::model::TableName) -> BindingTable {
 fn placed_id(cells: &StructFields<Value>) -> Option<&[u8]> {
     let Some(Value::Binary(key)) = cells.get("_id") else { return None };
     let (place, id) = rtdb_value::place::split_key(key)?;
-    let Some(Value::Binary(stated)) = cells.get(rtdb_typed::model::PLACE) else { return None };
-    (effect_step::place_fits(place.len(), rtdb_typed::model::MAX_KEY_BYTES) && effect_step::is_same(stated, place)).then_some(id)
+    let Some(Value::Binary(stated)) = cells.get(rtdb_typed_model::model::PLACE) else { return None };
+    (effect_step::place_fits(place.len(), rtdb_typed_model::model::MAX_KEY_BYTES) && effect_step::is_same(stated, place)).then_some(id)
 }
 
 /// The unit of a binding row that carries this unit and no other.
-fn bound_unit(cells: &StructFields<Value>) -> Option<rtdb_typed::erase::binding::BoundUnit> {
-    let Some(Value::Binary(bytes)) = cells.get(rtdb_typed::erase::binding::UNIT) else { return None };
-    let unit = rtdb_typed::erase::binding::BoundUnit::from_bytes(bytes)?;
-    (crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)) == vec![bytes.clone()]).then_some(unit)
+fn bound_unit(cells: &StructFields<Value>) -> Option<rtdb_typed_model::erase::binding::BoundUnit> {
+    let Some(Value::Binary(bytes)) = cells.get(rtdb_typed_model::erase::binding::UNIT) else { return None };
+    let unit = rtdb_typed_model::erase::binding::BoundUnit::from_bytes(bytes)?;
+    (crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS)) == vec![bytes.clone()]).then_some(unit)
 }
 
 fn bound_subject(cells: &StructFields<Value>) -> Option<&[u8]> {
-    use rtdb_typed::erase::binding;
+    use rtdb_typed_model::erase::binding;
     let Some(Value::Binary(subject)) = cells.get(binding::SUBJECT) else { return None };
     let issued = matches!(cells.get(binding::ISSUED), Some(Value::I64(_)));
     effect_step::names_subject(subject.len(), issued).then_some(subject.as_slice())
 }
 
 fn descendant_length(cells: &StructFields<Value>) -> Option<usize> {
-    match cells.get(rtdb_typed::erase::binding::DESCENDANT) {
+    match cells.get(rtdb_typed_model::erase::binding::DESCENDANT) {
         Some(Value::Binary(descendant)) => Some(descendant.len()),
         _ => None,
     }
@@ -346,7 +346,7 @@ pub fn closed_by(effects: &[Effect]) -> Vec<KeyId> {
 pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
     let receipts = rtdb_fold_core::temporal::time_map::receipts_table();
     effects.iter().flat_map(move |effect| match effect {
-        Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
+        Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS)).into_iter()
             .map(|unit| KeyId::of(&unit).0).collect::<Vec<_>>(),
         Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } =>
             units.iter().map(|unit| KeyId::of(unit).0).collect::<Vec<_>>(),
@@ -406,10 +406,10 @@ mod tests {
             let own = TableRef::new(schema, name);
             assert!(written(&[put(&own, &row(b"k"))]).is_empty(), "{own}: only the database writes it");
         }
-        let hold = rtdb_typed::model::retention_hold_definition().table.table_ref();
+        let hold = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
         assert_eq!(written(&[delete(&hold, b"h")]), advanced(&[&hold]).union(&VersionMask::ERASURE_ONLY),
             "a retention hold changes what an erase reaches");
-        let binding = rtdb_typed::erase::binding::table().table_ref();
+        let binding = rtdb_typed_model::erase::binding::table().table_ref();
         assert_eq!(written(&[delete(&binding, b"h")]), VersionMask::ERASURE_ONLY, "a unit binding changes what an erase reaches");
         // A put that names no readable row still changes its table.
         for cells in [&[("holder", Value::Utf8("alice".into()))][..], &[("_id", Value::Null)][..]] {
@@ -422,7 +422,7 @@ mod tests {
 
     #[test]
     fn live_unit_binding_creation_does_not_advance_the_erasure_version() {
-        use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+        use rtdb_typed_model::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
         use rtdb_value::coord::DatabaseId;
 
         let grants = TableRef::new("app", "grants");
@@ -433,7 +433,7 @@ mod tests {
             subject: [9; 32],
             intent: BindingIntent::Propose(unit),
         };
-        let lowered_put = |table: TableRef, row: &rtdb_typed::model::Row| {
+        let lowered_put = |table: TableRef, row: &rtdb_typed_model::model::Row| {
             let mut cells = crate::typed::cells::cells(row).unwrap();
             cells.insert("_id".to_owned(), Value::Binary(row.key()));
             Effect::Put { table, valid: Interval::ALL, cells }
@@ -478,7 +478,7 @@ mod tests {
         );
 
         let hold_put = Effect::Put {
-            table: rtdb_typed::model::retention_hold_definition().table.table_ref(),
+            table: rtdb_typed_model::model::retention_hold_definition().table.table_ref(),
             valid: Interval::ALL,
             cells: StructFields::from([("_id".to_owned(), Value::Binary(b"h1".to_vec()))]),
         };

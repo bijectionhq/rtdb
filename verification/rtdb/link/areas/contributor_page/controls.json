@@ -1,84 +1,84 @@
 [
   {
     "name": "break_settled_lookahead",
-    "file": "rust/crates/typed/src/count_contributors_step.rs",
+    "file": "rust/crates/typed-model/src/count_contributors_step.rs",
     "find": "out == (committed + staged > limit)",
     "replace": "out == (committed + staged >= limit)",
     "theorem": "link_settled_lookahead"
   },
   {
     "name": "break_needs_continuation",
-    "file": "rust/crates/typed/src/count_contributors_step.rs",
+    "file": "rust/crates/typed-model/src/count_contributors_step.rs",
     "find": "out == (!exhausted || selected > taken)",
     "replace": "out == (selected > taken)",
     "theorem": "link_needs_continuation"
   },
   {
     "name": "break_cursor_address",
-    "file": "rust/crates/typed/src/count_contributors_step.rs",
+    "file": "rust/crates/typed-model/src/count_contributors_step.rs",
     "find": "out == (place > 0 && id > 0)",
     "replace": "out == (place > 0 || id > 0)",
     "theorem": "link_cursor_address"
   },
   {
     "name": "break_selected_commit",
-    "file": "rust/crates/typed/src/count_contributors_step.rs",
+    "file": "rust/crates/typed-model/src/count_contributors_step.rs",
     "find": "out == (matches_row && !shadowed && past)",
     "replace": "out == (matches_row && past)",
     "theorem": "link_selected_commit"
   },
   {
     "name": "repeat_origin",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "Some(n) => if 0 < n && n < count { Some(n) } else { None },",
     "replace": "Some(n) => if n < count { Some(n) } else { None },",
     "theorem": "link_initial"
   },
   {
     "name": "continue_at_count",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "more && taken > 0 && delivered + taken < count",
     "replace": "more && taken > 0 && delivered + taken <= count",
     "theorem": "link_through"
   },
   {
     "name": "finish_before_count",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "!more && delivered + taken == count",
     "replace": "!more && delivered + taken <= count",
     "theorem": "link_through"
   },
   {
     "name": "refuse_exact_fit",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "if cost <= remaining",
     "replace": "if cost < remaining",
     "theorem": "link_spend"
   },
   {
     "name": "premature_close",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "&& match next {\n            None => end == count,",
     "replace": "&& match next {\n            None => end <= count,",
     "theorem": "link_progress"
   },
   {
     "name": "displaced_cursor",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "Some(n) => returned > 0 && end == n && n < count,",
     "replace": "Some(n) => returned > 0 && n < count,",
     "theorem": "link_progress"
   },
   {
     "name": "stall",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "Some(n) => returned > 0 && end == n && n < count,",
     "replace": "Some(n) => end == n && n < count,",
     "theorem": "link_progress"
   },
   {
     "name": "exhausted_start",
-    "file": "rust/crates/typed/src/count_contributors/cursor.rs",
+    "file": "rust/crates/typed-model/src/count_contributors/cursor.rs",
     "find": "(after is None || (0 < start && start < count))",
     "replace": "(after is None || (0 < start && start <= count))",
     "theorem": "link_progress"

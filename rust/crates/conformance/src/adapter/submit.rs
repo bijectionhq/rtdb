@@ -1,6 +1,6 @@
 use futures::stream;
 use rtdb_adapter_api::{data::v1 as wire, typed};
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::Defined,
     submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, DeadlineMinimumArm, Key, Mutation, Refusal, RowDeadlineAddress, RowDeadlineEdited, Submit, WindowSide},
 };
@@ -284,7 +284,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
             mutation: ordinal(reason.mutation_index)?,
             protection: reason.protection.as_ref().try_into().map_err(|_| "invalid wrapping protection")?,
             generation: reason.generation.ok_or("missing refused generation")?,
-            floor: reason.minimum_generation.map_or(rtdb_typed::generation_floor::GenerationFloor::Exhausted, rtdb_typed::generation_floor::GenerationFloor::AtLeast),
+            floor: reason.minimum_generation.map_or(rtdb_typed_model::generation_floor::GenerationFloor::Exhausted, rtdb_typed_model::generation_floor::GenerationFloor::AtLeast),
         },
         Reason::Erased(reason) => Refusal::Erased {
             mutation: ordinal(reason.mutation_index)?,
@@ -294,7 +294,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::LogRegressed(reason) => {
             let head = reason.head.ok_or("regression lacks head")?;
             Refusal::HistoryRegressed {
-                head: rtdb_typed::submit::Head {
+                head: rtdb_typed_model::submit::Head {
                     cut: LogCut {
                         log: LogId::of(
                             DatabaseId::from_slice(&head.database_id)
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn a_binding_conflict_tells_its_place_and_what_stands_there() {
-        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+        use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
         use wire::refusal::conflict::Standing;
 
         let binding_ref = BindingRef {

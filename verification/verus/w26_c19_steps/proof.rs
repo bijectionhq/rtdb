@@ -10,7 +10,7 @@ mod cloudwatch_step;
 mod key_home_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/reads_step.rs"]
 mod reads_step;
-#[path = "../../../rust/crates/typed/src/errors_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/errors_step.rs"]
 mod errors_step;
 
 mod laws;

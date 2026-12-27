@@ -118,7 +118,7 @@ mod tests {
     use crate::{DeadlineStore, RestoredDeadlines, WrittenArmings};
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_store::register::Db;
-    use rtdb_typed::submit::interest::InterestRegistry;
+    use rtdb_typed_model::submit::interest::InterestRegistry;
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 

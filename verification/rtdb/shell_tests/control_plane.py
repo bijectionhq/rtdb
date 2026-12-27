@@ -6233,7 +6233,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_shard_tenure_grants_carry_the_current_fold_gate(self):
         for law, original, mutant in (
             ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
-             "rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,", "rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED,"),
+             "rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE,", "rtdb_typed_model::errors::FENCE_LINEAGE_SUPERSEDED,"),
             ("an unavailable fence register refuses a fresh custody claim with indeterminate prior use (R84 Appendix F L2)",
              "Err(registers_unavailable().with_prior_use_unknown())", "Err(registers_unavailable())"),
         ):
@@ -6874,10 +6874,10 @@ class ControlPlaneShellTests(ShellCase):
              "\n            .with_fence_actor(options.fence_actor.take())", ""),
             ("fence authorization reads the bound actor's lineage",
              "request.fence_namespace().ok_or_else(unbound_lineage)?",
-             "submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal)).ok_or_else(unbound_lineage)?"),
+             "submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(*principal)).ok_or_else(unbound_lineage)?"),
             ("a request's fence lineage is its bound actor's lineage of the submitted name",
              "adapter.submit.fence_namespace(adapter.fence_actor?)",
-             "adapter.submit.fence_namespace(rtdb_typed::fence::FenceActor::new(adapter.principal))"),
+             "adapter.submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(adapter.principal))"),
             ("a named lineage never orders without its authenticated actor",
              'Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage and an owner counter need their authenticated actor")),',
              "Some((None, _)) => payload,"),
@@ -6888,10 +6888,10 @@ class ControlPlaneShellTests(ShellCase):
              "[FENCE_LINEAGE_CANONICAL, &[name.len() as u8], name, &payload].concat()"),
             ("the ordered judgment edits the bound actor's lineage",
              "match request.fence_namespace() {",
-             "match submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal)) {"),
+             "match submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(*principal)) {"),
             ("replay compares recorded fence edits with the bound actor's lineage",
              "let namespace = adapter.fence_namespace();",
-             "let namespace = submit.fence_namespace(rtdb_typed::fence::FenceActor::new(*principal));"),
+             "let namespace = submit.fence_namespace(rtdb_typed_model::fence::FenceActor::new(*principal));"),
         ):
             with self.subTest(law=law):
                 self.check_rejected_replacements("fence-actor", law, original, (mutant,))

@@ -127,9 +127,9 @@ theorem erase_scope_uses_visibility_and_withholding (basis : Basis) (atPosition 
 /-- What a selected erase owes the reader of the range it meets. It reaches the reader
 (`selected_erase_retains_scope`); a reader holding a slice the erase removed is shown the erase or
 ended, never passed over (`EraseNotice.a_holder_is_told`, given the batch names the label of every
-removed slice, `rtdb_typed::changes::erase_notice`, Verus area `erase_notice`); and the marker with
+removed slice, `rtdb_typed_model::changes::erase_notice`, Verus area `erase_notice`); and the marker with
 the repair of every surviving slice leaves a follower holding what a fresh read at the same cut shows
-(`EraseRepair.follower_equals_fresh_read`, `rtdb_typed::changes::after_erase`, Verus area
+(`EraseRepair.follower_equals_fresh_read`, `rtdb_typed_model::changes::after_erase`, Verus area
 `after_erase`). -/
 theorem selected_erase_tells_its_holders_and_rebuilds {L V : Type} (range scope : KeyRange)
     (overlap : intersects range scope = true)
@@ -379,7 +379,7 @@ theorem pending_drain_horizon (position left right : Nat) :
 /-! ### Page request limits
 
 One rule sizes every page a read answers: answer rows, ranked hits, change groups and change bytes
-(`rtdb_typed::request_limit::request_limit`, Verus area `request_limit`). A zero request asks for
+(`rtdb_typed_model::request_limit::request_limit`, Verus area `request_limit`). A zero request asks for
 the most a page may hold; any other request is cut to it. -/
 
 def requestLimit (requested most : Nat) : Nat :=
@@ -425,7 +425,7 @@ theorem limitedPage_progress (requested most : Nat) (items : List α) (positive 
 /-! ### Admitted page requests
 
 A protocol request that names its page size is admitted by the refusing form of the rule
-(`rtdb_typed::request_limit::admitted_limit`, Verus area `request_limit`; adapter-server's route, armed and fired
+(`rtdb_typed_model::request_limit::admitted_limit`, Verus area `request_limit`; adapter-server's route, armed and fired
 deadline pages and the fence-rebuild census page): a zero request asks for the page's fallback, a request past the
 bound is refused rather than cut, and any other request is answered exactly. -/
 
@@ -467,7 +467,7 @@ theorem requestLimit_never_refuses_past_bound :
 /-! ### Ranked windows
 
 A maintained ranked leg (spatial, vector, text and fused seeds, and `top_k`) keeps `limit + lookahead` hits and
-reads one hit past them (`rtdb_typed::request_limit::ranked_window`, Verus area `request_limit`). The extra hit names
+reads one hit past them (`rtdb_typed_model::request_limit::ranked_window`, Verus area `request_limit`). The extra hit names
 the unseen cutoff, and its presence alone tells whether more hits remain past the window. No smaller read tells:
 a read of only the kept hits sees the same page whether the index holds exactly the window or more. The Rust takes
 the sum once and refuses a window whose read leaves `usize`. -/

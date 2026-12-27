@@ -40,7 +40,7 @@ pub mod model {
     pub use crate::index_value;
 }
 
-#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
 pub mod index_value;
 
 pub mod filter {
@@ -51,18 +51,18 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 pub mod seek { pub use crate::term; }
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 pub mod leaf { pub use crate::alike::settled; }
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/unkeyed_order.rs"]
 pub mod unkeyed_order;
 
 /// `decimal_order/laws.rs` names the file that it is about so.
@@ -77,9 +77,9 @@ pub mod value_laws;
 pub mod signed_bytes;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/typed/src/count_contributors/frame.rs"]
+#[path = "../../../rust/crates/typed-model/src/count_contributors/frame.rs"]
 mod frame;
-#[path = "../../../rust/crates/typed/src/count_contributors/value_bytes.rs"]
+#[path = "../../../rust/crates/typed-model/src/count_contributors/value_bytes.rs"]
 mod value_bytes;
 mod count_contributors { pub(crate) use crate::value_bytes::{self, shown_value}; }
 #[path = "../value_bytes/laws.rs"]
@@ -90,11 +90,11 @@ pub mod bound;
 #[path = "../../../rust/crates/value/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
-#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
 pub mod selection;
-#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
-#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/position.rs"]
 pub mod position;
 
 mod laws;

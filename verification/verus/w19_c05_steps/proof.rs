@@ -30,7 +30,7 @@ mod status_admission;
 #[path = "../../../rust/crates/gc/src/collector_step.rs"]
 mod collector_step;
 
-#[path = "../../../rust/crates/typed/src/place_census/place_census_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/place_census/place_census_step.rs"]
 mod place_census_step;
 #[path = "../../../rust/crates/database/src/place_census/hosted.rs"]
 mod hosted;

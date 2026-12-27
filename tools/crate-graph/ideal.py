@@ -17,14 +17,14 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
-    'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
+    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
+    'Data models and wire contracts': 'attachment client-api derivation pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity identity-aws net outbound trust',
     'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
-    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer',
     'Query engine': 'eval lang plan query '
-                    'query-operators query-scan sql sql-indexes xtql',
+                    'query-operators query-scan sql sql-indexes typed-engine xtql',
+    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer',
     'Database serving': 'database typed-memory embedded',
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look',
@@ -48,13 +48,15 @@ TEST_SUPPORT = {'guidance'}
 TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = {('rtdb-fold-persisted', 'rtdb-file-rewrite')}
 PLUGINS = {'sql-indexes'}
-QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS
+# The typed engine executes typed queries over its own storage port. No crate of SQL takes it.
+TYPED_ENGINE = {'typed-engine'}
+QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS - TYPED_ENGINE
 PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
-    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log', 'rtdb-typed',
-    'rtdb-typed-memory', 'rtdb-value',
+    'rtdb-client-api', 'rtdb-domain', 'rtdb-frame-evidence', 'rtdb-history', 'rtdb-journal', 'rtdb-local-log',
+    'rtdb-typed-engine', 'rtdb-typed-memory', 'rtdb-typed-model', 'rtdb-value',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.
 LOCAL_LOG_USES = {
@@ -86,6 +88,9 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
+    'client-api': 'derivation typed-model',  # The archive facade, and the typed requests and replies of the client interface.
+    'derivation': 'typed-model',  # A derived copy reads the observation contract of the typed changes.
+    'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
     'dues': 'row-deadlines',
     'erase-ledger': 'fold-core',
@@ -118,7 +123,7 @@ USES = {
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
     'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
-    'writer': 'maintenance restore-plan tx',
+    'writer': 'maintenance restore-plan tx typed-engine',  # Its read index scope and the adoption of bindings are judged there.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
     'plan': 'lang',
@@ -126,17 +131,20 @@ USES = {
     'query': 'reclaim',  # Checks the maximum plaintext hold at compile time.
     'query-operators': 'eval lang scratch plan',
     'query-scan': 'blob unit-store plan',
+    'tx': 'typed-engine',  # The judge of typed writes, which the embedded and the hosted database share.
+    'database': 'typed-engine',  # It serves the typed storage port over persisted pages.
+    'typed-memory': 'derivation typed-engine typed-model',  # It serves the typed storage port over retained memory.
     'resolve': 'database eval keys plan query sql tx unit-store',  # It implements the database's resolution port over the query engine.
     'cell-registers': 'cell-records head-look',
     'seal-history': 'cell-registers',
     'cell-bridge': 'cell-registers',  # It answers the ports of the write path from the registers.
     'cell-membership': 'cell-registers',
     'cell-due': 'cell-records cell-registers cell-membership',
-    'cell': 'cell-bridge cell-records cell-registers cell-membership cell-due database head-look seal-history',
+    'cell': 'cell-bridge cell-records cell-registers cell-membership cell-due database head-look seal-history typed-engine',
     'auth': 'outbound trust',
     'session': 'database trust',
     'adapter-api': 'trust',  # A client verifies a recovery receipt without key custody or storage.
-    'adapter-server': 'cell-records cell-registers delivery grpc identity log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell-records cell-registers delivery grpc identity log net seal-history trust typed-engine',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'delivery grpc grpc-flight lang',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
@@ -165,7 +173,7 @@ MODULE_REASON = 'What this module makes is trusted unchecked, so only the crate 
 CLI_USES = {'adapter-api', 'cell-evidence', 'deploy', 'deploy-config', 'effects', 'host', 'iam', 'value'}
 # Everything that the simulation facade links. Another repository tests against it, so it exposes the client interface over the
 # embedded database and nothing of a server. The cluster simulation beside it is a test, which takes any crate.
-SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed', 'value'}
+SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed-model', 'value'}
 # Foundation crates that own the storage model. Another repository reaches an archive, a pin or a replication cursor through
 # `rtdb-client-api`, and names none of them.
 INTERNAL = {'rtdb-derivation', 'rtdb-frame-evidence', 'rtdb-history'}
@@ -254,7 +262,8 @@ FORBIDDEN = {
     ('rtdb-cell-records', 'rtdb-lineage'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-reclaim-ledger'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-tx'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
-    ('rtdb-cell-records', 'rtdb-typed'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-typed-engine'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'rtdb-typed-model'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
@@ -344,7 +353,7 @@ def permits(src_crate, dst_crate, kind):
     if points_upward(src_crate, dst_crate):
         return kind == 'dev' and (src_crate, dst_crate) in UPWARD_TEST_USES
     if src == 'typed-memory':
-        return target == 'Foundation'
+        return target == 'Foundation' or dst in USES[src]
     if dst in BACKENDS:
         return source in ROOTS
     if target == 'Artifacts':
@@ -364,7 +373,7 @@ def permits(src_crate, dst_crate, kind):
             return target in LOWER_LAYERS[source]
         return target in PASSIVE
     if src == 'session':
-        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS
+        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS | TYPED_ENGINE
     if src == 'grpc-flight':
         return target in PASSIVE
     if src in PROTOCOL_SERVERS:

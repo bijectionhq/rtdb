@@ -12,7 +12,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_domain::retry_identity::{RetryIdentity, same_slot};
 use rtdb_value::key_id::KeyId;
 
-use rtdb_typed::judge::judge_step::ReceiptStep;
+use rtdb_typed_model::judge::judge_step::ReceiptStep;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -110,7 +110,7 @@ impl StoredReceipt {
 
     /// Compare only a body that survived the caller's retention policy.
     pub(super) fn compare(&self, wanted: [u8; 32]) -> bool {
-        rtdb_typed::judge::judge_step::same_commitment(Some(self.fingerprint), wanted)
+        rtdb_typed_model::judge::judge_step::same_commitment(Some(self.fingerprint), wanted)
     }
 }
 
@@ -197,7 +197,7 @@ impl ResolvedTransact {
     pub(crate) fn receipt_units(&self) -> &BTreeSet<Vec<u8>> { &self.receipt_units }
 
     /// Binds its receipt to what it depends on: the units of an arm a bound denied, which its decision left here
-    /// ([`rtdb_typed::submit::Submit::denied_units`]), those of every row it writes, and everything its decision read in `set`
+    /// ([`rtdb_typed_model::submit::Submit::denied_units`]), those of every row it writes, and everything its decision read in `set`
     /// ([`ReadSet::dependencies`]), so its guards, bounds, selected branch and refusal causes are covered. A later family
     /// erase closing any of them redacts the receipt row's body; the row keeps occupying its key, so the request is never
     /// executed again ([`Retained::Redacted`]). Receipt rows are no rows of the transaction: their attachments are not
@@ -228,7 +228,7 @@ impl ResolvedTransact {
     /// member's resolution of an inherited erase is the cell's own request and answers no application. A native erase names
     /// its rows by id, which the kept fingerprint would confirm.
     ///
-    /// [`Evidence::acknowledges_only`]: rtdb_typed::submit::Evidence::acknowledges_only
+    /// [`Evidence::acknowledges_only`]: rtdb_typed_model::submit::Evidence::acknowledges_only
     fn acknowledges_only(&self) -> Result<bool> {
         if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. })) { return Ok(true); }
         // A submission with a guard or a second arm is not kept whole, so it never acknowledges only.
@@ -245,7 +245,7 @@ fn extend_with_written_units(entries: &mut BTreeSet<Vec<u8>>, effects: &[Effect]
     for effect in effects {
         match effect {
             Effect::Put { table, cells, .. } if receipts_w35_step::attaches_put(*table == receipts) =>
-                entries.extend(crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS))),
+                entries.extend(crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS))),
             Effect::Delete { units, .. } | Effect::DeletePlaced { units, .. } => entries.extend(units.iter().cloned()),
             _ => {}
         }
@@ -372,7 +372,7 @@ impl TransactState {
     /// Compares the exact terminal request at the durable head, before touching any retired part body.
     pub fn retry_publication(&self, set: &ReadSet, key: &RetryIdentity, intent: [u8; 32]) -> Result<Lookup<Option<Receipt>>> {
         use super::adapter_resolve::{adapter_receipt_retention, answer};
-        use rtdb_typed::submit::{Evidence, Refusal};
+        use rtdb_typed_model::submit::{Evidence, Refusal};
 
         lookup(set, self.head(), |reads| {
             let retained = find_receipt(reads, key, None)?;

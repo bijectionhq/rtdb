@@ -4,13 +4,13 @@
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/cell-registers/src/standing/mod.rs",
     "rust/crates/trust/src/principal/mod.rs",
-    "rust/crates/typed/src/submit.rs",
+    "rust/crates/typed-model/src/submit.rs",
     "rust/crates/cell/src/lifecycle/node_heads.rs",
     "rust/crates/crypto/src/signing_domain.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs",
     "rust/crates/query/src/operators.rs",
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
-    "rust/crates/typed/src/submit/interest.rs"
+    "rust/crates/typed-model/src/submit/interest.rs"
   ],
   "flags": [
     "--edition",
@@ -26,14 +26,14 @@
     "proof::standing_w41_step::begin": "rust/crates/cell-registers/src/standing/standing_w41_step.rs",
     "proof::principal_w41_step::charged": "rust/crates/trust/src/principal/principal_w41_step.rs",
     "proof::principal_w41_step::reads_footprint": "rust/crates/trust/src/principal/principal_w41_step.rs",
-    "proof::submit_w41_step::is_unbounded": "rust/crates/typed/src/submit/submit_w41_step.rs",
+    "proof::submit_w41_step::is_unbounded": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
     "proof::node_heads_w41_step::stands_at": "rust/crates/cell/src/lifecycle/node_heads/node_heads_w41_step.rs",
     "proof::signing_domain_w41_step::can_begin": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::signing_domain_w41_step::ends_as_signed": "rust/crates/crypto/src/signing_domain/signing_domain_w41_step.rs",
     "proof::lineage_secrets_w41_step::is_live": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w41_step.rs",
     "proof::operators_w41_step::starts_node": "rust/crates/query/src/operators/operators_w41_step.rs",
     "proof::predecessor_w41_step::is_asked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/predecessor_w41_step.rs",
-    "proof::interest_w41_step::replaced": "rust/crates/typed/src/submit/interest/interest_w41_step.rs",
+    "proof::interest_w41_step::replaced": "rust/crates/typed-model/src/submit/interest/interest_w41_step.rs",
     "proof::laws::growth_adds_up": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::an_idle_group_is_no_sample": "verification/verus/w41_c07_steps/laws.rs",
     "proof::laws::one_order_suspends": "verification/verus/w41_c07_steps/laws.rs",
@@ -157,14 +157,14 @@
       "defect": "Takes a row that is over at some time for one that is live.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
           "find": "    !from && !to\n",
           "replace": "    !from\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_w41_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_w41_step.rs",
           "function": "is_unbounded",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "Writes a registry that did not change.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_w41_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_w41_step.rs",
           "find": "-> Option<T> {\n    if changed { Some(next) } else { None }\n}\n\n#[cfg(all(test",
           "replace": "-> Option<T> {\n    Some(next)\n}\n\n#[cfg(all(test"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_w41_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_w41_step.rs",
           "function": "replaced",
           "category": "postcondition not satisfied"
         }

@@ -1,33 +1,33 @@
 {
   "summary": "Which windows of an index a read opens for the ranges that it seeks. Each range lies whole in one window. A reader who does not see every row opens only sought ranges, or what lies between two of them at one place. Two windows share no key, so nothing counts twice.",
   "caller_sources": [
-    "rust/crates/typed/src/read/held.rs"
+    "rust/crates/typed-engine/src/read/held.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::held_windows::contains": "rust/crates/typed/src/read/held_windows.rs",
-    "proof::held_windows::copied": "rust/crates/typed/src/read/held_windows.rs",
-    "proof::held_windows::joins": "rust/crates/typed/src/read/held_windows.rs",
-    "proof::held_windows::widened": "rust/crates/typed/src/read/held_windows.rs",
-    "proof::held_windows::windows_of": "rust/crates/typed/src/read/held_windows.rs",
-    "proof::held_windows::no_earlier": "rust/crates/typed/src/read/held_windows.rs",
-    "proof::held_windows::a_joined_range_opens_no_more": "rust/crates/typed/src/read/held_windows.rs"
+    "proof::held_windows::contains": "rust/crates/typed-engine/src/read/held_windows.rs",
+    "proof::held_windows::copied": "rust/crates/typed-engine/src/read/held_windows.rs",
+    "proof::held_windows::joins": "rust/crates/typed-engine/src/read/held_windows.rs",
+    "proof::held_windows::widened": "rust/crates/typed-engine/src/read/held_windows.rs",
+    "proof::held_windows::windows_of": "rust/crates/typed-engine/src/read/held_windows.rs",
+    "proof::held_windows::no_earlier": "rust/crates/typed-engine/src/read/held_windows.rs",
+    "proof::held_windows::a_joined_range_opens_no_more": "rust/crates/typed-engine/src/read/held_windows.rs"
   },
   "controls": {
     "a_scoped_window_reaches_over_the_gap": {
       "defect": "A read under a scope opens one window over all its ranges, with the hidden rows between them.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "find": "Reach::Ranges => starts_inside,\n    };",
           "replace": "Reach::Ranges => true,\n    };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "function": "joins",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "A window joins the ranges of two places, and opens the places between them.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "find": "Reach::Places => starts_inside || one_place,",
           "replace": "Reach::Places => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "function": "joins",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "A window that takes up a shorter range ends with that range, and cuts the longer one off.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "find": "transitive(old.1@, range.1@, held.1@); }\n        }\n    }\n    out\n",
           "replace": "transitive(old.1@, range.1@, held.1@); }\n        }\n    }\n    (out.0, copied(&range.1))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "function": "widened",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "A window answers for a range that goes on past its end.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "find": "starts && ends",
           "replace": "starts"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "A range that starts a new window is not opened.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "find": "out.push((copied(&range.0), copied(&range.1)));",
           "replace": "out.push((copied(&range.0), copied(&range.0)));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "function": "windows_of",
           "category": "assertion failed"
         }
@@ -105,14 +105,14 @@
       "defect": "A window with a bound of one byte loses that byte, so it opens another range than was sought.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "find": "copy.extend_from_slice(bytes);",
           "replace": "if bytes.len() > 1 { copy.extend_from_slice(bytes); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/held_windows.rs",
+          "file": "rust/crates/typed-engine/src/read/held_windows.rs",
           "function": "copied",
           "category": "assertion failed"
         }

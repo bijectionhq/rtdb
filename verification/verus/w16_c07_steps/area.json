@@ -6,7 +6,7 @@
     "rust/crates/eval/src/run/column/selection.rs",
     "rust/crates/cell/src/pool_reads.rs",
     "rust/crates/keys/src/keyrings/lineage_secrets.rs",
-    "rust/crates/typed/src/query/join_traversal.rs"
+    "rust/crates/typed-engine/src/query/join_traversal.rs"
   ],
   "flags": [
     "--edition",
@@ -62,29 +62,29 @@
     "proof::lineage_secrets_step::drifts_with": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
     "proof::lineage_secrets_step::is_attested": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
     "proof::lineage_secrets_step::bound_to": "rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_step.rs",
-    "proof::traversal_step::stages_fit": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::step_in_range": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::has_relation": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::with_relation": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::on_may_read": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::keys_fit": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::index_fits": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::reply_fits": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::run_fits": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::existence_only": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::run_want": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::terminal_want": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::slice_ends": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::slice_full": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::run_begun": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::page_used": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::stale_skip": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::cuts_run": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::ends_alone": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::chunk_end": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::found_decides": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::goes_on": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
-    "proof::traversal_step::is_told": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::stages_fit": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::step_in_range": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::has_relation": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::with_relation": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::on_may_read": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::keys_fit": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::index_fits": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::reply_fits": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::run_fits": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::existence_only": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::run_want": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::terminal_want": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::slice_ends": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::slice_full": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::run_begun": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::page_used": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::stale_skip": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::cuts_run": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::ends_alone": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::chunk_end": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::found_decides": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::goes_on": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
+    "proof::traversal_step::is_told": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
     "proof::laws::a_given_relation_stays_given": "verification/verus/w16_c07_steps/laws.rs",
     "proof::laws::the_base_alone_is_given_first": "verification/verus/w16_c07_steps/laws.rs",
     "proof::laws::an_open_slice_wants_a_row": "verification/verus/w16_c07_steps/laws.rs",
@@ -883,14 +883,14 @@
       "defect": "stages_fit answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    stages > 0 && stages - 1 == steps\n",
           "replace": "    stages == steps\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "stages_fit",
           "category": "postcondition not satisfied"
         }
@@ -900,14 +900,14 @@
       "defect": "step_in_range answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    step < steps && step < most\n",
           "replace": "    step < steps\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "step_in_range",
           "category": "postcondition not satisfied"
         }
@@ -917,14 +917,14 @@
       "defect": "has_relation answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "pub(super) fn has_relation(mask: u8, relation: usize) -> bool {\n    relation < 8 && (mask & (1u8 << (relation as u8))) != 0",
           "replace": "pub(super) fn has_relation(mask: u8, relation: usize) -> bool {\n    relation < 8 && (mask & (1u8 << (relation as u8))) == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "has_relation",
           "category": "postcondition not satisfied"
         }
@@ -934,14 +934,14 @@
       "defect": "with_relation answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "{ mask | (1u8 << (relation as u8)) } else { mask }",
           "replace": "{ mask } else { mask }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "with_relation",
           "category": "postcondition not satisfied"
         }
@@ -951,14 +951,14 @@
       "defect": "on_may_read answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    relation == own || has_relation(given, relation)\n",
           "replace": "    has_relation(given, relation)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "on_may_read",
           "category": "postcondition not satisfied"
         }
@@ -968,14 +968,14 @@
       "defect": "keys_fit answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    keys > 0 && keys <= most\n",
           "replace": "    keys <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "keys_fit",
           "category": "postcondition not satisfied"
         }
@@ -985,14 +985,14 @@
       "defect": "index_fits answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "&& (!full || indexed == keys)\n",
           "replace": "\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "index_fits",
           "category": "postcondition not satisfied"
         }
@@ -1002,14 +1002,14 @@
       "defect": "reply_fits answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    keys == rows && rows <= most\n",
           "replace": "    rows <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "reply_fits",
           "category": "postcondition not satisfied"
         }
@@ -1019,14 +1019,14 @@
       "defect": "run_fits answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    left <= most && partners <= most && marks == left\n",
           "replace": "    left <= most && partners <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "run_fits",
           "category": "postcondition not satisfied"
         }
@@ -1036,14 +1036,14 @@
       "defect": "existence_only answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    !shown && !filtered\n",
           "replace": "    !shown\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "existence_only",
           "category": "postcondition not satisfied"
         }
@@ -1053,14 +1053,14 @@
       "defect": "run_want answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    (want, want > 1)\n",
           "replace": "    (want, true)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "run_want",
           "category": "postcondition not satisfied"
         }
@@ -1070,14 +1070,14 @@
       "defect": "terminal_want answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "if existence && !partial { 1 }",
           "replace": "if existence { 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "terminal_want",
           "category": "postcondition not satisfied"
         }
@@ -1087,14 +1087,14 @@
       "defect": "slice_ends answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    paired >= limit || ordinal >= slots\n",
           "replace": "    paired >= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "slice_ends",
           "category": "postcondition not satisfied"
         }
@@ -1104,14 +1104,14 @@
       "defect": "slice_full answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    shown && paired >= limit\n",
           "replace": "    paired >= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "slice_full",
           "category": "postcondition not satisfied"
         }
@@ -1121,14 +1121,14 @@
       "defect": "run_begun answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    continues || skip > 0\n",
           "replace": "    continues\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "run_begun",
           "category": "postcondition not satisfied"
         }
@@ -1138,14 +1138,14 @@
       "defect": "page_used answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    skip > 0 && page <= skip\n",
           "replace": "    page <= skip\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "page_used",
           "category": "postcondition not satisfied"
         }
@@ -1155,14 +1155,14 @@
       "defect": "stale_skip answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    !more && rest > 0\n",
           "replace": "    rest > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "stale_skip",
           "category": "postcondition not satisfied"
         }
@@ -1172,14 +1172,14 @@
       "defect": "cuts_run answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    full && looked < candidates\n",
           "replace": "    full && looked <= candidates\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "cuts_run",
           "category": "postcondition not satisfied"
         }
@@ -1189,14 +1189,14 @@
       "defect": "ends_alone answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    !matched && alone\n",
           "replace": "    alone\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "ends_alone",
           "category": "postcondition not satisfied"
         }
@@ -1206,14 +1206,14 @@
       "defect": "chunk_end answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "{ offset + limit } else { len }",
           "replace": "{ len } else { len }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "chunk_end",
           "category": "postcondition not satisfied"
         }
@@ -1223,14 +1223,14 @@
       "defect": "found_decides answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    !shown && found > 0\n",
           "replace": "    found > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "found_decides",
           "category": "postcondition not satisfied"
         }
@@ -1240,14 +1240,14 @@
       "defect": "goes_on answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "{ behind } else { there }",
           "replace": "{ there } else { behind }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "goes_on",
           "category": "postcondition not satisfied"
         }
@@ -1257,14 +1257,14 @@
       "defect": "is_told answers otherwise than its contract says.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "find": "    work > 0 || reads > 0 || slots > 0 || replayed > 0 || receipts > 0\n",
           "replace": "    work > 0 || reads > 0 || slots > 0 || receipts > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_traversal/traversal_step.rs",
+          "file": "rust/crates/typed-engine/src/query/join_traversal/traversal_step.rs",
           "function": "is_told",
           "category": "postcondition not satisfied"
         }

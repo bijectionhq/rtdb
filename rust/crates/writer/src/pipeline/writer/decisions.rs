@@ -66,7 +66,7 @@ fn lags_an_erase(error: &Anomaly) -> bool {
 
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
     let has_bound_or_binding = request.adapter_submit().is_some_and(|(_, submit)| {
-        submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::PutBound { .. }) || !op.binding_refs().is_empty())
+        submit.all_ops().any(|op| matches!(op, rtdb_typed_model::submit::Mutation::PutBound { .. }) || !op.binding_refs().is_empty())
     });
     decision_step::needs_erasure_admit_flags(request.uses_erasure(), has_bound_or_binding)
 }
@@ -501,7 +501,7 @@ impl Writes<'_> {
         Box::pin(self.apply_own_order(Request::Resolve(resolution.clone()), resolution.retry().0)).await
     }
 
-    fn shrink_held_copies_work(work: &mut HeldCopiesWork, left: &mut Vec<rtdb_typed::model::Row>) -> bool {
+    fn shrink_held_copies_work(work: &mut HeldCopiesWork, left: &mut Vec<rtdb_typed_model::model::Row>) -> bool {
         match work {
             HeldCopiesWork::Write { copies, .. } => {
                 let Some(kept) = fewer_rows(copies.len()) else { return false };
@@ -520,7 +520,7 @@ impl Writes<'_> {
     async fn handle_held_copies_refusal(
         &mut self,
         record: &mut HeldCopies,
-        left: &mut Vec<rtdb_typed::model::Row>,
+        left: &mut Vec<rtdb_typed_model::model::Row>,
         refused: Anomaly,
         started: logkeeper_effects::Tick,
     ) -> Result<()> {
@@ -541,7 +541,7 @@ impl Writes<'_> {
     async fn apply_held_copies_loop(
         &mut self,
         record: &mut HeldCopies,
-        left: &mut Vec<rtdb_typed::model::Row>,
+        left: &mut Vec<rtdb_typed_model::model::Row>,
         started: logkeeper_effects::Tick,
     ) -> Result<Receipt> {
         loop {
@@ -555,7 +555,7 @@ impl Writes<'_> {
     /// Decides and commits one record of held copies ahead of their erase, or of their removal. A record that would be too large
     /// takes fewer: a write answers the copies it left, and the caller goes on with those. Like a resolution it holds no
     /// family closure first, because holding the closure is what removes unfinished copies.
-    pub(in crate::pipeline) async fn apply_held_copies(&mut self, mut record: HeldCopies) -> Result<(Receipt, Vec<rtdb_typed::model::Row>)> {
+    pub(in crate::pipeline) async fn apply_held_copies(&mut self, mut record: HeldCopies) -> Result<(Receipt, Vec<rtdb_typed_model::model::Row>)> {
         let read = self.database.missed_prefix();
         let mut left = Vec::new();
         let started = self.database.monotonic().now();
@@ -655,7 +655,7 @@ impl Writes<'_> {
         let interest_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.edits_interests());
         if interest_edits {
             self.database.require_interest_custody()?;
-            rtdb_typed::submit::interest::require_read_scope(request.read_scope())?;
+            rtdb_typed_model::submit::interest::require_read_scope(request.read_scope())?;
         }
 
         let buffers = Arc::clone(&self.database.buffers);
@@ -1371,7 +1371,7 @@ async fn resolve_reads(
     round: ReadRound,
     mut admission: Admission,
     answer_replays: Option<&Arc<rtdb_tx::transact::answer_replay::AnswerReplays>>,
-    reservation: Option<&rtdb_typed::reservation::Check>,
+    reservation: Option<&rtdb_typed_model::reservation::Check>,
     kernel: &Request,
     context: rtdb_tx::decide::DecisionContext<'_>,
     resident: Option<&HeadState>,
@@ -1427,8 +1427,8 @@ async fn resolve_reads(
 }
 
 async fn retained_occupancy<'a>(
-    probes: BTreeSet<rtdb_typed::reservation::OccupancyProbe<'a>>, base: &HeadState, buffers: &Arc<BufferPool>,
-) -> Result<BTreeSet<rtdb_typed::reservation::OccupancyProbe<'a>>> {
+    probes: BTreeSet<rtdb_typed_model::reservation::OccupancyProbe<'a>>, base: &HeadState, buffers: &Arc<BufferPool>,
+) -> Result<BTreeSet<rtdb_typed_model::reservation::OccupancyProbe<'a>>> {
     let mut occupied = BTreeSet::new();
     if !probes.is_empty() {
         let ranges = probes.iter().map(|probe| (probe.table.clone(), probe.range(), probe.generation))
@@ -1463,11 +1463,11 @@ async fn retained_occupancy<'a>(
 
 /// A held candidate is decided over the same read set as its effects, before taking its position.
 async fn order_local_candidate(
-    candidate: &UnpublishedDecision, check: &rtdb_typed::reservation::Check, reads: &ReadSet, base: &HeadState,
+    candidate: &UnpublishedDecision, check: &rtdb_typed_model::reservation::Check, reads: &ReadSet, base: &HeadState,
     buffers: &Arc<BufferPool>,
 ) -> Result<()> {
     if member_step::reservation_expired(candidate.cut().system_time.0, check.lapse.map(|end| end.0)) {
-        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
     }
     if check.rivals.is_empty() { return Ok(()); }
     let at = candidate.cut().basis.position();
@@ -1875,8 +1875,8 @@ impl WriterCore {
         let write = match planned {
             Planned::Answer(unsent) => {
                 let receipt = unsent.answer(self).await?;
-                if matches!(&receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(
-                    rtdb_typed::submit::Refusal::DescendantBindingUnread { .. },
+                if matches!(&receipt.adapter, Some(rtdb_typed_model::submit::Evidence::Unrecorded(
+                    rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. },
                 ))) {
                     return Ok(SerialReceipt { receipt, new_position: None });
                 }
@@ -1884,7 +1884,7 @@ impl WriterCore {
                     && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
                 {
                     if decisions_w29_step::ticket_lapsed(self.reservation_now().0, ticket.lapse().0) {
-                        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+                        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
                     }
                     let writer = self.authority()?;
                     self.writes().append_control(writer, Record::Reservation(ReservationRecord {
@@ -2287,7 +2287,7 @@ pub(super) mod tests {
         let mut displaced = cell.writer(DATABASE, 1).await;
         displaced.apply_transaction(&put(1, 1, "original")).await.unwrap();
         let request = put(2, 2, "applied by the successor");
-        let refusal = || Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+        let refusal = || Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
         let Err(owned) = displaced.answer_decided(&request, refusal()).await else { panic!("a refusal stays one") };
         assert!(!owned.prior_use_unknown(), "the owner of the head holds every record of the key");
 
@@ -2457,7 +2457,7 @@ pub(super) mod tests {
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
         let submit = typed_submit(database.database_id(), 7,
-            vec![rtdb_typed::submit::Mutation::Define(typed_items_def())], None);
+            vec![rtdb_typed_model::submit::Mutation::Define(typed_items_def())], None);
         let request = GuardedWrite::adapter([4; 32], submit);
         let mut native = put(1, 1, "other");
         native.key = request.key.clone();
@@ -2560,7 +2560,7 @@ pub(super) mod tests {
         let next = writer.next;
         let witnessed = writer.keeper_time.witness().await.unwrap();
         let grant = writer.grant_witnessed(stream, &witnessed, witnessed.upper(), rtdb_tx::time_window::TimeWindow::OPEN).unwrap();
-        let reservation = rtdb_typed::reservation::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
+        let reservation = rtdb_typed_model::reservation::Check { lapse: Some(grant.time.assigned().unwrap()), ..Default::default() };
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, None).unwrap();
         let reads = ReadRound::missing(&head, keys);
         let claims = VerifiedClaims::default();
@@ -2574,7 +2574,7 @@ pub(super) mod tests {
             &writer.pipeline, head, &database.buffers, reads, admission, None, Some(&reservation), &kernel, context, None, Preparation::Pinned,
         ).await.err().expect("the reservation expires at the decision time");
 
-        let expired = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
+        let expired = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired);
         assert_eq!(refused.code, expired.code);
         assert_eq!(refused.message, expired.message);
         assert!(!writer.pipeline.is_deciding(&TxKey { namespace: None, key: rejected.key.clone() }));
@@ -2717,12 +2717,12 @@ pub(super) mod tests {
         );
     }
 
-    pub(in super::super) fn typed_items_table() -> rtdb_typed::model::TableName {
-        rtdb_typed::model::TableName::new("app", "items").unwrap()
+    pub(in super::super) fn typed_items_table() -> rtdb_typed_model::model::TableName {
+        rtdb_typed_model::model::TableName::new("app", "items").unwrap()
     }
 
-    pub(in super::super) fn typed_items_def() -> rtdb_typed::model::TableDef {
-        use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
+    pub(in super::super) fn typed_items_def() -> rtdb_typed_model::model::TableDef {
+        use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef};
         let col = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
         TableDef {
             table: typed_items_table(),
@@ -2734,8 +2734,8 @@ pub(super) mod tests {
         }
     }
 
-    pub(in super::super) fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_typed::submit::Mutation {
-        use rtdb_typed::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
+    pub(in super::super) fn typed_put(place: &[u8], id: &[u8], val: &[u8], count: i64) -> rtdb_typed_model::submit::Mutation {
+        use rtdb_typed_model::{model::Value as TypedValue, submit::{Mutation, PutRow, Term}};
         Mutation::Put {
             table: typed_items_table(),
             row: PutRow {
@@ -2754,9 +2754,9 @@ pub(super) mod tests {
     }
 
     pub(in super::super) fn typed_submit(
-        database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::Mutation>, within: Option<rtdb_typed::submit::HistoryWindow>,
-    ) -> rtdb_typed::submit::Submit {
-        rtdb_typed::submit::Submit {
+        database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed_model::submit::Mutation>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
+    ) -> rtdb_typed_model::submit::Submit {
+        rtdb_typed_model::submit::Submit {
             fence_lineage: None, blinding: None,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([(retry).max(1); 16]).unwrap(),
@@ -2769,7 +2769,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn decide_group_rebinds_typed_adapter_submits_identically_to_fresh_dispatch() {
-        use rtdb_typed::submit::{AtomicAdd, HistoryWindow, Mutation};
+        use rtdb_typed_model::submit::{AtomicAdd, HistoryWindow, Mutation};
 
         async fn seed_db(cell: &Cell) -> (WriterCore, u64) {
             cell.create(DATABASE).await;
@@ -2911,7 +2911,7 @@ pub(super) mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore = "release throughput measurement"]
     async fn disjoint_writer_throughput() {
-        use rtdb_typed::submit::{Evidence, Mutation};
+        use rtdb_typed_model::submit::{Evidence, Mutation};
         use std::time::Instant;
 
         const TOTAL: usize = 2048;
@@ -2964,7 +2964,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn typed_adapter_open_and_before_bounded_submits_commit_in_one_rtt() {
-        use rtdb_typed::submit::{Evidence, HistoryWindow, Mutation};
+        use rtdb_typed_model::submit::{Evidence, HistoryWindow, Mutation};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -3038,7 +3038,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn prepared_stamp_cannot_cover_a_parallel_adapter_suffix() {
-        use rtdb_typed::submit::Mutation;
+        use rtdb_typed_model::submit::Mutation;
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut db = cell.writer(DATABASE, 1).await;
@@ -3058,7 +3058,7 @@ pub(super) mod tests {
         let mut batch = Vec::new();
         for n in 2..8 {
             let req = GuardedWrite::adapter_admitted([4; 32],
-                typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], Some(rtdb_typed::submit::HistoryWindow::Before(Timestamp(999_999_999)))),
+                typed_submit(id, n, vec![typed_put(b"p1", &[n], b"value", i64::from(n))], Some(rtdb_typed_model::submit::HistoryWindow::Before(Timestamp(999_999_999)))),
                 DecisionScope::unrestricted());
             let prepared = db.writes().prefetch_at_snapshot(&req, &claims).await.unwrap();
             assert!(prepared.resolved.as_ref().is_some_and(|r| r.is_parallel_adapter_eligible()));
@@ -3086,7 +3086,7 @@ pub(super) mod tests {
 
     #[tokio::test]
     async fn decide_group_and_apply_staged_group_fast_promotes_typed_adapter_writes() {
-        use rtdb_typed::submit::{Evidence, HistoryWindow, Mutation};
+        use rtdb_typed_model::submit::{Evidence, HistoryWindow, Mutation};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -3110,7 +3110,7 @@ pub(super) mod tests {
             let mut rk = vec![0u8; 16];
             rk[..8].copy_from_slice(&seq.to_be_bytes());
             let id = format!("k-{seq}");
-            let submit = rtdb_typed::submit::Submit {
+            let submit = rtdb_typed_model::submit::Submit {
                 fence_lineage: None, blinding: None,
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db_id)).bytes(),
                 retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(rk).unwrap(),

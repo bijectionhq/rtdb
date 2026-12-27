@@ -5,7 +5,7 @@
     "rust/crates/eval/src/fold.rs",
     "rust/crates/fold-persisted/src/history/settlement.rs",
     "rust/crates/tx/src/text_erase.rs",
-    "rust/crates/typed/src/query/group_page.rs",
+    "rust/crates/typed-engine/src/query/group_page.rs",
     "rust/crates/cell/src/admin.rs"
   ],
   "flags": [
@@ -43,10 +43,10 @@
     "proof::text_erase_step::still_held": "rust/crates/tx/src/text_erase_step.rs",
     "proof::text_erase_step::corrects": "rust/crates/tx/src/text_erase_step.rs",
     "proof::text_erase_step::still_live": "rust/crates/tx/src/text_erase_step.rs",
-    "proof::group_page_step::misshapen": "rust/crates/typed/src/query/group_page_step.rs",
-    "proof::group_page_step::held_or_full": "rust/crates/typed/src/query/group_page_step.rs",
-    "proof::group_page_step::pages": "rust/crates/typed/src/query/group_page_step.rs",
-    "proof::group_page_step::resumption": "rust/crates/typed/src/query/group_page_step.rs",
+    "proof::group_page_step::misshapen": "rust/crates/typed-engine/src/query/group_page_step.rs",
+    "proof::group_page_step::held_or_full": "rust/crates/typed-engine/src/query/group_page_step.rs",
+    "proof::group_page_step::pages": "rust/crates/typed-engine/src/query/group_page_step.rs",
+    "proof::group_page_step::resumption": "rust/crates/typed-engine/src/query/group_page_step.rs",
     "proof::admin_step::mutates": "rust/crates/cell/src/admin_step.rs",
     "proof::laws::a_cohort_is_asked_only_where_it_decides": "verification/verus/w25_c03_steps/laws.rs",
     "proof::laws::a_covered_event_is_never_current": "verification/verus/w25_c03_steps/laws.rs",
@@ -390,14 +390,14 @@
       "defect": "Orders by a term that no group has.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "find": "        Some(Misshapen::Term)\n",
           "replace": "        None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "function": "misshapen",
           "category": "postcondition not satisfied"
         }
@@ -407,14 +407,14 @@
       "defect": "Asks no budget for a size that overflows.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "find": "None => u64::MAX,",
           "replace": "None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "function": "held_or_full",
           "category": "postcondition not satisfied"
         }
@@ -424,14 +424,14 @@
       "defect": "Splits an answer while an erase is owed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "find": "    !pending_erasure\n",
           "replace": "    pending_erasure\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "function": "pages",
           "category": "postcondition not satisfied"
         }
@@ -441,14 +441,14 @@
       "defect": "Forbids the next page of a paged answer.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "find": "if paged { Resumption::Recomputes }",
           "replace": "if paged { Resumption::Forbidden }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/group_page_step.rs",
+          "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
           "function": "resumption",
           "category": "postcondition not satisfied"
         }

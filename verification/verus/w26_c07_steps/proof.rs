@@ -14,16 +14,16 @@ pub mod coord {
 #[path = "../../../rust/crates/session/src/snapshot_token/named.rs"]
 mod named;
 
-#[path = "../../../rust/crates/typed/src/filter/instants.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
 pub mod instants;
 pub mod filter { pub use crate::instants; }
-#[path = "../../../rust/crates/typed/src/model/valid_time.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/valid_time.rs"]
 pub mod valid_time;
 pub mod model { pub use crate::valid_time::{self, ValidTime}; }
-#[path = "../../../rust/crates/typed/src/submit/instant.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/instant.rs"]
 pub mod instant;
 
-#[path = "../../../rust/crates/typed/src/submit/edit_time.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/edit_time.rs"]
 mod edit_time;
 #[path = "../../../rust/crates/fold-persisted/src/sections/rows_step.rs"]
 mod rows_step;

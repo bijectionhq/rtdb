@@ -119,7 +119,7 @@ class TransactionShellTests(ShellCase):
             ("(place.len(), id.len())", "(place.len(), place.len())"),
             (", MAX_KEY_BYTES) {", ", usize::MAX) {"),
             ("head.snapshot().contains_table(&table)", "true"),
-            ("rtdb_typed::bound::is_parent_table(&table)", "true"),
+            ("rtdb_typed_model::bound::is_parent_table(&table)", "true"),
             ("head.meta.definition(&table, head.meta.head().basis).is_some()", "true"),
             ("Ok(declared_cell(head, &table, key))", "Ok(Cell::Home)"),
         ):
@@ -591,8 +591,8 @@ class TransactionShellTests(ShellCase):
              "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = entry.decode_section::<EventAdmission>()?;",
              "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = None;"),
             ("only an authenticated entry or owner share opens recorded admission",
-             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;",
-             "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;"),
+             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;",
+             "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;"),
             ("fresh and reopened admissions select nonrefused instant edits or application rows",
              "if self.receipt.admission != self.write_admission { return Err(invalid_record()); }\n", ""),
             ("every owner-section check includes the write admission check",
@@ -1874,11 +1874,11 @@ class TransactionShellTests(ShellCase):
         for law, original, mutants in (
             ("a resolution lets an ancestor's erase of a posting hide no posting",
              "or_default(), rows, self.found_postings.contains(table));", ("or_default(), rows, false);",
-              "or_default(), rows, self.found_postings.contains(table) || rtdb_typed::seek::expiry_table(table).is_some());")),
+              "or_default(), rows, self.found_postings.contains(table) || rtdb_typed_model::seek::expiry_table(table).is_some());")),
             ("a resolution lets an ancestor's erase of a posting hide no posting",
              "filter(|table| posts_units(table))", ("filter(|_| false)",)),
             ("a resolution reads the unit postings under its own masks",
-             "for_family_resolution_reads(rtdb_typed::seek::is_units)", ("for_family_resolution_reads(|_| false)",)),
+             "for_family_resolution_reads(rtdb_typed_model::seek::is_units)", ("for_family_resolution_reads(|_| false)",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
@@ -1890,7 +1890,7 @@ class TransactionShellTests(ShellCase):
             ("the binding mint address write exception is limited to the exact admitted key",
              "&& visibility.admits_write_label(place)", "&& true"),
             ("the binding mint address write exception is limited to the exact admitted key",
-             "*table == rtdb_typed::erase::binding::table()\n        &&", "true\n        &&"),
+             "*table == rtdb_typed_model::erase::binding::table()\n        &&", "true\n        &&"),
             ("opening the minting cell reads only the captured catalog",
              "let cell = head.place_row(table, key)",
              "let binding = self.read_unit_binding(key).await?;\\n        let cell = head.place_row(table, key)"),
@@ -2001,7 +2001,7 @@ class TransactionShellTests(ShellCase):
              "Self::Freezing => Err(BindingRefusal::Park),", "Self::Freezing => Err(BindingRefusal::Closed),"),
             ("a frozen incumbent parks before a different proposal can disclose it",
              "BindingState::Freezing => BindingEvidence::Freezing,",
-             "BindingState::Freezing => BindingEvidence::Live { point, unit: rtdb_typed::erase::binding::BoundUnit::new_dated(point.cell, 0, [0; 10]).unwrap() },"),
+             "BindingState::Freezing => BindingEvidence::Live { point, unit: rtdb_typed_model::erase::binding::BoundUnit::new_dated(point.cell, 0, [0; 10]).unwrap() },"),
             ("a frozen incumbent parks before a different proposal can disclose it",
              "BindingState::Freezing => BindingEvidence::Freezing,",
              "BindingState::Freezing => BindingEvidence::Vacant { point },"),
@@ -2050,10 +2050,10 @@ class TransactionShellTests(ShellCase):
              "engine: engine_table(schema, name)", "engine: false"),
             ("xt is a schema of the engine", ' || schema == "xt"', ""),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n"),
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n"),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n",
-             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));\n                    let _ = rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice));\n"),
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n",
+             "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));\n                    let _ = rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice));\n"),
             ("a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)",
              "self.view.head.snapshot().closes_one([digest]);", "self.view.head.snapshot().closes_one([[0; 32]]);"),
             ("A published marker or a same-arm closure refuses the unit",
@@ -2137,7 +2137,7 @@ class TransactionShellTests(ShellCase):
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "posting::delete_units(units.len(), posts_units(table))", "true"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
-             "rtdb_value::key_id::attached(cells.get(rtdb_typed::model::UNITS), |_| ()).map(|listed| listed.len())", "Some(0)"),
+             "rtdb_value::key_id::attached(cells.get(rtdb_typed_model::model::UNITS), |_| ()).map(|listed| listed.len())", "Some(0)"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "*table == receipts, posts_units(table)", "true, posts_units(table)"),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
@@ -3030,7 +3030,7 @@ class TransactionShellTests(ShellCase):
             ("stage and publish address the exact publication and keyed cell part",
              "address.encode_entry(id.receipt_key())", "address.encode_entry(id.key.clone())"),
             ("stage and publish address the exact publication and keyed cell part",
-             "publication::parse_entry(key, rtdb_typed::model::MAX_KEY_BYTES)", "publication::parse_entry(key, usize::MAX)"),
+             "publication::parse_entry(key, rtdb_typed_model::model::MAX_KEY_BYTES)", "publication::parse_entry(key, usize::MAX)"),
             ("the reverse reader selects and checks exactly the requested unit",
              "custody, staging_range(&unit.0), self.memory", "custody, staging_range(&[]), self.memory"),
             ("the reverse reader selects and checks exactly the requested unit",
@@ -3071,7 +3071,7 @@ class TransactionShellTests(ShellCase):
             ("publication fingerprints commit to the manifest and ordered submission",
              ".chain_update(manifest).chain_update(submit)", ".chain_update(submit)"),
             ("Submit and Publish share the principal-scoped receipt key",
-             "rtdb_typed::submit::receipt_key(&self.principal, &self.key)", "self.key.clone()"),
+             "rtdb_typed_model::submit::receipt_key(&self.principal, &self.key)", "self.key.clone()"),
             ("the retained Publish intent must match before the original receipt is returned",
              "ReceiptStep::Replay(original) => return Ok(Some(original.into_replay())),",
              "ReceiptStep::Replay(original) => return Ok(None),"),
@@ -3845,7 +3845,7 @@ class TransactionShellTests(ShellCase):
             ("SQL signed row images take their place only from the canonical SQL place key (wave 46 I1/I9)",
              "fn place(&self) -> &[u8] { &self.place }", ("fn place(&self) -> &[u8] { &[] }",)),
             ("the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)",
-             "if rtdb_typed::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
+             "if rtdb_typed_model::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
             ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",
              "Ok(match locality_value(table, class, id, document)? {", ("Ok(match None::<EntityId> {",)),
             ("staging applies every row deadline carried by the frame",
@@ -3957,7 +3957,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "decisions-refuse", law,
-            "if !submits(writes, rtdb_typed::submit::erases_only(&submit.ops)) {",
+            "if !submits(writes, rtdb_typed_engine::submit::erases_only(&submit.ops)) {",
             ("if false {",),
         )
         self.check_rejected_replacements(
@@ -4208,7 +4208,7 @@ class TransactionShellTests(ShellCase):
             ("a bound's identity starts with its table's prefix and its generation's, so no declaration reads another's rows (SHARD-v2 R59)",
              "generation_prefix(table, index, *generation)", ("generation_prefix(table, index, 0)",)),
             ("a bound row's delete ends no index entry, as its put writes none (SHARD-v2 R59)",
-             "rtdb_typed::bound::is_bound_table(table).then(||",
+             "rtdb_typed_model::bound::is_bound_table(table).then(||",
              ("false.then(||",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -4564,7 +4564,7 @@ class TransactionShellTests(ShellCase):
             "is_held_unit(unit).then(|| companions.contains(unit))", ("None", "is_held_unit(unit).then_some(true)"))
         self.check_rejected_replacements(
             shell, "the evidence of a held erase covers every unit its copies would carry",
-            ".flat_map(rtdb_typed::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
+            ".flat_map(rtdb_typed_model::erase::source_attachments);", (".flat_map(|image| image.units.clone());",))
 
     def test_an_older_cut_shows_no_copy_of_an_erase_that_closed_later(self):
         for law, original, mutants in (
@@ -4647,14 +4647,14 @@ class TransactionShellTests(ShellCase):
     def test_no_subject_erase_masks_purges_or_refuses_a_held_copy(self):
         shell, law = "held-copy-subject-erase", "no subject erase masks, purges or refuses a held copy"
         judged = "// No write lands a row carrying a unit an erase ordered at or before this decision closed.\n                    "
-        put = judged + "let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));"
+        put = judged + "let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));"
         filtered_put = judged + (
-            "let units: Vec<Vec<u8>> = erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()"
+            "let units: Vec<Vec<u8>> = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS)).into_iter()"
             ".filter(|unit| !self.closing.contains(&rtdb_value::key_id::KeyId::of(unit).0)).collect();"
         )
         for suffix, original, mutants in (
                         (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
-             "Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",
+             "Effect::Put { table, cells, .. } if *table != receipts => crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS)).into_iter()",
              ("Effect::Put { table,  .. } if *table != receipts => Vec::new().into_iter()",)),
         ):
             self.check_rejected_replacements(shell, law + suffix, original, mutants)
@@ -5558,7 +5558,7 @@ class TransactionShellTests(ShellCase):
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expired_put(&key, ended, at)?", "expired_put(&key, ended, Timestamp::MAX)?"),
             ("expiry evidence contains the predecessor version ordinal and its elapsed deadline",
-             "cells::expiry(stored)?.filter(|expiry| !rtdb_typed::model::expiry_live_at(Some(*expiry), at.0))",
+             "cells::expiry(stored)?.filter(|expiry| !rtdb_typed_model::model::expiry_live_at(Some(*expiry), at.0))",
              "cells::expiry(stored)?"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              "expiry_fold_projections(defined, at.0)", "expiry_fold_projections(&definitions[&table], i64::MIN)"),
@@ -5946,8 +5946,8 @@ class TransactionShellTests(ShellCase):
             return list(positional_form_failures(
                 REPOSITORY.root, {**sources, changed: sources[changed].replace(original, replacement, 1)}, "form", form))
 
-        writer, submit, model = form["writer"], "rust/crates/typed/src/submit.rs", "rust/crates/typed/src/model.rs"
-        table, floor = "rust/crates/value/src/id/table.rs", "rust/crates/typed/src/generation_floor/floor.rs"
+        writer, submit, model = form["writer"], "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-model/src/model.rs"
+        table, floor = "rust/crates/value/src/id/table.rs", "rust/crates/typed-model/src/generation_floor/floor.rs"
         # What decides no byte may change under one name.
         for path, original, replacement in (
             (submit, "/// A whole row version, commit terms filled.", "/// Another comment."),
@@ -6013,8 +6013,8 @@ class TransactionShellTests(ShellCase):
             ("the native replay supplies the refusal head before fresh application",
              "SubmitJudge::compare_receipt(retained, None, || {", "SubmitJudge::compare_receipt(None, None, || {"),
             ("the native replay supplies the refusal head before fresh application",
-             "Ok(Some(rtdb_typed::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },",
-             "Ok(Some(rtdb_typed::submit::Recorded::Refused { cause, .. })) => SubmitOrder::Refused(cause),"),
+             "Ok(Some(rtdb_typed_model::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },",
+             "Ok(Some(rtdb_typed_model::submit::Recorded::Refused { cause, .. })) => SubmitOrder::Refused(cause),"),
             # A record that installs by another way than the live decision, or without its place in this history.
             ("a live decision and its record leave the engine through the same two steps",
              "let (state, effects) = self.stage(decided, &advance, carries, &erased)?;",

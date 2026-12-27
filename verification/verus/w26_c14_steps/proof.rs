@@ -4,7 +4,7 @@
 mod awaited_births_step;
 #[path = "../../../rust/crates/deploy/src/providers/head_look_step.rs"]
 mod head_look_step;
-#[path = "../../../rust/crates/typed/src/page_note_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/page_note_step.rs"]
 mod page_note_step;
 
 mod laws;

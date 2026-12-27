@@ -16,9 +16,9 @@ pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 
-#[path = "../../../rust/crates/typed/src/seen.rs"]
+#[path = "../../../rust/crates/typed-model/src/seen.rs"]
 mod seen;
-#[path = "../../../rust/crates/typed/src/model/charge.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/charge.rs"]
 mod charge;
 
 #[path = "../../../rust/crates/typed-memory/src/durable/local_step.rs"]

@@ -12,7 +12,7 @@ use vstd::prelude::*;
 use rtdb_fold_persisted::said_limits::{key_bound, key_bound_message, valid_at, valid_at_message, Ends as CountEnds, EndsTold};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use rtdb_fold_persisted::said_limits::{bound_says as key_says, time_says};
-use rtdb_typed::submit::Instant;
+use rtdb_typed_model::submit::Instant;
 use rtdb_wire::told::reach::{reach, Reach};
 
 #[cfg(all(verus_keep_ghost, tx_area))]

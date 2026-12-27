@@ -2,7 +2,7 @@ use super::{MemoryDatabase, Mutation, apply, complete, definition, erase_unit, e
 use crate::memory::{family::{Families, ManagedFamilies}, snapshot::encode_cut};
 use crate::durable::{FamilyDirectory, FamilyMetadata, ManagedCheckpoint};
 use std::{collections::BTreeMap, io};
-use rtdb_typed::{model::Value, query::{Answer, Projection, Query, Shape}, read::AdapterRow};
+use rtdb_typed_model::{model::Value, query::{Answer, Projection, Query, Shape}, read::AdapterRow};
 use {rtdb_value::{coord::Version, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 const KEY: [u8; 32] = [9; 32];
@@ -189,7 +189,7 @@ fn a_family_image_refuses_the_previous_format_before_opening_members() {
     bytes[8..10].copy_from_slice(&17u16.to_le_bytes());
     let keys = BTreeMap::from([(db.id, KEY)]);
     let error = Families::from_full_snapshot_bytes(&keys, &bytes).err().unwrap();
-    assert_eq!(error.code, rtdb_typed::errors::EMBEDDED_FORMAT);
+    assert_eq!(error.code, rtdb_typed_model::errors::EMBEDDED_FORMAT);
 }
 
 #[test]

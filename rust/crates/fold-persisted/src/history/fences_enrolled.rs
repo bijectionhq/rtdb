@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use prost::Message;
-use rtdb_typed::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister};
+use rtdb_typed_model::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister};
 use rtdb_value::{coord::DatabaseId, error::Result, schema::{Schema, SchemaId}};
 
 use super::{
@@ -78,7 +78,7 @@ impl Schema for FencesEnrolled {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::fence::FenceLineage;
+    use rtdb_typed_model::fence::FenceLineage;
     use rtdb_value::coord::Version;
 
     #[test]

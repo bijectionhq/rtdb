@@ -1,10 +1,9 @@
 use bytes::Bytes;
-use rtdb_typed::{
-    filter::{Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+use rtdb_typed_model::{
+    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     query::{
-        Query, Shape, equijoin::Mode, join_chain::TupleColumn,
-        join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
+        equijoin::Mode, join_chain::TupleColumn,
+        join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery}, Query, Shape,
     },
     submit::{Guard, Mutation, PutRow, Submit, Term},
 };
@@ -43,8 +42,8 @@ impl Adapter {
                 (true, [work]) if work.access() == AccessPath::PlaceSeek && work.rows_examined == 2
                     && work.rows_returned == 0 && work.submit.is_none()
                     && work.plan.as_ref().and_then(|plan| typed::work::plan_receipt_from_wire(plan).ok()).is_some_and(|plan| {
-                        plan.domain == rtdb_typed::planning::PlanDomain::Scan
-                            && plan.chosen == rtdb_typed::planning::PhysicalStrategy::PlaceScan
+                        plan.domain == rtdb_typed_model::planning::PlanDomain::Scan
+                            && plan.chosen == rtdb_typed_model::planning::PhysicalStrategy::PlaceScan
                     }) => {}
                 (false, []) => {}
                 (_, work) => return Err(format!("unexpected read work {work:?}").into()),
@@ -118,12 +117,12 @@ impl Adapter {
         let notes = Predicate {
             table, places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
         };
-        let id = |relation| TupleColumn { relation, field: rtdb_typed::model::ID.into() };
+        let id = |relation| TupleColumn { relation, field: rtdb_typed_model::model::ID.into() };
         let query = JoinQuery {
             base: notes.clone(),
             joins: vec![Join {
                 relation: notes, mode: Mode::Inner,
-                on: vec![JoinOn { left: TupleColumn { relation: 0, field: rtdb_typed::model::PLACE.into() }, right: rtdb_typed::model::PLACE.into() }],
+                on: vec![JoinOn { left: TupleColumn { relation: 0, field: rtdb_typed_model::model::PLACE.into() }, right: rtdb_typed_model::model::PLACE.into() }],
             }],
             output: JoinOutput::Rows(vec![id(0), id(1)]), order: vec![JoinOrder { output: 1, descending: true }], skip: 0, limit: 3,
         };
@@ -245,7 +244,7 @@ impl Adapter {
     /// Answer recipes are funded by one shared read envelope across guards rather than by the per-operation budget.
     pub(super) async fn shared_answer_recipe_budget(&mut self) -> Result<()> {
         use rtdb_index::read_token::READ_ENVELOPE_BYTES;
-        use rtdb_typed::submit::SUBMIT_ENVELOPE;
+        use rtdb_typed_model::submit::SUBMIT_ENVELOPE;
 
         let per_operation = SUBMIT_ENVELOPE.max_bytes_per_operation as usize;
         let guard = |recipe: usize| wire::Guard {

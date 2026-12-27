@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 
 use prost::Message;
-use rtdb_typed::fence::{
-    FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceSpan,
-    FenceState, FenceUpper, FenceValue, FenceWrite, LineageStamp,
+use rtdb_typed_model::fence::{
+    FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceSpan, FenceState, FenceUpper,
+    FenceValue, FenceWrite, LineageStamp,
 };
 use rtdb_value::{
     coord::Version,

@@ -552,7 +552,7 @@ fn decode_fired_selection(
         Fired::Table => Some(FiredDeadlineTable::Exact(due_table(table)?)),
         Fired::Prefix => {
             let prefix = table_prefix.ok_or_else(|| invalid_request_status("invalid typed fired deadline table prefix"))?;
-            require(rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
+            require(rtdb_typed_model::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
             Some(FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name)))
         }
         Fired::OnePerDatabase => None,

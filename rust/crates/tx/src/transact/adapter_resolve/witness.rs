@@ -3,7 +3,8 @@
 use super::*;
 use super::{basis_held, live_verdict::{self, Observed, Verdict}, witness_line};
 use rtdb_index_witness::{touch::{Asked, touches}, witness::{KeptCount as KeptSummaryCount, ReadPlaces}};
-use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
+use rtdb_typed_model::{changes::{may_hold_erased, prior_images}, model::ValidTime};
+use rtdb_typed_engine::judge::woken::{self, first_woken};
 use rtdb_fold_core::erasure::{ErasedIids, RowBoundaries};
 use crate::transact::ended_labels::slice;
 
@@ -51,7 +52,7 @@ impl WitnessCheck {
 /// The images of one row that its commits after `at` ended or put, from its versions newest first. A commit without a
 /// position stands at `unplaced`.
 fn row_images(
-    events: &[Cow<'_, StoredEvent>], at: Cut, unplaced: u64, valid: rtdb_typed::filter::ValidSelect, reads: impl Fn(&StoredEvent) -> bool,
+    events: &[Cow<'_, StoredEvent>], at: Cut, unplaced: u64, valid: rtdb_typed_model::filter::ValidSelect, reads: impl Fn(&StoredEvent) -> bool,
 ) -> Vec<woken::Image> {
     let mut images = Vec::new();
     let mut older = events;
@@ -67,7 +68,7 @@ fn row_images(
 /// Adds the images that `event`, at `commit`, ended or put, over the older versions `rest` of its row.
 fn commit_images(
     images: &mut Vec<woken::Image>, event: &StoredEvent, rest: &[Cow<'_, StoredEvent>], commit: u64,
-    valid: rtdb_typed::filter::ValidSelect, reads: &impl Fn(&StoredEvent) -> bool,
+    valid: rtdb_typed_model::filter::ValidSelect, reads: &impl Fn(&StoredEvent) -> bool,
 ) {
     let mut push = |shown: ValidTime, version: &StoredEvent| images.push(woken::Image {
         at: commit, asked: valid.admits(&shown), read: reads(version),
@@ -103,7 +104,7 @@ fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
             if matches!(cells.get("label"), Some(Value::Binary(label)) if label == &[1]));
         first_woken(&row_images(&events, at, 9, valid, reads), 4)
     };
-    let (always, all) = ((i64::MIN, i64::MAX), rtdb_typed::filter::ValidSelect::All);
+    let (always, all) = ((i64::MIN, i64::MAX), rtdb_typed_model::filter::ValidSelect::All);
     // The reader lost the row before the answer, and each later commit is hidden from it.
     assert_eq!(first(vec![put(6, always, 2), put(3, always, 2), put(1, always, 1)], all), None);
     assert_eq!(first(vec![put(7, always, 1), put(6, always, 2), put(3, always, 2)], all), Some(7));
@@ -112,7 +113,7 @@ fn a_row_shows_its_reader_the_images_that_each_commit_ended_or_put() {
     assert_eq!(first(vec![event(6, always, StoredOperation::Erase), put(3, always, 1)], all), Some(6));
     assert_eq!(first(vec![put(6, always, 2), event(5, always, StoredOperation::Erase), put(3, always, 2), put(1, always, 1)], all), None);
     // Only the slice that a commit changes, and only where the answer looks.
-    let at_five = rtdb_typed::filter::ValidSelect::At(5);
+    let at_five = rtdb_typed_model::filter::ValidSelect::At(5);
     assert_eq!(first(vec![put(6, (0, 10), 2), put(3, (0, 10), 2), put(1, (0, 20), 1)], all), None);
     assert_eq!(first(vec![put(6, (15, 20), 2), put(3, (0, 10), 2), put(1, (0, 20), 1)], at_five), None);
     assert_eq!(first(vec![put(6, (15, 20), 2), put(1, (0, 20), 1)], at_five), Some(6), "the row that is shown ends earlier");
@@ -194,7 +195,7 @@ fn indexed_guard_basis(
     let histories = registry_histories(view, predicate, cut)?;
     match captured_basis(view, basis_definitions, predicate, cut, scope, &histories) {
         Ok(basis) => Ok(Ok(basis)),
-        Err(error) if error.code.is_one_of(&[rtdb_typed::errors::INVALID_PREDICATE, rtdb_typed::errors::UNKNOWN_TABLE]) =>
+        Err(error) if error.code.is_one_of(&[rtdb_typed_model::errors::INVALID_PREDICATE, rtdb_typed_model::errors::UNKNOWN_TABLE]) =>
             Ok(Err(IndexedGuardError::InvalidPredicate)),
         Err(error) => Err(error),
     }
@@ -209,7 +210,7 @@ fn registry_histories<'v>(view: &'v View<'_>, predicate: &Predicate, cut: Cut) -
     }).collect();
     Ok(all_read(registry_places.into_iter().map(|(name, place)| {
         let table = name.table_ref();
-        let range = index::place_rows(place);
+        let range = rtdb_typed_engine::seek::place_rows(place);
         let rows = if cut == view.cut {
             view.reads.seek(&table, &range.0, &range.1)?.iter().map(|(id, events)| (id.clone(), events.as_slice())).collect()
         } else {
@@ -223,10 +224,10 @@ fn captured_basis(
     view: &View<'_>, basis_definitions: &BTreeMap<TableName, Defined>, predicate: &Predicate, cut: Cut,
     scope: &rtdb_domain::scope::ScopeFilter, histories: &RegistryHistories<'_>,
 ) -> Result<IndexedGuardBasis> {
-    use rtdb_typed::read::{membership_dependency, unknown_table};
+    use rtdb_typed_engine::read::{membership_dependency, unknown_table};
 
     let mut registry_rows = BTreeMap::new();
-    let mut replay = rtdb_typed::read::RegistryReplay::for_predicate(predicate);
+    let mut replay = rtdb_typed_engine::read::RegistryReplay::for_predicate(predicate);
     IndexedGuardBasis::capture(predicate, cut, view.meta().incarnation_at(view.cut.basis.position()), scope, |family, operand| {
         let registry = operand.registry;
         let table = registry.table.table_ref();
@@ -270,7 +271,7 @@ pub(super) fn answer_changed(
     let table = &query.predicate.table;
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
-    if matches!(query.shape, rtdb_typed::query::Shape::InstantSeries { .. }) {
+    if matches!(query.shape, rtdb_typed_model::query::Shape::InstantSeries { .. }) {
         return series_changed(view, definitions, answer, scope, time, first);
     }
     if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
@@ -285,7 +286,7 @@ pub(super) fn answer_changed(
     let members = if memberships.peek().is_some() {
         let mut members = query.predicate.places.clone();
         let mut registry_rows = BTreeMap::new();
-        let mut registry_replay = rtdb_typed::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
+        let mut registry_replay = rtdb_typed_engine::read::RegistryReplay::for_ranges(answer.witness().footprint().memberships());
         for membership in memberships {
             let table = &membership.section.table;
             let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(conflict(true)); };
@@ -295,7 +296,7 @@ pub(super) fn answer_changed(
                 std::collections::btree_map::Entry::Vacant(slot) => {
                     let registry_predicate = Predicate {
                         table: name, places: BTreeSet::from([membership.place.clone()]),
-                        families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+                        families: BTreeSet::new(), valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
                     };
                     slot.insert(sought_rows(view, registry, &registry_predicate)?)
                 }
@@ -354,7 +355,7 @@ pub(super) fn answer_changed(
         },
         None => seek(&selection)?,
     };
-    if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
+    if matches!(query.shape, rtdb_typed_model::query::Shape::Total { .. }) {
         let through = (view.cut.system_time, view.cut.basis.position());
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
         let agrees = answer.agrees_total(defined, generation, rows.iter().map(|(row, _)| row), members.as_ref(), time, access, label, |section, admitted, valid_until| {
@@ -372,7 +373,7 @@ pub(super) fn answer_changed(
             };
             places.into_iter().filter(|place| admits_carry(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
-                    let (prefix, _) = rtdb_typed::index_projection::total_group_range(&place, group).ok_or_else(invalid_record)?;
+                    let (prefix, _) = rtdb_typed_model::index_projection::total_group_range(&place, group).ok_or_else(invalid_record)?;
                     let carry = view.meta().grouped_carries_at(section, &prefix, view.cut, valid_until, width)?.0;
                     total.add_expiry(&carry)
                 },
@@ -403,8 +404,8 @@ fn series_changed(
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let masks = view.head.snapshot().lineage_erasures();
     let selected = manifest.select_samples(query, view.cut.basis.version(), time,
-        scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed::workspace::Workspace::default(),
-        rtdb_typed::read::series::Purpose::Replay)?;
+        scope.for_table(label.is_some()), label, |unit| masks.closes_in_memory(&unit.0), &mut rtdb_typed_model::workspace::Workspace::default(),
+        rtdb_typed_model::read::series::Purpose::Replay)?;
     let agrees = answer.agrees_series(&selected, time);
     let edited = first_series_edit(view, answer, scope, &selected, agrees);
     Ok(WitnessCheck::Checked {
@@ -415,14 +416,14 @@ fn series_changed(
 /// The version of the first edit since the answer that reaches what was `selected` again and that the reader may see.
 fn first_series_edit(
     view: &View<'_>, answer: &RecordedAnswer, scope: &rtdb_domain::scope::ScopeFilter,
-    selected: &rtdb_typed::read::series::Selection, agrees: bool,
+    selected: &rtdb_typed_model::read::series::Selection, agrees: bool,
 ) -> Option<u64> {
     let query = answer.query();
     let since = answer.witness().cut().basis.version();
     let visibility = view.meta().visibility(&query.predicate.table.table_ref());
     view.meta().instant_series().events.range((std::ops::Bound::Excluded(since), std::ops::Bound::Unbounded))
         .find(|(_, events)| events.iter().any(|(_, edit)| selected.intersects(query, edit, agrees)
-            && rtdb_typed::changes::admits_series_event(edit, scope, visibility)))
+            && rtdb_typed_model::changes::admits_series_event(edit, scope, visibility)))
         .map(|(version, _)| version.0)
 }
 
@@ -522,7 +523,7 @@ fn witness_part_at(
         let Some((defined, definition)) = read else { return stale(named(&causes)); };
         (defined, definition.generation, definition.visibility.as_ref())
     };
-    let sections: BTreeMap<_, _> = rtdb_typed::index_projection::section_keys(&defined.def, generation)
+    let sections: BTreeMap<_, _> = rtdb_typed_model::index_projection::section_keys(&defined.def, generation)
         .map(|(_, projection, key)| (key, projection.kind)).collect();
     if witness.footprint().sections().filter(|key| key.table == table).any(|key| !sections.contains_key(key)) {
         return stale(named(&causes));
@@ -552,7 +553,7 @@ fn witness_part_at(
     let histories = changed_points(view, &table, keys, at.basis.version())?;
     causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if guard_ends(guard, !causes.is_empty()) { return stale(conflict); }
-    let total = rtdb_typed::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
+    let total = rtdb_typed_engine::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
     let carries_at = |place: &[u8]| total.as_ref().is_some_and(|total| total.carries_at(place));
     let place_selection = witness.footprint().is_place_selection() || row_scope.is_some();
     let reads = |event: &StoredEvent| matches!(&event.operation, StoredOperation::Put(stored)
@@ -691,11 +692,11 @@ fn witness_part_at(
     let mut summary_kept = Vec::new();
     let expiry = if let Some(section) = summary {
         let mut grouped_admission = None;
-        if let Some(admitted_places) = &admitted_places && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
+        if let Some(admitted_places) = &admitted_places && let Some(target) = rtdb_typed_model::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
             let time = witness.footprint().total_time();
             let live_at = witness.footprint().summary_frame(section, at).live_at;
             let moving = time.is_some_and(|time| time.frame.moving_valid_time);
-            if moving && rtdb_typed::index_projection::groups_kept_erasures(&target.projection) {
+            if moving && rtdb_typed_model::index_projection::groups_kept_erasures(&target.projection) {
                 grouped_admission = time.and_then(|time| time.recheck_at);
             }
             let rows = match clock_rows(moving, defined.def.expires) {
@@ -703,7 +704,7 @@ fn witness_part_at(
                     let mut rows = Vec::new();
                     let places: BTreeSet<_> = witness.footprint().summary_places().collect();
                     // The rows as the witness saw them, and not as they stand now.
-                    let stood = places.iter().map(|place| rows_since(view, &table, &index::place_rows(place), at.basis.version()));
+                    let stood = places.iter().map(|place| rows_since(view, &table, &rtdb_typed_engine::seek::place_rows(place), at.basis.version()));
                     for (id, events) in all_read(stood)?.into_iter().flatten() {
                         let history = unmasked_generation(view, &table, generation, events);
                         rows.extend(cells::visible_versions(defined, &id, history.iter().map(Cow::as_ref).filter(|event| !event_after(event, at)), |_| true)?
@@ -716,7 +717,7 @@ fn witness_part_at(
             };
             for (version, row) in rows {
                 if access.admits(label.and_then(|column| row.scope_label(column))) {
-                    rtdb_typed::index_projection::summary_slice(&target, row, version, at, &mut summary_slices);
+                    rtdb_typed_model::index_projection::summary_slice(&target, row, version, at, &mut summary_slices);
                 }
             }
             if moving {
@@ -742,7 +743,7 @@ fn witness_part_at(
         let mut matcher = witness.footprint().matcher(use_as);
         for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true); }
         rows.into_iter().find_map(|(_, row)| {
-            rtdb_typed::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
+            rtdb_typed_engine::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
         })
     } else {
         None
@@ -906,7 +907,7 @@ fn membership_commits(
     if !has_sections(defined, generation, memberships) { return ended(vec![None]); }
     let predicate = Predicate {
         table: name.clone(), places: memberships.iter().map(|membership| membership.place.clone()).collect(), families: BTreeSet::new(),
-        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
     };
     let mut erases = inherited_erases(view, table, &predicate, at.basis.version());
     let mut keys = changed_rows(view, &name, &predicate, at.basis.version())?;
@@ -931,7 +932,7 @@ fn standing_generation(view: &View<'_>, table: &TableRef) -> u64 {
 fn has_sections(
     defined: &Defined, generation: u64, memberships: &[&rtdb_index_witness::witness::MembershipRange],
 ) -> bool {
-    let sections: BTreeSet<_> = rtdb_typed::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
+    let sections: BTreeSet<_> = rtdb_typed_model::index_projection::section_keys(&defined.def, generation).map(|(_, _, key)| key).collect();
     memberships.iter().all(|membership| sections.contains(&membership.section))
 }
 

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for ranked state changes, collection passes, period scalars, fence registers, fork attaches and section parts.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained/ranked_state.rs",
+    "rust/crates/typed-engine/src/maintained/ranked_state.rs",
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/lang/src/functions/period.rs",
     "rust/crates/writer/src/pipeline/fences.rs",
@@ -16,19 +16,19 @@
     "silent"
   ],
   "required_functions": {
-    "proof::ranked_change_step::is_sized": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::identity_read": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::field_read": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::key_admitted": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::refuses_columns": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::partner_seed": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::presence": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::fused_row": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::counted": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::is_one_index": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::entry_added": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::fused_entry_bytes": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
-    "proof::ranked_change_step::copied_bytes": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::is_sized": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::identity_read": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::field_read": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::key_admitted": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::refuses_columns": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::partner_seed": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::presence": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::fused_row": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::counted": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::is_one_index": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::entry_added": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::fused_entry_bytes": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
+    "proof::ranked_change_step::copied_bytes": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
     "proof::pass_step::runs_again": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::audited": "rust/crates/gc/src/pass_step.rs",
     "proof::pass_step::is_appended": "rust/crates/gc/src/pass_step.rs",
@@ -102,14 +102,14 @@
       "defect": "Refuses an identity of the largest length.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "    1 <= len && len <= most\n",
           "replace": "    1 <= len && len < most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "is_sized",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "Reads a textual identity as an identity where a text column wants its text.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "        Domain::Field => KeyRead::Text,\n",
           "replace": "        Domain::Field => KeyRead::Identity,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "identity_read",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "Takes a value that is no text for a textual identity.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "        (Cell::Other, Domain::TextId) => KeyRead::Refused,\n",
           "replace": "        (Cell::Other, Domain::TextId) => KeyRead::Stored,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "field_read",
           "category": "postcondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "Asks for a row by a key that is no identity.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "            Some(len) => is_sized(len, most),\n            None => false,\n",
           "replace": "            Some(len) => is_sized(len, most),\n            None => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "key_admitted",
           "category": "postcondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "Refuses the columns whose keys do find partners.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "        Some(holds) => unordered || !holds,\n",
           "replace": "        Some(holds) => unordered || holds,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "refuses_columns",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "Calls the partners complete though the left side is not whole.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "        Some(_) => if probes { PartnerSeed::Probe } else { PartnerSeed::Skip },\n        None => PartnerSeed::Skip,\n",
           "replace": "        Some(_) => if probes { PartnerSeed::Probe } else { PartnerSeed::Skip },\n        None => PartnerSeed::Complete,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "partner_seed",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "Mixes up a candidate that some leg has with one that each has.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "    (some, each)\n",
           "replace": "    (each, some)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "presence",
           "category": "postcondition not satisfied"
         }
@@ -221,14 +221,14 @@
       "defect": "Leaves a row that a leg misses out of the count of the window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "        FusedRow::Counted\n    } else {",
           "replace": "        FusedRow::Absent\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "fused_row",
           "category": "postcondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "Never counts a row, so the window never fills.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "    if rows < limit { Some(rows + 1) } else { None }\n",
           "replace": "    if rows < limit { Some(rows) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "Takes a page that names several indexes for one of a single index.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "    versions == 1\n",
           "replace": "    versions >= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "is_one_index",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "Leaves the bytes of the row out of the total.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "        Some(sum) => sum.checked_add(row),\n        None => None,\n",
           "replace": "        Some(sum) => Some(sum),\n        None => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "entry_added",
           "category": "postcondition not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "Leaves the ranks out of the bytes of a fused entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "address as u128 + all as u128;\n",
           "replace": "address as u128;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "fused_entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -306,14 +306,14 @@
       "defect": "Counts the row that two legs share as copied.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "find": "    if legs > 1 { 0 } else { held }\n",
           "replace": "    if legs > 2 { 0 } else { held }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_state/ranked_change_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_state/ranked_change_step.rs",
           "function": "copied_bytes",
           "category": "postcondition not satisfied"
         }

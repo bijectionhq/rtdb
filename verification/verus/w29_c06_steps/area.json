@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/history/src/feed_coverage.rs",
     "rust/crates/frame-evidence/src/fence_evidence.rs",
-    "rust/crates/typed/src/submit.rs",
+    "rust/crates/typed-model/src/submit.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs"
   ],
@@ -26,7 +26,7 @@
     "proof::fence_evidence_w29_step::resolves": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::fence_evidence_w29_step::order_stands": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::fence_evidence_w29_step::claim_answers": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
-    "proof::submit_w29_step::binding_tables": "rust/crates/typed/src/submit/submit_w29_step.rs",
+    "proof::submit_w29_step::binding_tables": "rust/crates/typed-model/src/submit/submit_w29_step.rs",
     "proof::submission_w29_step::first_window": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
     "proof::submission_w29_step::spent": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
     "proof::submission_w29_step::gives_way": "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs",
@@ -237,14 +237,14 @@
       "defect": "A binding for a descendant leaves out the attachments.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/submit_w29_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_w29_step.rs",
           "find": "        BindingTables::LiveAndAttachments\n    } else",
           "replace": "        BindingTables::Live\n    } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/submit_w29_step.rs",
+          "file": "rust/crates/typed-model/src/submit/submit_w29_step.rs",
           "function": "binding_tables",
           "category": "postcondition not satisfied"
         }

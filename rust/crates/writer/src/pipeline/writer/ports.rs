@@ -14,14 +14,14 @@ use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinStat
 use rtdb_domain::region_answer::RegionServed;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
-use rtdb_typed::submit::HistoryWindow;
+use rtdb_typed_model::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;
 use rtdb_fork_staging::staging::WritingForkStaging;
 use rtdb_dues::Disposition;
 use rtdb_attachment::due::{DueSet, ReportPosition};
 use {
     rtdb_history::fork_scope::ForkScopeFilter,
-    rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
+    rtdb_typed_model::submit::{AdapterHandoff, AdapterWriter},
     rtdb_value::{coord::{TimedCut as Cut, Version, WriterEpoch}, timestamp::Timestamp},
 };
 
@@ -44,7 +44,7 @@ pub(super) enum WriterControl {
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
-    CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
+    CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed_engine::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     Leased(LeasedRead),
     TxStatus { key: rtdb_domain::retry_identity::RetryIdentity, reply: Reply<Receipt> },
@@ -142,10 +142,10 @@ pub(super) enum AfterCutControl {
     ExpireIndexStage { permit: MaintenancePermit, reply: Reply<Receipt> },
     RedeemConflict {
         epoch: u64,
-        conflict: rtdb_typed::reservation::AfterConflict,
+        conflict: rtdb_typed_model::reservation::AfterConflict,
 
         deadline: Timestamp,
-        reply: Reply<rtdb_typed::reservation::Grant>,
+        reply: Reply<rtdb_typed_model::reservation::Grant>,
     },
     StagePart {
         admission: PublicationAdmission,
@@ -166,12 +166,12 @@ pub(super) enum AfterCutControl {
         within: Option<HistoryWindow>,
         visibility: DecisionScope,
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
-        turn: rtdb_typed::reservation::Turn,
+        turn: rtdb_typed_model::reservation::Turn,
         require_turn_support: bool,
         custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
-        generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-        adoption: rtdb_typed::erase::binding::AdoptionEvidence,
+        generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
+        adoption: rtdb_typed_model::erase::binding::AdoptionEvidence,
         /// The closed units that the publication looked up in its earlier rounds.
         looked_up: Arc<OwnAnswers>,
         reply: super::asked::Deciding<Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>,
@@ -210,7 +210,7 @@ pub(super) enum AfterCutControl {
 /// same read through a fresh round.
 pub(super) enum LeasedRead {
     Confirm(Reply<Option<Lsn>>),
-    CertifyReadIndex { scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<Option<super::super::ReadIndex>> },
+    CertifyReadIndex { scope: Option<rtdb_typed_engine::read::ReadIndexScope>, reply: Reply<Option<super::super::ReadIndex>> },
     PlannedHead(Reply<Option<(HeadState, rtdb_fold_core::erasure::LedgerMark)>>),
 }
 
@@ -853,7 +853,7 @@ impl WriterHandle {
     /// ordered again once that turn ends or lapses, as a submission is. The default turn orders as [`Self::publish_publication`].
     pub async fn publish_publication_ordered(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.publish_publication_with_edep(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false, None, None, None, None).await
     }
@@ -862,11 +862,11 @@ impl WriterHandle {
     /// Hosted requests for a dedicated turn require its configured support on fresh ordering.
     pub async fn publish_publication_with_edep(
         &self, admission: PublicationAdmission, requirement: CommitRequirement, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
-        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed::reservation::Turn,
+        within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
-        generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
+        generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
+        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use crate::erasure::ProbeRound;
 
@@ -898,9 +898,9 @@ impl WriterHandle {
 
     /// Redeem a deciding conflict under the same writer binding that returned it.
     pub async fn redeem_reservation_conflict(
-        &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
+        &self, epoch: u64, conflict: rtdb_typed_model::reservation::AfterConflict,
         deadline: Timestamp,
-    ) -> Result<rtdb_typed::reservation::Grant> {
+    ) -> Result<rtdb_typed_model::reservation::Grant> {
         self.call_after_cut(|reply| AfterCutControl::RedeemConflict {
             epoch, conflict, deadline, reply,
         }).await

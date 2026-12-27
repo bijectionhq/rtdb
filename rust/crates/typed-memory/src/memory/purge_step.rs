@@ -12,7 +12,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Pure flags mirroring `rtdb_typed::changes::EditSeen` for `SeriesInstants::forget`.
+/// Pure flags mirroring `rtdb_typed_model::changes::EditSeen` for `SeriesInstants::forget`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

@@ -2,11 +2,11 @@
 
 #[path = "../../../rust/crates/client/src/database/database_w40_step.rs"]
 mod database_w40_step;
-#[path = "../../../rust/crates/typed/src/series_axis.rs"]
+#[path = "../../../rust/crates/typed-model/src/series_axis.rs"]
 mod series_axis;
-#[path = "../../../rust/crates/typed/src/series_query/series_query_w40_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/series_query/series_query_w40_step.rs"]
 mod series_query_w40_step;
-#[path = "../../../rust/crates/typed/src/read/series/range/range_w40_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/read/series/range/range_w40_step.rs"]
 mod range_w40_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs"]
 mod series_w40_step;

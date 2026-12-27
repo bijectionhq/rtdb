@@ -3,10 +3,8 @@
 //! Every page comes from [`read_typed_at`] over one head, one cut and one scope, so a joined row was admitted, masked and
 //! checked for visibility as any other row of a typed read. The caller fences the delivery of the answer.
 
-use rtdb_typed::{
-    model::Row, query::{Answer, Query, join_read::{JoinAnswer, JoinPage, JoinPages, JoinQuery, read_join}}, read::ReadReport,
-    workspace::Account,
-};
+use rtdb_typed_model::{model::Row, query::{join_read::{JoinAnswer, JoinQuery}, Answer, Query}};
+use rtdb_typed_engine::{query::join_read::{read_join, JoinPage, JoinPages}, read::ReadReport, workspace::Account};
 use rtdb_budget::admission::Admission;
 use {rtdb_value::{coord::TimedCut as Cut, error::Result}, rtdb_domain::scope::ScopeFilter};
 

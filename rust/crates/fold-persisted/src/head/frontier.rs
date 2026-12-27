@@ -1,4 +1,4 @@
-use rtdb_typed::fence::FenceRegister;
+use rtdb_typed_model::fence::FenceRegister;
 use rtdb_value::coord::{TimedCut as Cut, Version};
 
 use super::HeadState;

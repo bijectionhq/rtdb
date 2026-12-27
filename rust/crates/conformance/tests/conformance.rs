@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_conformance::{HostedCase, Memory, RefusalKind, Reopen, standalone_exclusion, refusal_catalogue, run, vectors};
-use rtdb_typed::submit::Refusal;
+use rtdb_typed_model::submit::Refusal;
 use rtdb_value::timestamp::Timestamp;
 
 #[tokio::test]
@@ -36,8 +36,8 @@ async fn standalone_recovers_the_shared_contract_between_operations() {
 
 #[test]
 fn every_advertised_typed_feature_has_a_conformance_case() {
-    assert_eq!(HostedCase::UnwitnessedRead.features(), &[rtdb_typed::read::UNWITNESSED_READ_FEATURE]);
-    assert_eq!(HostedCase::Join.features(), &[rtdb_typed::query::join_read::JOIN_FEATURE]);
+    assert_eq!(HostedCase::UnwitnessedRead.features(), &[rtdb_typed_model::read::UNWITNESSED_READ_FEATURE]);
+    assert_eq!(HostedCase::Join.features(), &[rtdb_typed_model::query::join_read::JOIN_FEATURE]);
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../release/capabilities.json")).unwrap();
     let advertised: BTreeSet<_> = manifest["features"]

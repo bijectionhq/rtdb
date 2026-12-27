@@ -1,7 +1,8 @@
 use super::{MemoryDatabase, Mutation, ScopeTagColumn, apply, census_put, definition, erase_unit, expiring_at, table};
 use crate::memory::{ForkShare, pending::{PendingOutcome, PendingPage}};
 use rtdb_history::row_deadline::{Edit, RowRange};
-use rtdb_typed::{pending::{PendingCut, PendingScope}, submit::{Key, RowDeadlineAddress, RowDeadlineEdit}};
+use rtdb_typed_engine::pending::{PendingCut, PendingScope};
+use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
 use {rtdb_domain::scope::{ScopeGrant, ScopeFilter}, rtdb_value::{place::row_key, timestamp::Timestamp}};
 
 fn arm(place: &[u8], id: u8, role: &str, at_micros: i64) -> Mutation {
@@ -25,7 +26,7 @@ fn pending_watermarks_disclose_only_the_selected_winning_rows() {
     let Mutation::Define(mut def) = definition() else { unreachable!() };
     def.expires = true;
     apply(&mut db, 1, vec![Mutation::DefineGoverned {
-        def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
+        def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() },
     }]);
     apply(&mut db, 2, vec![
         census_put(b"a", 1, b"unit/hidden"), arm(b"a", 1, "first", 3),

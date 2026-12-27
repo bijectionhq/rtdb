@@ -1,6 +1,6 @@
 use rtdb_index_witness::witness::PlaceCensusHold;
-use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::WitnessSelection;
+use rtdb_typed_model::summary_witness::SummaryWitness;
+use rtdb_typed_model::filter::WitnessSelection;
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::EraseBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, Read};
 pub use rtdb_fold_persisted::read::{DatabaseCapture, ReadCut};
-use rtdb_typed::changes::feed_hold_step::{Held, held};
+use rtdb_typed_engine::changes::feed_hold_step::{held, Held};
 use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
@@ -85,7 +85,7 @@ fn resolve_feed_hold(
     witnessed: rtdb_domain::lapse::WitnessedLower, floor: u64, bound: Option<&PlaceCensusHold>,
 ) -> FeedHold {
     let live = pin.filter(|pin| pin.holds(Some(witnessed)));
-    let hold = rtdb_typed::place_census::named_hold(name.to_owned(), live, Version(floor)).ok();
+    let hold = rtdb_typed_engine::place_census::named_hold(name.to_owned(), live, Version(floor)).ok();
     let same = feed_hold_same_bound(bound.is_some(), hold.as_ref() == bound);
     match (held(after, floor, hold.as_ref().map(|hold| hold.from.0), same), hold) {
         (Held::Live, Some(hold)) => FeedHold::Live(hold),
@@ -174,17 +174,17 @@ impl UnopenedHead {
         (meta.placed(), meta.index().addresses_signed_from().is_some())
     }
 
-    pub async fn definition(&self, storage: &DatabaseFiles, table: &rtdb_typed::model::TableName) -> Result<rtdb_typed::model::Defined> {
+    pub async fn definition(&self, storage: &DatabaseFiles, table: &rtdb_typed_model::model::TableName) -> Result<rtdb_typed_model::model::Defined> {
         crate::feeds::read_definition(&self.0, storage, table).await
     }
 
     pub async fn feed_definition(
-        &self, storage: &DatabaseFiles, table: &rtdb_typed::model::TableName, after: u64, inside: bool,
+        &self, storage: &DatabaseFiles, table: &rtdb_typed_model::model::TableName, after: u64, inside: bool,
     ) -> Result<crate::feeds::FeedDefinition> {
         crate::feeds::read_applied_feed_definition(&self.0, storage, table, (after, inside)).await
     }
 
-    pub fn place_row(&self, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
+    pub fn place_row(&self, table: &rtdb_typed_model::model::TableName, key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
         rtdb_tx::typed::placer::place_row(self.0.fold(), table, key)
     }
 
@@ -778,7 +778,7 @@ mod tests {
             StructFields::from([
                 ("_id".into(), Value::I64(42)),
                 ("label".into(), Value::Binary(vec![7])),
-                (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(b"tenant-u".to_vec())])),
+                (rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(b"tenant-u".to_vec())])),
             ]),
             valid,
         )?;
@@ -890,7 +890,7 @@ impl AdapterWitnessHead {
 
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure, at: rtdb_value::coord::Version) -> Result<()> {
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::recorded_answer::AnswerErasure, at: rtdb_value::coord::Version) -> Result<()> {
         self.head.fold().check_answer_erasure(erasure, at)
     }
 }

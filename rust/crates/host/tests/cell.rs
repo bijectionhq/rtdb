@@ -4979,9 +4979,12 @@ async fn a_parked_database_is_suspended_with_the_epoch_it_was_served_at() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;
-    use rtdb_typed::purge::ErasureState;
+    use rtdb_typed_model::purge::ErasureState;
     use rtdb_erase_ledger::erase_ledger;
-    use rtdb_typed::{submit::{EraseUnits, Mutation, PutRow, Submit, Term}, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
+    use rtdb_typed_model::{
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+        submit::{EraseUnits, Mutation, PutRow, Submit, Term},
+    };
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -5107,9 +5110,8 @@ async fn a_maintenance_pass_tells_the_feeds_of_an_awake_fork_of_its_parents_eras
 #[tokio::test(flavor = "multi_thread")]
 async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both_record() {
     use rtdb_cell::agent::{mover::AdapterOrigin, residency::WakeKind};
-    use rtdb_typed::{
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-        submit::{Evidence, Mutation, PutRow, Submit, Term},
+    use rtdb_typed_model::{
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, Term},
     };
     use rtdb_value::{coord::{DatabaseId, LogId}, error::{ConflictKind, Kind}};
 

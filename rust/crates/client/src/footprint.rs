@@ -1,7 +1,7 @@
 //! What a submission depends on and changes, as far as its place in the queue is concerned.
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_typed::{filter::Predicate, submit::{Guard, Mutation, Submit}};
+use rtdb_typed_model::{filter::Predicate, submit::{Guard, Mutation, Submit}};
 use {rtdb_value::{id::TableRef, place::row_key}, rtdb_domain::retry_identity::RetryIdentity};
 
 use crate::submission_step;
@@ -135,10 +135,8 @@ impl Footprint {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use rtdb_typed::{
-        filter::{Column, Compare, Filter, Predicate, ValidSelect},
-        model::{TableName, Value},
-        submit::EraseUnits,
+    use rtdb_typed_model::{
+        filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableName, Value}, submit::EraseUnits,
     };
 
     use super::*;
@@ -202,7 +200,7 @@ pub(crate) mod tests {
     #[test]
     fn a_fence_lineage_orders_unrelated_rows() {
         let mut fenced = request(vec![], vec![delete("a", 1)]);
-        fenced.fence_lineage = Some(rtdb_typed::fence::FenceLineageName::new("term").unwrap());
+        fenced.fence_lineage = Some(rtdb_typed_model::fence::FenceLineageName::new("term").unwrap());
         assert!(meet(fenced, request(vec![], vec![delete("b", 2)])));
     }
 

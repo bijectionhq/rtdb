@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
@@ -35,19 +36,19 @@ pub mod index_key {
     pub use crate::bound::*;
 }
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
 mod production;
-#[path = "../../../rust/crates/typed/src/ordered_merge/candidate.rs"]
+#[path = "../../../rust/crates/typed-engine/src/ordered_merge/candidate.rs"]
 mod candidate;
 use production as selection;
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 mod page;
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/observed.rs"]
+#[path = "../../../rust/crates/typed-engine/src/ordered_merge/observed.rs"]
 mod observed;
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/position.rs"]
 mod position;
 
 mod keys;
@@ -56,5 +57,10 @@ mod laws;
 #[path = "../../../rust/crates/value/src/algebra/heap.rs"]
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
+
+pub(crate) mod ordered_merge {
+    pub(crate) use crate::page;
+    pub(crate) use crate::production as selection;
+}
 
 fn main() {}

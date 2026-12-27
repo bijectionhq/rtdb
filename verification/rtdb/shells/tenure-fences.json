@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/fence/authority.rs"
+        "rust/crates/typed-model/src/fence/authority.rs"
       ],
       "require": {
         "a lineage-carrying mutation must name the observed issuer exactly (R84 D1)": "match turned\\(self\\.stand\\(\\), current\\.stand\\(\\)\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(Turned::Behind\\) => Err\\(FenceAuthorityRefusal::RegisterBehind\\),[\\s\\S]*?issuer\\.acts_under\\(self\\.issuer\\)[\\s\\S]*?self\\.admit_issuer\\(issuer\\)\\?;",
@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/fence.rs"
+        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs"
       ],
       "require": {
         "an ordered issuer is checked against its namespace stamp floor (R84 D2)": "if let Some\\(authority\\) = self\\.authority\\(namespace\\) \\{\\s*authority\\.admit_floor\\(issuer\\)\\?;\\s*\\}"
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "a definite fence refusal writes only its receipt before either arm (R84 TH2)": "if let Err\\(cause\\) = fences\\(\\) \\{\\s*let refusal = Refusal::Fence\\(cause\\);\\s*return Ok\\(Resolution::Append\\(PreparedBatch \\{[\\s\\S]*?outcome: BatchOutcome::Refused\\(refusal\\),\\s*reclaimed_bounds:\\s*Vec::new\\(\\),\\s*\\}\\)\\);\\s*\\}[\\s\\S]*?selected\\(&judged, head, submit\\)"
@@ -75,7 +75,7 @@
         "a fence write needs Write over every label before any fence is read": "if !submit\\.admits_fence_writes\\(&adapter\\.visibility\\) \\{\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(Refusal::Unauthorized\\)\\)\\)\\);\\s*\\}[\\s\\S]*?FenceGate::for_predecessor\\(",
         "a global and a counter settlement need every label before the submit judge": "if !submit\\.admits_unlabelled_writes\\(visibility\\) \\{\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(Refusal::Unauthorized\\)\\)\\)\\);\\s*\\}[\\s\\S]*?SubmitJudge::judge_at_with_fences\\(",
         "the expected incarnation precedes the submit judge (R84 F2)": "if let Err\\(refusal\\) = fence_gate\\.require_incarnation\\(adapter\\.fences\\.expected_incarnation\\) \\{\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);\\s*\\}[\\s\\S]*?SubmitJudge::judge_at_with_fences",
-        "claims wait for the ordered enrollment of the current open (R84 F5)": "if let Some\\(fence\\) = fence_gate\\.unready\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\? \\{\\s*let refusal = Refusal::Fence\\(rtdb_typed::fence::FenceRefusal::FencesUnenrolled \\{ fence \\}\\);\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);",
+        "claims wait for the ordered enrollment of the current open (R84 F5)": "if let Some\\(fence\\) = fence_gate\\.unready\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\? \\{\\s*let refusal = Refusal::Fence\\(rtdb_typed_model::fence::FenceRefusal::FencesUnenrolled \\{ fence \\}\\);\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);",
         "the fresh judgment checks incarnation and enrollment before the submit judge": "fn resolve_adapter<'v>\\([\\s\\S]*?fence_gate\\.require_incarnation\\(adapter\\.fences\\.expected_incarnation\\)[\\s\\S]*?fence_gate\\.unready\\(view\\.meta\\(\\), &adapter\\.fences\\.claims\\)\\?[\\s\\S]*?SubmitJudge::judge_at_with_fences\\("
       }
     },
@@ -116,7 +116,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/fence.rs"
+        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs"
       ],
       "require": {
         "RC7 joins the newest durable enrollment tags (R84 Appendix F G2)": "if let Some\\(issuer\\) = incoming\\.enrollment \\{\\s*joined\\.store_enrollment\\(namespace, ledger, issuer, false\\)\\?;\\s*\\}"
@@ -124,7 +124,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge/fence.rs"
+        "rust/crates/typed-engine/src/judge/fence.rs"
       ],
       "require": {
         "the open and the folded tag both gate a claim (R84 Appendix F G1)": "enrolled: open_enrolled && predecessor\\.claim_enrollment\\(fence\\.namespace, fence\\.key\\.lineage\\.ledger\\)\\s*\\.is_some_and\\(\\|tag\\| tag\\.lineage == fence\\.key\\.lineage\\),[\\s\\S]*?first_refused\\(&observed\\)[\\s\\S]*?Refused::Unenrolled => FenceRefusal::FencesUnenrolled \\{ fence \\}"
@@ -227,7 +227,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/fence.rs"
+        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs"
       ],
       "require": {
         "a lineage namespace binds both the actor and the lineage name": "pub fn of_lineage\\(actor: FenceActor, name: &FenceLineageName\\) -> Self \\{[\\s\\S]*?hash\\.update\\(b\\\"rtdb/fence-lineage/v1\\\\0\\\"\\);\\s*hash\\.update\\(actor\\.digest\\(\\)\\);\\s*hash\\.update\\(\\[name\\.0\\.len\\(\\) as u8\\]\\);\\s*hash\\.update\\(name\\.0\\.as_bytes\\(\\)\\);",

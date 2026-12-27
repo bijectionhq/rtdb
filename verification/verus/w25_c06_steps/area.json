@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for interval joins, diagnostic charges, admitted writes, rebuild drains and ordered erase reviews.",
   "caller_sources": [
-    "rust/crates/typed/src/temporal_join.rs",
+    "rust/crates/typed-engine/src/temporal_join.rs",
     "rust/crates/tx-contract/src/diagnostic.rs",
     "rust/crates/session/src/scoped_writer.rs",
     "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
@@ -14,15 +14,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::join_step::is_over": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::is_window": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::first_open": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::goes_on": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::lengthened": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::total_charge": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::emits_met": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::right_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::next_offset": "rust/crates/typed/src/temporal_join/join_step.rs",
+    "proof::join_step::is_over": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::is_window": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::first_open": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::goes_on": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::lengthened": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::total_charge": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::emits_met": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::right_offset": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::next_offset": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
     "proof::charges::header": "rust/crates/tx-contract/src/diagnostic/charges.rs",
     "proof::charges::node": "rust/crates/tx-contract/src/diagnostic/charges.rs",
     "proof::charges::with_child": "rust/crates/tx-contract/src/diagnostic/charges.rs",
@@ -49,8 +49,8 @@
     "proof::laws::a_later_frontier_passes_as_much": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::a_failed_review_never_settles": "verification/verus/w25_c06_steps/laws.rs",
     "proof::laws::a_recorded_permit_only_admits": "verification/verus/w25_c06_steps/laws.rs",
-    "proof::join_step::probe_frontier": "rust/crates/typed/src/temporal_join/join_step.rs",
-    "proof::join_step::compact_probe": "rust/crates/typed/src/temporal_join/join_step.rs"
+    "proof::join_step::probe_frontier": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
+    "proof::join_step::compact_probe": "rust/crates/typed-engine/src/temporal_join/join_step.rs"
   },
   "controls": {
     "a_reserved_entry_drops_its_key": {
@@ -82,14 +82,14 @@
       "defect": "Ends a version only behind its end.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "    match end { Some(end) => end <= at, None => false }\n}\n\n/// Whether a window",
           "replace": "    match end { Some(end) => end < at, None => false }\n}\n\n/// Whether a window"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "is_over",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Takes an empty window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "    !is_over(window.to, window.from)\n",
           "replace": "    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "is_window",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "Stops at a version that has ended.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "{ return next; }",
           "replace": "{ return start; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "first_open",
           "category": "postcondition not satisfied"
         }
@@ -133,14 +133,14 @@
       "defect": "Joins two slices over a gap.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "&& !paired && end == from,",
           "replace": "&& !paired && end <= from,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "goes_on",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Leaves the end of the last slice where it was.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "{ from: held.from, to: next.to }",
           "replace": "{ from: held.from, to: held.to }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "lengthened",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Forgets the slice that was charged last.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "{ charged + unit } else",
           "replace": "{ charged } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "total_charge",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Drops the matched part of a semi join.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "    shows_right || keeps_matched\n",
           "replace": "    shows_right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "emits_met",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Names a right row in a mode that shows none.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "    if shows_right { Some(at) } else { None }\n",
           "replace": "    Some(at)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "right_offset",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Meets the same right row again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "{ at + 1 } else { at }",
           "replace": "{ at } else { at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "next_offset",
           "category": "postcondition not satisfied"
         }
@@ -371,14 +371,14 @@
       "defect": "`inside` compares `held.from <= probe.from` with `<` in place of `<=`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "held.from <= probe.from && match (held.to, probe.to) {",
           "replace": "held.from < probe.from && match (held.to, probe.to) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "inside",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +388,14 @@
       "defect": "Includes the first slice after a half-open probe.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "(next, index < next)",
           "replace": "(next, index <= next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "probe_frontier",
           "category": "postcondition not satisfied"
         }
@@ -405,14 +405,14 @@
       "defect": "Rejects a representable exclusive end at the largest offset.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "rank <= usize::MAX - width",
           "replace": "rank < usize::MAX - width"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "compact_probe",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "Rejects a contained probe that ends exactly at the held end.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "(Some(end), Some(stop)) => stop <= end,",
           "replace": "(Some(end), Some(stop)) => stop < end,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "inside",
           "category": "postcondition not satisfied"
         }
@@ -439,14 +439,14 @@
       "defect": "Rejects a probe starting inside an open-ended hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "(None, _) => true,",
           "replace": "(None, _) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "inside",
           "category": "postcondition not satisfied"
         }
@@ -456,14 +456,14 @@
       "defect": "Admits an open-ended probe into a finite hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "find": "(Some(_), None) => false,",
           "replace": "(Some(_), None) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/temporal_join/join_step.rs",
+          "file": "rust/crates/typed-engine/src/temporal_join/join_step.rs",
           "function": "inside",
           "category": "postcondition not satisfied"
         }

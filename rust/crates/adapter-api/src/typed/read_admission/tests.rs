@@ -1,6 +1,6 @@
 use super::*;
 use bytes::Bytes;
-use rtdb_typed::{filter::ValidSelect, model::{ColumnDef, ColumnType, ValidMode}};
+use rtdb_typed_model::{filter::ValidSelect, model::{ColumnDef, ColumnType, ValidMode}};
 
 const DB: DatabaseId = DatabaseId([7; 16]);
 
@@ -94,7 +94,7 @@ fn both_ends_of_a_section_must_share_the_cut_and_progress() {
 
 #[test]
 fn split_fusion_checks_spatial_reports_and_recording() {
-    use rtdb_typed::{model::F64, query::{FuseComponent, Projection, SpatialArea}};
+    use rtdb_typed_model::{model::F64, query::{FuseComponent, Projection, SpatialArea}};
     let (mut query, mut page) = count();
     let mut def = crate::typed::definition(&page.definitions[0]).unwrap().def;
     let mut predicate = query.predicate.clone();
@@ -143,7 +143,7 @@ fn split_fusion_checks_spatial_reports_and_recording() {
 
 #[test]
 fn spatial_count_requires_a_spatial_field_in_the_answer_definition() {
-    use rtdb_typed::{filter::Filter, model::F64, query::SpatialArea};
+    use rtdb_typed_model::{filter::Filter, model::F64, query::SpatialArea};
     let (mut query, mut page) = count();
     query.predicate.filter = Some(Filter::Spatial {
         column: "text".into(), area: SpatialArea::Near { lon: F64(1.0), lat: F64(2.0), radius_m: F64(3.0) },

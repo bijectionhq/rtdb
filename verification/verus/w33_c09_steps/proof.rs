@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/local-log/src/simulation/simulation_step.rs"]
 mod simulation_step;
-#[path = "../../../rust/crates/typed/src/replication/replication_w33_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/replication/replication_w33_step.rs"]
 mod replication_w33_step;
 #[path = "../../../rust/crates/cell-registers/src/records/routes/routes_w33_step.rs"]
 mod routes_w33_step;

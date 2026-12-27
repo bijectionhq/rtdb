@@ -106,38 +106,38 @@ rust/crates/fold-core/	rust/crates/fold-core	kernel	reachable	writer, recovery, 
 rust/crates/fold-persisted/	rust/crates/fold-persisted	kernel	reachable	writer, recovery, reads and background jobs	159	44712	36620	89	2625	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/format/	rust/crates/format	kernel	reachable	writer, recovery, reads and background jobs	87	29646	25603	85	2400	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/gcs/	rust/crates/gcs	out-of-scope	closed	other clouds	3	1829	1653	-	-	built only for CloudObjects::Azure and Gcs (deploy/src/providers.rs:508, :517); aws/terraform/rtdb-cell/main.tf:50 states s3
-rust/crates/geometry/src/affine	rust/crates/geometry	kernel	reachable	typed spatial reads	1	120	113	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/arcs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	1796	1492	99	13	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/binding	rust/crates/geometry	kernel	reachable	typed spatial reads	1	432	405	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/bounds_generated	rust/crates/geometry	kernel	reachable	typed spatial reads	1	41	34	-	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/cells	rust/crates/geometry	kernel	reachable	typed spatial reads	1	475	351	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/centroid	rust/crates/geometry	kernel	reachable	typed spatial reads	1	200	188	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/construction	rust/crates/geometry	kernel	reachable	typed spatial reads	1	243	221	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/encounters	rust/crates/geometry	kernel	reachable	typed spatial reads	2	727	646	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/errors	rust/crates/geometry	kernel	reachable	typed spatial reads	1	13	9	-	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/exact	rust/crates/geometry	kernel	reachable	typed spatial reads	1	67	61	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/generator	rust/crates/geometry	kernel	reachable	typed spatial reads	1	924	756	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/geodesy	rust/crates/geometry	kernel	reachable	typed spatial reads	1	989	792	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/lib.rs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	1877	1635	99	12	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/measure	rust/crates/geometry	kernel	reachable	typed spatial reads	1	384	336	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/mgrs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	620	523	98	6	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/offset	rust/crates/geometry	kernel	reachable	typed spatial reads	1	481	406	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/operations	rust/crates/geometry	kernel	reachable	typed spatial reads	1	382	347	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/overlay	rust/crates/geometry	kernel	reachable	typed spatial reads	1	621	522	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/planar	rust/crates/geometry	kernel	reachable	typed spatial reads	1	854	734	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/predicates	rust/crates/geometry	kernel	reachable	typed spatial reads	7	2378	2057	98	19	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/raster	rust/crates/geometry	kernel	reachable	typed spatial reads	1	57	49	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/space	rust/crates/geometry	kernel	reachable	typed spatial reads	1	319	255	89	17	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/spatial_index	rust/crates/geometry	kernel	reachable	typed spatial reads	1	172	147	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/spatial_key	rust/crates/geometry	kernel	reachable	typed spatial reads	1	68	53	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/spatial_read	rust/crates/geometry	kernel	reachable	typed spatial reads	1	278	256	80	5	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/spatial_tree	rust/crates/geometry	kernel	reachable	typed spatial reads	1	396	359	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/sphere	rust/crates/geometry	kernel	reachable	typed spatial reads	1	100	67	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/standardize	rust/crates/geometry	kernel	reachable	typed spatial reads	1	250	228	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/topology	rust/crates/geometry	kernel	reachable	typed spatial reads	2	2097	1874	98	21	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/trajectory	rust/crates/geometry	kernel	reachable	typed spatial reads	2	295	242	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/union	rust/crates/geometry	kernel	reachable	typed spatial reads	1	237	207	100	0	rust/crates/typed and rust/crates/index use it
-rust/crates/geometry/src/wkb	rust/crates/geometry	kernel	reachable	typed spatial reads	1	354	316	100	0	rust/crates/typed and rust/crates/index use it
+rust/crates/geometry/src/affine	rust/crates/geometry	kernel	reachable	typed spatial reads	1	120	113	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/arcs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	1796	1492	99	13	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/binding	rust/crates/geometry	kernel	reachable	typed spatial reads	1	432	405	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/bounds_generated	rust/crates/geometry	kernel	reachable	typed spatial reads	1	41	34	-	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/cells	rust/crates/geometry	kernel	reachable	typed spatial reads	1	475	351	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/centroid	rust/crates/geometry	kernel	reachable	typed spatial reads	1	200	188	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/construction	rust/crates/geometry	kernel	reachable	typed spatial reads	1	243	221	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/encounters	rust/crates/geometry	kernel	reachable	typed spatial reads	2	727	646	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/errors	rust/crates/geometry	kernel	reachable	typed spatial reads	1	13	9	-	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/exact	rust/crates/geometry	kernel	reachable	typed spatial reads	1	67	61	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/generator	rust/crates/geometry	kernel	reachable	typed spatial reads	1	924	756	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/geodesy	rust/crates/geometry	kernel	reachable	typed spatial reads	1	989	792	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/lib.rs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	1877	1635	99	12	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/measure	rust/crates/geometry	kernel	reachable	typed spatial reads	1	384	336	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/mgrs	rust/crates/geometry	kernel	reachable	typed spatial reads	1	620	523	98	6	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/offset	rust/crates/geometry	kernel	reachable	typed spatial reads	1	481	406	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/operations	rust/crates/geometry	kernel	reachable	typed spatial reads	1	382	347	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/overlay	rust/crates/geometry	kernel	reachable	typed spatial reads	1	621	522	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/planar	rust/crates/geometry	kernel	reachable	typed spatial reads	1	854	734	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/predicates	rust/crates/geometry	kernel	reachable	typed spatial reads	7	2378	2057	98	19	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/raster	rust/crates/geometry	kernel	reachable	typed spatial reads	1	57	49	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/space	rust/crates/geometry	kernel	reachable	typed spatial reads	1	319	255	89	17	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/spatial_index	rust/crates/geometry	kernel	reachable	typed spatial reads	1	172	147	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/spatial_key	rust/crates/geometry	kernel	reachable	typed spatial reads	1	68	53	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/spatial_read	rust/crates/geometry	kernel	reachable	typed spatial reads	1	278	256	80	5	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/spatial_tree	rust/crates/geometry	kernel	reachable	typed spatial reads	1	396	359	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/sphere	rust/crates/geometry	kernel	reachable	typed spatial reads	1	100	67	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/standardize	rust/crates/geometry	kernel	reachable	typed spatial reads	1	250	228	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/topology	rust/crates/geometry	kernel	reachable	typed spatial reads	2	2097	1874	98	21	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/trajectory	rust/crates/geometry	kernel	reachable	typed spatial reads	2	295	242	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/union	rust/crates/geometry	kernel	reachable	typed spatial reads	1	237	207	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
+rust/crates/geometry/src/wkb	rust/crates/geometry	kernel	reachable	typed spatial reads	1	354	316	100	0	rust/crates/typed-model, rust/crates/typed-engine and rust/crates/index use it
 rust/crates/grpc/	rust/crates/grpc	kernel	reachable	the one HTTP/2 listener	12	1408	1109	85	6	rust/crates/host/src/runtime.rs:341
 rust/crates/history/	rust/crates/history	kernel	reachable	writer, recovery, reads and background jobs	38	7846	6146	95	238	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/host/	rust/crates/host	kernel	reachable	process assembly	58	11728	10022	99	60	rust/crates/cli/src/main.rs:134
@@ -148,23 +148,23 @@ rust/crates/identity-aws/	rust/crates/identity-aws	kernel	reachable	cloud provid
 rust/crates/identity-issuer/	rust/crates/identity-issuer	kernel	reachable	issuance function	2	202	155	100	0	aws/terraform/rtdb-cell/identity.tf deploys it
 rust/crates/identity/	rust/crates/identity	kernel	reachable	writer, recovery, reads and background jobs	22	3072	2408	99	14	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/index-witness/	rust/crates/index-witness	kernel	reachable	writer, recovery, reads and background jobs	3	1095	893	100	0	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
-rust/crates/index/src/coverage	rust/crates/index	kernel	reachable	typed index reads	1	668	552	61	170	rust/crates/typed uses it
-rust/crates/index/src/derive	rust/crates/index	kernel	reachable	typed index reads	1	263	219	100	0	rust/crates/typed uses it
-rust/crates/index/src/encoding	rust/crates/index	kernel	reachable	typed index reads	1	194	161	97	4	rust/crates/typed uses it
-rust/crates/index/src/errors	rust/crates/index	kernel	reachable	typed index reads	1	26	15	-	0	rust/crates/typed uses it
-rust/crates/index/src/generation	rust/crates/index	kernel	reachable	typed index reads	1	154	106	85	6	rust/crates/typed uses it
-rust/crates/index/src/kept_total	rust/crates/index	kernel	reachable	typed index reads	2	261	200	100	0	rust/crates/typed uses it
-rust/crates/index/src/lib.rs	rust/crates/index	kernel	reachable	typed index reads	1	29	17	-	0	rust/crates/typed uses it
-rust/crates/index/src/lifecycle	rust/crates/index	kernel	reachable	typed index reads	1	55	39	100	0	rust/crates/typed uses it
-rust/crates/index/src/occupancy	rust/crates/index	kernel	reachable	typed index reads	1	161	118	100	0	rust/crates/typed uses it
-rust/crates/index/src/projection	rust/crates/index	kernel	reachable	typed index reads	1	576	460	100	0	rust/crates/typed uses it
-rust/crates/index/src/ranked_sections	rust/crates/index	kernel	reachable	typed index reads	1	22	13	100	0	rust/crates/typed uses it
-rust/crates/index/src/read_token	rust/crates/index	kernel	reachable	typed index reads	1	185	140	100	0	rust/crates/typed uses it
-rust/crates/index/src/router	rust/crates/index	kernel	reachable	typed index reads	1	457	373	100	0	rust/crates/typed uses it
-rust/crates/index/src/section	rust/crates/index	kernel	reachable	typed index reads	1	1434	1110	99	0	rust/crates/typed uses it
-rust/crates/index/src/spatial	rust/crates/index	kernel	reachable	typed index reads	1	296	232	100	0	rust/crates/typed uses it
-rust/crates/index/src/total	rust/crates/index	kernel	reachable	typed index reads	2	483	381	95	14	rust/crates/typed uses it
-rust/crates/index/src/zone_map	rust/crates/index	kernel	reachable	typed index reads	1	126	101	100	0	rust/crates/typed uses it
+rust/crates/index/src/coverage	rust/crates/index	kernel	reachable	typed index reads	1	668	552	61	170	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/derive	rust/crates/index	kernel	reachable	typed index reads	1	263	219	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/encoding	rust/crates/index	kernel	reachable	typed index reads	1	194	161	97	4	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/errors	rust/crates/index	kernel	reachable	typed index reads	1	26	15	-	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/generation	rust/crates/index	kernel	reachable	typed index reads	1	154	106	85	6	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/kept_total	rust/crates/index	kernel	reachable	typed index reads	2	261	200	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/lib.rs	rust/crates/index	kernel	reachable	typed index reads	1	29	17	-	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/lifecycle	rust/crates/index	kernel	reachable	typed index reads	1	55	39	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/occupancy	rust/crates/index	kernel	reachable	typed index reads	1	161	118	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/projection	rust/crates/index	kernel	reachable	typed index reads	1	576	460	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/ranked_sections	rust/crates/index	kernel	reachable	typed index reads	1	22	13	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/read_token	rust/crates/index	kernel	reachable	typed index reads	1	185	140	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/router	rust/crates/index	kernel	reachable	typed index reads	1	457	373	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/section	rust/crates/index	kernel	reachable	typed index reads	1	1434	1110	99	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/spatial	rust/crates/index	kernel	reachable	typed index reads	1	296	232	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/total	rust/crates/index	kernel	reachable	typed index reads	2	483	381	95	14	rust/crates/typed-model and rust/crates/typed-engine use it
+rust/crates/index/src/zone_map	rust/crates/index	kernel	reachable	typed index reads	1	126	101	100	0	rust/crates/typed-model and rust/crates/typed-engine use it
 rust/crates/keys/	rust/crates/keys	kernel	reachable	writer, recovery, reads and background jobs	39	11036	8729	93	430	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/dr-recovery/src/family_head/recovery/witness/memory.rs	rust/crates/dr-recovery	out-of-scope	test	test feature	1	104	80	-	-	compiled only under a test feature: rust/crates/dr-recovery/src/family_head/recovery/witness.rs:44; no production root enables one (dev/architecture/README.md, Roots)
 rust/crates/keys/src/faulty.rs	rust/crates/keys	out-of-scope	test	test feature	1	102	82	-	-	compiled only under a test feature: rust/crates/keys/src/lib.rs:11; no production root enables one (dev/architecture/README.md, Roots)
@@ -359,50 +359,50 @@ rust/crates/sql/src/window	rust/crates/sql	kernel	sql	Flight SQL, rtdb.v1	1	339	
 rust/crates/store-fs/	rust/crates/store-fs	kernel	reachable	local cell	7	2120	1862	98	39	deploy/src/providers.rs:482 opens a local domain's objects
 rust/crates/store/	rust/crates/store	kernel	reachable	writer, recovery, reads and background jobs	7	2101	1562	99	9	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/text-epochs/	rust/crates/text-epochs	kernel	reachable	writer, recovery, reads and background jobs	5	1855	1512	99	7	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
-rust/crates/text/	rust/crates/text	kernel	reachable	typed index reads	10	1454	1183	93	0	rust/crates/typed uses it
+rust/crates/text/	rust/crates/text	kernel	reachable	typed index reads	10	1454	1183	93	0	rust/crates/typed-model and rust/crates/typed-engine use it
 rust/crates/trust/	rust/crates/trust	kernel	reachable	writer, recovery, reads and background jobs	19	4569	3695	96	97	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/tx/	rust/crates/tx	kernel	reachable	writer, recovery, reads and background jobs	113	32114	27117	96	739	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/typed-memory/	rust/crates/typed-memory	kernel	reachable	embedded store	15	7966	7106	97	181	the embedded store; only tests linked it at this commit, and since then rust/crates/embedded/Cargo.toml:28 and rust/crates/ffi/Cargo.toml:23 do
-rust/crates/typed/src/algebra	rust/crates/typed	kernel	reachable	typed reads and submits	1	2162	1730	99	18	adapter-server data service
-rust/crates/typed/src/bound	rust/crates/typed	kernel	reachable	typed reads and submits	6	1629	1206	100	0	adapter-server data service
-rust/crates/typed/src/changes	rust/crates/typed	kernel	reachable	typed reads and submits	6	1410	1094	100	0	adapter-server data service
-rust/crates/typed/src/count_contributors	rust/crates/typed	kernel	reachable	typed reads and submits	4	979	830	100	0	adapter-server data service
-rust/crates/typed/src/erase	rust/crates/typed	kernel	reachable	typed reads and submits	3	922	752	100	0	adapter-server data service
-rust/crates/typed/src/errors	rust/crates/typed	kernel	reachable	typed reads and submits	1	41	33	100	0	adapter-server data service
-rust/crates/typed/src/expiry	rust/crates/typed	kernel	reachable	typed reads and submits	1	47	35	100	0	adapter-server data service
-rust/crates/typed/src/fence	rust/crates/typed	kernel	reachable	typed reads and submits	2	969	843	100	0	adapter-server data service
-rust/crates/typed/src/filter	rust/crates/typed	kernel	reachable	typed reads and submits	1	896	707	100	0	adapter-server data service
-rust/crates/typed/src/generation_floor	rust/crates/typed	kernel	reachable	typed reads and submits	1	193	151	100	0	adapter-server data service
-rust/crates/typed/src/index_projection	rust/crates/typed	kernel	reachable	typed reads and submits	1	337	280	100	0	adapter-server data service
-rust/crates/typed/src/instant	rust/crates/typed	kernel	reachable	typed reads and submits	1	197	164	100	0	adapter-server data service
-rust/crates/typed/src/interest	rust/crates/typed	kernel	reachable	typed reads and submits	1	295	237	100	0	adapter-server data service
-rust/crates/typed/src/judge	rust/crates/typed	kernel	reachable	typed reads and submits	8	4102	3561	99	23	adapter-server data service
-rust/crates/typed/src/key_walk	rust/crates/typed	kernel	reachable	typed reads and submits	1	95	72	100	0	adapter-server data service
-rust/crates/typed/src/lib.rs	rust/crates/typed	kernel	reachable	typed reads and submits	1	155	133	100	0	adapter-server data service
-rust/crates/typed/src/maintained	rust/crates/typed	kernel	reachable	typed reads and submits	8	11974	10439	97	286	adapter-server data service
-rust/crates/typed/src/model	rust/crates/typed	kernel	reachable	typed reads and submits	1	1040	778	100	0	adapter-server data service
-rust/crates/typed/src/optimizer	rust/crates/typed	kernel	reachable	typed reads and submits	1	162	97	100	0	adapter-server data service
-rust/crates/typed/src/ordered_merge	rust/crates/typed	kernel	reachable	typed reads and submits	3	432	339	100	0	adapter-server data service
-rust/crates/typed/src/owner_counter	rust/crates/typed	kernel	reachable	typed reads and submits	1	79	65	100	0	adapter-server data service
-rust/crates/typed/src/place_census	rust/crates/typed	kernel	reachable	typed reads and submits	1	336	281	100	0	adapter-server data service
-rust/crates/typed/src/planning	rust/crates/typed	kernel	reachable	typed reads and submits	1	3228	2698	97	64	adapter-server data service
-rust/crates/typed/src/primary_order	rust/crates/typed	kernel	reachable	typed reads and submits	1	44	33	100	0	adapter-server data service
-rust/crates/typed/src/procedure	rust/crates/typed	kernel	reachable	typed reads and submits	1	193	164	100	0	adapter-server data service
-rust/crates/typed/src/purge	rust/crates/typed	kernel	reachable	typed reads and submits	1	483	356	92	17	adapter-server data service
-rust/crates/typed/src/query	rust/crates/typed	kernel	reachable	typed reads and submits	18	10572	8683	98	165	adapter-server data service
-rust/crates/typed/src/read	rust/crates/typed	kernel	reachable	typed reads and submits	11	6709	5948	99	52	adapter-server data service
-rust/crates/typed/src/recorded_answer	rust/crates/typed	kernel	reachable	typed reads and submits	1	927	818	100	0	adapter-server data service
-rust/crates/typed/src/reservation	rust/crates/typed	kernel	reachable	typed reads and submits	1	598	422	100	0	adapter-server data service
-rust/crates/typed/src/seek	rust/crates/typed	kernel	reachable	typed reads and submits	2	1084	832	97	13	adapter-server data service
-rust/crates/typed/src/series_buckets	rust/crates/typed	kernel	reachable	typed reads and submits	1	557	423	100	0	adapter-server data service
-rust/crates/typed/src/series_frames	rust/crates/typed	kernel	reachable	typed reads and submits	1	206	149	100	0	adapter-server data service
-rust/crates/typed/src/series_resample	rust/crates/typed	kernel	reachable	typed reads and submits	1	239	163	100	0	adapter-server data service
-rust/crates/typed/src/submit	rust/crates/typed	kernel	reachable	typed reads and submits	10	4543	3682	98	44	adapter-server data service
-rust/crates/typed/src/summary_witness	rust/crates/typed	kernel	reachable	typed reads and submits	1	210	181	100	0	adapter-server data service
-rust/crates/typed/src/temporal_join	rust/crates/typed	kernel	reachable	typed reads and submits	1	288	226	94	12	adapter-server data service
-rust/crates/typed/src/text	rust/crates/typed	kernel	reachable	typed reads and submits	1	634	536	99	5	adapter-server data service
+rust/crates/typed-engine/src/algebra	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	2162	1730	99	18	adapter-server data service
+rust/crates/typed-model/src/bound	rust/crates/typed-model	kernel	reachable	typed reads and submits	6	1629	1206	100	0	adapter-server data service
+rust/crates/typed-model/src/changes	rust/crates/typed-model	kernel	reachable	typed reads and submits	6	1410	1094	100	0	adapter-server data service
+rust/crates/typed-model/src/count_contributors	rust/crates/typed-model	kernel	reachable	typed reads and submits	4	979	830	100	0	adapter-server data service
+rust/crates/typed-model/src/erase	rust/crates/typed-model	kernel	reachable	typed reads and submits	3	922	752	100	0	adapter-server data service
+rust/crates/typed-model/src/errors	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	41	33	100	0	adapter-server data service
+rust/crates/typed-model/src/expiry	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	47	35	100	0	adapter-server data service
+rust/crates/typed-model/src/fence	rust/crates/typed-model	kernel	reachable	typed reads and submits	2	969	843	100	0	adapter-server data service
+rust/crates/typed-model/src/filter	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	896	707	100	0	adapter-server data service
+rust/crates/typed-model/src/generation_floor	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	193	151	100	0	adapter-server data service
+rust/crates/typed-model/src/index_projection	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	337	280	100	0	adapter-server data service
+rust/crates/typed-model/src/instant	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	197	164	100	0	adapter-server data service
+rust/crates/typed-model/src/interest	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	295	237	100	0	adapter-server data service
+rust/crates/typed-engine/src/judge	rust/crates/typed-engine	kernel	reachable	typed reads and submits	8	4102	3561	99	23	adapter-server data service
+rust/crates/typed-model/src/key_walk	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	95	72	100	0	adapter-server data service
+rust/crates/typed-model/src/lib.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	155	133	100	0	adapter-server data service
+rust/crates/typed-engine/src/maintained	rust/crates/typed-engine	kernel	reachable	typed reads and submits	8	11974	10439	97	286	adapter-server data service
+rust/crates/typed-model/src/model	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	1040	778	100	0	adapter-server data service
+rust/crates/typed-engine/src/optimizer	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	162	97	100	0	adapter-server data service
+rust/crates/typed-model/src/ordered_merge	rust/crates/typed-model	kernel	reachable	typed reads and submits	3	432	339	100	0	adapter-server data service
+rust/crates/typed-model/src/owner_counter	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	79	65	100	0	adapter-server data service
+rust/crates/typed-engine/src/place_census	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	336	281	100	0	adapter-server data service
+rust/crates/typed-engine/src/planning	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	3228	2698	97	64	adapter-server data service
+rust/crates/typed-model/src/primary_order	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	44	33	100	0	adapter-server data service
+rust/crates/typed-engine/src/procedure	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	193	164	100	0	adapter-server data service
+rust/crates/typed-model/src/purge	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	483	356	92	17	adapter-server data service
+rust/crates/typed-engine/src/query	rust/crates/typed-engine	kernel	reachable	typed reads and submits	18	10572	8683	98	165	adapter-server data service
+rust/crates/typed-engine/src/read	rust/crates/typed-engine	kernel	reachable	typed reads and submits	11	6709	5948	99	52	adapter-server data service
+rust/crates/typed-engine/src/recorded_answer	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	927	818	100	0	adapter-server data service
+rust/crates/typed-model/src/reservation	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	598	422	100	0	adapter-server data service
+rust/crates/typed-engine/src/seek	rust/crates/typed-engine	kernel	reachable	typed reads and submits	2	1084	832	97	13	adapter-server data service
+rust/crates/typed-model/src/series_buckets	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	557	423	100	0	adapter-server data service
+rust/crates/typed-model/src/series_frames	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	206	149	100	0	adapter-server data service
+rust/crates/typed-model/src/series_resample	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	239	163	100	0	adapter-server data service
+rust/crates/typed-model/src/submit	rust/crates/typed-model	kernel	reachable	typed reads and submits	10	4543	3682	98	44	adapter-server data service
+rust/crates/typed-model/src/summary_witness	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	210	181	100	0	adapter-server data service
+rust/crates/typed-engine/src/temporal_join	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	288	226	94	12	adapter-server data service
+rust/crates/typed-engine/src/text	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	634	536	99	5	adapter-server data service
 rust/crates/typed/src/wakeup	rust/crates/typed	kernel	reachable	typed reads and submits	1	129	104	100	0	adapter-server data service
-rust/crates/typed/src/workspace	rust/crates/typed	kernel	reachable	typed reads and submits	1	613	394	92	25	adapter-server data service
+rust/crates/typed-engine/src/workspace	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	613	394	92	25	adapter-server data service
 rust/crates/unit-store/	rust/crates/unit-store	kernel	reachable	writer, recovery, reads and background jobs	32	6949	5522	93	222	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/value/	rust/crates/value	kernel	reachable	writer, recovery, reads and background jobs	84	15795	12739	89	147	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/wire/	rust/crates/wire	kernel	reachable	writer, recovery, reads and background jobs	5	1074	969	99	6	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it

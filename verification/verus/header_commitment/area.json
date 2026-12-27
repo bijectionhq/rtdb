@@ -7,7 +7,7 @@
     "rust/crates/adapter-api/src/evidence/certificate.rs",
     "rust/crates/tx/src/replay.rs",
     "rust/crates/tx/src/transact/entry.rs",
-    "rust/crates/typed/src/submit/decision.rs"
+    "rust/crates/typed-model/src/submit/decision.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -4,13 +4,14 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_fold_persisted::persisted::ReceiptVersion;
-use rtdb_typed::judge::judge_step::{ReceiptState, ReceiptStep, decide_receipt};
+use rtdb_typed_model::judge::judge_step::{decide_receipt, ReceiptState, ReceiptStep};
 use rtdb_value::id::Place;
 use rtdb_domain::retry_identity::same_slot;
 use rtdb_value::timestamp::Timestamp;
 
 #[cfg(verus_keep_ghost)]
-use {rtdb_typed::judge::judge_step::agrees, vstd::prelude::*};
+use rtdb_typed_model::judge::judge_step::agrees;
+use vstd::prelude::*;
 
 /// A retained receipt row as a reader finds it. A redacted row still
 /// occupies its key but discloses no outcome, fingerprint or branch.

@@ -212,25 +212,25 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
     let epoch = database.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
-    let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_typed::submit::Submit {
+    let table = rtdb_typed_model::model::TableName::new("app", "rows").unwrap();
+    let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(parent.into_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), guards: Vec::new(),
         ops: vec![
-            rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
+            rtdb_typed_model::submit::Mutation::Define(rtdb_typed_model::model::TableDef {
                 table: table.clone(),
-                columns: vec![rtdb_typed::model::ColumnDef {
-                    name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+                columns: vec![rtdb_typed_model::model::ColumnDef {
+                    name: "v".to_owned(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
                 indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
             }),
-            rtdb_typed::submit::Mutation::Put {
+            rtdb_typed_model::submit::Mutation::Put {
                 table,
-                row: rtdb_typed::submit::PutRow {
+                row: rtdb_typed_model::submit::PutRow {
                     id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
-                    columns: [("v".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("value".to_owned())))].into(),
+                    columns: [("v".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("value".to_owned())))].into(),
                 },
             },
         ],
@@ -560,35 +560,35 @@ async fn private_restore_retry() {
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
     }).await.unwrap();
     let scope_epoch = database.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
-    let order = |key: u8, mutation| rtdb_typed::submit::Submit {
+    let table = rtdb_typed_model::model::TableName::new("app", "rows").unwrap();
+    let order = |key: u8, mutation| rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(db.into_bytes())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key.max(1); 16]).unwrap(), guards: Vec::new(), ops: vec![mutation], within: None,
     };
-    let define = rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
+    let define = rtdb_typed_model::submit::Mutation::Define(rtdb_typed_model::model::TableDef {
         table: table.clone(),
-        columns: vec![rtdb_typed::model::ColumnDef {
-            name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+        columns: vec![rtdb_typed_model::model::ColumnDef {
+            name: "v".to_owned(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None,
         }],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
     });
     let (retained, _) = database.adapter_submit(scope_epoch, [1; 32], order(1, define),
         None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(retained.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
+    assert!(matches!(retained.adapter, Some(rtdb_typed_model::submit::Evidence::Applied { .. })));
     let (covered, _) = database.retained_root(None).await.unwrap();
     assert!(covered >= retained.basis.position());
-    let put = rtdb_typed::submit::Mutation::Put {
+    let put = rtdb_typed_model::submit::Mutation::Put {
         table,
-        row: rtdb_typed::submit::PutRow {
+        row: rtdb_typed_model::submit::PutRow {
             id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("v".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("undone".to_owned())))].into(),
+            columns: [("v".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("undone".to_owned())))].into(),
         },
     };
     let (undone, _) = database.adapter_submit(scope_epoch, [1; 32], order(2, put),
         None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(undone.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })));
+    assert!(matches!(undone.adapter, Some(rtdb_typed_model::submit::Evidence::Applied { .. })));
     assert!(undone.basis.position() > retained.basis.position());
     let to = TerminalCut { position: retained.basis.position(), time_micros: Some(retained.system_time.0) };
     let parked = database.park_cold().await.unwrap();

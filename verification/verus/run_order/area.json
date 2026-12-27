@@ -1,7 +1,7 @@
 {
   "summary": "Which relationship of a join runs next: one that has not run and whose needs have, of these the one that widens its input least, and the first of equals. Read, not proved: the order that the planner chooses by cost, which looks at the same needs as bits.",
   "caller_sources": [
-    "rust/crates/typed/src/query/join_chain.rs"
+    "rust/crates/typed-engine/src/query/join_chain.rs"
   ],
   "flags": [
     "--edition",
@@ -11,9 +11,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::run_order::holds": "rust/crates/typed/src/query/join_chain/run_order.rs",
-    "proof::run_order::ready": "rust/crates/typed/src/query/join_chain/run_order.rs",
-    "proof::run_order::next": "rust/crates/typed/src/query/join_chain/run_order.rs",
+    "proof::run_order::holds": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
+    "proof::run_order::ready": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
+    "proof::run_order::next": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
     "proof::laws::another_step": "verification/verus/run_order/laws.rs"
   },
   "controls": {
@@ -21,14 +21,14 @@
       "defect": "A relationship that has just run is not seen among those that ran.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "find": "while next < ran.len() {",
           "replace": "while next < ran.len().saturating_sub(1) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "A relationship that has run can run again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "find": "        return false;\n    }\n    let needs",
           "replace": "        return true;\n    }\n    let needs"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "function": "ready",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "A relationship runs once its first need has.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "find": "while next < needs.len() {",
           "replace": "while next < needs.len() && next < 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "function": "ready",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "Of equal relationships the last runs.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "find": "steps[at].widens < steps[best].widens,",
           "replace": "steps[at].widens <= steps[best].widens,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/join_chain/run_order.rs",
+          "file": "rust/crates/typed-model/src/query/join_chain/run_order.rs",
           "function": "next",
           "category": "invariant not satisfied at end of loop body"
         }

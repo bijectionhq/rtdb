@@ -1,10 +1,8 @@
 use super::*;
 use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
-use rtdb_typed::{
-    filter::{Column, Compare, Filter, OrderKey},
-    model::{F64, Row, ValidTime},
-    query::{Group, Measure, SpatialArea, Staged},
-    read::AccessPath,
+use rtdb_typed_model::{
+    filter::{Column, Compare, Filter, OrderKey}, model::{F64, Row, ValidTime},
+    query::{Group, Measure, SpatialArea, Staged}, read::AccessPath,
 };
 
 fn definition_with_locations(indexed: bool) -> TableDef {
@@ -318,7 +316,7 @@ fn covered_rejection_precedes_corrupt_geometry_on_index_scan_and_replay() {
         let replay = |row: &Row| held.agrees(&def, std::iter::once((row, (Version(2), 0))), db.cut().system_time, RowAccess::All, None);
         assert!(replay(&row).unwrap());
         row.columns.insert("body".into(), Value::Utf8("open".into()));
-        assert!(replay(&row).unwrap_err().code.is(&rtdb_typed::errors::STORED_GEOMETRY));
+        assert!(replay(&row).unwrap_err().code.is(&rtdb_typed_model::errors::STORED_GEOMETRY));
     }
 }
 
@@ -343,7 +341,7 @@ fn an_absence_guard_cannot_treat_unreadable_geometry_as_a_miss() {
 
 #[test]
 fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
-    use rtdb_typed::{model::F32, query::Nearness};
+    use rtdb_typed_model::{model::F32, query::Nearness};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let mut def = definition_with_locations(false);
     def.columns.iter_mut().find(|c| c.name == "location").unwrap().ty = ColumnType::Geometry;
@@ -369,7 +367,7 @@ fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
     let at = db.cut().basis.position();
     let observed = complete(db.read(std::slice::from_ref(&count), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None)).unwrap();
     let held = observed.recorded_answers.into_iter().next().flatten().unwrap();
-    count.shape = Shape::CountContributors(rtdb_typed::count_contributors::Request {
+    count.shape = Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
         handle: held.sealed, answer_recipe: held.recipe, columns: ["body".into()].into(), after: None,
     });
     let unit = Filter::Contains { column: Column::Units, value: Value::Binary(b"unit/subject".to_vec()) };
@@ -392,7 +390,7 @@ fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
     ] {
         let result = complete(db.read(std::slice::from_ref(&request), Some(at), &ScopeFilter::Unrestricted, 1 << 24, Timestamp(20), None));
         let Err(refusal) = result else { panic!("missed corrupt row for {:?}", request.shape) };
-        assert!(refusal.reason.code.is(&rtdb_typed::errors::STORED_GEOMETRY), "{:?}: {refusal}", request.shape);
+        assert!(refusal.reason.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY), "{:?}: {refusal}", request.shape);
         assert_eq!(refusal.reason.context["row-id"], "01");
         assert_eq!(refusal.reason.context["row-place"], "6f6e65");
     }
@@ -400,7 +398,7 @@ fn every_row_and_ranked_residual_reports_the_unreadable_stored_row() {
 
 #[test]
 fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
-    use rtdb_typed::query::{JoinRight, SpatialRelation};
+    use rtdb_typed_model::query::{JoinRight, SpatialRelation};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![Mutation::Define(definition_with_locations(true))]);
@@ -433,6 +431,6 @@ fn both_joins_share_one_ceiling_across_the_left_and_two_right_pages() {
             if answer.check_page_bytes(Some(mid)).is_ok() { high = mid; } else { low = mid; }
         }
         let Err(refusal) = bounded(high) else { panic!("the second probe cannot fit") };
-        assert!(refusal.reason.code.is(&rtdb_typed::errors::READ_PAGE_BYTES));
+        assert!(refusal.reason.code.is(&rtdb_typed_model::errors::READ_PAGE_BYTES));
     }
 }

@@ -6,7 +6,7 @@ set_option warningAsError true
 /-!
 # A decision commitment binds everything it is given
 
-`rtdb_typed::submit::decision::commitment` (rust/crates/typed/src/submit/decision.rs) hashes one byte string, its
+`rtdb_typed_model::submit::decision::commitment` (rust/crates/typed-model/src/submit/decision.rs) hashes one byte string, its
 `layout::encoding` of the binding, the receipt key and the outcome. `statement` is that byte string's grammar, written from the
 Rust source with the same parts in the same order. `encoding_binds` says that two statements with one encoding are one
 statement, so a commitment binds every field unless the hash collides (`commitment_binds`).
@@ -167,7 +167,7 @@ theorem commitment_binds {D : Type} (hash : List Byte → D) (domain : List Byte
   encoding_binds ha hb (List.append_cancel_left (free h))
 
 /-- The receipt key hashes the principal's 32 bytes, a zero and the retry key, so it binds both. This is the clause
-`NoCollision.receipt` (`rtdb_typed::submit::receipt_key`). -/
+`NoCollision.receipt` (`rtdb_typed_model::submit::receipt_key`). -/
 theorem receipt_input_binds {p q k l : List Byte} (hp : p.length = 32) (hq : q.length = 32)
     (h : p ++ (0 :: k) = q ++ (0 :: l)) : p = q ∧ k = l := by
   obtain ⟨principal, rest⟩ := List.append_inj h (hp.trans hq.symm)

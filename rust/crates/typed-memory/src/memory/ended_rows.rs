@@ -6,7 +6,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_typed::{changes::ChangeAction, model::TableName};
+use rtdb_typed_model::{changes::ChangeAction, model::TableName};
 use rtdb_value::coord::{DatabaseId, Version};
 
 use super::{Entry, EventList, EventOperation, MemoryDatabase, MemoryReceipt, RetainedReceipt, State, Table, purge::Family, retention_step};
@@ -39,13 +39,13 @@ impl Table {
         let Some(events) = self.rows.remove(key) else { return };
         for event in &events {
             self.version_keys.remove(&event.version);
-            for digest in event.posted() { self.unit_keys.remove(&rtdb_typed::seek::posted_key(&digest, key)); }
+            for digest in event.posted() { self.unit_keys.remove(&rtdb_typed_model::seek::posted_key(&digest, key)); }
         }
         let Some((place, _)) = rtdb_value::place::split_key(key) else { return };
-        let range = rtdb_typed::seek::place_rows(place);
+        let range = rtdb_typed_engine::seek::place_rows(place);
         let next = self.rows.range::<Vec<u8>, _>(&range.0..).next();
         if next.is_none_or(|(held, _)| !rtdb_value::index_key::KeySpan::of(&range).reaches(held)) {
-            self.place_directory.remove(&rtdb_typed::seek::places_key(place));
+            self.place_directory.remove(&rtdb_typed_model::seek::places_key(place));
         }
     }
 }

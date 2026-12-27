@@ -9,9 +9,11 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_typed::{
-    erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
-    fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite}, instant,
+use rtdb_typed_model::erase::binding;
+use rtdb_typed_model::{
+    erase::binding::{BindingIntent, BindingRef, BoundUnit},
+    fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite},
+    instant,
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, PlaceBy, TableDef, TableName, TextAnalyzer, TotalBound, ValidMode, Value},
     owner_counter,
     submit::{EraseUnits, AtomicAdd, HeldUnit, Hold, HoldAt, Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term},
@@ -245,7 +247,7 @@ impl Batches {
             expires: true, place_by: None,
         });
         [binding::definition(), binding::attachment_definition()].into_iter()
-            .map(|def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() } })
+            .map(|def| Mutation::DefineGoverned { def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() } })
             .chain([series]).collect()
     }
 
@@ -291,7 +293,7 @@ impl Batches {
         Mutation::Put { table: Self::table(), row: PutRow {
             id: vec![id], place: PLACE.to_vec(),
             units: if first && !self.closed && self.has(Feature::Units) { [UNIT.to_vec()].into() } else { Default::default() },
-            valid_from: None, valid_to: None, expires: expires.map(rtdb_typed::submit::Instant::At),
+            valid_from: None, valid_to: None, expires: expires.map(rtdb_typed_model::submit::Instant::At),
             columns,
         } }
     }

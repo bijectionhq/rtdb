@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
@@ -15,9 +16,9 @@ pub mod index_key {
     pub use crate::bound::*;
 }
 
-#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
 pub mod key_walk;
-#[path = "../../../rust/crates/typed/src/read/walk_ranges.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/walk_ranges.rs"]
 pub mod walk_ranges;
 
 fn main() {}

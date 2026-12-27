@@ -1,10 +1,7 @@
 use std::{collections::VecDeque, sync::Mutex};
 
 use rtdb_history::history_pin::RaisedFloor;
-use rtdb_typed::{
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind},
-    query::Query,
-};
+use rtdb_typed_model::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, query::Query};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut, Version}, error::UnavailableKind, id::Iid};
 
 use super::*;

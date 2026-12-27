@@ -4,7 +4,7 @@
 mod scope_step;
 #[path = "../../../rust/crates/aws-dr/src/key_bucket_step.rs"]
 mod key_bucket_step;
-#[path = "../../../rust/crates/typed/src/total_basis_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/total_basis_step.rs"]
 mod total_basis_step;
 #[path = "../../../rust/crates/cell-membership/src/membership/population_step.rs"]
 mod population_step;

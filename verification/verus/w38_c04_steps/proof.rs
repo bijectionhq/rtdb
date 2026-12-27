@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/wire/src/status/plain/plain_step.rs"]
 mod plain_step;
-#[path = "../../../rust/crates/typed/src/submit/sorts.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/sorts.rs"]
 mod sorts;
 
 mod laws;

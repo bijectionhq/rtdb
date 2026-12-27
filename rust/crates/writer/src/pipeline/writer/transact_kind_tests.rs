@@ -1,4 +1,4 @@
-use rtdb_typed::{model::TableName, submit::{self as adapter, AtomicAdd, EraseUnits}};
+use rtdb_typed_model::{model::TableName, submit::{self as adapter, AtomicAdd, EraseUnits}};
 
 use super::*;
 
@@ -25,7 +25,7 @@ pub(super) fn staged_row(units: BTreeSet<Vec<u8>>) -> adapter::Mutation {
         row: adapter::PutRow {
             id: b"a".to_vec(), place: b"tenant".to_vec(), units,
             valid_from: None, valid_to: None, expires: None,
-            columns: [("n".into(), adapter::Term::Value(rtdb_typed::model::Value::Int64(1)))].into(),
+            columns: [("n".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Int64(1)))].into(),
         },
     }
 }

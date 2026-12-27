@@ -10,7 +10,7 @@ mod config_step;
 mod gate_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs"]
 mod restore_step;
-#[path = "../../../rust/crates/typed/src/read/answer_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/answer_step.rs"]
 mod answer_step;
 
 mod laws;

@@ -1,12 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/query/answer_admission.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/answer_admission.rs"]
 mod admission;
-#[path = "../../../rust/crates/typed/src/query/spatial_join/spatial_join_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs"]
 mod spatial_join_step;
 #[path = "../../../rust/crates/gc/src/unrooted_step.rs"]
 mod unrooted_step;
-#[path = "../../../rust/crates/typed/src/judge/bounds/movement.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/bounds/movement.rs"]
 mod movement;
 #[path = "../../../rust/crates/writer/src/pipeline/erasure/held_copies/held_copies_step.rs"]
 mod held_copies_step;

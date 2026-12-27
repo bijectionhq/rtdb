@@ -9,7 +9,7 @@ use std::sync::{
 use async_stream::try_stream;
 use futures::{poll, stream};
 use prost::Message;
-use rtdb_typed::submit as tx;
+use rtdb_typed_model::submit as tx;
 use rtdb_value::coord::LogId;
 use rtdb_value::coord::WriterEpoch;
 use tokio::sync::Semaphore;
@@ -1028,7 +1028,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             == grants.get(next).copied().unwrap_or_default().every_place
     }
 
-    async fn admit(&self, admission: &Admission<Vec<u8>>, selection: &rtdb_typed::interest::Selection) -> Outcome<()> {
+    async fn admit(&self, admission: &Admission<Vec<u8>>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()> {
         if selection.table.name == "undefined" {
             return Err(proto::refusal::Reason::UnknownTable(proto::refusal::UnknownTable { table: None }));
         }
@@ -1043,7 +1043,8 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         &self, _: &Admission<Vec<u8>>, _: &[u8], positioned: bool, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         use rtdb_index_witness::witness::{DerivedFootprint, WitnessEvidence};
-        use rtdb_typed::{filter::{ValidSelect, WitnessSelection}, interest::WitnessInterest, model::TableName};
+        use rtdb_typed_model::{filter::{ValidSelect, WitnessSelection}, model::TableName};
+        use rtdb_typed_engine::interest::WitnessInterest;
         use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
         if self.witness_invalidated_at.is_none() {
@@ -1062,7 +1063,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), |table, place| keys.change_place(table, place)))
     }
 
-    async fn admit_keyed(&self, admission: &Admission<Vec<u8>>, keyed: &rtdb_typed::changes::KeyedSelection) -> Outcome<()> {
+    async fn admit_keyed(&self, admission: &Admission<Vec<u8>>, keyed: &rtdb_typed_model::changes::KeyedSelection) -> Outcome<()> {
         if !self.signs_keys { return Err(proto::refusal::Reason::Unindexed(proto::Empty {})); }
         self.admit(admission, keyed.rows()).await
     }
@@ -1074,7 +1075,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_indexed_selection(
-        &self, _: &Admission<Vec<u8>>, _: rtdb_typed::interest::IndexedSelection, _: u64, _: bool,
+        &self, _: &Admission<Vec<u8>>, _: rtdb_typed_model::interest::IndexedSelection, _: u64, _: bool,
         _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         Err(proto::refusal::Reason::InvalidReadWitness(Default::default()))
@@ -1300,7 +1301,7 @@ async fn next_outcome(replies: &mut FeedReplies) -> proto::changes_reply::Outcom
 #[test]
 fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     use rtdb_adapter_api::typed::{changes::encoded_fields_len, rows};
-    use rtdb_typed::model::{Row, TableDef, ValidTime};
+    use rtdb_typed_model::model::{Row, TableDef, ValidTime};
 
     let selection = rtdb_adapter_api::typed::selection(&at_home()).unwrap();
     let definition = TableDef {
@@ -1926,8 +1927,8 @@ async fn a_selection_registration_uses_the_byte_envelope_and_keeps_the_feed_open
     register(&commands, 1, wide.clone());
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
 
-    let places = READ_ENVELOPE_BYTES / rtdb_typed::model::MAX_KEY_BYTES;
-    wide.places = vec![Bytes::from(vec![b'p'; rtdb_typed::model::MAX_KEY_BYTES]); places];
+    let places = READ_ENVELOPE_BYTES / rtdb_typed_model::model::MAX_KEY_BYTES;
+    wide.places = vec![Bytes::from(vec![b'p'; rtdb_typed_model::model::MAX_KEY_BYTES]); places];
     register(&commands, 2, wide);
     let Outcome::InterestRefused(refused) = next_outcome(&mut replies).await else { panic!("expected a refusal") };
     assert_eq!(refused.id, 2);
@@ -2072,7 +2073,7 @@ fn append_envelope_bounds_wide_predicate_guards() {
         guard: Some(proto::guard::Guard::Absent(proto::Predicate {
             table: Some(items()),
             places: (0..count).map(|id| {
-                let mut place = vec![b'p'; rtdb_typed::model::MAX_KEY_BYTES];
+                let mut place = vec![b'p'; rtdb_typed_model::model::MAX_KEY_BYTES];
                 place[..4].copy_from_slice(&id.to_be_bytes());
                 Bytes::from(place)
             }).collect(),
@@ -2112,7 +2113,7 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     request.guards = vec![answer(Bytes::from(recipe))];
     request.conditions = 1;
     let wire = request.encoded_len();
-    assert!(wire > rtdb_typed::submit::SUBMIT_ENVELOPE.max_bytes as usize);
+    assert!(wire > rtdb_typed_model::submit::SUBMIT_ENVELOPE.max_bytes as usize);
     let writer = TestBackend::new().bind_writer();
     assert!(crate::protocol::lower_data_submit(&writer, &request, wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).is_ok());
 
@@ -2131,7 +2132,7 @@ fn append_envelope_caps_flight_bytes() {
 
 /// A submission whose typed rows carry `body` bytes each, one row per entry of `bodies`, in table `app.items`.
 fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
-    use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
 
     let def = TableDef {
         table: TableName::new("app", "items").unwrap(),
@@ -3603,7 +3604,7 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
     assert!(ended.next.is_none());
     let reply = ended.frame.control().expect("a refusal carries no answer and takes no release");
     assert_eq!(reply.outcome, Some(proto::changes_reply::Outcome::Refusal(proto::Refusal::new(expired.clone(), RefusalEffect::NotApplied))));
-    let observed = rtdb_typed::read::ReadReport::default();
+    let observed = rtdb_typed_engine::read::ReadReport::default();
     observed.observe_cover(Some(4)).unwrap();
     let Some(proto::changes_reply::Outcome::Refusal(refusal)) =
         sealed_feed_step(range, &observed, Err(expired)).unwrap().reply().unwrap().outcome.clone() else { panic!("a refusal") };
@@ -3645,7 +3646,7 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
     let asks = |mutations: Vec<proto::Mutation>| {
         let request = proto::SubmitRequest { mutations, ..submit(1) };
         crate::protocol::lower_submit_ops(&request, &rtdb_budget::memory::MemoryBudget::new(1 << 26))
-            .is_ok_and(|ops| rtdb_typed::submit::erases_only(&ops))
+            .is_ok_and(|ops| rtdb_typed_engine::submit::erases_only(&ops))
     };
     assert!(asks(vec![erase()]), "an erase-only submit");
     assert!(asks(vec![erase(), erase()]), "several erases");
@@ -3870,7 +3871,7 @@ async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_of
 async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     use crate::verbs::SubmitSession;
     use crate::protocol::{DecodedSubmit, SubmitAnswer, WriterBinding, receipt_submit};
-    use rtdb_typed::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
+    use rtdb_typed_model::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
     use rtdb_value::{coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch}, error::Anomaly, timestamp::Timestamp};
     use crate::protocol::{
         decode_status_refusal, status_from_anomaly,
@@ -3951,7 +3952,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
 
 #[test]
 fn a_submit_carries_the_incarnation_that_its_caller_observed() {
-    use rtdb_typed::fence::FenceIncarnation;
+    use rtdb_typed_model::fence::FenceIncarnation;
     use rtdb_value::coord::Version;
 
     let database = DatabaseId([6; 16]);
@@ -3970,7 +3971,7 @@ fn a_submit_carries_the_incarnation_that_its_caller_observed() {
 
 #[test]
 fn a_write_of_a_fence_has_no_form_on_the_wire() {
-    use rtdb_typed::fence::{FenceKey, FenceLineage, FenceLineageName, FenceValue, FenceWrite};
+    use rtdb_typed_model::fence::{FenceKey, FenceLineage, FenceLineageName, FenceValue, FenceWrite};
 
     let database = DatabaseId([6; 16]);
     let raise = FenceWrite::Raise {

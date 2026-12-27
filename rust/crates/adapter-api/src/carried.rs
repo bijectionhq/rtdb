@@ -11,7 +11,7 @@
 use vstd::prelude::*;
 
 use bytes::Bytes;
-use rtdb_typed::submit::Instant;
+use rtdb_typed_model::submit::Instant;
 use rtdb_wire::{
     disposal::v1::{drop_statement::{Coverage, EndedBranch, Family, TargetOnly}, DropStatement},
     told::{disposal::{CoverageForm, StatementForm}, reach::{reach, Reach}},

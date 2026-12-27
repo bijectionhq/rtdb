@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/query/resumable/resumable_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query/resumable/resumable_step.rs"]
 mod resumable_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/reservation/reservation_step.rs"]
 mod reservation_step;

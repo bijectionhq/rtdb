@@ -31,7 +31,8 @@
         "rust/crates/session/src/**/*.rs",
         "rust/crates/token-issuer/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
-        "rust/crates/typed/src/**/*.rs",
+        "rust/crates/typed-engine/src/**/*.rs",
+        "rust/crates/typed-model/src/**/*.rs",
         "rust/crates/unit-store/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs"
       ],

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/index-witness/src/spans.rs",
     "rust/crates/index-witness/src/footprint.rs",
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed-engine/src/read.rs"
   ],
   "flags": [
     "--no-external-by-default"

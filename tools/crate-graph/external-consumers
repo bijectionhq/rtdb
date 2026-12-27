@@ -14,6 +14,7 @@ rtdb-history	bijectionhq/bijection	Git revision pinned in the workspace Cargo.to
 rtdb-index	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-text	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-trust	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
-rtdb-typed	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-typed-engine	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
+rtdb-typed-model	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-value	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.
 rtdb-wire	bijectionhq/bijection	Git revision pinned in the workspace Cargo.toml.

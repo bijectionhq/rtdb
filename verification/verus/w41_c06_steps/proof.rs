@@ -14,7 +14,7 @@ mod reads_w41_step;
 mod key_home_w41_step;
 #[path = "../../../rust/crates/tx/src/transact/adapter_resolve/deadlines/deadlines_w41_step.rs"]
 mod deadlines_w41_step;
-#[path = "../../../rust/crates/typed/src/summary_witness/summary_witness_w41_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/summary_witness/summary_witness_w41_step.rs"]
 mod summary_witness_w41_step;
 
 mod laws;

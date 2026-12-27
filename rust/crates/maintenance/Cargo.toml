@@ -32,7 +32,7 @@ verus = [
     "rtdb-schema-vocab/verus",
     "rtdb-store/verus",
     "rtdb-tx/verus",
-    "rtdb-typed/verus",
+    "rtdb-typed-model/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
 ]
@@ -51,7 +51,7 @@ rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-tx.workspace = true
-rtdb-typed.workspace = true
+rtdb-typed-model.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-scratch.workspace = true
 rtdb-unit-store.workspace = true

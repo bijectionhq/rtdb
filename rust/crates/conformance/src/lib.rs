@@ -15,14 +15,10 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroUsize};
 
 use rtdb_history::row_deadline::Edit;
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed::{
-    changes::ChangeAction,
-    erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
-    generation_floor::GenerationLease,
-    interest::Selection,
-    model::{Row, TableDef, TableName, Value},
-    query::{Group, Query},
-    read::Described,
+use rtdb_typed_model::{
+    changes::ChangeAction, erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
+    generation_floor::GenerationLease, interest::Selection, model::{Row, TableDef, TableName, Value},
+    query::{Group, Query}, read::Described,
     submit::{DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited},
 };
 use rtdb_value::{coord::DatabaseId, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
@@ -76,9 +72,9 @@ impl Batch {
     }
 
     /// The conformance actor's single lineage, named exactly when the batch carries a fence write.
-    pub fn fence_lineage(&self) -> Option<rtdb_typed::fence::FenceLineageName> {
+    pub fn fence_lineage(&self) -> Option<rtdb_typed_model::fence::FenceLineageName> {
         self.ops.iter().any(|op| matches!(op, Mutation::Fence(_)))
-            .then(|| rtdb_typed::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
+            .then(|| rtdb_typed_model::fence::FenceLineageName::new("conformance").expect("a canonical lineage name"))
     }
 }
 
@@ -155,7 +151,7 @@ pub enum Operation {
         witness: Mark,
     },
     /// Redeem after `after`, the last contributor an earlier page delivered, or from the first.
-    CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, after: Option<rtdb_typed::count_contributors::Position> },
+    CountContributors { query: Query, at: Mark, columns: BTreeSet<String>, after: Option<rtdb_typed_model::count_contributors::Position> },
     Changes {
         after: Mark,
         through: Mark,
@@ -289,14 +285,14 @@ pub struct Read {
     pub position: u64,
     pub answer: ReadAnswer,
     pub witness: Option<Vec<u8>>,
-    pub recorded_answer: Option<rtdb_typed::recorded_answer::AnswerObservation>,
-    pub count_contributors: Option<rtdb_typed::count_contributors::Page>,
+    pub recorded_answer: Option<rtdb_typed_model::recorded_answer::AnswerObservation>,
+    pub count_contributors: Option<rtdb_typed_model::count_contributors::Page>,
 }
 
 pub struct CensusPage {
     pub position: u64,
     pub places: Vec<Vec<u8>>,
-    pub next: rtdb_typed::place_census::Next,
+    pub next: rtdb_typed_engine::place_census::Next,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -404,7 +400,7 @@ pub enum Expected {
         at_least: Mark,
     },
     Read(ReadAnswer),
-    CountContributors { count: u64, rows: Vec<rtdb_typed::model::Row> },
+    CountContributors { count: u64, rows: Vec<rtdb_typed_model::model::Row> },
     /// The live samples of one instant series, each by its instant and value.
     Samples(Vec<(i64, Vec<u8>)>),
     Rows {
@@ -483,7 +479,7 @@ pub trait Runner {
     fn place_census(
         &mut self,
         table: &TableName,
-        start: rtdb_typed::place_census::Start,
+        start: rtdb_typed_engine::place_census::Start,
         limit: NonZeroUsize,
         hold: Option<u64>,
     ) -> impl Future<Output = Result<CensusPage>>;
@@ -516,7 +512,7 @@ struct Observations {
     receipts: BTreeMap<Mark, Receipt>,
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
-    answers: BTreeMap<Mark, rtdb_typed::recorded_answer::AnswerObservation>,
+    answers: BTreeMap<Mark, rtdb_typed_model::recorded_answer::AnswerObservation>,
     continuations: BTreeMap<Mark, Vec<u8>>,
     bound_units: BTreeMap<Mark, BoundUnit>,
 }
@@ -757,7 +753,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     assert_eq!(read.position, cut);
                 }
                 if matches!(expected, Expected::Rows { .. }) {
-                    use rtdb_typed::query::Shape;
+                    use rtdb_typed_model::query::Shape;
                     assert!(
                         matches!(
                             (&query.shape, &read.answer),
@@ -819,7 +815,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 runner.release_feed_pin(*pin).await?;
             }
             Operation::HeldCensus { pin, table, resume, limit, witness, continuation } => {
-                use rtdb_typed::place_census::{Next, Start};
+                use rtdb_typed_engine::place_census::{Next, Start};
 
                 let Expected::HeldCensusPage { places, more } = expected else { panic!("expected a held census page") };
                 let start = match resume {
@@ -839,7 +835,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 }
             }
             Operation::PlaceCensus { at, table, witness } => {
-                use rtdb_typed::place_census::{Next, Start};
+                use rtdb_typed_engine::place_census::{Next, Start};
 
                 let Expected::CensusPages(pages) = expected else { panic!("expected census pages") };
                 assert!(!pages.is_empty());
@@ -905,7 +901,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 observed.decision(runner.submit(&check).await?, expected);
             }
             Operation::CountContributors { query, at, columns, after } => {
-                use rtdb_typed::{count_contributors::Request, query::Shape};
+                use rtdb_typed_model::{count_contributors::Request, query::Shape};
 
                 let Expected::CountContributors { count, rows } = expected else { panic!("expected a count contributor page") };
                 let at = observed.position(at);

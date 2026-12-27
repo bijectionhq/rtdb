@@ -1,10 +1,8 @@
 //! Typed reads at one cut.
 use std::sync::Arc;
 
-use rtdb_typed::{
-    model::TableDef,
-    query::{Answer, Query, join_read::{JoinAnswer, JoinQuery}},
-    read::AdapterRow,
+use rtdb_typed_model::{
+    model::TableDef, query::{join_read::{JoinAnswer, JoinQuery}, Answer, Query}, read::AdapterRow,
     recorded_answer::AnswerObservation,
 };
 use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};

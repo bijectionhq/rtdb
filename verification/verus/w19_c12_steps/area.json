@@ -3,9 +3,9 @@
   "caller_sources": [
     "rust/crates/ipc/src/decoded_schema.rs",
     "rust/crates/ipc/src/nulls.rs",
-    "rust/crates/typed/src/filter/operand.rs",
+    "rust/crates/typed-model/src/filter/operand.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
-    "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
   "flags": [
@@ -31,16 +31,16 @@
     "proof::decoded_schema_step::nullable_leg": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::decoded_schema_step::map_key": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::decoded_schema_step::reuse_offsets": "rust/crates/ipc/src/decoded_schema_step.rs",
-    "proof::operand_step::id_prefix": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::unit_visible": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::field_holds_null": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::system_holds_null": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::refusal": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::missing_required": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::geometry_fault": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::null_is_decisive": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::keyset_width": "rust/crates/typed/src/filter/operand_step.rs",
-    "proof::operand_step::needs_shape": "rust/crates/typed/src/filter/operand_step.rs",
+    "proof::operand_step::id_prefix": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::unit_visible": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::field_holds_null": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::system_holds_null": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::refusal": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::missing_required": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::geometry_fault": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::null_is_decisive": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::keyset_width": "rust/crates/typed-model/src/filter/operand_step.rs",
+    "proof::operand_step::needs_shape": "rust/crates/typed-model/src/filter/operand_step.rs",
     "proof::laws::a_read_has_the_query_bound": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::a_longer_retained_frame_never_frees_memory": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::an_unread_reply_never_proves_nonexecution": "verification/verus/w19_c12_steps/laws.rs",
@@ -55,16 +55,16 @@
     "proof::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::layout_step::bool_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::option_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::origin_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::mode_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::ordinal_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::high_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::low_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::has_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::after_item": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::snapshot_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::bool_tag": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::option_tag": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::origin_tag": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::mode_tag": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::ordinal_word": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::high_word": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::low_word": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::has_item": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::after_item": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::snapshot_tag": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
     "proof::fetch_step::fits": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::sum": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::add_weight": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
@@ -266,14 +266,14 @@
       "defect": "The truncation flag is lost.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "{ if value { 1 } else { 0 } }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "bool_tag",
           "category": "postcondition not satisfied"
         }
@@ -283,14 +283,14 @@
       "defect": "An absent field announces a value.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "bool_tag(present)",
           "replace": "bool_tag(!present)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "option_tag",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +300,14 @@
       "defect": "A staged row claims a committed origin.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "{ if committed { 1 } else { 2 } }",
           "replace": "{ 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "origin_tag",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +317,14 @@
       "defect": "A published corpus appears exact.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "bool_tag(published)",
           "replace": "bool_tag(false)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "mode_tag",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +334,14 @@
       "defect": "Every pair names the first left hit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "{ ordinal as u64 }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "ordinal_word",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +351,14 @@
       "defect": "The lower word is emitted twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "{ ((value as u128) >> 64) as u64 }",
           "replace": "{ value as u64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "high_word",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +368,14 @@
       "defect": "The lower word of a statistic is dropped.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "{ value as u64 }",
           "replace": "{ 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "low_word",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +385,14 @@
       "defect": "The scan reaches beyond its last item.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "{ index < length }",
           "replace": "{ index <= length }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "has_item",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +402,14 @@
       "defect": "The scan repeats an item.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "{ index + 1 }",
           "replace": "{ index }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "after_item",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +419,14 @@
       "defect": "A left-only snapshot claims to carry settled pairs.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "find": "Shape::JoinedLeft => 5",
           "replace": "Shape::JoinedLeft => 6"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
           "function": "snapshot_tag",
           "category": "postcondition not satisfied"
         }
@@ -657,14 +657,14 @@
       "defect": "Rejects a full-width prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    bytes <= limit\n",
           "replace": "    bytes < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "id_prefix",
           "category": "postcondition not satisfied"
         }
@@ -674,14 +674,14 @@
       "defect": "Hides ordinary units.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    valid && (!held || shown)\n",
           "replace": "    valid && shown\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "unit_visible",
           "category": "postcondition not satisfied"
         }
@@ -691,14 +691,14 @@
       "defect": "Rules out null for an unresolved field.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    match nullable { Some(flag) => flag, None => true }\n",
           "replace": "    match nullable { Some(flag) => flag, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "field_holds_null",
           "category": "postcondition not satisfied"
         }
@@ -708,14 +708,14 @@
       "defect": "Disallows null expiration.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    valid_to || expires\n",
           "replace": "    valid_to\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "system_holds_null",
           "category": "postcondition not satisfied"
         }
@@ -725,14 +725,14 @@
       "defect": "Blames a held unit for an impossible id.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    if null_test { Refusal::Null } else if held && units { Refusal::HeldUnit } else { Refusal::Key }\n",
           "replace": "    if null_test { Refusal::Null } else if held { Refusal::HeldUnit } else { Refusal::Key }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "refusal",
           "category": "postcondition not satisfied"
         }
@@ -742,14 +742,14 @@
       "defect": "Requires an optional field.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    !present && !nullable\n",
           "replace": "    !present\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "missing_required",
           "category": "postcondition not satisfied"
         }
@@ -759,14 +759,14 @@
       "defect": "Rejects canonical geometry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    !canonical\n",
           "replace": "    canonical\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "geometry_fault",
           "category": "postcondition not satisfied"
         }
@@ -776,14 +776,14 @@
       "defect": "Treats a nested null test as the whole condition.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    !conjunction\n",
           "replace": "    conjunction\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "null_is_decisive",
           "category": "postcondition not satisfied"
         }
@@ -793,14 +793,14 @@
       "defect": "Skips the final id operand.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    if supplied <= order { supplied } else { order + 1 }\n",
           "replace": "    if supplied <= order { supplied } else { order }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "keyset_width",
           "category": "postcondition not satisfied"
         }
@@ -810,14 +810,14 @@
       "defect": "Checks the shape of an untyped null.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "find": "    !kind_fault && !null\n",
           "replace": "    !kind_fault\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand_step.rs",
           "function": "needs_shape",
           "category": "postcondition not satisfied"
         }

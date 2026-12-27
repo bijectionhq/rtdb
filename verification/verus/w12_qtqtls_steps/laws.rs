@@ -4,7 +4,7 @@
 //! `rtdb-lang` (`functions/collection`, `value_ops`, `catalog`),
 //! `rtdb-sql` (`bind`),
 //! `rtdb-query-operators` (`expression_execution`), and
-//! `rtdb-typed` (`maintained/fused_top_k`, `query/window`).
+//! `rtdb-typed-model` and `rtdb-typed-engine` (`maintained/fused_top_k`, `query/window`).
 
 use crate::bind_step;
 use crate::cancellation;

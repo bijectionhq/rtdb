@@ -460,7 +460,7 @@ Only a raised history floor drops an address. If [older addresses move into page
 ## An erase of more rows than one record names
 
 No append carries more than 4 MiB of a record after compression, and an erase names every version it ends.
-A batch with an erase by unit that would take more than about 4 MiB before compression (`rtdb_typed::erase::parts`) is recorded in parts.
+A batch with an erase by unit that would take more than about 4 MiB before compression (`rtdb_typed_engine::erase::parts`) is recorded in parts.
 
 1. The first record closes the units and leaves rows to later ones (`Effect::RowsOwed`). It holds every other operation of the batch, its conditions and its whole answer. A closed unit hides every row that carries it and refuses every new one, so nothing of the unit is readable from here on. Its ledger entry has `rows_owed`. The caller gets its answer now.
 2. Each later record names some of the rows (`Effect::FamilyErase` with `more`). Its entry has `part_of`, and to its own ledger it is an erase of exact versions like any other.
@@ -513,7 +513,7 @@ Two batches cannot be recorded in this way. They are refused as `rtdb/log-record
 
 ### Which versions a hold copies
 
-An erase under a hold names the units that the hold is `on` (`rtdb_typed::submit::Hold::on`).
+An erase under a hold names the units that the hold is `on` (`rtdb_typed_model::submit::Hold::on`).
 Of the versions that the erase closes, those that carry one of these units are copied. Every other one goes without a copy, in the same commit.
 So the erase of a person of whom one record is held keeps that record and nothing else of them.
 

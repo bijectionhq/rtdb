@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/reservation.rs"
+        "rust/crates/typed-model/src/reservation.rs"
       ],
       "require": {
         "only a turn whose footprint the decision changes blocks a reserved attempt": "(?s)rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta, occupied\\)\\)",
@@ -41,8 +41,8 @@
         "both branches consume the same native admission lower bound": "submissions_step::submission_lower\\(\\s*stamp\\.0, self\\.retention\\.witnessed_lower\\(\\)\\.map\\(\\|t\\| t\\.0\\), incoming\\.map\\(\\|t\\| t\\.as_micros\\(\\)\\),\\s*\\)",
         "a deferred attempt publishes neither a receipt nor the candidate state": "let\\s+\\(state,\\s+effects\\)\\s+=\\s+self\\.stage\\(&decided,\\s+&advance,\\s+reflected,\\s+&erased\\)\\?;\\s+let\\s+check\\s+=\\s+self\\.reservations\\.check\\(turn\\);[\\s\\S]*?if\\s+let\\s+Some\\(until\\)\\s+=\\s+check\\.defer_with_occupancy\\(&effects\\.changes,\\s+&effects\\.delta,\\s+&occupied\\)\\s+\\{\\s+return\\s+Ok\\(OrderedDecision::Deferred\\s+\\{\\s+until\\s+\\}\\);\\s+\\}\\s+self\\.commit\\(&decided,\\s+state,\\s+effects,\\s+&mut\\s+family,\\s+&erased\\)\\?;",
         "answer footprints come only from an authenticated observation of the conflicting submission": "(?s)Guard::Answer \\{ sealed, recipe \\} => \\{\\s*let erased = self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\)\\.closed_units\\(DatabaseId\\(self\\.id\\)\\);\\s*let answer = self\\.open_recorded_answer\\(sealed, recipe, &erased\\)\\.map_err\\(invalid\\)\\?;.*?witness\\.check_context\\(self\\.id, self\\.state\\.incarnation, scope\\)\\.map_err\\(invalid\\)\\?;.*?self\\.retained\\(witness\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\.map_err\\(invalid\\)\\?;.*?dependency: witness\\.footprint\\(\\)\\.clone\\(\\).*?Err\\(refusal @ Refusal::AssertFailed.*?AfterConflict::new\\(\\s*self\\.id,\\s*principal,\\s*self\\.state\\.incarnation,\\s*self\\.reservation_footprint\\(request, guard, visibility\\.read_scope\\(\\)\\),\\s*\\)",
-        "the folded bound dominates absence and occupied slots bypass reservation admission": "(?s)let expired = key\\.expired\\(self\\.retention\\.witnessed_lower\\(\\)\\.max\\(witnessed\\)\\);\\s*retry_route\\(expired, !expired && self\\.receipts\\.contains_key\\(&rtdb_typed::submit::receipt_key\\(&principal, key\\)\\)\\).*?let route = self\\.retry_route\\(principal, &request\\.retry_key, Some\\(at\\.lower\\)\\);.*?match route \\{\\s*RetryRoute::Expired => return unrecorded\\(SubmitOrder::Refused\\(Refusal::KeyExpired\\)\\),\\s*RetryRoute::Retained => return unrecorded\\(self\\.replay_ordered\\(request, principal, cover\\)\\),\\s*RetryRoute::Fresh => \\{\\}\\s*\\}\\s*if !prepared\\.admits_fresh\\(expected\\.is_some\\(\\)\\) \\{\\s*return unrecorded\\(SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\)\\);\\s*\\}\\s*if self\\.require_submit_scope\\(request\\)\\.is_ok\\(\\) && self\\.resolve_before_write\\(time\\)\\.is_err\\(\\) \\{\\s*return unrecorded\\(SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\)\\);\\s*\\}\\s*if let Some\\(expected\\) = expected \\{\\s*if let Err\\(reason\\) = self\\.require_submit_scope\\(request\\) \\{\\s*return unrecorded\\(SubmitOrder::Refused\\(reason\\)\\);\\s*\\}\\s*let family = self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\);\\s*let id = DatabaseId\\(self\\.id\\);\\s*if !family\\.open\\(id\\) \\{ return unrecorded\\(SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\)\\); \\}\\s*self\\.state\\.table_versions\\.require\\(expected, family\\.independent\\(id\\)\\)\\?;\\s*\\}\\s*let turn = match self\\.reservations\\.admit",
-        "the native replay supplies the refusal head before fresh application": "(?s)fn replay_ordered\\(.*?self\\.require_submit_scope\\(request\\).*?let family = self\\.erasures\\.lock\\(\\).*?let erased = family\\.closed_units\\(id\\);\\s*let retained = self\\.retained_receipt\\(&principal, &request\\.retry_key, &family, &erased\\);\\s*match SubmitJudge::compare_receipt\\(retained, None, \\|\\| \\{\\s*let normalized = Self::normalized_submit\\(request\\);\\s*fingerprint\\(normalized\\.as_ref\\(\\)\\.unwrap_or\\(request\\), cover\\)\\s*\\}\\)\\.map\\(\\|selected\\| selected\\.cloned\\(\\)\\) \\{\\s*Ok\\(Some\\(rtdb_typed::submit::Recorded::Refused \\{ head, cause \\}\\)\\) => SubmitOrder::RecordedRefusal \\{ head, cause \\},.*?Ok\\(None\\) => SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\),.*?fn decide_ordered\\(.*?self\\.stage"
+        "the folded bound dominates absence and occupied slots bypass reservation admission": "(?s)let expired = key\\.expired\\(self\\.retention\\.witnessed_lower\\(\\)\\.max\\(witnessed\\)\\);\\s*retry_route\\(expired, !expired && self\\.receipts\\.contains_key\\(&rtdb_typed_model::submit::receipt_key\\(&principal, key\\)\\)\\).*?let route = self\\.retry_route\\(principal, &request\\.retry_key, Some\\(at\\.lower\\)\\);.*?match route \\{\\s*RetryRoute::Expired => return unrecorded\\(SubmitOrder::Refused\\(Refusal::KeyExpired\\)\\),\\s*RetryRoute::Retained => return unrecorded\\(self\\.replay_ordered\\(request, principal, cover\\)\\),\\s*RetryRoute::Fresh => \\{\\}\\s*\\}\\s*if !prepared\\.admits_fresh\\(expected\\.is_some\\(\\)\\) \\{\\s*return unrecorded\\(SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\)\\);\\s*\\}\\s*if self\\.require_submit_scope\\(request\\)\\.is_ok\\(\\) && self\\.resolve_before_write\\(time\\)\\.is_err\\(\\) \\{\\s*return unrecorded\\(SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\)\\);\\s*\\}\\s*if let Some\\(expected\\) = expected \\{\\s*if let Err\\(reason\\) = self\\.require_submit_scope\\(request\\) \\{\\s*return unrecorded\\(SubmitOrder::Refused\\(reason\\)\\);\\s*\\}\\s*let family = self\\.erasures\\.lock\\(\\)\\.expect\\(\"memory erase ledger\"\\);\\s*let id = DatabaseId\\(self\\.id\\);\\s*if !family\\.open\\(id\\) \\{ return unrecorded\\(SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\)\\); \\}\\s*self\\.state\\.table_versions\\.require\\(expected, family\\.independent\\(id\\)\\)\\?;\\s*\\}\\s*let turn = match self\\.reservations\\.admit",
+        "the native replay supplies the refusal head before fresh application": "(?s)fn replay_ordered\\(.*?self\\.require_submit_scope\\(request\\).*?let family = self\\.erasures\\.lock\\(\\).*?let erased = family\\.closed_units\\(id\\);\\s*let retained = self\\.retained_receipt\\(&principal, &request\\.retry_key, &family, &erased\\);\\s*match SubmitJudge::compare_receipt\\(retained, None, \\|\\| \\{\\s*let normalized = Self::normalized_submit\\(request\\);\\s*fingerprint\\(normalized\\.as_ref\\(\\)\\.unwrap_or\\(request\\), cover\\)\\s*\\}\\)\\.map\\(\\|selected\\| selected\\.cloned\\(\\)\\) \\{\\s*Ok\\(Some\\(rtdb_typed_model::submit::Recorded::Refused \\{ head, cause \\}\\)\\) => SubmitOrder::RecordedRefusal \\{ head, cause \\},.*?Ok\\(None\\) => SubmitOrder::Refused\\(Refusal::EvidenceUnavailable\\),.*?fn decide_ordered\\(.*?self\\.stage"
       }
     },
     {
@@ -67,14 +67,14 @@
         "rust/crates/index/src/kept_total.rs",
         "rust/crates/index/src/projection.rs",
         "rust/crates/typed-memory/src/memory/decided.rs",
-        "rust/crates/typed/src/fence.rs",
-        "rust/crates/typed/src/generation_floor/floor.rs",
-        "rust/crates/typed/src/instant.rs",
-        "rust/crates/typed/src/model.rs",
+        "rust/crates/typed-model/src/fence.rs", "rust/crates/typed-engine/src/fence.rs",
+        "rust/crates/typed-model/src/generation_floor/floor.rs",
+        "rust/crates/typed-model/src/instant.rs",
+        "rust/crates/typed-model/src/model.rs",
         "rust/crates/domain/src/typed_tables/table_name.rs",
-        "rust/crates/typed/src/model/valid_time.rs",
-        "rust/crates/typed/src/submit.rs",
-        "rust/crates/typed/src/submit/recorded.rs",
+        "rust/crates/typed-model/src/model/valid_time.rs",
+        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs",
+        "rust/crates/typed-model/src/submit/recorded.rs",
         "rust/crates/value/src/id/table.rs",
         "rust/crates/domain/src/scope.rs",
         "rust/crates/value/src/timestamp.rs",
@@ -95,21 +95,21 @@
           },
           "rust/crates/typed-memory/src/memory/decided.rs": {
             "encode": "fn encode ( & self ) - > Result < Vec < u8 > > { let mut out = FORM . to_vec ( ) ; let window = self . request . within . map ( | within | match within { HistoryWindow : : NotBefore ( not_before ) = > ( Some ( not_before ) , None ) , HistoryWindow : : Before ( before ) = > ( None , Some ( before ) ) , HistoryWindow : : Between { not_before , before } = > ( Some ( not_before ) , Some ( before ) ) } ) ; let recorded = self . recorded . checkpoint_bytes ( ) . map_err ( | _ | invalid ( ) ) ? ; snapshot_write ! ( & mut out , ( self . predecessor . 0 , self . principal , self . request . database_id , self . request . retry_key . as_bytes ( ) , window , & self . request . fence_lineage , & self . request . parts , self . cover , self . fingerprint ) ) ; snapshot_write ! ( & mut out , ( recorded , & self . writes , & self . arm , & self . units , & self . folded . tables , self . folded . any , self . withheld ) ) ; Ok ( out ) }",
-            "Identity": "struct Identity { database_id : [ u8 ; 32 ] , retry_key : RetryIdentity , within : Option < HistoryWindow > , fence_lineage : Option < rtdb_typed : : fence : : FenceLineageName > , parts : Commitments }",
+            "Identity": "struct Identity { database_id : [ u8 ; 32 ] , retry_key : RetryIdentity , within : Option < HistoryWindow > , fence_lineage : Option < rtdb_typed_model : : fence : : FenceLineageName > , parts : Commitments }",
             "DecidedSubmit": "struct DecidedSubmit { predecessor : Ancestry , principal : Digest , request : Identity , cover : Option < u64 > , fingerprint : Digest , recorded : Recorded , writes : Vec < Write > , arm : ArmEffects , units : BTreeSet < KeyId > , folded : Folded , withheld : bool }"
           },
-          "rust/crates/typed/src/fence.rs": {
+          "rust/crates/typed-model/src/fence.rs": {
             "FenceLineageName": "Deserialize Serialize serde ( try_from = \" String \" ) struct FenceLineageName ( String ) ;"
           },
-          "rust/crates/typed/src/generation_floor/floor.rs": {
+          "rust/crates/typed-model/src/generation_floor/floor.rs": {
             "GenerationFloor": "Deserialize Serialize enum GenerationFloor { AtLeast ( u64 ) , Exhausted }"
           },
-          "rust/crates/typed/src/instant.rs": {
+          "rust/crates/typed-model/src/instant.rs": {
             "Edit": "Deserialize Serialize struct Edit { table : TableName , place : Vec < u8 > , series_id : Vec < u8 > , op : Op , key_payload : Vec < u8 > , label : Vec < u8 > }",
             "Op": "Deserialize Serialize enum Op { Put ( Sample ) , Point ( i64 ) , Span { from : i64 , to : Option < i64 > } }",
             "Sample": "Deserialize Serialize struct Sample { at_micros : i64 , accepted_micros : Option < i64 > , expires_after_micros : Option < i64 > , expires_micros : Option < i64 > , value : Vec < u8 > , label : Vec < u8 > , units : BTreeSet < Vec < u8 > > }"
           },
-          "rust/crates/typed/src/model.rs": {
+          "rust/crates/typed-model/src/model.rs": {
             "Row": "Deserialize Serialize struct Row { id : Vec < u8 > , place : Vec < u8 > , units : BTreeSet < Vec < u8 > > , valid : ValidTime , expires : Option < i64 > , columns : BTreeMap < String , Value > }",
             "Value": "Deserialize Serialize enum Value { Null , Bool ( bool ) , Int64 ( i64 ) , Float64 ( F64 ) , Utf8 ( String ) , Binary ( Vec < u8 > ) , Timestamp ( i64 ) , Id ( Vec < u8 > ) , Vector ( Vec < F32 > ) , Point { lon : F64 , lat : F64 } , List ( Vec < Value > ) , Struct ( BTreeMap < String , Value > ) , Decimal { scale : u8 , unscaled : i128 } , Geometry ( Vec < u8 > ) }",
             "total_float": "macro_rules ! total_float { ( $ ( ) * $ name : ident , $ float : ty ) = > { $ ( ) * struct $ name ( $ float ) ; impl $ name { fn order_key ( self ) - > u64 { rtdb_value : : float_order : : f64_key ( f64 : : from ( self . 0 ) ) } } impl Serialize for $ name { fn serialize < S : serde : : Serializer > ( & self , serializer : S ) - > Result < S : : Ok , S : : Error > { if serializer . is_human_readable ( ) { serializer . serialize_str ( & format ! ( \" { : 016x } \" , self . order_key ( ) ) ) } else { self . 0 . serialize ( serializer ) } } } impl < ' de > Deserialize < ' de > for $ name { fn deserialize < D : serde : : Deserializer < ' de > > ( decoder : D ) - > Result < Self , D : : Error > { if ! decoder . is_human_readable ( ) { return < $ float > : : deserialize ( decoder ) . map ( Self ) ; } let text = String : : deserialize ( decoder ) ? ; if text . len ( ) ! = 16 | | ! text . bytes ( ) . all ( | c | c . is_ascii_digit ( ) | | ( b ' a ' . . = b ' f ' ) . contains ( & c ) ) { return Err ( serde : : de : : Error : : custom ( \" expected a 16 - digit lowercase float key \" ) ) ; } let key = u64 : : from_str_radix ( & text , 16 ) . map_err ( serde : : de : : Error : : custom ) ? ; let value = Self ( rtdb_value : : float_order : : f64_from_key ( key ) as $ float ) ; if value . order_key ( ) ! = key { return Err ( serde : : de : : Error : : custom ( \" invalid typed float order key \" ) ) ; } Ok ( value ) } } impl PartialEq for $ name { fn eq ( & self , other : & Self ) - > bool { self . cmp ( other ) . is_eq ( ) } } impl Eq for $ name { } impl std : : hash : : Hash for $ name { fn hash < H : std : : hash : : Hasher > ( & self , state : & mut H ) { std : : hash : : Hash : : hash ( & self . order_key ( ) , state ) ; } } impl Ord for $ name { fn cmp ( & self , other : & Self ) - > Ordering { self . order_key ( ) . cmp ( & other . order_key ( ) ) } } impl PartialOrd for $ name { fn partial_cmp ( & self , other : & Self ) - > Option < Ordering > { Some ( self . cmp ( other ) ) } } } ; }"
@@ -117,10 +117,10 @@
           "rust/crates/domain/src/typed_tables/table_name.rs": {
             "TableName": "Deserialize Serialize serde ( try_from = \" String \" , into = \" String \" ) struct TableName { schema : String , name : String }"
           },
-          "rust/crates/typed/src/model/valid_time.rs": {
+          "rust/crates/typed-model/src/model/valid_time.rs": {
             "ValidTime": "Deserialize Serialize struct ValidTime { from : i64 , to : Option < i64 > }"
           },
-          "rust/crates/typed/src/submit.rs": {
+          "rust/crates/typed-model/src/submit.rs": {
             "Write": "Deserialize Serialize enum Write { InstantSeries ( crate : : instant : : Edit ) , Define { serde ( with = \" crate : : checkpoint : : self_describing \" ) def : TableDef , serde ( with = \" crate : : checkpoint : : self_describing \" ) lineage : Lineage , visibility : Option < rtdb_value : : scope : : ScopeTagColumn > , uncovered_fields : BTreeSet < String > } , Drop ( TableName ) , Put { table : TableName , row : Row } , Delete { table : TableName , key : Vec < u8 > , valid : DeleteValidTime , units : BTreeSet < Vec < u8 > > } , EndExpiries { table : TableName , key : Vec < u8 > , expiries : BTreeSet < i64 > } , FoldExpired { table : TableName , place : Vec < u8 > , projection : Digest , events : BTreeSet < ExpiredEvent > } , Erase { table : TableName , key : Vec < u8 > , permit : [ u8 ; 32 ] , units : BTreeSet < Vec < u8 > > , versions : Vec < VersionAt > , ends_visible : bool , expiries : BTreeSet < i64 > } , SetGlobal { key : Vec < u8 > , value_digest : Digest } }",
             "DeleteValidTime": "Deserialize Serialize enum DeleteValidTime { FromCommit , All , Interval ( crate : : model : : ValidTime ) }",
             "ExpiredEvent": "Deserialize Serialize struct ExpiredEvent { key : Vec < u8 > , version : rtdb_index : : projection : : VersionId , deadline : i64 , group : Option < rtdb_index : : kept_total : : KeptGroup > }",
@@ -129,7 +129,7 @@
             "RowDeadlineAddress": "Deserialize Serialize struct RowDeadlineAddress { key : Key , role : String }",
             "RowDeadlineEdit": "Deserialize Serialize struct RowDeadlineEdit { address : RowDeadlineAddress , edit : rtdb_history : : row_deadline : : Edit < i64 > }"
           },
-          "rust/crates/typed/src/submit/recorded.rs": {
+          "rust/crates/typed-model/src/submit/recorded.rs": {
             "Commitments": "Deserialize Serialize struct Commitments { premises : Option < Digest > , primary : Digest }",
             "ArmEffects": "Deserialize Serialize struct ArmEffects { deadlines : Vec < RowDeadlineEdit > , serde ( with = \" crate : : checkpoint : : self_describing \" ) interests : Vec < InterestEdit > , closed : BTreeSet < KeyId > , erase_requested : Option < Timestamp > , floors : BTreeMap < [ u8 ; 32 ] , GenerationFloor > }"
           },

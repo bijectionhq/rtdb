@@ -14,7 +14,7 @@ const FAMILY: RegisterFamily = RegisterFamily::new(
 );
 
 use rtdb_store::register::{RegisterStore, unsettled};
-use rtdb_typed::purge::MissingLine;
+use rtdb_typed_model::purge::MissingLine;
 use rtdb_value::{coord::{DatabaseId, TimedCut}, error::{Anomaly, Code, FaultKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

@@ -1,11 +1,11 @@
 //! One passive incremental writer per independent database. Its owner serializes turns and
 //! withholds replies until the group barrier. The engine is the sole interpreter of WAL effects.
 use std::{collections::BTreeMap, io, sync::Arc};
-use rtdb_typed::{purge::ErasureState, submit::{Evidence, Head, Mutation, Submit}};
+use rtdb_typed_model::{purge::ErasureState, submit::{Evidence, Head, Mutation, Submit}};
 use bincode::Options as _;
 use {rtdb_frame_evidence::frame_header::DecisionKind, rtdb_history::history_pin::RaisedFloor};
 use rtdb_value::codec::{image, read_image};
-use rtdb_typed::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
+use rtdb_typed_model::{generation_floor::GenerationLease, reservation::Order, submit::PreparedSubmission};
 use {rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{table_versions::{VersionExpectation, VersionRefusal}, scope::DecisionScope, lapse::WitnessedLower}};
 
 use crate::memory::{DecidedSubmit, MemoryDatabase, MemoryRead, SubmitOrder};
@@ -80,14 +80,14 @@ impl<'a> LocalSubmission<'a> {
     /// Volatile family members must decide against their shared ledger.
     pub(crate) fn order(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), VersionRefusal> {
         if self.authority.require(db).is_err() {
-            return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
+            return Ok((SubmitOrder::Refused(rtdb_typed_model::submit::Refusal::EvidenceUnavailable), None));
         }
         self.order_admitted(db)
     }
 
     fn order_admitted(self, db: &mut MemoryDatabase) -> Result<(SubmitOrder, Option<DecidedSubmit>), VersionRefusal> {
         if db.cut() != self.predecessor {
-            return Ok((SubmitOrder::Refused(rtdb_typed::submit::Refusal::EvidenceUnavailable), None));
+            return Ok((SubmitOrder::Refused(rtdb_typed_model::submit::Refusal::EvidenceUnavailable), None));
         }
         let at = db.submission_time(self.stamp, self.witness);
         db.submit_ordered_recording(
@@ -882,10 +882,10 @@ impl<F: Medium<Error = io::Error>, D> DurableSession<F, D> {
     /// Grouped writes must finish first, even for an empty answer batch.
     #[allow(clippy::too_many_arguments)]
     pub async fn read_with_options(
-        &mut self, queries: &[rtdb_typed::query::Query], at: Option<u64>,
+        &mut self, queries: &[rtdb_typed_model::query::Query], at: Option<u64>,
         scope: &rtdb_domain::scope::ScopeFilter, budget: usize, options: crate::memory::ReadOptions,
-        now: Timestamp, clock: Option<rtdb_typed::read::WorkClock<'_>>,
-    ) -> io::Result<Result<MemoryRead, rtdb_typed::read::ReadRefusal>> {
+        now: Timestamp, clock: Option<rtdb_typed_engine::read::WorkClock<'_>>,
+    ) -> io::Result<Result<MemoryRead, rtdb_typed_engine::read::ReadRefusal>> {
         require!(writer_step::permits_reply(ReplyPath::Direct, self.grouping(), self.stopped()), "recorded reads require an exclusive WAL turn");
         match self.database.stage_journal_read(queries, at, scope, budget, options, now, clock).await {
             Err(refusal) => {

@@ -11,9 +11,11 @@ use std::{collections::BTreeSet, fmt, sync::Arc};
 use async_trait::async_trait;
 use rtdb_derivation::closure;
 use rtdb_history::archive::{Refusal, SourceTip};
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{Row, TableDef, TableName},
-    replication::{Continuation, observation::{self, Captured, ClosureBasis, ClosureCursor, ClosurePage, Observation, Request}},
+    replication::{
+        observation::{self, Captured, ClosureBasis, ClosureCursor, ClosurePage, Observation, Request}, Continuation,
+    },
 };
 use rtdb_value::coord::{DatabaseId, TimedCut, Version};
 use serde::{Deserialize, Serialize};

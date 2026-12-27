@@ -57,17 +57,17 @@
     "proof::common_step::above_minimum": "rust/crates/tx/src/typed/cells/common_step.rs",
     "proof::common_step::below_limit": "rust/crates/tx/src/typed/cells/common_step.rs",
     "proof::common_step::coefficient_fits": "rust/crates/tx/src/typed/cells/common_step.rs",
-    "proof::held_account::held_account_step::needs_copy": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::held_account_step::counts_ahead": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::held_account_step::needs_put": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::held_account_step::counted": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::held_account_step::missing": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::held_account_step::must_report": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::held_account_step::has_room": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::held_account_step::report_unit": "rust/crates/typed/src/judge/held_account_step.rs",
-    "proof::held_account::account": "rust/crates/typed/src/judge/held_account.rs",
-    "proof::held_account::met": "rust/crates/typed/src/judge/held_account.rs",
-    "proof::held_account::copy_carries": "rust/crates/typed/src/judge/held_account.rs",
+    "proof::held_account::held_account_step::needs_copy": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::counts_ahead": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::needs_put": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::counted": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::missing": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::must_report": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::has_room": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::held_account_step::report_unit": "rust/crates/typed-model/src/judge/held_account_step.rs",
+    "proof::held_account::account": "rust/crates/typed-model/src/judge/held_account.rs",
+    "proof::held_account::met": "rust/crates/typed-model/src/judge/held_account.rs",
+    "proof::held_account::copy_carries": "rust/crates/typed-model/src/judge/held_account.rs",
     "proof::laws::a_complete_frame_never_needs_more_bytes": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::the_tag_only_exceeds_the_largest_length": "verification/verus/w26_c18_steps/laws.rs",
     "proof::laws::a_range_keeps_both_parts": "verification/verus/w26_c18_steps/laws.rs",
@@ -796,14 +796,14 @@
       "defect": "Copies a version taken from the hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    !taken && !repeated\n",
           "replace": "    !repeated\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "needs_copy",
           "category": "postcondition not satisfied"
         }
@@ -813,14 +813,14 @@
       "defect": "Counts a repeated copy twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    fresh_copy && ahead\n",
           "replace": "    ahead\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "counts_ahead",
           "category": "postcondition not satisfied"
         }
@@ -830,14 +830,14 @@
       "defect": "Puts a copy already recorded.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    fresh_copy && !ahead\n",
           "replace": "    fresh_copy\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "needs_put",
           "category": "postcondition not satisfied"
         }
@@ -847,14 +847,14 @@
       "defect": "Drops a counted version.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    if include { count + 1 } else { count }\n",
           "replace": "    count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -864,14 +864,14 @@
       "defect": "Reports carried units as missing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    !carried\n",
           "replace": "    carried\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "missing",
           "category": "postcondition not satisfied"
         }
@@ -881,14 +881,14 @@
       "defect": "Refuses a unit that need not stand.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    missing(carried) && stands\n",
           "replace": "    missing(carried)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "must_report",
           "category": "postcondition not satisfied"
         }
@@ -898,14 +898,14 @@
       "defect": "Exceeds the reporting bound by one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    reported < most\n",
           "replace": "    reported <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "has_room",
           "category": "postcondition not satisfied"
         }
@@ -915,14 +915,14 @@
       "defect": "Ignores the reporting bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "find": "    must_report(carried, stands) && has_room(reported, most)\n",
           "replace": "    must_report(carried, stands)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account_step.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account_step.rs",
           "function": "report_unit",
           "category": "postcondition not satisfied"
         }
@@ -932,14 +932,14 @@
       "defect": "Counts the new copies as those that stand ahead.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account.rs",
           "find": "        each_version_counts_once(versions@);\n    }\n    out\n",
           "replace": "        each_version_counts_once(versions@);\n    }\n    Account { ahead: out.puts.len() as u64, puts: out.puts }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account.rs",
           "function": "account",
           "category": "postcondition not satisfied"
         }
@@ -949,14 +949,14 @@
       "defect": "Accepts a missing standing unit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account.rs",
           "find": "if standing.len() > 0 { Err(standing) } else { Ok(()) }",
           "replace": "Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account.rs",
           "function": "met",
           "category": "postcondition not satisfied"
         }
@@ -966,14 +966,14 @@
       "defect": "Keeps the generation being closed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account.rs",
           "find": "{ !generation || !closing }",
           "replace": "{ true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/held_account.rs",
+          "file": "rust/crates/typed-model/src/judge/held_account.rs",
           "function": "copy_carries",
           "category": "postcondition not satisfied"
         }

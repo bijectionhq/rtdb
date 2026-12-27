@@ -1,9 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/changes/replaced.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/replaced.rs"]
 mod replaced;
 
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 pub mod changes {
     pub use crate::replaced::PutOrigin;
 }

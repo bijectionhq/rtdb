@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for retained releases, embedded clocks and checkpoint room.",
   "caller_sources": [
-    "rust/crates/typed/src/replication.rs",
+    "rust/crates/typed-engine/src/replication.rs",
     "rust/crates/local-log/src/client.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs"
   ],
@@ -13,15 +13,15 @@
     "silent"
   ],
   "required_functions": {
-    "proof::replication_step::keeps_scope": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::advances": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::is_lawful_span": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::head_sequence": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::next_sequence": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::is_full": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::place": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::seen_releases": "rust/crates/typed/src/replication/replication_step.rs",
-    "proof::replication_step::is_current": "rust/crates/typed/src/replication/replication_step.rs",
+    "proof::replication_step::keeps_scope": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::advances": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::is_lawful_span": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::head_sequence": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::next_sequence": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::is_full": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::place": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::seen_releases": "rust/crates/typed-model/src/replication/replication_step.rs",
+    "proof::replication_step::is_current": "rust/crates/typed-model/src/replication/replication_step.rs",
     "proof::laws::a_reader_at_the_head_has_seen_every_release": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::a_collected_release_moves_no_other_reader": "verification/verus/w32_c09_steps/laws.rs",
     "proof::laws::a_reader_at_a_collected_baseline_starts_again": "verification/verus/w32_c09_steps/laws.rs",
@@ -32,14 +32,14 @@
       "defect": "Lets a population move to another scope.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "    prior_same && next_same\n",
           "replace": "    prior_same\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "keeps_scope",
           "category": "postcondition not satisfied"
         }
@@ -49,14 +49,14 @@
       "defect": "Takes a second release at the sequence of the head.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "    head < next\n",
           "replace": "    head <= next\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "advances",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "Takes an image whose releases run past the last sequence.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "    retained <= limit && retained as u64 <= u64::MAX - baseline\n",
           "replace": "    retained <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "is_lawful_span",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "Leaves the retained releases out of the head.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "{ baseline + retained } else { u64::MAX }\n",
           "replace": "{ baseline } else { u64::MAX }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "head_sequence",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Gives the next release the sequence of the last one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "{ Some(sequence + 1) } else",
           "replace": "{ Some(sequence) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "next_sequence",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Drops releases while there is room, and none once the history is full.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "    retained == limit\n",
           "replace": "    retained != limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "is_full",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "Finds no release for a reader at the head.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "    } else if distance <= retained as u64 {\n",
           "replace": "    } else if distance < retained as u64 {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Skips the first release for a reader at the baseline.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "seen_releases",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Tells a reader that lags that it has seen everything.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "find": "    seen == retained\n",
           "replace": "    seen <= retained\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/replication_step.rs",
+          "file": "rust/crates/typed-model/src/replication/replication_step.rs",
           "function": "is_current",
           "category": "postcondition not satisfied"
         }

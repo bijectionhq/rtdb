@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/submit/recorded.rs"
+        "rust/crates/typed-model/src/submit/recorded.rs"
       ],
       "require": {
         "a commitment binds its part, its key and whether and with what it is blinded": "Sha256::new_with_prefix\\(domain\\)\\.chain_update\\(self\\.tag\\(\\)\\);\\s+let\\s+digest\\s+=\\s+match\\s+blinding\\s+\\{\\s+Some\\(blinding\\)\\s+=>\\s+digest\\.chain_update\\(b\"blinded\\\\0\"\\)\\.chain_update\\(blinding\\.0\\),\\s+None\\s+=>\\s+digest\\.chain_update\\(b\"plain\\\\0\"\\),\\s+\\};\\s+digest\\.chain_update\\(\\(key\\.len\\(\\)\\s+as\\s+u64\\)\\.to_be_bytes\\(\\)\\)\\.chain_update\\(key\\)",
@@ -118,7 +118,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "an arm's closed units are judged before the bounds it spends from": "for\\s+write\\s+in\\s+emitted\\s+\\{[\\s\\S]*?unerased\\(view,\\s+\\&closing,\\s+\\&write,\\s+mutation\\)\\?;[\\s\\S]*?let\\s+bounded\\s+=\\s+match\\s+bounds::spend\\(judged,\\s+\\&ordered,\\s+reclaims\\)\\s+\\{"

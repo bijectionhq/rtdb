@@ -8,10 +8,11 @@
 use std::collections::BTreeSet;
 
 use rtdb_tx::{request::{HeldCopies, HeldCopiesWork}, transact::{GuardedWrite, HeldCopiesAhead}};
-use rtdb_typed::{
-    erase::{binding::is_system_table, parts::ERASE_PART_BYTES}, judge::held_copy, model::{Row, Value},
+use rtdb_typed_model::{
+    erase::binding::is_system_table, judge::held_copy, model::{Row, Value},
     submit::{EraseUnits, FamilyHoldVersion, Mutation},
 };
+use rtdb_typed_engine::erase::parts::ERASE_PART_BYTES;
 use rtdb_domain::typed_tables::HELD_IMAGE;
 use rtdb_value::{error::{Anomaly, Result}, key_id::{KeyId, held_preparation, is_held_unit}};
 use sha2::{Digest as _, Sha256};

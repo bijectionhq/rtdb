@@ -184,7 +184,7 @@ impl Rows for Candidate<'_> {
 /// The erases ordered at or before this decision, its own included: a unit is closed once its marker row holds a
 /// version at the speculative head this decision reads, or in this decision's own writes; once a shard's ledger holds
 /// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
-impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
+impl rtdb_typed_engine::erase::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
         let digest = rtdb_value::key_id::KeyId::of(unit).0;
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
@@ -366,14 +366,14 @@ impl<'a> Candidate<'a> {
     fn prepare_adapter_put(
         &mut self, table: &TableRef, id: &EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
     ) -> std::result::Result<(Interval, Option<Timestamp>), NotApplied> {
-        if let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
-            && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
+        if let Some(name) = rtdb_typed_model::model::TableName::new(&table.schema, &table.table)
+            && let Some(def) = rtdb_typed_model::erase::binding::system_definition(&name)
         {
-            let def = rtdb_typed::model::Defined::fresh(def);
+            let def = rtdb_typed_model::model::Defined::fresh(def);
             super::adapter_resolve::require_vacant_unit_binding(self.view, &def, id, cut.system_time)?;
         }
         // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
-        let definition = if rtdb_typed::seek::is_changes(table) { self.erase_definition(table)? } else { self.write_definition(table)? };
+        let definition = if rtdb_typed_engine::seek::is_changes(table) { self.erase_definition(table)? } else { self.write_definition(table)? };
         self.check_adapter_put_visibility(&definition, cells, valid)?;
         let valid = effective_valid(valid, cut.system_time)?;
         cells.sort_keys();
@@ -411,7 +411,7 @@ impl<'a> Candidate<'a> {
         match op {
             LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } => self.execute_adapter_decl(op)?,
             LoweredOp::Delete { table, id, locality, valid, units } => {
-                rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                 self.execute_delete(&table, [(&id, locality.as_ref())], valid, cut, &units)?;
             }
             LoweredOp::Row(effect) => self.execute_row(&effect, cut, &DecisionScope::unrestricted())?,
@@ -454,8 +454,8 @@ impl<'a> Candidate<'a> {
                     let (valid, expires_at) = self.prepare_adapter_put(&table, &id, valid, &mut cells, cut)?;
                     self.key_placed(&table, &id, Some(&cells))?;
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
-                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
-                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                    let units = erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));
+                    rtdb_typed_engine::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     self.write(&table, id, valid, Written::Put(cells, expires_at))?;
                 }
                 LoweredOp::CloseUnits(units) => {
@@ -469,12 +469,12 @@ impl<'a> Candidate<'a> {
         Ok(self.fold_tallies()?)
     }
 
-    fn collect_carrier_cells(&self, carriers: &BTreeSet<&rtdb_typed::submit::Key>) -> Result<BTreeMap<rtdb_typed::submit::Key, RowCell>> {
+    fn collect_carrier_cells(&self, carriers: &BTreeSet<&rtdb_typed_model::submit::Key>) -> Result<BTreeMap<rtdb_typed_model::submit::Key, RowCell>> {
         let mut cells_by_key = BTreeMap::new();
         for effect in &self.effects {
             let Effect::Put { table, cells, .. } = effect else { continue; };
             let Some(Value::Binary(bytes)) = cells.get("_id") else { continue; };
-            let key = rtdb_typed::submit::Key { table: table.clone(), bytes: bytes.clone().into() };
+            let key = rtdb_typed_model::submit::Key { table: table.clone(), bytes: bytes.clone().into() };
             if carriers.contains(&key) {
                 let cell = self.registered_cell(table, &EntityId::Binary(bytes.clone()), cells)?;
                 cells_by_key.insert(key, cell);
@@ -484,9 +484,9 @@ impl<'a> Candidate<'a> {
     }
 
     fn partition_binding_verdicts<'v>(
-        verdicts: &'v [rtdb_typed::erase::binding::CarrierBinding],
-    ) -> (Vec<&'v rtdb_typed::erase::binding::LineageAttach>, Vec<(&'v rtdb_typed::erase::binding::CarrierBinding, rtdb_typed::erase::binding::BindingDecision, Option<rtdb_value::coord::DatabaseId>)>) {
-        use rtdb_typed::erase::binding::CarrierBindingVerdict;
+        verdicts: &'v [rtdb_typed_model::erase::binding::CarrierBinding],
+    ) -> (Vec<&'v rtdb_typed_model::erase::binding::LineageAttach>, Vec<(&'v rtdb_typed_model::erase::binding::CarrierBinding, rtdb_typed_model::erase::binding::BindingDecision, Option<rtdb_value::coord::DatabaseId>)>) {
+        use rtdb_typed_model::erase::binding::CarrierBindingVerdict;
         let mut lineage = Vec::new();
         let mut attached = BTreeSet::new();
         let mut premises = Vec::new();
@@ -504,7 +504,7 @@ impl<'a> Candidate<'a> {
     }
 
     pub(super) fn record_binding_premises(
-        &mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding],
+        &mut self, verdicts: &[rtdb_typed_model::erase::binding::CarrierBinding],
     ) -> Result<()> {
         let (lineage, verdicts) = Self::partition_binding_verdicts(verdicts);
         self.effects.extend(lineage.into_iter().map(|attach| Effect::LineageAttach(attach.clone())));
@@ -521,9 +521,9 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_typed::model::Defined>> {
+    fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_typed_model::model::Defined>> {
         use crate::typed::cells;
-        use rtdb_typed::{index_projection, model::TableName};
+        use rtdb_typed_model::{index_projection, model::TableName};
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
         let id = EntityId::Binary(cells::definition_id(&name));
         let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells) else { return Ok(None); };
@@ -561,16 +561,16 @@ impl<'a> Candidate<'a> {
 
     fn load_kept_target(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid,
-    ) -> Result<Option<(rtdb_typed::model::Defined, Version, Option<i64>)>> {
+    ) -> Result<Option<(rtdb_typed_model::model::Defined, Version, Option<i64>)>> {
         let Some(defined) = self.load_kept_definition(table)? else { return Ok(None); };
         let Some((visible, deadline)) = self.load_kept_visible_row(table, row_id, iid, defined.def.expires)? else { return Ok(None); };
         Ok(Some((defined, visible, deadline)))
     }
 
     fn kept_on_erase<'d>(
-        &self, defined: &'d rtdb_typed::model::Defined,
-    ) -> Vec<(&'d str, rtdb_index::projection::Projection, &'d [rtdb_typed::model::ColumnDef], rtdb_index::section::SectionKey)> {
-        use rtdb_typed::index_projection;
+        &self, defined: &'d rtdb_typed_model::model::Defined,
+    ) -> Vec<(&'d str, rtdb_index::projection::Projection, &'d [rtdb_typed_model::model::ColumnDef], rtdb_index::section::SectionKey)> {
+        use rtdb_typed_model::index_projection;
         index_projection::maintained_keys(defined, 0, self.cut.system_time.0)
             .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection))
             .collect()
@@ -580,7 +580,7 @@ impl<'a> Candidate<'a> {
     fn kept_counts(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
     ) -> Result<BTreeSet<KeptCount>> {
-        use rtdb_typed::index_projection;
+        use rtdb_typed_model::index_projection;
 
         // The group and the sums of a kept event come from the row. A row that lacks a cell carries none, and no group is guessed.
         let Some((defined, visible, deadline)) = self.load_kept_target(table, row_id, iid)? else { return Ok(BTreeSet::new()); };
@@ -597,12 +597,12 @@ impl<'a> Candidate<'a> {
     }
 
     fn build_kept_counts(
-        &self, table: &TableRef, defined: &rtdb_typed::model::Defined, row_id: &EntityId,
+        &self, table: &TableRef, defined: &rtdb_typed_model::model::Defined, row_id: &EntityId,
         visible: &Version, version: rtdb_index::projection::VersionId, deadline: Option<i64>,
-        kept: Vec<(&str, rtdb_index::projection::Projection, &[rtdb_typed::model::ColumnDef], rtdb_index::section::SectionKey)>,
+        kept: Vec<(&str, rtdb_index::projection::Projection, &[rtdb_typed_model::model::ColumnDef], rtdb_index::section::SectionKey)>,
     ) -> Result<BTreeSet<KeptCount>> {
         use crate::typed::cells;
-        use rtdb_typed::index_projection;
+        use rtdb_typed_model::index_projection;
         use rtdb_index::{derive::ProjectableImage, kept_total::KeptEvent};
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let EntityId::Binary(key) = row_id else { return Err(forged()); };
@@ -887,7 +887,7 @@ impl<'a> Candidate<'a> {
     /// Admits a change of rows with `labels`, `None` for a stored row that states none. A scoped writer that changes no row
     /// gets the refusal of a row that it may not change, so the answer does not tell whether the row is there.
     fn admit_labels(&self, labels: &BTreeSet<Option<Vec<u8>>>) -> Result<()> {
-        use rtdb_typed::judge::write_gate;
+        use rtdb_typed_engine::judge::write_gate;
 
         let every = self.scope.is_none();
         let admits = |label: &[u8]| self.scope.is_some_and(|scope| scope.write.contains(label));
@@ -1444,7 +1444,7 @@ fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Resu
 
 #[test]
 fn a_put_refuses_a_lifetime_no_read_can_judge() {
-    let expires = |value| StructFields::from([(rtdb_typed::model::EXPIRES.into(), value)]);
+    let expires = |value| StructFields::from([(rtdb_typed_model::model::EXPIRES.into(), value)]);
     let timestamp = Value::instant(7, rtdb_value::logical::TimeUnit::Microsecond, "UTC");
     validate_cells(&BranchTable::default(), &expires(timestamp)).unwrap();
     let error = validate_cells(&BranchTable::default(), &expires(Value::I64(7))).unwrap_err();
@@ -1530,13 +1530,13 @@ mod registration_tests {
 
     #[test]
     fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
-        let held = rtdb_typed::model::retention_hold_definition().table;
-        let typed = rtdb_typed::model::TableName::new("app", "docs").unwrap();
+        let held = rtdb_typed_model::model::retention_hold_definition().table;
+        let typed = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
         for table in [
-            held.table_ref(), rtdb_typed::seek::Index::Units.of(&held), rtdb_fold_core::temporal::time_map::receipts_table(),
+            held.table_ref(), rtdb_typed_model::seek::Index::Units.of(&held), rtdb_fold_core::temporal::time_map::receipts_table(),
             rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
-            typed.table_ref(), rtdb_typed::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
-            rtdb_typed::erase::binding::table().table_ref(), TableRef::new("rtdb", "bounds"),
+            typed.table_ref(), rtdb_typed_model::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
+            rtdb_typed_model::erase::binding::table().table_ref(), TableRef::new("rtdb", "bounds"),
         ] {
             let write = Effects::rows(vec![RowEffect::Put { table: table.clone(), rows: vec![Row {
                 id: EntityId::Binary(vec![1]), valid: None, cells: StructFields::default(),
@@ -1552,14 +1552,14 @@ mod registration_tests {
     fn an_untyped_put_cannot_name_a_unit() {
         let row = |units: Value| Row {
             id: EntityId::Integer(1), valid: None,
-            cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
+            cells: StructFields::from([(rtdb_typed_model::model::UNITS.to_owned(), Cell::Value(units))]),
         };
         let put = |rows| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows, if_absent: false }]);
         assert!(ClearedArm::of(&put(vec![row(Value::Null)])).is_ok(), "a SQL update copies a null");
         assert!(ClearedArm::of(&put(vec![row(Value::Utf8("unit".into()))])).is_err(), "a cell that lists no units cannot be read back");
         let named = row(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
         let effects = put(vec![named.clone()]);
-        let reserved = rtdb_value::key_id::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
+        let reserved = rtdb_value::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
         let refused = ClearedArm::of(&effects).err().unwrap();
         assert_eq!(refused.code, reserved.code);
         assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
@@ -1599,7 +1599,8 @@ mod registration_tests {
 
     #[test]
     fn a_same_arm_closure_masks_a_unit_before_a_marker_is_available() {
-        use rtdb_typed::erase::{ErasedUnits, binding::BoundUnit};
+        use rtdb_typed_engine::erase::ErasedUnits;
+        use rtdb_typed_model::erase::binding::BoundUnit;
 
         let head = head();
         let unit = BoundUnit::new_dated(0x0102_0304_0000_0005, 0, [8; 10]).unwrap();

@@ -912,7 +912,7 @@ class WriterShellTests(ShellCase):
              ("entry.erase_by.0", "step::first_deadline(None, entry.erase_by.0)")),
             # The separating history: the recovered root redacts the row, and the resolution after it names nothing.
             ('k12-refreeze-after-clear', "a root cut without a writer keeps what the pending resolution must name",
-             "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed::seek::is_units);\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
+             "        let masks = applied.snapshot().lineage_erasures().before_resolution(rtdb_typed_model::seek::is_units);\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n",
              ("", "        let masks = applied.snapshot().lineage_erasures().lasting().into_owned();\n        let applied = applied.with_lineage_erasures(Arc::new(masks));\n")),
             ('k12-refreeze-after-clear', "a root cut before the resolution leaves the pending units open and applies every other mask",
              "self.for_family_resolution_reads(posts_units).lasting().into_owned()",
@@ -1245,8 +1245,8 @@ class WriterShellTests(ShellCase):
             ("AD1 carrier replay requires the exact recorded adoption premise",
              "&& !held.contains(&(carrier, point, unit, from))", "&& false"),
             ("AD1 a probe replan keeps its reservation",
-             "rtdb_typed::submit::Refusal::DescendantBindingUnread { .. },",
-             "rtdb_typed::submit::Refusal::BindingProbeRetired,"),
+             "rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. },",
+             "rtdb_typed_model::submit::Refusal::BindingProbeRetired,"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -2073,7 +2073,7 @@ class WriterShellTests(ShellCase):
              "Some(_) => history.clone(),"),
             ("a decision reads of each sought key the versions that it judges",
              "let versions = SeekVersions::decided_on(table, at.system_time);",
-             "let versions = SeekVersions::VisibleWithin(rtdb_typed::filter::ValidSelect::At(at.system_time.0));"),
+             "let versions = SeekVersions::VisibleWithin(rtdb_typed_model::filter::ValidSelect::At(at.system_time.0));"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
@@ -4116,13 +4116,13 @@ class WriterShellTests(ShellCase):
                 (admission.replace("transact_kind(request)", "RequestKind::Write"), answer),
             )
         classify = ("let erase_only = request.otherwise.is_empty() && "
-                    "rtdb_typed::submit::erases_only(&submit.ops);\n"
+                    "rtdb_typed_engine::submit::erases_only(&submit.ops);\n"
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
-        shared = "rtdb_typed::submit::erases_only(&submit.ops)"
+        shared = "rtdb_typed_engine::submit::erases_only(&submit.ops)"
         self.check_rejected_replacements(
             "suspension", "the erasure transaction kind requires erase-only operations", classify,
             # (a) any submit containing an erase classifies as erasure, which lets its writes through;
-            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))"),
+            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))"),
              # (b) an erase-only submit classifies as a write, which blocks erasure;
              classify.replace("if erase_only { RequestKind::Erasure }", "if erase_only { RequestKind::Write }"),
              # an otherwise branch would pass as erasure;
@@ -4130,7 +4130,7 @@ class WriterShellTests(ShellCase):
              # the writer classifies by a predicate of its own, which diverges from the wake's (the conditions, the
              # empty submit and the mutations are bound on the shared function itself).
              classify.replace(shared, "!submit.ops.is_empty() && submit.all_adds().next().is_none() && "
-                                      "submit.all_ops().all(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))")),
+                                      "submit.all_ops().all(|op| matches!(op, rtdb_typed_model::submit::Mutation::Erase(_)))")),
         )
         default = "let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };"
         self.check_rejected_replacements(

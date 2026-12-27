@@ -46,7 +46,7 @@ pub fn place_in(keys: &LineageKeys, class: &PlacementClass, name: &[u8]) -> Plac
 /// are the places its keys carry; any other table is a SQL table, whose names are [`rtdb_fold_persisted::live::sql_place_key`]'s.
 pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {
     let snapshot = head.snapshot();
-    if rtdb_typed::model::typed_table(&table.schema, &table.table) {
+    if rtdb_typed_model::model::typed_table(&table.schema, &table.table) {
         place_in(snapshot.lineage_keys(), snapshot.placement(table), name)
     } else {
         sql_place(snapshot.lineage_keys(), snapshot.placement(table), name)
@@ -80,8 +80,8 @@ pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
 
 /// A typed base row's cell at the captured catalog.
 /// This derives a route for the storage key even if the row has never been written.
-pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<Cell> {
-    use rtdb_typed::model::MAX_KEY_BYTES;
+pub fn place_row(head: &HeadState, table: &rtdb_typed_model::model::TableName, key: &[u8]) -> Result<Cell> {
+    use rtdb_typed_model::model::MAX_KEY_BYTES;
     if !step::key_fits(rtdb_value::place::split_key(key).map(|(place, id)| (place.len(), id.len())), MAX_KEY_BYTES) {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A typed storage key requires a place and an id"));
     }

@@ -6,7 +6,7 @@ mod snapshot_step;
 mod routers_step;
 #[path = "../../../rust/crates/fold-persisted/src/router_rows/router_rows_step.rs"]
 mod router_rows_step;
-#[path = "../../../rust/crates/typed/src/query/vector/vector_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query/vector/vector_step.rs"]
 mod vector_step;
 #[path = "../../../rust/crates/value/src/error/carriage_step.rs"]
 mod carriage_step;

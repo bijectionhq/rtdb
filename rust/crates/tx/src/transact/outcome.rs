@@ -11,7 +11,7 @@ use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
-    rtdb_typed::submit::{Evidence, Head},
+    rtdb_typed_model::submit::{Evidence, Head},
     crate::family::{self, array, entity_id, entity_id_of, fields, fields_of, iid_of, interval, interval_of, placement, placement_of, refusal::{adapter_refusal, adapter_refusal_of}, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
@@ -104,7 +104,7 @@ fn adopt_frame(receipt: &mut Receipt, frame: Option<&[u8]>) -> Result<()> {
         return Err(invalid_record());
     }
     if let Some(frame) = frame {
-        let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed::submit::batch_digest(frame));
+        let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed_model::submit::batch_digest(frame));
         receipt.adapter = Some(evidence);
         check_adapter_receipt(receipt)?;
     }
@@ -370,9 +370,9 @@ const REFUSAL_CODES: &[(i32, rtdb_value::error::Code)] = &[
     (proto::RecordedRefusalCode::PlacementImmutable as i32, rtdb_catalog::errors::PLACEMENT_IMMUTABLE),
     (proto::RecordedRefusalCode::PlacementLocality as i32, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY),
     (proto::RecordedRefusalCode::ReservedField as i32, rtdb_fold_persisted::errors::RESERVED_FIELD),
-    (proto::RecordedRefusalCode::FencesUnenrolled as i32, rtdb_typed::errors::FENCES_UNENROLLED),
-    (proto::RecordedRefusalCode::FencesUnconfirmed as i32, rtdb_typed::errors::FENCES_UNCONFIRMED),
-    (proto::RecordedRefusalCode::Fenced as i32, rtdb_typed::errors::FENCED),
+    (proto::RecordedRefusalCode::FencesUnenrolled as i32, rtdb_typed_model::errors::FENCES_UNENROLLED),
+    (proto::RecordedRefusalCode::FencesUnconfirmed as i32, rtdb_typed_model::errors::FENCES_UNCONFIRMED),
+    (proto::RecordedRefusalCode::Fenced as i32, rtdb_typed_model::errors::FENCED),
     (proto::RecordedRefusalCode::SchemaKey as i32, rtdb_fold_persisted::errors::SCHEMA_KEY),
     (proto::RecordedRefusalCode::SchemaKeyChange as i32, rtdb_fold_persisted::errors::SCHEMA_KEY_CHANGE),
     (proto::RecordedRefusalCode::SchemaType as i32, rtdb_fold_persisted::errors::SCHEMA_TYPE),
@@ -626,7 +626,7 @@ fn bound_kind(effect: &Effect) -> Option<proto::effect::Kind> {
             binding_cell: Some(point.cell),
             subject: Some(point.subject.to_vec()),
             unit: Some(decision.unit().bytes()),
-            created: Some(matches!(decision, rtdb_typed::erase::binding::BindingDecision::Create(_))),
+            created: Some(matches!(decision, rtdb_typed_model::erase::binding::BindingDecision::Create(_))),
             carrier_cell: match carrier { rtdb_domain::cell::Cell::Home => None, rtdb_domain::cell::Cell::At(cell) => Some(*cell) },
             adopted_from: adopted_from.map(|id| id.0.to_vec()),
         }),
@@ -675,9 +675,9 @@ fn held_copies_message(unit: &[u8; 32], step: HeldCopiesStep) -> proto::effect::
     }) }
 }
 
-fn lineage_attach_message(attach: &rtdb_typed::erase::binding::LineageAttach) -> proto::effect::LineageAttach {
+fn lineage_attach_message(attach: &rtdb_typed_model::erase::binding::LineageAttach) -> proto::effect::LineageAttach {
     use proto::effect::lineage_attach::{LedgerMark, Route};
-    use rtdb_typed::erase::binding::AdoptionWitness;
+    use rtdb_typed_model::erase::binding::AdoptionWitness;
 
     let (route, basis) = match &attach.witness {
         AdoptionWitness::Birth(basis) => (Route::Birth, basis),
@@ -755,7 +755,7 @@ fn bound_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
         Kind::BindingPremise(premise) => binding_premise_of(premise)?,
         Kind::LineageAttach(attach) => {
             use proto::effect::lineage_attach::Route;
-            use rtdb_typed::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
+            use rtdb_typed_model::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
             use rtdb_value::coord::DatabaseId;
 
             let unit = attach.unit.as_deref().and_then(BoundUnit::from_bytes).ok_or_else(invalid_record)?;
@@ -835,7 +835,7 @@ fn held_copies_of(copies: proto::effect::HeldCopies) -> Result<Effect> {
 }
 
 fn binding_premise_of(premise: proto::effect::BindingPremise) -> Result<Effect> {
-    use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
+    use rtdb_typed_model::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
     use rtdb_domain::cell::Cell;
     let point = BindingPoint {
         cell: required(premise.binding_cell, "a binding premise's cell")?,
@@ -872,7 +872,7 @@ mod tests {
     use rtdb_value::{coord::{DatabaseId, Version as LogVersion}, id::PlacementClass, key_id::KeyId};
 
     use super::*;
-    use rtdb_typed::submit::{AddResult, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited};
+    use rtdb_typed_model::submit::{AddResult, Key, Refusal, RowDeadlineAddress, RowDeadlineEdited};
 
     fn check_owner_writers(stored: &Receipt) {
         for include_adapter in [false, true] {
@@ -930,7 +930,7 @@ mod tests {
 
         // This declaration and the kind's own code coincide. The writer
         // emits the declaration, so the generic label would be an alias.
-        let error = Anomaly::from_code(rtdb_typed::errors::FENCES_UNCONFIRMED, "confirm enrollment");
+        let error = Anomaly::from_code(rtdb_typed_model::errors::FENCES_UNCONFIRMED, "confirm enrollment");
         assert_eq!(error.code, error.kind.code());
         let (tag, details) = encode_refusal(&error).unwrap();
         assert_eq!(tag, Wire::FencesUnconfirmed as i32);
@@ -1056,8 +1056,8 @@ mod tests {
 
     fn first_mint(
         unit: KeyId, founder: DatabaseId, window: std::num::NonZeroU64,
-    ) -> rtdb_typed::erase::dated_work::OpenedDatedWork<'static> {
-        use rtdb_typed::erase::dated_work::{OpenedDatedWork, RequestExpiry, RequestIdentity, UnitEvidence};
+    ) -> rtdb_typed_engine::erase::dated_work::OpenedDatedWork<'static> {
+        use rtdb_typed_engine::erase::dated_work::{OpenedDatedWork, RequestExpiry, RequestIdentity, UnitEvidence};
 
         OpenedDatedWork {
             request: RequestExpiry {
@@ -1089,7 +1089,7 @@ mod tests {
         let effect = Effect::Put {
             table: TableRef::new("public", "docs"),
             valid: Interval::ALL,
-            cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Value::List(units))]),
+            cells: StructFields::from([(rtdb_typed_model::model::UNITS.to_owned(), Value::List(units))]),
         };
         let unit = KeyId::of(&unit_bytes);
         let mut tx = record(vec![effect], Metadata::default());
@@ -1160,7 +1160,7 @@ mod tests {
         let units = ListValue::try_from_cells([Ok(Value::Binary(unit.clone()))].into_iter()).unwrap();
         let mut tx = record(vec![Effect::Put {
             table: TableRef::new("public", "docs"), valid: Interval::ALL,
-            cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Value::List(units))]),
+            cells: StructFields::from([(rtdb_typed_model::model::UNITS.to_owned(), Value::List(units))]),
         }], Metadata::default());
         let founder = DatabaseId([6; 16]);
         tx.admit_dated_work(founder, first_mint(KeyId::of(&unit), founder, NonZeroU64::MIN)).unwrap();
@@ -1208,7 +1208,7 @@ mod tests {
 
     #[test]
     fn lineage_attach_round_trips_and_refuses_a_malformed_witness() {
-        use rtdb_typed::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
+        use rtdb_typed_model::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
 
         let unit = BoundUnit::new_dated(55, 10_000, [8; 10]).unwrap();
         let marks = [(DatabaseId([1; 16]), LogVersion(9))].into();
@@ -1236,7 +1236,7 @@ mod tests {
 
     #[test]
     fn ordered_binding_share_codec_binds_point_verdict_and_carrier_cell() {
-        use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
+        use rtdb_typed_model::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
         use rtdb_domain::cell::Cell;
         let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [42; 32] };
         let created = BindingDecision::Create(BoundUnit::new_dated(point.cell, 0, [3; 10]).unwrap());
@@ -1456,12 +1456,12 @@ mod tests {
     #[test]
     fn an_ordinary_receipt_round_trips_the_deadline_its_delete_cancelled() {
         let mut stored = record(Vec::new(), Metadata::default()).receipt;
-        stored.cancelled_deadlines.push(rtdb_typed::submit::CancelledDeadline {
+        stored.cancelled_deadlines.push(rtdb_typed_model::submit::CancelledDeadline {
             address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
             armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
         });
         check_owner_writers(&stored);
-        stored.cancelled_deadlines.push(rtdb_typed::submit::CancelledDeadline {
+        stored.cancelled_deadlines.push(rtdb_typed_model::submit::CancelledDeadline {
             address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"also-gone") }, role: "owner".into() },
             armed: rtdb_history::row_deadline::Armed { at_micros: 8, event_id: uuid::Uuid::from_u128(7) },
         });
@@ -1480,9 +1480,9 @@ mod tests {
                 mutation_ordinal: 2,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
                 armed: Some(rtdb_history::row_deadline::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
-                minimum_arm: Some(rtdb_typed::submit::DeadlineMinimumArm::CommitRelative),
+                minimum_arm: Some(rtdb_typed_model::submit::DeadlineMinimumArm::CommitRelative),
             }],
-            cancelled: vec![rtdb_typed::submit::RowDeadlineCancelled {
+            cancelled: vec![rtdb_typed_model::submit::RowDeadlineCancelled {
                 mutation_ordinal: 1,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
                 armed: rtdb_history::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
@@ -1498,8 +1498,8 @@ mod tests {
         };
         for adapter in [
             applied, conditional_denial,
-            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Early)),
-            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Late)),
+            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Early)),
+            Evidence::Refused(Refusal::OutsideWindow(rtdb_typed_model::submit::WindowSide::Late)),
             Evidence::Refused(Refusal::ClockExhausted),
         ] {
             let outcome = match &adapter {
@@ -1534,14 +1534,14 @@ mod tests {
             Refusal::Erased { mutation: 2, unit: b"subject".to_vec() },
             Refusal::GenerationBelowFloor {
                 mutation: 2, protection: [8; 32], generation: u64::MAX,
-                floor: rtdb_typed::generation_floor::GenerationFloor::Exhausted,
+                floor: rtdb_typed_model::generation_floor::GenerationFloor::Exhausted,
             },
             Refusal::Expired { mutation: 2 },
             Refusal::RowAbsent { mutation: 3 },
             Refusal::IndexBuilding { mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 } },
             Refusal::StageHeld { mutation: 1, owner: b"owner".to_vec() },
-            Refusal::UnknownTable { table: rtdb_typed::model::TableName::new("app", "t").unwrap() },
-            Refusal::IncompatibleDefinition { mutation: 2, table: rtdb_typed::model::TableName::new("app", "t").unwrap() },
+            Refusal::UnknownTable { table: rtdb_typed_model::model::TableName::new("app", "t").unwrap() },
+            Refusal::IncompatibleDefinition { mutation: 2, table: rtdb_typed_model::model::TableName::new("app", "t").unwrap() },
         ] {
             assert_eq!(adapter_refusal_of(adapter_refusal(&cause).unwrap()).unwrap(), cause);
             let clock = super::adapter_resolve::recorded_refusal(&Refusal::ClockExhausted);

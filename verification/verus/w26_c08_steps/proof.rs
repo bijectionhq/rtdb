@@ -15,7 +15,7 @@ mod driver_step;
 #[path = "../../../rust/crates/session/src/sql_preparation_step.rs"]
 mod sql_preparation_step;
 
-#[path = "../../../rust/crates/typed/src/submit/decision/leaf_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/decision/leaf_step.rs"]
 mod leaf_step;
 
 mod laws;

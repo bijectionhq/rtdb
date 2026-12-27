@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/erase/row_ends.rs"]
+#[path = "../../../rust/crates/typed-model/src/erase/row_ends.rs"]
 mod row_ends;
 
 mod laws;

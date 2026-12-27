@@ -4,10 +4,8 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_typed::{
-    filter::{Asked, Column, Filter, Keyset, OrderKey, index_shape},
-    interest::Selection,
-    model::Value,
+use rtdb_typed_model::{
+    filter::{index_shape, Asked, Column, Filter, Keyset, OrderKey}, interest::Selection, model::Value,
     query::equijoin::JoinKey,
 };
 

@@ -1240,7 +1240,7 @@ The configured operator presents no capability and lifts any suspension that it 
 [`resume_answers`](../../rust/crates/cell-registers/src/records/restore_step.rs) decides whether a finished Resume answers an order under another key.
 So a caller whose key expired before it learned the outcome orders again under a new one and changes nothing.
 The expired key itself stays refused.
-The embedded `rtdb_typed::suspension::Standing` stores exactly one serving, suspended or resumed state.
+The embedded `rtdb_typed_engine::suspension::Standing` stores exactly one serving, suspended or resumed state.
 An authorized replay compares the writer, suspension key and exact resumed cut before rejecting a retired epoch.
 A later suspension or a restored writer forgets that replay.
 The host supplies authenticated receipts and administrative authority, including admission of the caller.
@@ -1497,7 +1497,7 @@ An idle subscription can publish a new watermark without any head change.
 
 A change interest is a declared selector that arms one row deadline in the commit that changes what it selects.
 It is the only thing that RTDB knows about a handler: no lane, cursor, layout, debt or partition is kept.
-`rtdb_typed::submit::interest` decides it, and `rtdb_history::row_deadline` holds its slot.
+`rtdb_typed_model::submit::interest` decides it, and `rtdb_history::row_deadline` holds its slot.
 
 **Identity.** An interest is identified by the address of its deadline: a live row and a purpose.
 `Declare` names that deadline, a source table and the places of it that count. Without places, every place counts.
@@ -2075,7 +2075,7 @@ The guard and the row are in one log, so no second register has to agree with it
 A restore takes the row back with the database, and a fork starts with it.
 So a caller whose fence must never go back also keeps its highest value in a database that it does not restore, and raises the row again after a restore and in a fork before it goes on.
 
-The writer, the transaction core, the fold and the typed crates still hold the ledger of tenure fences: the port `rtdb_writer::FenceRegisters`, `rtdb_typed::fence` and the edits that a stored frame may carry.
+The writer, the transaction core, the fold and the typed crates still hold the ledger of tenure fences: the port `rtdb_writer::FenceRegisters`, `rtdb_typed_model::fence` and the edits that a stored frame may carry.
 No hosted node implements the port and no request can carry an edit, so a hosted ledger stays empty.
 The ledger is part of the stored forms, so it leaves in a cut of its own that resets the databases.
 

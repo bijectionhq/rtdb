@@ -121,7 +121,7 @@ impl OwnerArchive {
     }
 
     /// Clears a page read from this archive once the home's family is rechecked. The erase that refuses it is in `report`.
-    pub async fn clear_family<T>(&self, report: &rtdb_typed::read::ReadReport, page: T) -> Result<Cleared<T>> {
+    pub async fn clear_family<T>(&self, report: &rtdb_typed_engine::read::ReadReport, page: T) -> Result<Cleared<T>> {
         self.view.handle().clear_family(&rtdb_database::read_progress::InflightBasis::of(&self.home), Some(report), page).await
     }
 }

@@ -9,7 +9,7 @@ use rtdb_catalog::Limits;
 use rtdb_keys::{keyrings::UnitKeyrings, memory::{LocalKeyService, ManualLeaseClock}};
 use rtdb_log::CellLimits;
 use rtdb_store::register::Cell;
-use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, LineageStamp};
+use rtdb_typed_model::fence::{FenceIssuer, FenceLineage, FenceNamespace, LineageStamp};
 use {
     rtdb_domain::storage_domain::StorageDomain,
     rtdb_keys::keyrings::L_KEY, rtdb_unit_store::{cache::BufferPool, retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}},
@@ -55,7 +55,7 @@ impl rtdb_writer::FenceRegisters for Lineages {
 
     async fn current_lineage(&self, _: &Cell, namespace: FenceNamespace) -> Result<LineageStamp> {
         self.0.lock().get(&namespace).cloned().ok_or_else(|| Anomaly::from_code(
-            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The test cell holds no such lineage"))
+            rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE, "The test cell holds no such lineage"))
     }
 }
 

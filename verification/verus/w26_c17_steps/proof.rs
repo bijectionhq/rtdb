@@ -10,7 +10,7 @@ mod assemble_step;
 mod port_step;
 #[path = "../../../rust/crates/tx-contract/src/transaction_api/request_step.rs"]
 mod request_step;
-#[path = "../../../rust/crates/typed/src/judge/replaced_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/replaced_step.rs"]
 mod replaced_step;
 
 mod laws;

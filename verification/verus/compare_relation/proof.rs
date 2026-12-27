@@ -15,7 +15,7 @@ pub mod filter {
     }
 }
 
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 
 fn main() {}

@@ -263,7 +263,7 @@ message CountContributorPage {
   reserved "contributors", "next_offset", "arrow_ipc";
   // Present while contributors remain. Echo as CountContributors.after.
   Query.ContributorPosition next = 4;
-  // One canonical frame for each contributor, in page order, as rtdb_typed::count_contributors writes it.
+  // One canonical frame for each contributor, in page order, as rtdb_typed_model::count_contributors writes it.
   // At most 128 frames, whose lengths sum to at most 1 MiB. That sum is exactly what the page budget charged.
   repeated bytes frames = 5;
 }

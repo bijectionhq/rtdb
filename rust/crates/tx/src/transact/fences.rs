@@ -1,14 +1,14 @@
 //! The fence premises that travel with a canonical ordered write.
 
 use rtdb_fold_persisted::history::{DbHead, FenceEdits, FoldedFences};
-use rtdb_typed::{
+use rtdb_typed_model::{
     fence::{
-        FenceAuthorityRefusal, FenceClaim, FenceId, FenceIncarnation, FenceNamespace, FenceRefusal,
-        FenceValue, FenceWrite,
+        FenceAuthorityRefusal, FenceClaim, FenceId, FenceIncarnation, FenceNamespace, FenceRefusal, FenceValue,
+        FenceWrite,
     },
-    judge::judge_fence_claims,
     submit::{Mutation, Refusal},
 };
+use rtdb_typed_engine::judge::judge_fence_claims;
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, BusyKind, CurrentLineage, Kind, Result as TxResult},
@@ -136,7 +136,7 @@ pub(super) fn committed_fence_noop(
     at: Version,
 ) -> TxResult<(
     rtdb_value::coord::TimedCut,
-    Vec<rtdb_typed::fence::FenceState>,
+    Vec<rtdb_typed_model::fence::FenceState>,
 )> {
     let pending = || {
         Anomaly::from_code(
@@ -154,7 +154,7 @@ pub(super) fn committed_fence_noop(
 
 fn registers_unavailable() -> Anomaly {
     Anomaly::from_code(
-        rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,
+        rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE,
         "The fence register authorization is unavailable",
     )
 }
@@ -166,22 +166,22 @@ fn authority_refusal(refusal: FenceAuthorityRefusal) -> Anomaly {
             "An enrolling fence raise requires its issued lineage",
         ),
         FenceAuthorityRefusal::RegisterBehind => (
-            rtdb_typed::errors::FENCE_REGISTER_BEHIND,
+            rtdb_typed_model::errors::FENCE_REGISTER_BEHIND,
             "The cell fence register is behind the issued lineage",
         ),
         FenceAuthorityRefusal::RegisterRebuilt => (
-            rtdb_typed::errors::FENCE_REGISTER_REBUILT,
+            rtdb_typed_model::errors::FENCE_REGISTER_REBUILT,
             "The same fence lineage has been rebuilt at a later store edition",
         ),
         FenceAuthorityRefusal::Superseded | FenceAuthorityRefusal::InconsistentGeneration => (
-            rtdb_typed::errors::FENCE_LINEAGE_SUPERSEDED,
+            rtdb_typed_model::errors::FENCE_LINEAGE_SUPERSEDED,
             "The issued fence lineage is superseded",
         ),
     };
     Anomaly::from_code(code, message)
 }
 
-fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed::fence::FenceIssuer) -> Anomaly {
+fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed_model::fence::FenceIssuer) -> Anomaly {
     let error = authority_refusal(refusal);
     let Some(current) = step::lineage_detail(refusal == FenceAuthorityRefusal::Superseded, current) else {
         return error;
@@ -195,7 +195,7 @@ fn fence_lineage_refusal(refusal: FenceAuthorityRefusal, current: rtdb_typed::fe
 mod tests {
     use std::{collections::BTreeSet, num::NonZeroU64};
 
-    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage, LineageStamp};
+    use rtdb_typed_model::fence::{FenceIssuer, FenceKey, FenceLineage, LineageStamp};
     use rtdb_value::coord::DatabaseId;
 
     use super::*;
@@ -235,7 +235,7 @@ mod tests {
         );
         assert_eq!(
             no_enrollment.err().unwrap().code,
-            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE
+            rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE
         );
         let (edits, changed) = prepare_fence_edits(
             &committed,

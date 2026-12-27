@@ -1,6 +1,6 @@
 use rtdb_domain::admission::client_tag::ClientAdmissionTag;
-use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::WitnessSelection;
+use rtdb_typed_model::summary_witness::SummaryWitness;
+use rtdb_typed_model::filter::WitnessSelection;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -79,7 +79,7 @@ mod stated;
 pub(crate) mod decide;
 pub(crate) mod entry;
 mod dated_work;
-use rtdb_typed::erase::dated_work::DatedUnitAdmission;
+use rtdb_typed_engine::erase::dated_work::DatedUnitAdmission;
 pub(crate) use entry::has_trust_batch;
 pub use entry::{EntryBatch, Metadata, MetadataSections, is_trust_only_entry, trust_only_entry};
 pub mod db_writer;
@@ -148,20 +148,20 @@ impl AnswerHolds for rtdb_reclaim_ledger::held_answers::HeldAnswers {
 pub async fn open_adapter_answer(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, sealed: &[u8], recipe: &[u8],
-) -> Result<rtdb_typed::recorded_answer::RecordedAnswer> {
+) -> Result<rtdb_typed_engine::recorded_answer::RecordedAnswer> {
     use rtdb_index::{guard_token::GuardToken, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken}};
     let address = rtdb_token_issuer::open_read_token::<AnswerReadToken>(database, keys, GuardToken::open(sealed)?).await?;
     let handle = AnswerHandle::from_bytes(&address)?;
     let recipe = rtdb_token_issuer::open_read_token::<AnswerRecipeToken>(database, keys, recipe).await?;
     let held = answers.redeem(handle).await?;
-    rtdb_typed::recorded_answer::RecordedAnswer::open_recorded(handle, &held, &recipe)
+    rtdb_typed_engine::recorded_answer::RecordedAnswer::open_recorded(handle, &held, &recipe)
 }
 
 /// The selection is opaque at wire admission. Check it after opening the authenticated recipe.
 async fn open_guard_answer(
     database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing, answers: &dyn AnswerHolds,
     sealed: &[u8], recipe: &[u8], is_writer_bound: bool,
-) -> Result<rtdb_typed::recorded_answer::RecordedAnswer> {
+) -> Result<rtdb_typed_engine::recorded_answer::RecordedAnswer> {
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
 
     let answer = open_adapter_answer(database, keys, answers, sealed, recipe).await?;
@@ -174,7 +174,7 @@ async fn open_adapter_guards(
     adapter: &mut AdapterSubmission, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
     answers: &dyn AnswerHolds, is_writer_bound: bool,
 ) {
-    use rtdb_typed::submit::Guard;
+    use rtdb_typed_model::submit::Guard;
     use std::collections::btree_map::Entry;
 
     let charge_opening = || {
@@ -188,7 +188,7 @@ async fn open_adapter_guards(
                 adapter.witnesses.insert(sealed.clone(), opened);
             }
             Guard::Answer { sealed, recipe } => {
-                let key = (sealed.clone(), rtdb_typed::recorded_answer::recipe_digest(recipe));
+                let key = (sealed.clone(), rtdb_typed_engine::recorded_answer::recipe_digest(recipe));
                 if let Entry::Vacant(slot) = adapter.answers.entry(key) {
                     let opened = open_guard_answer(database, keys, answers, sealed, recipe, is_writer_bound).await;
                     charge_opening();
@@ -207,7 +207,7 @@ impl GuardedWrite {
             if let Some(expected) = part.expected_incarnation() {
                 if adapter.fences.expected_incarnation.is_some_and(|existing| existing != expected) {
                     return Err(rtdb_value::error::Anomaly::from_code(
-                        rtdb_typed::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
+                        rtdb_typed_model::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
                     ));
                 }
                 adapter.fences.expected_incarnation = Some(expected);
@@ -225,18 +225,18 @@ impl GuardedWrite {
     }
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
-    pub fn adapter(principal: [u8; 32], submit: rtdb_typed::submit::Submit) -> Self {
+    pub fn adapter(principal: [u8; 32], submit: rtdb_typed_model::submit::Submit) -> Self {
         Self::adapter_admitted(principal, submit, rtdb_domain::scope::DecisionScope::unrestricted())
     }
 
     pub fn adapter_admitted(
-        principal: [u8; 32], submit: rtdb_typed::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
+        principal: [u8; 32], submit: rtdb_typed_model::submit::Submit, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Self {
         Self::typed_request(principal, submit, None, visibility)
     }
 
     pub fn publication_admitted(
-        principal: [u8; 32], submit: rtdb_typed::submit::Submit, manifest: [u8; 32],
+        principal: [u8; 32], submit: rtdb_typed_model::submit::Submit, manifest: [u8; 32],
         tail: Option<&crate::publication::Part>, visibility: DecisionScope,
     ) -> Self {
         let intent = crate::publication::publish_intent(manifest, tail, submit.within);
@@ -257,11 +257,11 @@ impl GuardedWrite {
     }
 
     fn reuse_unchanged(
-        submission: &mut AdapterSubmission, guards: &[&rtdb_typed::submit::Guard],
+        submission: &mut AdapterSubmission, guards: &[&rtdb_typed_model::submit::Guard],
         prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
     ) -> Result<()> {
         for &index in &prefix.guards {
-            let Some(rtdb_typed::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
+            let Some(rtdb_typed_model::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
                 else { return Err(invalid_record()); };
             if !step::proves_since(*since, prefix.through) { return Err(invalid_record()); }
             let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
@@ -271,11 +271,11 @@ impl GuardedWrite {
     }
 
     fn reuse_absent(
-        submission: &mut AdapterSubmission, guards: &[&rtdb_typed::submit::Guard],
+        submission: &mut AdapterSubmission, guards: &[&rtdb_typed_model::submit::Guard],
         prefix: &rtdb_fold_persisted::history::StagedUnchangedPrefix,
     ) -> Result<()> {
         for &index in &prefix.absent_guards {
-            let Some(rtdb_typed::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
+            let Some(rtdb_typed_model::submit::Guard::Absent { predicate }) = guards.get(index as usize).copied()
                 else { return Err(invalid_record()); };
             if predicate.pinned_keys().is_some() { return Err(invalid_record()); }
             let cached = submission.staged_absent.entry(predicate.clone()).or_insert((prefix.through, prefix.mask));
@@ -285,13 +285,13 @@ impl GuardedWrite {
     }
 
     fn typed_request(
-        principal: [u8; 32], mut submit: rtdb_typed::submit::Submit,
+        principal: [u8; 32], mut submit: rtdb_typed_model::submit::Submit,
         publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionScope,
     ) -> Self {
         submit.resolve_literal_unions();
         let (publication_manifest, publication_intent) = publication.unzip();
         Self {
-            key: rtdb_typed::submit::receipt_key(&principal, &submit.retry_key),
+            key: rtdb_typed_model::submit::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
@@ -500,9 +500,9 @@ impl ResolvedTransact {
         changes_effect_offsets: &[(usize, usize)],
         index_effect_indices: &[usize],
     ) -> Option<()> {
-        let digest = rtdb_typed::submit::batch_digest(&encoded_frame);
+        let digest = rtdb_typed_model::submit::batch_digest(&encoded_frame);
         self.bind_order(cut, now, census_moment);
-        if let Some(rtdb_typed::submit::Evidence::Applied { batch_digest, head, .. }) = &mut self.receipt.adapter {
+        if let Some(rtdb_typed_model::submit::Evidence::Applied { batch_digest, head, .. }) = &mut self.receipt.adapter {
             *batch_digest = digest;
             *head = outcome::evidence_head(cut);
         }
@@ -657,7 +657,7 @@ fn answer_parts(receipt: &Receipt) -> step::AnswerParts {
 
 /// Whether a row names no units and each of its cells is a value, not one that its decision has to find.
 fn states_values_only(row: &Row) -> bool {
-    !row.cells.contains_key(rtdb_typed::model::UNITS) && row.cells.values().all(|cell| matches!(cell, Cell::Value(_)))
+    !row.cells.contains_key(rtdb_typed_model::model::UNITS) && row.cells.values().all(|cell| matches!(cell, Cell::Value(_)))
 }
 
 /// Whether the judge can check every guard of the request again in memory.

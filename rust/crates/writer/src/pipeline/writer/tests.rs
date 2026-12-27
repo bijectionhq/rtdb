@@ -1,5 +1,5 @@
 use {rtdb_value::object::ObjectName, rtdb_catalog::publish::Publication, rtdb_value::coord::Version};
-use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{self as adapter}};
+use rtdb_typed_model::{filter::{Predicate, ValidSelect}, submit::self as adapter};
 
 use super::*;
 use super::publication::StagingRootInstall;
@@ -135,9 +135,8 @@ async fn a_node_far_behind_asks_for_its_time_until_the_clocks_meet() {
 async fn a_wall_years_ahead_ends_no_live_turn() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::atomic::{AtomicI64, Ordering}};
     use crate::test_support::{Cell, DATABASE};
-    use rtdb_typed::{
-        model::TableName,
-        reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
+    use rtdb_typed_model::{
+        model::TableName, reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
     };
     const START: i64 = 1_000_000_000;
     const MINUTE: i64 = 60_000_000;
@@ -272,7 +271,7 @@ async fn confirm_cut_accepts_a_segment_this_writer_rolled_off_in_place() {
 #[test]
 fn binding_park_honors_the_shorter_caller_deadline_without_extending_it() {
     use logkeeper_effects::Tick;
-    use rtdb_typed::submit::{HistoryWindow, SubmitGrant};
+    use rtdb_typed_model::submit::{HistoryWindow, SubmitGrant};
     use std::time::{Duration, Instant};
 
     let now = Tick::from_std(Instant::now());
@@ -351,7 +350,7 @@ async fn an_ended_writer_never_tells_a_write_that_its_key_was_not_applied() {
     let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
     handle.end().await.unwrap();
     while !handle.actor_gone() { tokio::task::yield_now().await; }
-    let write = GuardedWrite::adapter([4; 32], rtdb_typed::submit::Submit {
+    let write = GuardedWrite::adapter([4; 32], rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None, database_id: [1; 32],
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
         guards: Vec::new(), ops: Vec::new(), within: None,
@@ -537,7 +536,7 @@ async fn a_key_that_lost_a_part_takes_no_other_part() {
         .with_stage_lease(Some(StageLease::Requested { until: Timestamp(until) }));
     let lapsed = Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease });
 
-    let write = |tag: u8| GuardedWrite::adapter([1; 32], rtdb_typed::submit::Submit {
+    let write = |tag: u8| GuardedWrite::adapter([1; 32], rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None, database_id: admission.writer.db_log.bytes(),
         retry_key: RetryIdentity::perpetual([tag; 16]).unwrap(), guards: vec![],
         ops: vec![adapter::Mutation::SetGlobal { key: vec![1], value_digest: [tag; 32] }], within: None,
@@ -617,9 +616,8 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::{
-        filter::{Predicate, ValidSelect},
-        model::TableName,
+    use rtdb_typed_model::{
+        filter::{Predicate, ValidSelect}, model::TableName,
         reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Ticket, Turn},
         submit::Evidence,
     };
@@ -675,10 +673,7 @@ async fn a_staged_publish_takes_its_turn_and_ends_it_with_its_receipt() {
 async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::{
-        model::{ColumnDef, ColumnType, PlaceBy, TableDef},
-        submit::{Evidence, Mutation, Submit},
-    };
+    use rtdb_typed_model::{model::{ColumnDef, ColumnType, PlaceBy, TableDef}, submit::{Evidence, Mutation, Submit}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -736,7 +731,7 @@ async fn a_publication_installs_a_home_global_and_placed_rows_at_one_version() {
 async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{Evidence, GlobalRef, Guard, Mutation, Refusal, Submit};
+    use rtdb_typed_model::submit::{Evidence, GlobalRef, Guard, Mutation, Refusal, Submit};
     use rtdb_value::coord::Version;
 
     let cell = Cell::new();
@@ -767,7 +762,7 @@ async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
     assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GlobalChangedAt { guard: 0 }))));
     assert_eq!(writer.head().cut().basis.version(), second);
 
-    let other_incarnation = rtdb_typed::fence::FenceIncarnation { marker: Version(second.0 + 1), ..incarnation };
+    let other_incarnation = rtdb_typed_model::fence::FenceIncarnation { marker: Version(second.0 + 1), ..incarnation };
     let fresh = writer.stage_publication_part(admission, &id, key.clone(), Some(staged.part),
         part(second, other_incarnation, vec![set(4)]), 8192).await.unwrap();
     let refused = writer.publish_publication(admission, &id, fresh.manifest, None,
@@ -798,7 +793,7 @@ async fn an_armed_submit_applies_within_its_fence_and_is_refused_past_it() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
     use rtdb_tx::publication;
-    use rtdb_typed::submit::{Evidence, HistoryWindow};
+    use rtdb_typed_model::submit::{Evidence, HistoryWindow};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -808,7 +803,7 @@ async fn an_armed_submit_applies_within_its_fence_and_is_refused_past_it() {
     let cut = writer.head().cut();
     let (principal, fence) = ([3; 32], Timestamp(cut.system_time.0 + 30_000_000));
     let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
-    let request = settling_key(rtdb_typed::submit::receipt_key(&principal, &key).as_bytes());
+    let request = settling_key(rtdb_typed_model::submit::receipt_key(&principal, &key).as_bytes());
     writer.forks().pin_feed("placed", cut.basis.position(), Timestamp(cut.system_time.0 + 60_000_000), PinClass::Durable,
         PinTerms { settling: Some(PinSettling { request, on: SettlesOn::Refusal, fence }), account: None }).await.unwrap();
     let submit = |before| {
@@ -830,7 +825,7 @@ async fn an_armed_submit_applies_within_its_fence_and_is_refused_past_it() {
 async fn an_armed_submit_is_withdrawn_once_its_frame_would_carry_a_witness_past_its_fence() {
     use crate::{pipeline::test_support::replayed::assert_replay_agrees, test_support::{Cell, DATABASE}};
     use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
-    use rtdb_typed::submit::HistoryWindow;
+    use rtdb_typed_model::submit::HistoryWindow;
     use rtdb_value::error::{InterruptedKind, Kind};
 
     let cell = Cell::new();
@@ -842,7 +837,7 @@ async fn an_armed_submit_is_withdrawn_once_its_frame_would_carry_a_witness_past_
     let cut = writer.head().cut();
     let (principal, fence) = ([3; 32], Timestamp(cut.system_time.0 + 30_000_000));
     let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
-    let transaction = rtdb_typed::submit::receipt_key(&principal, &key);
+    let transaction = rtdb_typed_model::submit::receipt_key(&principal, &key);
     let settling = PinSettling { request: settling_key(transaction.as_bytes()), on: SettlesOn::Refusal, fence };
     writer.forks().pin_feed("placed", cut.basis.position(), Timestamp(cut.system_time.0 + 90_000_000), PinClass::Durable,
         PinTerms { settling: Some(settling), account: None }).await.unwrap();
@@ -882,7 +877,7 @@ async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_history::history_pin::{PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{Evidence, HistoryWindow};
+    use rtdb_typed_model::submit::{Evidence, HistoryWindow};
 
     for applies in [true, false] {
         let cell = Cell::new();
@@ -893,7 +888,7 @@ async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {
         let key = rtdb_domain::retry_identity::RetryIdentity::perpetual([4; 16]).unwrap();
         let id = PublicationId { database: admission.writer.db_log, principal: [3; 32], key };
         let cut = writer.head().cut();
-        let request = settling_key(rtdb_typed::submit::receipt_key(&id.principal, &id.key).as_bytes());
+        let request = settling_key(rtdb_typed_model::submit::receipt_key(&id.principal, &id.key).as_bytes());
         let fence = Timestamp(cut.system_time.0 + 30_000_000);
         writer.forks().pin_feed("released", cut.basis.position(), Timestamp(cut.system_time.0 + 60_000_000),
             PinClass::Durable, PinTerms::default()).await.unwrap();
@@ -917,7 +912,7 @@ async fn a_published_attempt_settles_the_pins_armed_on_its_retry_key() {
 async fn one_retry_key_applies_once_whichever_verb_orders_it() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{self, Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{Evidence, Refusal};
+    use rtdb_typed_model::submit::{Evidence, Refusal};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -942,7 +937,7 @@ async fn one_retry_key_applies_once_whichever_verb_orders_it() {
 async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal};
+    use rtdb_typed_model::submit::{Evidence, HistoryWindow, Refusal};
     use rtdb_value::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
@@ -992,7 +987,7 @@ async fn publish_commits_its_receipt_and_releases_stock_at_one_order_point() {
 async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_root_is_current() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal, WindowSide};
+    use rtdb_typed_model::submit::{Evidence, HistoryWindow, Refusal, WindowSide};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1086,7 +1081,7 @@ async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {
 async fn publication_commands_require_the_seated_writer_binding() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
-    use rtdb_typed::submit::{AdapterWriter, Evidence, SubmitGrant};
+    use rtdb_typed_model::submit::{AdapterWriter, Evidence, SubmitGrant};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1174,7 +1169,7 @@ async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_ro
 async fn a_grant_that_expires_before_staging_root_install_leaves_the_root_and_cut_held() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
-    use rtdb_typed::submit::SubmitGrant;
+    use rtdb_typed_model::submit::SubmitGrant;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1201,7 +1196,7 @@ async fn protected_staging_abandons_or_erases_only_the_retired_part_keys() {
     use rtdb_blob::{error::Error, key::ObjectKey};
     use rtdb_fold_persisted::history::StagingPageReader;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::Submit;
+    use rtdb_typed_model::submit::Submit;
     use rtdb_reclaim_ledger::collection::CollectionRecords;
 
     let cell = Cell::new();
@@ -1267,7 +1262,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom};
     use rtdb_reclaim_ledger::collection::CollectionRecords;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::Submit;
+    use rtdb_typed_model::submit::Submit;
 
     for overtaken in [false, true] {
         let cell = Cell::new();
@@ -1336,7 +1331,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
 async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::Submit;
+    use rtdb_typed_model::submit::Submit;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1512,7 +1507,7 @@ async fn publish_rejects_an_unreadable_home_part_without_settling_its_stock() {
 async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::{erase::binding::{BindingIntent, BindingRef, BoundUnit}, submit::{EraseUnits, PutRow, Submit}};
+    use rtdb_typed_model::{erase::binding::{BindingIntent, BindingRef, BoundUnit}, submit::{EraseUnits, PutRow, Submit}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1556,11 +1551,7 @@ async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
 async fn staged_binding_conflict_names_the_reference_without_settling_the_part() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::{
-        erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
-        model::TableDef,
-        submit::PutRow,
-    };
+    use rtdb_typed_model::{erase::binding::{self, BindingIntent, BindingRef, BoundUnit}, model::TableDef, submit::PutRow};
     use rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels};
     use rtdb_domain::cell::Cell as CellAddress;
 
@@ -1625,7 +1616,7 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_fold_persisted::history::StagingRoot;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::Submit;
+    use rtdb_typed_model::submit::Submit;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1662,7 +1653,7 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
 async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_covered_rows() {
     use crate::test_support::{Cell, DATABASE};
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::{model::TableDef, submit::{Evidence, PutRow, Refusal, Submit}};
+    use rtdb_typed_model::{model::TableDef, submit::{Evidence, PutRow, Refusal, Submit}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1801,7 +1792,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
     use std::num::{NonZeroU32, NonZeroU64};
     use crate::test_support::{Cell, DATABASE};
     use super::super::tests::{adapter_definition, adapter_put, adapter_table};
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         filter::{Predicate, ValidSelect},
         reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit},
         submit::{Evidence, Mutation, Submit},
@@ -1835,7 +1826,7 @@ async fn a_group_defers_an_unticketed_submit_that_overlaps_a_live_turn() {
 
     let blocked = submission(2, vec![adapter_put(b"reserved", b"blocked", &[])]);
     let mut definition = adapter_definition();
-    definition.table = rtdb_typed::model::TableName::new("app", "unrelated").unwrap();
+    definition.table = rtdb_typed_model::model::TableName::new("app", "unrelated").unwrap();
     let sibling = submission(3, vec![Mutation::Define(definition)]);
     let claims = VerifiedClaims::default();
     let decisions = writer.writes().decide_group(vec![
@@ -2316,7 +2307,7 @@ async fn seeded_full_handover_settles_one_holder_across_writer_replay() {
         PinAccount, PinAccountAsked, PinClass, PinSettling, PinTerms, SettlesOn, refused_account, refused_class, settling_key,
     };
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal, WindowSide};
+    use rtdb_typed_model::submit::{Evidence, HistoryWindow, Refusal, WindowSide};
 
     for seed in [42u8, 43] {
         let applies = seed % 2 == 1;

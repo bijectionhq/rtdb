@@ -27,7 +27,7 @@ take a row away without a new position (`a_delete_that_names_no_label_splits_a_p
 `mayReach` is for an erase that hides rows before a record names them. The feed tells the table alone at the version that
 hides them, and passes a table only where no row of it can be among them (`a_passed_table_lost_no_row`).
 
-`shows`, `mayHold` and `mayReach` are those of `rtdb_typed::changes::erase_notice`, linked by
+`shows`, `mayHold` and `mayReach` are those of `rtdb_typed_model::changes::erase_notice`, linked by
 the area `erase_notice`; the Rust contract states `notice` over them.
 -/
 

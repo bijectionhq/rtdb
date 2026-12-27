@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/maintained/top_k/top_k_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/top_k/top_k_step.rs"]
 mod top_k_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/restore/restore_step.rs"]
 mod restore_step;

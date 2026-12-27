@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn a_filtered_head_tells_of_no_named_global() {
-        let named = rtdb_typed::submit::GlobalRef::Named(b"ward-b".to_vec());
+        let named = rtdb_typed_model::submit::GlobalRef::Named(b"ward-b".to_vec());
         let change = super::super::SetGlobals([(b"ward-b".to_vec(), [1; 32])].into());
         let parent = head().with_set_globals(&change).unwrap();
         assert_eq!(parent.global_generation_at(&named, Version(5)), Some(Version(5)));

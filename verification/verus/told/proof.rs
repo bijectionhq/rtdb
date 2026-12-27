@@ -3,7 +3,7 @@
 extern crate self as bytes;
 extern crate self as rtdb_catalog;
 extern crate self as rtdb_fold_persisted;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 extern crate self as rtdb_wire;
 
@@ -28,7 +28,7 @@ pub mod reach;
 pub mod table;
 #[path = "../../../rust/crates/wire/src/told/unit.rs"]
 mod unit;
-#[path = "../../../rust/crates/typed/src/fence/issued.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/issued.rs"]
 pub mod issued;
 
 pub mod messages;

@@ -1,6 +1,6 @@
 //! Who wrote the effects that a decision stages.
 //!
-//! A decision reaches staging with its [`Author`]. A client's comes from [`rtdb_typed::client_write`], which cleared every
+//! A decision reaches staging with its [`Author`]. A client's comes from [`rtdb_typed_model::client_write`], which cleared every
 //! table it names and every unit of a typed one. The database's own comes from the two writers in this directory, `resolve` and `router`.
 
 #![allow(unexpected_cfgs)]
@@ -10,7 +10,8 @@
 mod author_step;
 use author_step::UntypedPut;
 
-use rtdb_typed::{client_write::{Admitted, Cleared, clear_untyped}, model::UNITS};
+use rtdb_typed_engine::client_write::{clear_untyped, Admitted, Cleared};
+use rtdb_typed_model::model::UNITS;
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, key_id::untyped_row_keeps_units};
 
 use crate::{errors::invalid_record, record_effect::Effect};

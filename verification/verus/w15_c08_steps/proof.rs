@@ -8,7 +8,7 @@ mod plaintext_cache_step;
 mod fields_step;
 #[path = "../../../rust/crates/tx/src/family/request/recorded/recorded_step.rs"]
 mod recorded_step;
-#[path = "../../../rust/crates/typed/src/submit/columnar/columnar_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/columnar/columnar_step.rs"]
 mod columnar_step;
 
 mod laws;

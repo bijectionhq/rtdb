@@ -1,5 +1,5 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
-//! `rtdb-typed` (`query/spatial`, `query/equijoin`, `judge/bounds`),
+//! `rtdb-typed-model` and `rtdb-typed-engine` (`query/spatial`, `query/equijoin`, `judge/bounds`),
 //! `rtdb-query-operators` (`group_table`, `reduction`, `vectorized_agg`), and
 //! `rtdb-query-scan` (`partition`).
 

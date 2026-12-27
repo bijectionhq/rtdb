@@ -1,7 +1,7 @@
 {
   "summary": "Native change charges, pool refusal redaction, fresh probe reuse, evaluator stack budgets, page key framing and node metric bounds.",
   "caller_sources": [
-    "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/typed-model/src/changes/page.rs",
     "rust/crates/domain/src/pool/need.rs",
     "rust/crates/cell/src/fresh.rs",
     "rust/crates/eval/src/lib.rs",
@@ -16,14 +16,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::change_page_step::whole_entry": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::change_page_step::add_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::change_page_step::table_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::change_page_step::address_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::change_page_step::envelope_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::change_page_step::base_bytes": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::change_page_step::retain_image": "rust/crates/typed/src/changes/change_page_step.rs",
-    "proof::change_page_step::finish_change": "rust/crates/typed/src/changes/change_page_step.rs",
+    "proof::change_page_step::whole_entry": "rust/crates/typed-model/src/changes/change_page_step.rs",
+    "proof::change_page_step::add_bytes": "rust/crates/typed-model/src/changes/change_page_step.rs",
+    "proof::change_page_step::table_bytes": "rust/crates/typed-model/src/changes/change_page_step.rs",
+    "proof::change_page_step::address_bytes": "rust/crates/typed-model/src/changes/change_page_step.rs",
+    "proof::change_page_step::envelope_bytes": "rust/crates/typed-model/src/changes/change_page_step.rs",
+    "proof::change_page_step::base_bytes": "rust/crates/typed-model/src/changes/change_page_step.rs",
+    "proof::change_page_step::retain_image": "rust/crates/typed-model/src/changes/change_page_step.rs",
+    "proof::change_page_step::finish_change": "rust/crates/typed-model/src/changes/change_page_step.rs",
     "proof::pool_need_step::successful": "rust/crates/domain/src/pool/need/pool_need_step.rs",
     "proof::pool_need_step::named": "rust/crates/domain/src/pool/need/pool_need_step.rs",
     "proof::pool_need_step::context_entry": "rust/crates/domain/src/pool/need/pool_need_step.rs",
@@ -80,14 +80,14 @@
       "defect": "Drops a singleton whole group.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    if count > 0 { Some(None) } else { None }\n",
           "replace": "    if count > 1 { Some(None) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "whole_entry",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "Undercounts a charge that exceeds addressable memory.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    if extra > usize::MAX - held { usize::MAX } else { held + extra }\n",
           "replace": "    if extra > usize::MAX - held { held } else { held + extra }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "add_bytes",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "Omits the schema from the table charge.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    add_bytes(schema, name)\n",
           "replace": "    add_bytes(0, name)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "table_bytes",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "Omits the place from a row address.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    add_bytes(add_bytes(table, place), id)\n",
           "replace": "    add_bytes(table, id)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "address_bytes",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Shrinks the fixed envelope by eight bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    add_bytes(48, transition)\n",
           "replace": "    add_bytes(40, transition)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "envelope_bytes",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Loses the address charge before counting images.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    add_bytes(envelope, address)\n",
           "replace": "    add_bytes(envelope, 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "base_bytes",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "Replaces the previous balance with another image.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    add_bytes(bytes, image)\n",
           "replace": "    add_bytes(image, image)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "retain_image",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "Discards retained images when the action carries a payload.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "find": "    match payload {\n        Some(size) => add_bytes(retained, size),\n        None => retained,\n    }\n",
           "replace": "    match payload {\n        Some(size) => size,\n        None => retained,\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/change_page_step.rs",
+          "file": "rust/crates/typed-model/src/changes/change_page_step.rs",
           "function": "finish_change",
           "category": "postcondition not satisfied"
         }

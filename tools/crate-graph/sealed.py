@@ -139,7 +139,7 @@ def selftest():
     mutants.append(('qualified method', 'rtdb-cell', 'crates/cell/src/lib.rs',
                     'let open = OpenedProvider::open_units;'))
     positives = [
-        ('typed judge', 'rtdb-typed', 'crates/typed/src/judge.rs',
+        ('typed judge', 'rtdb-typed-engine', 'crates/typed-engine/src/judge.rs',
          'use crate::erase::open_units::{Barred, open_units}; fn judge() { open_units(input); }', cg.PROD, ()),
         (
             'store-fs #[cfg(test)] open_units and units.publish',

@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/read.rs"],
+      "paths": ["rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"],
       "require": {
         "placed point admission receives the whole row conjunction only for eligible reads": "if !read_step::admits_point_key_query\\(placed, predicate\\.table\\.is_retention_hold\\(\\), predicate\\.closed_places\\(\\)\\.is_some\\(\\), rows\\) \\{\\s*return None;\\s*\\}\\s*point_ids\\(match predicate\\.row_filter\\(\\)\\? \\{\\s*Filter::And\\(terms\\) => terms\\.as_slice\\(\\),\\s*term => std::slice::from_ref\\(term\\),\\s*\\}\\)",
         "the primary plan compares the actual first place window when no point set exists": "let points = point_ids_for\\(predicate, placed, true\\)\\.is_some\\(\\);\\s*let narrowed = if points \\{ None \\} else \\{\\s*predicate\\.places\\.first\\(\\)\\.map\\(\\|place\\| primary::place_range\\(predicate, place\\) != crate::seek::place_rows\\(place\\)\\)\\s*\\};\\s*read_step::restricts_primary\\(points, narrowed\\)"
@@ -27,18 +27,18 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
-        "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)fn unit_page<.*?if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\(crate::query::unit_page_key\\) \\{\\s*let cursor = unit\\.entry\\(after\\);\\s*for range in &mut ranges \\{ \\*range = key_walk::after\\(false, std::mem::take\\(range\\), &cursor, false\\); \\}.*?source\\.keys\\(KeyIndex::Units, &query\\.predicate\\.table, vec!\\[unread\\.clone\\(\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;.*?let hydrated = unit_point_rows\\(source, defined, &query\\.predicate, keys, destinations, budget\\)\\.await\\?;.*?let\\s*next_resume\\s*=\\s*Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\);"
+        "unit pages resume past the row key with a bounded index seek and point hydration (R75)": "(?s)fn unit_page<.*?if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\((?:\\w+::)+query::unit_page_key\\) \\{\\s*let cursor = unit\\.entry\\(after\\);\\s*for range in &mut ranges \\{ \\*range = key_walk::after\\(false, std::mem::take\\(range\\), &cursor, false\\); \\}.*?source\\.keys\\(KeyIndex::Units, &query\\.predicate\\.table, vec!\\[unread\\.clone\\(\\)\\], Some\\(wanted\\), budget\\)\\.await\\?;.*?let hydrated = unit_point_rows\\(source, defined, &query\\.predicate, keys, destinations, budget\\)\\.await\\?;.*?let\\s*next_resume\\s*=\\s*Keyset\\(vec!\\[TypedValue::Binary\\(key\\)\\]\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
-        "typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "pub\\(crate\\)\\s*async\\s*fn\\s*unit_rows<S:\\s*SectionSource>\\(\\s*source:\\s*&S,\\s*defined:\\s*&Defined,\\s*predicate:\\s*&Predicate,\\s*unit:\\s*&Posting,\\s*destinations:\\s*Option<&BTreeSet<Vec<u8>>>,\\s*budget:\\s*&mut\\s*S::Budget,\\s*\\)\\s*->\\s*Result<Vec<\\(VersionId,\\s*AdapterRow\\)>>\\s*\\{\\s*let\\s*entries\\s*=\\s*source\\.keys\\(KeyIndex::Units,\\s*&predicate\\.table,\\s*vec!\\[unit\\.entries\\(\\)\\],\\s*None,\\s*budget\\)\\.await\\?;\\s*let\\s*keys:\\s*BTreeSet<_>\\s*=\\s*entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\s*index::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*unit_point_rows\\(source,\\s*defined,\\s*predicate,\\s*keys,\\s*destinations,\\s*budget\\)\\.await[\\s\\S]*?keys\\.map\\(\\|key\\|\\s*index::row_point\\(&key\\)\\)\\.collect\\(\\)[\\s\\S]*?source\\.rows\\(defined,\\s*ranges,\\s*None,\\s*budget\\)[\\s\\S]*?^async\\s*fn\\s*answer_at<(?:(?!^\\})[\\s\\S])*?let\\s*remaining\\s*=\\s*queries\\.iter\\(\\)\\.enumerate\\(\\)\\.filter\\(\\|\\(number,\\s*query\\)\\|\\s*\\{\\s*matches!\\(operators\\[\\*number\\],\\s*PageOperator::Scalar\\)\\s*&&\\s*!query\\.predicate\\.has_membership\\(\\)\\s*&&\\s*visible_table\\(&query\\.predicate\\.table\\)\\s*\\}\\);(?:(?!^\\})[\\s\\S])*?if\\s*let\\s*PageOperator::Units\\(unit\\)\\s*=\\s*operators\\[number\\]\\s*\\{(?:(?!^\\})[\\s\\S])*?unit_rows\\(captured,\\s*defined,\\s*&query\\.predicate,\\s*unit,\\s*destinations,\\s*admission\\)\\.await\\?;(?:(?!^\\})[\\s\\S])*?section_answers\\[number\\]\\s*=\\s*Some\\(\\(answer,\\s*None\\)\\);\\s*continue;(?:(?!^\\})[\\s\\S])*?let\\s*selected\\s*=\\s*selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number,\\s*_\\)\\|\\s*\\{\\s*matches!\\(operators\\[\\*number\\],\\s*PageOperator::Scalar\\)\\s*\\}\\);[\\s\\S]*?unit\\.map_or\\(Self::Scalar,\\s*Self::Units\\)"
+        "typed Contains Units is answered by index postings and row points outside the general row seek (R75)": "pub\\(crate\\)\\s*async\\s*fn\\s*unit_rows<S:\\s*SectionSource>\\(\\s*source:\\s*&S,\\s*defined:\\s*&Defined,\\s*predicate:\\s*&Predicate,\\s*unit:\\s*&Posting,\\s*destinations:\\s*Option<&BTreeSet<Vec<u8>>>,\\s*budget:\\s*&mut\\s*S::Budget,\\s*\\)\\s*->\\s*Result<Vec<\\(VersionId,\\s*AdapterRow\\)>>\\s*\\{\\s*let\\s*entries\\s*=\\s*source\\.keys\\(KeyIndex::Units,\\s*&predicate\\.table,\\s*vec!\\[unit\\.entries\\(\\)\\],\\s*None,\\s*budget\\)\\.await\\?;\\s*let\\s*keys:\\s*BTreeSet<_>\\s*=\\s*entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\s*(?:\\w+::)*unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*unit_point_rows\\(source,\\s*defined,\\s*predicate,\\s*keys,\\s*destinations,\\s*budget\\)\\.await[\\s\\S]*?keys\\.map\\(\\|key\\|\\s*(?:\\w+::)*row_point\\(&key\\)\\)\\.collect\\(\\)[\\s\\S]*?source\\.rows\\(defined,\\s*ranges,\\s*None,\\s*budget\\)[\\s\\S]*?^async\\s*fn\\s*answer_at<(?:(?!^\\})[\\s\\S])*?let\\s*remaining\\s*=\\s*queries\\.iter\\(\\)\\.enumerate\\(\\)\\.filter\\(\\|\\(number,\\s*query\\)\\|\\s*\\{\\s*matches!\\(operators\\[\\*number\\],\\s*PageOperator::Scalar\\)\\s*&&\\s*!query\\.predicate\\.has_membership\\(\\)\\s*&&\\s*visible_table\\(&query\\.predicate\\.table\\)\\s*\\}\\);(?:(?!^\\})[\\s\\S])*?if\\s*let\\s*PageOperator::Units\\(unit\\)\\s*=\\s*operators\\[number\\]\\s*\\{(?:(?!^\\})[\\s\\S])*?unit_rows\\(captured,\\s*defined,\\s*&query\\.predicate,\\s*unit,\\s*destinations,\\s*admission\\)\\.await\\?;(?:(?!^\\})[\\s\\S])*?section_answers\\[number\\]\\s*=\\s*Some\\(\\(answer,\\s*None\\)\\);\\s*continue;(?:(?!^\\})[\\s\\S])*?let\\s*selected\\s*=\\s*selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number,\\s*_\\)\\|\\s*\\{\\s*matches!\\(operators\\[\\*number\\],\\s*PageOperator::Scalar\\)\\s*\\}\\);[\\s\\S]*?unit\\.map_or\\(Self::Scalar,\\s*Self::Units\\)"
       }
     },
     {
@@ -51,10 +51,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
-        "recorded unit answers gather their erasure dependencies by the same unit seek (R75)": "(?s)let rows = self\\.data_row_units\\(source, defined, budget\\)\\.await\\?;.*?async fn data_row_units.*?let Some\\(posting\\) = crate::read::query_posting\\(&self\\.query\\) else \\{.*?let\\s*destinations\\s*=\\s*self\\.witness\\.footprint\\(\\)\\.membership_destinations\\(\\);\\s*let mut rows = crate::read::unit_row_units\\(source, defined, predicate, &posting, destinations\\.as_ref\\(\\), budget\\)\\.await\\?.*?async fn admitted_data_rows.*?if let Some\\(unit\\) = crate::read::query_posting\\(&self\\.query\\) \\{\\s*let\\s*destinations\\s*=\\s*self\\.witness\\.footprint\\(\\)\\.membership_destinations\\(\\);\\s*return Ok\\(crate::read::unit_rows\\(source, defined, predicate, &unit, destinations\\.as_ref\\(\\), budget\\)\\.await\\?"
+        "recorded unit answers gather their erasure dependencies by the same unit seek (R75)": "(?s)let rows = self\\.data_row_units\\(source, defined, budget\\)\\.await\\?;.*?async fn data_row_units.*?let Some\\(posting\\) = (?:\\w+::)+read::query_posting\\(&self\\.query\\) else \\{.*?let\\s*destinations\\s*=\\s*self\\.witness\\.footprint\\(\\)\\.membership_destinations\\(\\);\\s*let mut rows = (?:\\w+::)+read::unit_row_units\\(source, defined, predicate, &posting, destinations\\.as_ref\\(\\), budget\\)\\.await\\?.*?async fn admitted_data_rows.*?if let Some\\(unit\\) = (?:\\w+::)+read::query_posting\\(&self\\.query\\) \\{\\s*let\\s*destinations\\s*=\\s*self\\.witness\\.footprint\\(\\)\\.membership_destinations\\(\\);\\s*return Ok\\((?:\\w+::)+read::unit_rows\\(source, defined, predicate, &unit, destinations\\.as_ref\\(\\), budget\\)\\.await\\?"
       }
     },
     {
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "the general ordered page takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "^async fn ordered_answer<(?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut versions, \\|\\(_, \\(row, _\\)\\)\\| row\\.valid\\.from\\)"
@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/ordered_merge.rs"
+        "rust/crates/typed-model/src/ordered_merge.rs", "rust/crates/typed-engine/src/ordered_merge.rs"
       ],
       "require": {
         "the ordered merge emits only what its proven step selects and drains a tie before a limit applies (SHARD-v2 typed reads, R34)": "heads\\.push\\(candidate::head_seat\\(suffix,\\s+bound\\.place,\\s+range\\)\\);[\\s\\S]*?selection::arrange\\(reverse,\\s+&mut\\s+heads\\);[\\s\\S]*?pub\\s+fn\\s+next_candidate\\([\\s\\S]*?let\\s+Some\\(\\(suffix,\\s+place\\)\\)\\s+=\\s+candidate::position_of\\(self\\.heads\\.first\\(\\)\\.copied\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?let\\s+first\\s+=\\s+self\\.advance\\(\\)\\?;[\\s\\S]*?while\\s+candidate::tied\\(self\\.reverse,\\s+suffix,\\s+place,\\s+candidate::position_of\\(self\\.heads\\.first\\(\\)\\.copied\\(\\)\\)\\)\\s+\\{\\s+ties\\.push\\(self\\.advance\\(\\)\\?\\);\\s+\\}[\\s\\S]*?fn\\s+advance\\([\\s\\S]*?let\\s+range\\s+=\\s+candidate::range_of\\(self\\.heads\\.first\\(\\)\\.copied\\(\\)\\)\\.ok_or_else\\(disordered\\)\\?;\\s+let\\s+run\\s+=\\s+self\\.runs\\.get_mut\\(range\\)\\.ok_or_else\\(disordered\\)\\?;\\s+let\\s+next\\s+=\\s+run\\.entries\\.next\\(\\);\\s+let\\s+suffix\\s+=\\s+offered_suffix\\(next\\.as_ref\\(\\)\\.map\\(\\|entry\\|\\s+entry\\.0\\),\\s+run\\.suffix_start\\)\\?;\\s+selection::advance\\(self\\.reverse,\\s+&mut\\s+self\\.heads,\\s+suffix\\)\\.ok_or_else\\(disordered\\)\\?;\\s+std::mem::replace\\(&mut\\s+run\\.head,\\s+next\\)\\.ok_or_else\\(disordered\\)"
@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s+\\{[^}]*rtdb_index::total::partial_with_contributors\\(&read, &ranges, window, frame\\.live_at\\.0, sums\\.len\\(\\)\\)",

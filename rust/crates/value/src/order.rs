@@ -338,7 +338,7 @@ impl<'a> OrderKey<'a> {
     }
 
     /// Whether SQL's GROUP BY, DISTINCT and set operations put two keys together. Both zeros are one group.
-    /// A native typed read groups by another relation, which keeps the zeros apart (`rtdb_typed` `tuple_expr::GroupKey`).
+    /// A native typed read groups by another relation, which keeps the zeros apart (`rtdb_typed_model` `tuple_expr::GroupKey`).
     ///
     /// It is SQL equality with NULL equal to NULL at any depth, except that a zoned timestamp never joins a date or a
     /// local timestamp: a group holds values of one kind, so the kind of the value it shows does not depend on which row

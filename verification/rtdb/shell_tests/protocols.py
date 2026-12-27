@@ -121,7 +121,7 @@ class ProtocolsShellTests(ShellCase):
         fusion = "Fused pages check every component column before encoding hits or pairing component evidence"
         summary = "Only summary answers forward their section footprint in the summary field"
         for law, original, mutant in (
-            (fusion, "step::fused_columns(footprints, served, truncated, rtdb_typed::query::MAX_FUSE_COMPONENTS)",
+            (fusion, "step::fused_columns(footprints, served, truncated, rtdb_typed_model::query::MAX_FUSE_COMPONENTS)",
              "step::fused_columns(footprints, served, truncated, usize::MAX)"),
             (fusion, ".zip(columns.truncated)", ".zip(columns.truncated.iter().rev())"),
             (fusion, "truncated: Some(*truncated)", "truncated: Some(false)"),
@@ -741,7 +741,7 @@ class ProtocolsShellTests(ShellCase):
              "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(Default::default()))?;",
              ("let (position, ordinal) = (rtdb_value::coord::Version(1), 0);",)),
             ("erase status checks writer scope and reads the decoded erasure position",
-             "erasure: rtdb_typed::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,",
+             "erasure: rtdb_typed_model::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,",
              ("erasure: [0; 16], erased, requested_at, observed, target, erase_by, evidence,",)),
             ("erase status checks writer scope and reads the decoded erasure position",
              "if error.code == rtdb_database::errors::UNKNOWN_ERASURE {",

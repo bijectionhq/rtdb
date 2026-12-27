@@ -5812,7 +5812,7 @@ async fn a_failover_opens_its_segment_with_a_boundary_cut_whose_empty_root_retir
 /// row, its receipt, its batch time and the typed definition are in the root's own files.
 #[tokio::test]
 async fn a_boundary_root_holds_a_table_no_flush_ever_wrote() {
-    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{Mutation, Submit}};
+    use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{Mutation, Submit}};
     use rtdb_value::coord::{DatabaseId, LogId};
 
     let cell = Cell::new();
@@ -7994,7 +7994,7 @@ async fn a_keyed_retry_answers_from_the_checkpoint_after_its_record_is_dropped_a
 
 /// A typed submit and the Exact evidence of its reply.
 async fn submitted_exactly(
-    writer: &mut WriterCore, request: &rtdb_typed::submit::Submit,
+    writer: &mut WriterCore, request: &rtdb_typed_model::submit::Submit,
 ) -> (Receipt, rtdb_value::error::Result<Option<rtdb_log::sealed_frame::SealedFrame>>) {
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let receipt = writer.writes()
@@ -8006,7 +8006,7 @@ async fn submitted_exactly(
 /// The typed reply under an Exact seal: its receipt, the frame it opens and the batch that frame is sealed in.
 #[tokio::test]
 async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and_its_writer_replaced() {
-    use rtdb_typed::submit as adapter;
+    use rtdb_typed_model::submit as adapter;
 
     async fn exact(
         writer: &mut WriterCore, request: &adapter::Submit,
@@ -8055,7 +8055,7 @@ async fn an_exact_retry_returns_the_whole_reply_after_its_segment_is_dropped_and
 /// wherever its frame lies, and collection drops the frame only after it.
 #[tokio::test]
 async fn an_exact_retry_below_a_raised_floor_keeps_its_evidence_until_its_horizon() {
-    use rtdb_typed::submit as adapter;
+    use rtdb_typed_model::submit as adapter;
 
     let cell = Cell::new();
     let log = Mem::new();

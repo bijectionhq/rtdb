@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/submit/interest/interest_w41_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/interest/interest_w41_step.rs"]
 mod interest_w41_step;
 #[path = "../../../rust/crates/keys/src/key_state.rs"]
 pub mod key_state;
@@ -20,7 +20,7 @@ mod signing_domain_w41_step;
 mod standing_w41_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs"]
 mod submission_w41_step;
-#[path = "../../../rust/crates/typed/src/submit/submit_w41_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/submit_w41_step.rs"]
 mod submit_w41_step;
 
 mod laws;

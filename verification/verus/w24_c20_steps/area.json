@@ -2,11 +2,11 @@
   "summary": "Journal replay, Arrow answers, missing erasure evidence, volatile draws, section cursors and instant series admission.",
   "caller_sources": [
     "rust/crates/typed-memory/src/memory/controls.rs",
-    "rust/crates/typed/src/read/arrow_answer.rs",
+    "rust/crates/typed-engine/src/read/arrow_answer.rs",
     "rust/crates/erasure/src/settlement/missing.rs",
     "rust/crates/eval/src/run/column/drawn.rs",
-    "rust/crates/typed/src/query/section.rs",
-    "rust/crates/typed/src/query/series_admission.rs"
+    "rust/crates/typed-model/src/query/section.rs",
+    "rust/crates/typed-model/src/query/series_admission.rs"
   ],
   "flags": [
     "--edition",
@@ -28,14 +28,14 @@
     "proof::control_step::fires": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::floor_agrees": "rust/crates/typed-memory/src/memory/control_step.rs",
     "proof::control_step::collection_admitted": "rust/crates/typed-memory/src/memory/control_step.rs",
-    "proof::arrow_answer_step::reserved": "rust/crates/typed/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::layout_width": "rust/crates/typed/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::declared_name": "rust/crates/typed/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::address_width": "rust/crates/typed/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::address": "rust/crates/typed/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::valid_from": "rust/crates/typed/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::complete_scores": "rust/crates/typed/src/read/arrow_answer_step.rs",
-    "proof::arrow_answer_step::valid_score": "rust/crates/typed/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::reserved": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::layout_width": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::declared_name": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::address_width": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::address": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::valid_from": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::complete_scores": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
+    "proof::arrow_answer_step::valid_score": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
     "proof::missing_step::candidate": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::recovery": "rust/crates/erasure/src/settlement/missing_step.rs",
     "proof::missing_step::files": "rust/crates/erasure/src/settlement/missing_step.rs",
@@ -54,27 +54,27 @@
     "proof::drawn_step::all_from": "rust/crates/eval/src/run/column/drawn_step.rs",
     "proof::drawn_step::single_piece": "rust/crates/eval/src/run/column/drawn_step.rs",
     "proof::drawn_step::positions": "rust/crates/eval/src/run/column/drawn_step.rs",
-    "proof::section_step::codec_limit": "rust/crates/typed/src/query/section_step.rs",
-    "proof::section_step::domain": "rust/crates/typed/src/query/section_step.rs",
-    "proof::section_step::index_frame": "rust/crates/typed/src/query/section_step.rs",
-    "proof::section_step::start_frame": "rust/crates/typed/src/query/section_step.rs",
-    "proof::section_step::with_incarnation": "rust/crates/typed/src/query/section_step.rs",
-    "proof::section_step::with_scope": "rust/crates/typed/src/query/section_step.rs",
-    "proof::section_step::with_erasures": "rust/crates/typed/src/query/section_step.rs",
-    "proof::section_step::header": "rust/crates/typed/src/query/section_step.rs",
-    "proof::series_admission_step::context_width": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::key_width": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::prefix_width": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::open_at": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::in_window": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::at_or_before": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::follows_sample": "rust/crates/typed/src/query/series_admission_step.rs",
+    "proof::section_step::codec_limit": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::section_step::domain": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::section_step::index_frame": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::section_step::start_frame": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::section_step::with_incarnation": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::section_step::with_scope": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::section_step::with_erasures": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::section_step::header": "rust/crates/typed-model/src/query/section_step.rs",
+    "proof::series_admission_step::context_width": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::key_width": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::prefix_width": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::open_at": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::in_window": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::at_or_before": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::follows_sample": "rust/crates/typed-model/src/query/series_admission_step.rs",
     "proof::laws::no_third_present": "verification/verus/w24_c20_steps/laws.rs",
-    "proof::series_admission_step::advance": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::crosses_present": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::unexpired": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::resume_at_last": "rust/crates/typed/src/query/series_admission_step.rs",
-    "proof::series_admission_step::edit_allowed": "rust/crates/typed/src/query/series_admission_step.rs",
+    "proof::series_admission_step::advance": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::crosses_present": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::unexpired": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::resume_at_last": "rust/crates/typed-model/src/query/series_admission_step.rs",
+    "proof::series_admission_step::edit_allowed": "rust/crates/typed-model/src/query/series_admission_step.rs",
     "proof::laws::replay_fires_only_complete_changes": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::register_replay_preserves_the_clock": "verification/verus/w24_c20_steps/laws.rs",
     "proof::laws::restoring_a_floor_once_is_enough": "verification/verus/w24_c20_steps/laws.rs",
@@ -88,8 +88,8 @@
   "controls": {
     "point_accepts_another_sample": {
       "defect": "A point page repeats the same series at a second instant.",
-      "mutate": [{"file": "rust/crates/typed/src/query/series_admission_step.rs", "find": "SeriesOrder::Single => false,\n        SeriesOrder::Around(now) => crosses_present", "replace": "SeriesOrder::Single => true,\n        SeriesOrder::Around(now) => crosses_present"}],
-      "expect": [{"file": "rust/crates/typed/src/query/series_admission_step.rs", "function": "follows_sample", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/series_admission_step.rs", "find": "SeriesOrder::Single => false,\n        SeriesOrder::Around(now) => crosses_present", "replace": "SeriesOrder::Single => true,\n        SeriesOrder::Around(now) => crosses_present"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/series_admission_step.rs", "function": "follows_sample", "category": "postcondition not satisfied"}]
     },
     "w24_c20_replay_follows": {
       "defect": "Allows replay against another parent at the same clock.",
@@ -155,14 +155,14 @@
       "defect": "Lets an origin field through as user data.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    address || temporal || origin\n",
           "replace": "    address || temporal\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "reserved",
           "category": "postcondition not satisfied"
         }
@@ -172,14 +172,14 @@
       "defect": "Accepts extra columns after the score.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    if ranked { actual > native && actual - native == 1 } else { actual == native }\n",
           "replace": "    if ranked { actual > native } else { actual == native }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "layout_width",
           "category": "postcondition not satisfied"
         }
@@ -189,14 +189,14 @@
       "defect": "Permits a declared field to shadow the score.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    same && !score\n",
           "replace": "    same\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "declared_name",
           "category": "postcondition not satisfied"
         }
@@ -206,14 +206,14 @@
       "defect": "Accepts an empty address.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    len != 0 && len <= max\n",
           "replace": "    len <= max\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "address_width",
           "category": "postcondition not satisfied"
         }
@@ -223,14 +223,14 @@
       "defect": "Admits a null row address.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    match length { Some(n) => address_width(n, max), None => false }\n",
           "replace": "    match length { Some(n) => address_width(n, max), None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "address",
           "category": "postcondition not satisfied"
         }
@@ -240,14 +240,14 @@
       "defect": "Moves the open start to the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    match start { Some(t) => t, None => i64::MIN }\n",
           "replace": "    match start { Some(t) => t, None => 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "valid_from",
           "category": "postcondition not satisfied"
         }
@@ -257,14 +257,14 @@
       "defect": "Accepts an entirely null score array.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    nulls == 0\n",
           "replace": "    nulls == rows\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "complete_scores",
           "category": "postcondition not satisfied"
         }
@@ -274,14 +274,14 @@
       "defect": "Accepts positive infinity.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "find": "    nonnegative && finite\n",
           "replace": "    nonnegative\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/arrow_answer_step.rs",
+          "file": "rust/crates/typed-engine/src/read/arrow_answer_step.rs",
           "function": "valid_score",
           "category": "postcondition not satisfied"
         }
@@ -597,14 +597,14 @@
       "defect": "Refuses all nonempty cursor payloads.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "    bytes as u64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "codec_limit",
           "category": "postcondition not satisfied"
         }
@@ -614,14 +614,14 @@
       "defect": "Uses the other cursor domain.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "    if indexed { section } else { scan }\n",
           "replace": "    if indexed { scan } else { section }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "domain",
           "category": "postcondition not satisfied"
         }
@@ -631,14 +631,14 @@
       "defect": "Repeats the identity in place of its generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "    bytes.extend_from_slice(&generation);\n",
           "replace": "    bytes.extend_from_slice(&identity);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "index_frame",
           "category": "postcondition not satisfied"
         }
@@ -648,14 +648,14 @@
       "defect": "Omits the index of a section.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "        Some((identity, generation)) => index_frame(identity, generation),\n",
           "replace": "        Some((identity, generation)) => Vec::new(),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "start_frame",
           "category": "postcondition not satisfied"
         }
@@ -665,14 +665,14 @@
       "defect": "Duplicates the incarnation bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "    bytes.extend_from_slice(&incarnation);\n",
           "replace": "    bytes.extend_from_slice(&incarnation);\n    bytes.extend_from_slice(&incarnation);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "with_incarnation",
           "category": "postcondition not satisfied"
         }
@@ -682,14 +682,14 @@
       "defect": "Duplicates the scope bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "    bytes.extend_from_slice(&scope);\n",
           "replace": "    bytes.extend_from_slice(&scope);\n    bytes.extend_from_slice(&scope);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "with_scope",
           "category": "postcondition not satisfied"
         }
@@ -699,14 +699,14 @@
       "defect": "Duplicates the erasures bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "    bytes.extend_from_slice(&erasures);\n",
           "replace": "    bytes.extend_from_slice(&erasures);\n    bytes.extend_from_slice(&erasures);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "with_erasures",
           "category": "postcondition not satisfied"
         }
@@ -716,14 +716,14 @@
       "defect": "Uses the audience twice and drops the erasure mask.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "find": "    with_erasures(scoped, erasures)\n",
           "replace": "    with_erasures(scoped, scope)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/section_step.rs",
+          "file": "rust/crates/typed-model/src/query/section_step.rs",
           "function": "header",
           "category": "postcondition not satisfied"
         }
@@ -733,14 +733,14 @@
       "defect": "Accepts a truncated cursor digest.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    bytes == 32\n",
           "replace": "    bytes <= 32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "context_width",
           "category": "postcondition not satisfied"
         }
@@ -750,14 +750,14 @@
       "defect": "Accepts an empty key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    bytes > 0 && bytes <= max\n",
           "replace": "    bytes <= max\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "key_width",
           "category": "postcondition not satisfied"
         }
@@ -767,14 +767,14 @@
       "defect": "Rejects a maximum-width prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    match bytes { Some(n) => n <= max, None => true }\n",
           "replace": "    match bytes { Some(n) => n < max, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "prefix_width",
           "category": "postcondition not satisfied"
         }
@@ -784,14 +784,14 @@
       "defect": "Includes the exclusive end of a window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    match end { Some(t) => at < t, None => true }\n",
           "replace": "    match end { Some(t) => at <= t, None => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "open_at",
           "category": "postcondition not satisfied"
         }
@@ -801,14 +801,14 @@
       "defect": "Drops the first instant of the window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    at >= from && open_at(at, end)\n",
           "replace": "    at > from && open_at(at, end)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "in_window",
           "category": "postcondition not satisfied"
         }
@@ -818,14 +818,14 @@
       "defect": "Drops an exact instant match.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    at <= horizon\n",
           "replace": "    at < horizon\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "at_or_before",
           "category": "postcondition not satisfied"
         }
@@ -835,14 +835,14 @@
       "defect": "Accepts reverse key order.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    ordered && (!same_key || within_key)\n",
           "replace": "    !same_key || within_key\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -852,14 +852,14 @@
       "defect": "Refuses a sample at the present instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    previous <= now && now < next\n",
           "replace": "    previous < now && now < next\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "crosses_present",
           "category": "postcondition not satisfied"
         }
@@ -869,14 +869,14 @@
       "defect": "Reverses the deadline check on live reads.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    match live { None => true, Some(now) => open_at(now, expires) }\n",
           "replace": "    match live { None => true, Some(now) => !open_at(now, expires) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "unexpired",
           "category": "postcondition not satisfied"
         }
@@ -886,14 +886,14 @@
       "defect": "Accepts a continuation after a short page.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    same && count == limit\n",
           "replace": "    same && count <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "resume_at_last",
           "category": "postcondition not satisfied"
         }
@@ -903,14 +903,14 @@
       "defect": "Accepts an edit from another table.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "find": "    same_table && place_allowed\n",
           "replace": "    place_allowed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/series_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
           "function": "edit_allowed",
           "category": "postcondition not satisfied"
         }

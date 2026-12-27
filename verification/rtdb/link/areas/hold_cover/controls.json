@@ -1,63 +1,63 @@
 [
   {
     "name": "a_closed_generation_is_still_carried",
-    "file": "rust/crates/typed/src/judge/held_account.rs",
+    "file": "rust/crates/typed-model/src/judge/held_account.rs",
     "find": "out == !(generation && closing)",
     "replace": "out == !(generation && !closing)",
     "theorem": "link_copy_carries"
   },
   {
     "name": "a_truncated_digest_is_public",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "suffix == Some(32usize)",
     "replace": "suffix == Some(31usize)",
     "theorem": "link_shown"
   },
   {
     "name": "a_generation_is_a_subject",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "!visible && !generation",
     "replace": "!visible",
     "theorem": "link_ordinary"
   },
   {
     "name": "a_record_alone_suffices",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "width <= limit && 0 < subjects",
     "replace": "width <= limit",
     "theorem": "link_header"
   },
   {
     "name": "a_binding_is_a_source_record",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "!copies && !bindings",
     "replace": "!copies",
     "theorem": "link_record"
   },
   {
     "name": "a_held_digest_can_stand_alone",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "paired == Some(true) && !keeping",
     "replace": "!keeping",
     "theorem": "link_erasable"
   },
   {
     "name": "a_full_width_key_is_too_long",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "0 < width && width <= limit\n}",
     "replace": "0 < width && width < limit\n}",
     "theorem": "link_key_width"
   },
   {
     "name": "any_source_matches_the_image",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "0 < hold_width && same_source",
     "replace": "0 < hold_width",
     "theorem": "link_identifies"
   },
   {
     "name": "an_unexpected_generation_is_admitted",
-    "file": "rust/crates/typed/src/erase/hold_cover.rs",
+    "file": "rust/crates/typed-model/src/erase/hold_cover.rs",
     "find": "only_expected && omitted_generations_only",
     "replace": "omitted_generations_only",
     "theorem": "link_attached"

@@ -1,9 +1,9 @@
 {
   "summary": "What a decision may rest on over a table that its caller does not read whole. A predicate takes a place by naming, AtCommit::clear asks basis for the support of a guard, and DecisionScope::clear asks cleared before any row is read. What the request says holds of every row that the predicate selects, so a cleared decision matches only rows that its caller reads and rows at keys that its request writes.",
   "caller_sources": [
-    "rust/crates/typed/src/filter.rs",
-    "rust/crates/typed/src/interest.rs",
-    "rust/crates/typed/src/judge.rs",
+    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/typed-engine/src/interest.rs",
+    "rust/crates/typed-engine/src/judge.rs",
     "rust/crates/domain/src/scope.rs"
   ],
   "flags": [
@@ -19,10 +19,10 @@
     "proof::support::supported": "rust/crates/domain/src/scope/support.rs",
     "proof::laws::a_cleared_decision_tells_of_no_other_row": "verification/verus/decision_support/laws.rs",
     "proof::laws::a_reader_of_its_places_is_cleared": "verification/verus/decision_support/laws.rs",
-    "proof::places::naming": "rust/crates/typed/src/filter/places.rs",
-    "proof::places::takes": "rust/crates/typed/src/filter/places.rs",
-    "proof::places::is_closed": "rust/crates/typed/src/filter/places.rs",
-    "proof::places::each_pair": "rust/crates/typed/src/filter/places.rs",
+    "proof::places::naming": "rust/crates/typed-model/src/filter/places.rs",
+    "proof::places::takes": "rust/crates/typed-model/src/filter/places.rs",
+    "proof::places::is_closed": "rust/crates/typed-model/src/filter/places.rs",
+    "proof::places::each_pair": "rust/crates/typed-model/src/filter/places.rs",
     "proof::laws::a_request_says_truly": "verification/verus/decision_support/laws.rs"
   },
   "controls": {
@@ -166,14 +166,14 @@
       "defect": "A selection with families says that its list holds every place, and a guard is cleared over places that the caller may not read.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "find": "        Places::Every | Places::Families | Places::Members => false,",
           "replace": "        Places::Families => true,\n        Places::Every | Places::Members => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "function": "is_closed",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "A selection whose registry names the places takes the places of its own list.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "find": "    if members {\n        Places::Members\n    } else if families {\n        Places::Families",
           "replace": "    if members && !lists {\n        Places::Members\n    } else if families {\n        Places::Families"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "function": "naming",
           "category": "postcondition not satisfied"
         }
@@ -200,19 +200,19 @@
       "defect": "A request that writes one key of its guard is cleared for the others, and learns of a hidden row at them.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "find": "            if !holds(&places[p], &ids[i]) { return false; }",
           "replace": "            if holds(&places[p], &ids[i]) { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "function": "each_pair",
           "category": "invariant not satisfied at end of loop body"
         },
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "function": "each_pair",
           "category": "postcondition not satisfied"
         }
@@ -222,14 +222,14 @@
       "defect": "`takes` answers `false` where it must answer `true` for `Places::Every`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "find": "pub(crate) fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,",
           "replace": "pub(crate) fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/places.rs",
+          "file": "rust/crates/typed-model/src/filter/places.rs",
           "function": "takes",
           "category": "postcondition not satisfied"
         }

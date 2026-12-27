@@ -10,7 +10,7 @@ mod erasure_w33_step;
 
 use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{charge_versions, history_probe, image_required, may_limit_history, retire_numbered_posting, row_complete, rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
-use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
+use rtdb_typed_model::{erase::row_ends::Ending, submit::RowEnds};
 use rtdb_value::key_id::KeyId;
 use crate::{transact::left_counts::LeftCounts, typed::derive::RowHistories};
 
@@ -30,12 +30,12 @@ pub(super) struct UnitVersions {
 /// A hold copies the image of each version, and a lift reads the hold of each copy, so those versions are read whole. Of any
 /// other row the erase needs the names alone. One that the batch changes itself has to be named in this record. Of the rest it
 /// takes no more versions than one record names: past that the judge leaves the row to later records
-/// ([`rtdb_typed::erase::parts`]).
+/// ([`rtdb_typed_engine::erase::parts`]).
 pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit) -> Result<UnitVersions> {
-    use rtdb_typed::erase::parts::{ERASE_PART_BYTES, VERSION_BYTES};
+    use rtdb_typed_engine::erase::parts::{ERASE_PART_BYTES, VERSION_BYTES};
 
     let units = submit.erased_units();
-    let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
+    let ranges: Vec<KeyRange> = units.iter().map(|unit| rtdb_typed_engine::seek::unit_entries(unit)).collect();
     let dropped = dropped_typed_tables(view, definitions);
     let carrying = carrying_keys(view, definitions, &dropped, &ranges)?;
     let copies = submit.erases_under_hold();
@@ -48,7 +48,7 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
     let named = all_read(named.into_iter().flat_map(|(name, _, keys)| keys.into_keys().map(move |key| (name.clone(), key))).map(|row| {
         let table = row.0.table_ref();
         let iid = view.reads.entity_iid(&table, &entity_id(&row.1))?;
-        let within = may_limit_history(changed.contains(&row), rtdb_typed::erase::binding::is_system_table(&row.0));
+        let within = may_limit_history(changed.contains(&row), rtdb_typed_model::erase::binding::is_system_table(&row.0));
         let most = if within { part } else { usize::MAX };
         let units = std::sync::Arc::clone(&digests);
         Ok((row, view.reads.carriers(CarrierRead { table, iid, units, told: Told::Sought, emptied: false, most })?))
@@ -87,7 +87,7 @@ pub async fn retained_hold_versions(
     for table in tables {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         if !step::primary_table(
-            name.is_retention_hold(), rtdb_typed::erase::binding::is_system_table(&name), rtdb_typed::bound::is_bound_table(&name),
+            name.is_retention_hold(), rtdb_typed_model::erase::binding::is_system_table(&name), rtdb_typed_model::bound::is_bound_table(&name),
         ) { continue; }
         let found = retained_table_history(head, buffers, &table, admission, |event| {
             if !event_attached(event, &name, units)? { return Ok(None); }
@@ -241,7 +241,7 @@ fn part_versions(
     let units = std::sync::Arc::new(sought);
     // No pass empties a copy before its removal, so there every version still tells its units.
     let emptied = matches!(names, Names::Units(_));
-    let sought = Sought { units, told, emptied, most: history_probe(budget, rtdb_typed::erase::parts::VERSION_BYTES) };
+    let sought = Sought { units, told, emptied, most: history_probe(budget, rtdb_typed_engine::erase::parts::VERSION_BYTES) };
     let mut rows = Vec::new();
     for (name, _, keys) in carrying_keys(view, definitions, &dropped, &ranges)? {
         rows.extend(keys.into_iter().map(|(key, found)| (name, key, found.into_iter().filter_map(|at| digests.get(at).copied()).collect::<BTreeSet<_>>())));
@@ -311,7 +311,7 @@ impl PartRoom {
     fn take(
         &mut self, key: usize, carriers: &Carriers, found: &BTreeSet<[u8; 32]>,
     ) -> Option<(BTreeSet<VersionAt>, BTreeSet<[u8; 32]>, bool)> {
-        use rtdb_typed::erase::parts::{VERSION_BYTES, end_bytes, row_bytes};
+        use rtdb_typed_engine::erase::parts::{end_bytes, row_bytes, VERSION_BYTES};
         let Carriers { versions, later, beyond, later_emptied, ends, .. } = carriers;
         // Each version can take one entry of its end with it.
         let version = erasure_w33_step::version_charge(!ends.held.is_empty(), VERSION_BYTES, end_bytes(key));
@@ -440,7 +440,7 @@ struct BoundRows {
     at: Timestamp,
 }
 
-impl rtdb_typed::judge::StoredRows for BoundRows {
+impl rtdb_typed_engine::judge::StoredRows for BoundRows {
     fn versions(&self, table: &TableName, key: &[u8]) -> std::result::Result<Cow<'_, [typed::Row]>, Refusal> {
         self.rows.get(&(table.clone(), key.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice())).ok_or(Refusal::EvidenceUnavailable)
     }
@@ -456,7 +456,7 @@ fn settle_ended(
         .collect::<Result<Vec<_>>>()?;
     let mut stored = BoundRows { rows: BTreeMap::new(), at };
     loop {
-        match rtdb_typed::judge::settle_erased(&stored, ended.iter().copied()) {
+        match rtdb_typed_engine::judge::settle_erased(&stored, ended.iter().copied()) {
             Ok(writes) => return Ok(writes),
             Err(Refusal::BoundUnread { keys }) => super::predecessor::read_bound_rows(view, definitions, keys, &mut stored.rows)?,
             Err(Refusal::StoredContradiction { table }) => return Err(super::super::checked::stored_contradiction(view.cut.basis, &table)),
@@ -545,7 +545,7 @@ impl ErasedRow {
         if let Some(ended) = step::expiry_source(defined.def.expires, lacks.len(), ended)
             && let Some(event) = expired_put(&key, ended, at)?
         {
-            for projection in rtdb_typed::index_projection::expiry_fold_projections(defined, at.0) {
+            for projection in rtdb_typed_model::index_projection::expiry_fold_projections(defined, at.0) {
                 let group = expiry_group(defined, projection, at, ended, &event)?;
                 expired.push((projection, ExpiredEvent { group, ..event.clone() }));
             }
@@ -589,7 +589,7 @@ impl ErasedHistory<'_, '_> {
     /// A timeline is charged for every slice of the erased versions that is still visible, whatever instant it holds at.
     fn slices(&self) -> Result<Option<Vec<typed::Row>>> {
         let def = &self.defined.def;
-        let (bounded, seeded) = (rtdb_typed::bound::bounded(def).next().is_some(), self.defined.staged.iter().any(|stage| stage.seed.is_some()));
+        let (bounded, seeded) = (rtdb_typed_model::bound::bounded(def).next().is_some(), self.defined.staged.iter().any(|stage| stage.seed.is_some()));
         if !erasure_w33_step::counts_slices(def.valid_time(), bounded, seeded) { return Ok(None); }
         let shown = cells::visible_versions_as(self.defined, self.events.iter().map(Cow::as_ref), |_| true, |event, valid, stored| {
             cells::erased_row(self.defined, self.key, valid, stored, &self.untold(event))
@@ -611,7 +611,7 @@ fn lower_erased(
         let versions: Vec<_> = versions.into_iter().collect();
         batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, None, ends_visible, placed(&table.table_ref()))?;
         if step::count_debt(lacks.len(), erased.len()) && let Some(defined) = definitions.get(&table) {
-            left.row(&table, rtdb_typed::judge::stays_charged(defined, &lacks), rtdb_typed::judge::goes_uncounted(defined, &lacks, expires, at.0));
+            left.row(&table, rtdb_typed_engine::judge::stays_charged(defined, &lacks), rtdb_typed_engine::judge::goes_uncounted(defined, &lacks, expires, at.0));
         }
         ended.extend(erased.into_iter().map(|row| (table.clone(), row, lacks.clone())));
         for (projection, event) in expired {
@@ -649,7 +649,7 @@ mod part_tests {
     fn a_long_history_is_split_and_each_posting_goes_with_its_last_version() {
         let unit = |at| if at < 2 { b"old".as_slice() } else { b"new" };
         let units: BTreeSet<Vec<u8>> = [b"old".to_vec(), b"new".to_vec()].into();
-        let budget = rtdb_typed::erase::parts::row_bytes(4, &units) + 3 * rtdb_typed::erase::parts::VERSION_BYTES;
+        let budget = rtdb_typed_engine::erase::parts::row_bytes(4, &units) + 3 * rtdb_typed_engine::erase::parts::VERSION_BYTES;
         let (named, postings, whole) = PartRoom { budget, spent: 0 }.take(4, &row(history(0..5, unit), BTreeSet::new()), &BTreeSet::new()).unwrap();
         assert_eq!(named.iter().map(|version| version.version).collect::<Vec<_>>(), [0, 1, 2]);
         assert_eq!((postings, whole), (digests([b"old".as_slice()]), false));

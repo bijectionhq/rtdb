@@ -3,13 +3,13 @@ use super::*;
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 #[test]
 fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()> {
-    use rtdb_typed::bound;
+    use rtdb_typed_model::bound;
 
     let table = bound::bounds_table().table;
     let group = bound::BoundKey {
         table: TableName::new("app", "accounts").unwrap(), index: "total".into(), scope: Vec::new(),
     };
-    let row = bound::parent_row(&group.begun(3), &rtdb_typed::bound::ledger::BoundRow::new(2)).unwrap().into_row();
+    let row = bound::parent_row(&group.begun(3), &rtdb_typed_model::bound::ledger::BoundRow::new(2)).unwrap().into_row();
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
     let cells = cells::cells(&row)?;
     let mut stored = cells.clone();
@@ -30,7 +30,7 @@ fn bound_put_checks_its_exact_payload_and_that_it_is_carried_once() -> Result<()
 /// batch and in the record of a refusal.
 #[test]
 fn an_old_and_a_new_end_of_a_ledger_row_replay_side_by_side() -> Result<()> {
-    use rtdb_typed::bound::{self, ledger::{BoundRow, Mode}};
+    use rtdb_typed_model::bound::{self, ledger::{BoundRow, Mode}};
 
     let group = bound::BoundKey { table: table(), index: "total".into(), scope: Vec::new() }.begun(3);
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
@@ -66,7 +66,7 @@ fn typed_erase_guard_uses_the_receiving_reflection_for_an_issuer_beyond_the_fork
 fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
     use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}};
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
-    use rtdb_typed::filter::ValidSelect;
+    use rtdb_typed_model::filter::ValidSelect;
     use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place, prefix_range};
 
     let data = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
@@ -106,7 +106,7 @@ fn a_membership_owner_can_invalidate_a_witness_without_a_data_write() {
 fn membership_selectors_are_judged_independently_in_one_commit() {
     use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, Summary}};
     use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange};
-    use rtdb_typed::filter::ValidSelect;
+    use rtdb_typed_model::filter::ValidSelect;
     use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place, prefix_range};
 
     let data = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
@@ -151,12 +151,12 @@ fn membership_selectors_are_judged_independently_in_one_commit() {
 /// stale part, an expired row or a cut below the witness's own is judged as the unsharded evaluator judges them.
 #[test]
 fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
-    use rtdb_typed::filter::ValidSelect;
+    use rtdb_typed_model::filter::ValidSelect;
     use rtdb_index::{projection::VersionId, section::{IndexDelta, Sign, SignedEntry, Summary}};
     use rtdb_index_witness::footprint::Footprint;
     use rtdb_value::index_key::{ordered_place, prefix_range};
     use rtdb_index_witness::witness::DerivedFootprint;
-    use rtdb_typed::filter::WitnessSelection;
+    use rtdb_typed_model::filter::WitnessSelection;
 
     let key = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
     let (left, right) = (b"left".to_vec(), b"right".to_vec());
@@ -253,7 +253,7 @@ fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
 #[test]
 fn a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places() {
     use rtdb_index::{generation::{RouterGeneration, RouterScope}, lifecycle::SectionCoverage};
-    use rtdb_typed::filter::ValidSelect;
+    use rtdb_typed_model::filter::ValidSelect;
     use rtdb_fold_persisted::router_rows::{generation_bounds, generation_cells};
 
     let predicate = Predicate {
@@ -576,7 +576,7 @@ fn a_sweep_lowers_to_its_row_s_delete_and_change_and_ends_exactly_the_entries_it
 fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     let predicate = Predicate {
         table: table(), places: [b"solo".to_vec()].into(), families: [b"tenant".to_vec()].into(),
-        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
     };
     let submit = adapter::Submit {
         fence_lineage: None, blinding: None,
@@ -597,9 +597,9 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
         "no read scans the guarded table or its indexes");
 }
 
-fn every_place(filter: Option<rtdb_typed::filter::Filter>) -> Predicate {
+fn every_place(filter: Option<rtdb_typed_model::filter::Filter>) -> Predicate {
     Predicate {
-        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter,
+        table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: rtdb_typed_model::filter::ValidSelect::All, filter,
     }
 }
 
@@ -619,7 +619,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
 
     let predicate = Predicate {
         table: table(), places: [b"solo".to_vec()].into(), families: BTreeSet::new(),
-        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
     };
     let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![]).unwrap();
     let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
@@ -641,7 +641,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
 
     let predicate = Predicate {
         table: table(), places: [b"solo".to_vec()].into(), families: BTreeSet::new(),
-        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
     };
     let part = Part::new(vec![adapter::Guard::Absent { predicate: predicate.clone() }], vec![]).unwrap();
     let submit = publication::join(LogId::from_bytes([1; 32]), rtdb_domain::retry_identity::RetryIdentity::perpetual([1; 16]).unwrap(), None, [&part]).unwrap();
@@ -660,7 +660,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
 fn mixed_present_guards_retain_the_receipt_seek_in_either_order() {
     use crate::publication::{self, Part};
     use rtdb_fold_persisted::history::StagedUnchangedPrefix;
-    use rtdb_typed::filter::ValidSelect;
+    use rtdb_typed_model::filter::ValidSelect;
 
     let predicate = Predicate { places: [b"solo".to_vec()].into(), valid: ValidSelect::Present(20), ..every_place(None) };
     let absent = adapter::Guard::Absent { predicate: predicate.clone() };
@@ -706,7 +706,7 @@ fn an_every_place_guard_seeks_the_whole_table_and_its_whole_change_index_once() 
 
 #[test]
 fn expiry_guard_bounds_each_explicit_place_and_keeps_the_family_range() {
-    use rtdb_typed::filter::{Column, Compare, Filter};
+    use rtdb_typed_model::filter::{Column, Compare, Filter};
 
     let predicate = Predicate {
         places: [b"solo".to_vec()].into(), families: [b"tenant".to_vec()].into(),
@@ -724,7 +724,7 @@ fn expiry_guard_bounds_each_explicit_place_and_keeps_the_family_range() {
 
 #[test]
 fn governed_guards_seek_places_before_unit_or_expiry_filters() {
-    use rtdb_typed::filter::{Column, Compare, Filter};
+    use rtdb_typed_model::filter::{Column, Compare, Filter};
     let visibility = ScopeTagColumn { column: "label".into() };
     let places = Predicate { places: [b"solo".to_vec()].into(), ..every_place(None) };
     let all = super::predecessor::sought_keys(&places, Some(&visibility));
@@ -740,7 +740,7 @@ fn governed_guards_seek_places_before_unit_or_expiry_filters() {
 
 #[test]
 fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
-    use rtdb_typed::filter::{Column, Filter};
+    use rtdb_typed_model::filter::{Column, Filter};
     let unit = Filter::Contains { column: Column::Units, value: typed::Value::Binary(b"subject".to_vec()) };
     for predicate in [every_place(Some(unit.clone())), Predicate { places: [b"solo".to_vec()].into(), ..every_place(Some(Filter::And(vec![unit.clone()]))) }] {
         let keys = guarded(vec![adapter::Guard::Absent { predicate }]);
@@ -990,7 +990,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
 async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> Result<()> {
     use adapter::{Instant, Mutation, PutRow};
     use rtdb_fold_persisted::persisted::read_admission;
-    use rtdb_typed::filter::{Column, Compare, Filter};
+    use rtdb_typed_model::filter::{Column, Compare, Filter};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{coord::{DatabaseId, SpaceId}, value::Value};
 
@@ -1027,7 +1027,7 @@ async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> 
 
     let entries = Index::Expires.of(&table());
     let here = Predicate { places: [b"here".to_vec()].into(), ..every_place(None) };
-    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed::model::Value::Id(vec![1]) }), ..here.clone() };
+    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed_model::model::Value::Id(vec![1]) }), ..here.clone() };
     for commit in [60, 61, 79, 80, 81, 95].map(Timestamp) {
         let ended = |predicate: &Predicate| {
             let predicate = predicate.clone();

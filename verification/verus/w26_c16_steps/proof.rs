@@ -13,7 +13,7 @@ mod certificate_step;
 mod spans_step;
 #[path = "../../../rust/crates/tx/src/transact/receipts/vacant_step.rs"]
 mod vacant_step;
-#[path = "../../../rust/crates/typed/src/judge/stage_rights_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/stage_rights_step.rs"]
 mod stage_rights_step;
 
 mod laws;

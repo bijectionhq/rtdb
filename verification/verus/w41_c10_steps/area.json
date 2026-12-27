@@ -8,7 +8,7 @@
     "rust/crates/client-api/src/decision.rs",
     "rust/crates/local-log/src/log.rs",
     "rust/crates/typed-memory/src/durable/decisions.rs",
-    "rust/crates/typed/src/client_write.rs"
+    "rust/crates/typed-engine/src/client_write.rs"
   ],
   "flags": [
     "--edition",
@@ -30,7 +30,7 @@
     "proof::decisions_w41_step::fits": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
     "proof::decisions_w41_step::front_bytes": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
     "proof::decisions_w41_step::most_restored": "rust/crates/typed-memory/src/durable/decisions/decisions_w41_step.rs",
-    "proof::client_write_w41_step::is_versioned": "rust/crates/typed/src/client_write_w41_step.rs",
+    "proof::client_write_w41_step::is_versioned": "rust/crates/typed-model/src/client_write_w41_step.rs",
     "proof::laws::a_version_is_read_as_it_was_sent": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_later_version_stands_on_the_same_restore": "verification/verus/w41_c10_steps/laws.rs",
     "proof::laws::a_move_leaves_only_a_head_of_its_pool": "verification/verus/w41_c10_steps/laws.rs",
@@ -248,14 +248,14 @@
       "defect": "Keeps no version for the tables of clients.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_w41_step.rs",
+          "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
           "find": "Owner::Hold | Owner::Typed | Owner::Untyped => true,",
           "replace": "Owner::Hold | Owner::Typed | Owner::Untyped => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_w41_step.rs",
+          "file": "rust/crates/typed-model/src/client_write_w41_step.rs",
           "function": "is_versioned",
           "category": "postcondition not satisfied"
         }

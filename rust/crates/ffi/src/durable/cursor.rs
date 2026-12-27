@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use prost::Message as _;
 use rtdb_adapter_api::typed::{self, rows};
 use rtdb_columnar::FundedBatch;
-use rtdb_typed::{model::{Row, TableDef}, query::{Answer as Rows, Projection, Query, Shape}};
+use rtdb_typed_model::{model::{Row, TableDef}, query::{Answer as Rows, Projection, Query, Shape}};
 use rtdb_typed_memory::memory::ReadOptions;
 use {rtdb_value::error::Anomaly, rtdb_domain::scope::ScopeFilter};
 use crate::{arrow::arrow_error, errors, fault::{Answer, Fault, Status}, wire};

@@ -5,7 +5,7 @@
     "rust/crates/columnar/src/execution.rs",
     "rust/crates/columnar/src/raw_cell.rs",
     "rust/crates/index/src/total.rs",
-    "rust/crates/typed/src/erase/binding/verdict.rs",
+    "rust/crates/typed-model/src/erase/binding/verdict.rs",
     "rust/crates/cell/src/agent/pool_acts.rs",
     "rust/crates/telemetry/src/metrics/processor.rs"
   ],
@@ -61,14 +61,14 @@
     "proof::total_step::row_count": "rust/crates/index/src/total_step.rs",
     "proof::total_step::boundary": "rust/crates/index/src/total_step.rs",
     "proof::total_step::observe": "rust/crates/index/src/total_step.rs",
-    "proof::verdict_step::present_table": "rust/crates/typed/src/erase/binding/verdict_step.rs",
-    "proof::verdict_step::issues": "rust/crates/typed/src/erase/binding/verdict_step.rs",
-    "proof::verdict_step::issued_unit": "rust/crates/typed/src/erase/binding/verdict_step.rs",
-    "proof::verdict_step::action": "rust/crates/typed/src/erase/binding/verdict_step.rs",
-    "proof::verdict_step::allowed": "rust/crates/typed/src/erase/binding/verdict_step.rs",
-    "proof::verdict_step::attachment": "rust/crates/typed/src/erase/binding/verdict_step.rs",
-    "proof::verdict_step::apply_action": "rust/crates/typed/src/erase/binding/verdict_step.rs",
-    "proof::verdict_step::point_effect": "rust/crates/typed/src/erase/binding/verdict_step.rs"
+    "proof::verdict_step::present_table": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::issues": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::issued_unit": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::action": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::allowed": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::attachment": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::apply_action": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
+    "proof::verdict_step::point_effect": "rust/crates/typed-model/src/erase/binding/verdict_step.rs"
   },
   "controls": {
     "w21_c10_requires_ground": {
@@ -644,14 +644,14 @@
       "defect": "Reads from a mismatched attachment table.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    if exact { Some(true) } else { None }\n",
           "replace": "    Some(true)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "present_table",
           "category": "postcondition not satisfied"
         }
@@ -661,14 +661,14 @@
       "defect": "Issues a unit for an attachment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    creates && !attach\n",
           "replace": "    creates\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "issues",
           "category": "postcondition not satisfied"
         }
@@ -678,14 +678,14 @@
       "defect": "Reissues an existing unit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    if issues(attach, creates) { Some(unit) } else { None }\n",
           "replace": "    Some(unit)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "issued_unit",
           "category": "postcondition not satisfied"
         }
@@ -695,14 +695,14 @@
       "defect": "Binds only existing units.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    if attach { Action::Attach } else if creates { Action::Bind } else { Action::Keep }\n",
           "replace": "    if attach { Action::Attach } else if !creates { Action::Bind } else { Action::Keep }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "action",
           "category": "postcondition not satisfied"
         }
@@ -712,14 +712,14 @@
       "defect": "Blocks a late attachment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    in_time || !matches!(plan, Action::Bind)\n",
           "replace": "    in_time\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "allowed",
           "category": "postcondition not satisfied"
         }
@@ -729,14 +729,14 @@
       "defect": "Writes a second attachment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    if attached { Effect::Keep } else { Effect::Attach }\n",
           "replace": "    Effect::Attach\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "attachment",
           "category": "postcondition not satisfied"
         }
@@ -746,14 +746,14 @@
       "defect": "Leaves an old attachment in place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    match plan {\n        Action::Keep => Effect::Keep,\n        Action::Attach => attachment(attached),\n        Action::Bind => Effect::Bind(attached),\n    }\n",
           "replace": "    match plan {\n        Action::Keep => Effect::Keep,\n        Action::Attach => attachment(attached),\n        Action::Bind => Effect::Bind(false),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "apply_action",
           "category": "postcondition not satisfied"
         }
@@ -763,14 +763,14 @@
       "defect": "Accepts a creation dated after its clock.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "find": "    let plan = action(attach, creates);\n    if allowed(plan, in_time) { Some(apply_action(plan, attached)) } else { None }\n",
           "replace": "    let plan = action(attach, creates);\n    if allowed(plan, true) { Some(apply_action(plan, attached)) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict_step.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict_step.rs",
           "function": "point_effect",
           "category": "postcondition not satisfied"
         }

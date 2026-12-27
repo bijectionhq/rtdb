@@ -10,7 +10,7 @@ set_option linter.unusedSimpArgs false
 
 `spec/log.allium` `UnknownAppendSettlesLive`; `rust/crates/log/src/seat.rs` `Seat::recover_append`, `Seat::settle_live`,
 `Seat::require_live_authority`, `settlement_agrees`; `rust/crates/writer/src/pipeline/seat.rs` `Roll::Resumed`;
-`rust/crates/history/src/settle.rs` (`logkeeper_law::record_at`); `rust/crates/typed/src/purge.rs`
+`rust/crates/history/src/settle.rs` (`logkeeper_law::record_at`); `rust/crates/typed-model/src/purge.rs`
 `PurgeEvidence::record_at`; `rust/crates/erasure/src/passes/collection.rs` `prune_settled_disposing_children` and
 `rust/crates/reclaim-ledger/src/collection.rs` `finish_disposal`.
 

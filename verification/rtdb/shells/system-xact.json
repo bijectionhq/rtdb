@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/**/*.rs",
+        "rust/crates/typed-engine/src/**/*.rs",
+        "rust/crates/typed-model/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/adapter-api/src/typed/**/*.rs"
       ],
@@ -44,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/client_write.rs"
+        "rust/crates/typed-model/src/client_write.rs", "rust/crates/typed-engine/src/client_write.rs"
       ],
       "require": {
         "only the commit judge can write a bound table": "bound: sys\\.as_ref\\(\\)\\.is_some_and\\(crate::bound::is_bound_table\\),[\\s\\S]*?let table = match reach\\(op\\) \\{\\s*Reach::Table\\(table, act\\) => typed_may\\(table, act\\),"

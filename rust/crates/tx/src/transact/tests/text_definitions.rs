@@ -5,7 +5,7 @@
 use rtdb_fold_persisted::{persisted::{ReadSet, prefetch, read_admission}, sections::{SqlTextWriteEdit, TextEraseCorrections, TextWriteUpdates}};
 use rtdb_history::admission::SchemaAdmitted;
 use rtdb_index::lifecycle::StageLease;
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as Typed},
     submit::{Mutation, PutRow, Term},
 };

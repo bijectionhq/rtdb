@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_erase_ledger::{erase_ledger, purge_archive::GaveUp};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
-use rtdb_typed::purge::{DurableSettlement, MemberDischarge, MissingLine};
+use rtdb_typed_model::purge::{DurableSettlement, MemberDischarge, MissingLine};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Result, timestamp::Timestamp};
 
 use super::{CommittedErase, ErasureRecords, MemberPurge, durable_settlement, lost_regions::LostRegions};
@@ -124,7 +124,7 @@ impl ErasureRecords<'_> {
     /// Publishes the receipt of `committed` where the erase settled, and answers whether one stands. The disposal of the issuer
     /// asks, so no invitation is armed: a pass that stops in between is repeated.
     pub(crate) async fn publish_settled(&self, committed: &CommittedErase) -> Result<bool> {
-        use rtdb_typed::purge::ErasureState;
+        use rtdb_typed_model::purge::ErasureState;
         if self.published(committed).await?.is_some() { return Ok(true); }
         let judged = self.debts(committed).await?;
         let reading = match self.state(committed.basis, committed, |_| 0).await {

@@ -9,8 +9,9 @@ mod rows_w41_step;
 
 use rtdb_fold_core::erasure::{ErasedIids, LedgerTarget, RowBoundaries};
 use rtdb_index::derive::row_changes::{Left, told};
-use rtdb_typed::filter::ErasedAddresses;
-use rtdb_typed::judge::{judge_step, row_history::{self, Kind, Masks, Sought, Stored, changed_slices}};
+use rtdb_typed_model::filter::ErasedAddresses;
+use rtdb_typed_model::judge::judge_step;
+use rtdb_typed_engine::judge::row_history::{self, changed_slices, Kind, Masks, Sought, Stored};
 
 use super::{basis_held, counted_erase::{self, RowErase}, predecessor_step::{EditAt, edit_at}, whole_change::whole_change, *};
 use crate::typed::derive::RowHistories;
@@ -239,7 +240,7 @@ fn witnesses_change(event: &StoredEvent, position: u64, row: &[u8]) -> bool {
 }
 
 fn change_address(key: &[u8], through: u64) -> Result<(u64, Vec<u8>)> {
-    let (place, position, id) = index::split_changes_key(key).ok_or_else(invalid_record)?;
+    let (place, position, id) = rtdb_typed_engine::seek::split_changes_key(key).ok_or_else(invalid_record)?;
     if !rows_step::change_valid(position, through, place.len(), id.len())
         || index::changes_key(&place, position, id) != key
     {
@@ -259,7 +260,7 @@ fn change_lookup_requires_a_committed_coordinate_and_complete_place() {
 
 pub(super) fn prefix_eligible(view: &View<'_>, definition: &Defined) -> bool {
     rows_step::prefix_safe(
-        rtdb_typed::bound::is_bound_table(&definition.def.table),
+        rtdb_typed_model::bound::is_bound_table(&definition.def.table),
         definition.def.instant_series(), definition.def.expires,
         view.meta().visibility(&definition.def.table.table_ref()).is_some(),
     )

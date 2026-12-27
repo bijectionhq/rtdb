@@ -12,7 +12,7 @@ use arrow_array::{
 use rtdb_arrow_ipc::reader::StreamReader;
 use arrow_schema::{DataType, Fields};
 use {rtdb_frame_evidence::{audit::{AuditScope, CanonicalRowEncoder, CatalogPathProof, IndexedRowAuditProof, LiveRowProof, PageRowProof, QuorumAnchor, ReadAuditEvidence, RecordOpening, ReturnedRowAudit, RowAuditProof, VerifiedAudit, verify_read_audit}, certificate::{Invalid, SealedFrame}, fence_evidence::FenceClaim}, rtdb_history::merkle::{Hash, RangeProof, TreeRoot}};
-use rtdb_typed::model::{EXPIRES, ID, PLACE, Row, UNITS, VALID_FROM, VALID_TO, Value};
+use rtdb_typed_model::model::{EXPIRES, ID, PLACE, Row, UNITS, VALID_FROM, VALID_TO, Value};
 use rtdb_value::error::Result;
 
 use crate::{
@@ -375,7 +375,7 @@ pub fn verify_audited_read_page(page: &proto::ReadPage, scope: AuditScope<'_>) -
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use rtdb_typed::model::{ColumnDef, ColumnType, F32, F64, TableDef, TableName, ValidTime};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, F32, F64, TableDef, TableName, ValidTime};
 
     use super::*;
     use crate::typed::rows::{ReadExtra, ReadExtras, encode};

@@ -12,10 +12,13 @@ use rtdb_history::restored_claims::pin_stays;
 use rtdb_index::read_token::{AnswerHandle, DerivedReadToken, TokenPayload};
 use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, IncorrectKind, Kind, NotFoundKind, Overload}, hash::Digest, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::lapse::{WitnessedLower, WitnessedUpper}};
 
-use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, PinnedChanges, WhyEnded, feed_hold_step::{Held, held}, feed_window},
-    filter::ValidSelect,
-    interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
+use rtdb_typed_model::{
+    changes::{feed_window, ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, HeldFeed, PinnedChanges, WhyEnded},
+    filter::ValidSelect, interest::{IndexedSelection, Selection},
+};
+use rtdb_typed_engine::{
+    changes::feed_hold_step::{held, Held},
+    interest::{indexed_change_window, RegistryHistory, RegistryPin, RegistrySnapshot},
 };
 use rtdb_domain::scope::ScopeFilter;
 
@@ -222,7 +225,7 @@ impl RegistryHistory for EmbeddedRegistryHistory<'_> {
         let definitions = state.definitions.as_ref();
         let source = super::source::MemorySections::new(self.database, cut, self.scope, state, &state.carries, self.erased);
         let (id, selection) = self.interest;
-        let observed = rtdb_typed::interest::registry_at(selection, &source, definitions, cut, self.scope, &mut self.budget).await?;
+        let observed = rtdb_typed_engine::interest::registry_at(selection, &source, definitions, cut, self.scope, &mut self.budget).await?;
         Ok(RegistrySnapshot::new(cut, BTreeMap::from([(id, observed)])))
     }
 }
@@ -508,7 +511,7 @@ impl MemoryDatabase {
     }
 
     fn trim_sealed_partial_page(
-        &self, after: u64, through: TimedCut, cursor: ChangeCursor, groups: &mut Vec<rtdb_typed::changes::ChangeGroup<rtdb_typed::changes::ReceiptedChange>>,
+        &self, after: u64, through: TimedCut, cursor: ChangeCursor, groups: &mut Vec<rtdb_typed_model::changes::ChangeGroup<rtdb_typed_model::changes::ReceiptedChange>>,
     ) -> Result<TimedCut> {
         if cursor.ordinal().is_none() {
             return Ok(through);
@@ -521,9 +524,9 @@ impl MemoryDatabase {
     }
 
     fn finalize_sealed_page(
-        &self, erased: &BTreeSet<KeyId>, window: rtdb_typed::interest::IndexedChangeWindow,
-        through: TimedCut, groups: Vec<rtdb_typed::changes::ChangeGroup<rtdb_typed::changes::ReceiptedChange>>,
-        range_completeness: Vec<rtdb_typed::changes::RangeCompleteness>,
+        &self, erased: &BTreeSet<KeyId>, window: rtdb_typed_engine::interest::IndexedChangeWindow,
+        through: TimedCut, groups: Vec<rtdb_typed_model::changes::ChangeGroup<rtdb_typed_model::changes::ReceiptedChange>>,
+        range_completeness: Vec<rtdb_typed_model::changes::RangeCompleteness>,
     ) -> Result<IndexedSealedChanges> {
         let family = self.erasures.lock().expect("memory erase ledger");
         if family.closed_units(DatabaseId(self.id)) != *erased {
@@ -836,7 +839,7 @@ impl MemoryDatabase {
 
     /// The settling digest of a submission's pins: its receipt key, scoped to the principal as the adapter scopes it.
     fn settling_request(principal: &Digest, retry_key: &rtdb_domain::retry_identity::RetryIdentity) -> [u8; 32] {
-        settling_key(rtdb_typed::submit::receipt_key(principal, retry_key).as_bytes())
+        settling_key(rtdb_typed_model::submit::receipt_key(principal, retry_key).as_bytes())
     }
 
     /// Called only when a detached ordering attempt returned no decided submission.

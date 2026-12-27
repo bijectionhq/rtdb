@@ -177,7 +177,7 @@ pub(crate) fn sealed_change_page(
     let through = cut.told().map_err(|_| invalid_changes_page())?.position;
     if !change_page_stands(page, request, cut, through) { return Err(invalid_changes_page()); }
     if request.owner_scoped { owner_page(page, request, through)?; } else { change_page_proof(page, request, cut, through)?; }
-    let window = rtdb_typed::changes::page::Window {
+    let window = rtdb_typed_model::changes::page::Window {
         after: request.after, through: request.through, groups: request.limit_groups,
     };
     rtdb_adapter_api::typed::changes::admit_page(page, window, None, None).map_err(|_| invalid_changes_page())?;
@@ -211,7 +211,7 @@ pub(crate) fn indexed_sealed_change_page<'a>(
     ).map_err(|_| invalid())?;
     if !directory_step::frontier_fits(
         request.indexed, pin.digest.len(), page.through.as_ref() == Some(cut),
-        at, base, rtdb_typed::interest::INDEXED_CHANGE_WINDOW,
+        at, base, rtdb_typed_engine::interest::INDEXED_CHANGE_WINDOW,
     ) || (at != request.after && at <= base)
         || request.through.is_some_and(|end| end != request.after && end <= base)
         || page.groups.iter().any(|group| group.at.is_none_or(|position| position <= base))
@@ -245,7 +245,7 @@ pub(crate) fn sealed_registry_changed(
     if !directory_step::replacement_fits(
         at.database == before.database, follows(at.position, before.position.max(base)),
         directory_step::is_new_pin(cut.time_micros.is_some(), pin.digest.len(), pin.digest == previous.digest),
-        at.position, base, rtdb_typed::interest::INDEXED_CHANGE_WINDOW, request.through,
+        at.position, base, rtdb_typed_engine::interest::INDEXED_CHANGE_WINDOW, request.through,
     ) {
         return Err(invalid());
     }

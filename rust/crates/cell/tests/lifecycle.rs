@@ -898,7 +898,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     use rtdb_cell_due::due_runner::FireOutcome;
     use rtdb_erasure::{Collector, Reclamation, progress::EraseProgressRecords};
     use rtdb_log::KeeperTime;
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value},
         submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
     };

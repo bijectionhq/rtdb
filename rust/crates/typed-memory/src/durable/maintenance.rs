@@ -2,7 +2,7 @@
 //! The publisher receives one complete, scoped submission.
 use std::time::Duration;
 
-use rtdb_typed::submit::{Head, Refusal, SWEEP_PRINCIPAL, Submit, maintenance_key};
+use rtdb_typed_model::submit::{maintenance_key, Head, Refusal, SWEEP_PRINCIPAL, Submit};
 use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut}, error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, lapse::WitnessedLower}};
 
 use super::LocalSubmission;

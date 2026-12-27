@@ -10,8 +10,9 @@ use arrow_schema::{DataType, Field, Schema, ffi::FFI_ArrowSchema};
 use prost::Message;
 use rtdb_adapter_api::{data::v1 as data, typed};
 use rtdb_ffi::{RtdbAbi, RtdbKey, RtdbKeystore, RtdbSlice, rtdb_abi_v8};
-use rtdb_typed::{
-    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName}, query::{Projection, Query, Shape},
+use rtdb_typed_model::{
+    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName},
+    query::{Projection, Query, Shape},
 };
 
 /// The messages of `include/rtdb.proto`, as another program would generate them.

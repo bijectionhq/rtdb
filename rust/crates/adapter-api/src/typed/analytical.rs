@@ -5,7 +5,7 @@
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed::{query::Query, read::TypedAnswer};
+use rtdb_typed_model::{query::Query, read::TypedAnswer};
 use rtdb_value::coord::TimedCut;
 use rtdb_wire::status::Status;
 
@@ -150,13 +150,13 @@ mod tests {
         let page = read(&request, [7; 16]).unwrap();
         assert_eq!(page.at(), 0);
         let answer = TypedAnswer {
-            def: rtdb_typed::model::TableDef {
+            def: rtdb_typed_model::model::TableDef {
                 table: page.query().predicate.table.clone(),
                 columns: vec![], indexes: vec![], valid_mode: false.into(),
                 expires: false, place_by: None,
             }.into(),
             visibility_column: None, uncovered_fields: Default::default(),
-            answer: rtdb_typed::query::Answer::Rows { rows: vec![], resume: None },
+            answer: rtdb_typed_model::query::Answer::Rows { rows: vec![], resume: None },
             section_footprint: None, series_digest: None, row_erasure: None,
             count_contributors: None, row_system_from: None,
         };

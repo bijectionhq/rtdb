@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use rtdb_typed::submit::{RowDeadlineAddress, interest::{ChangeInterest, InterestEdit}};
+use rtdb_typed_model::submit::{interest::{ChangeInterest, InterestEdit}, RowDeadlineAddress};
 use rtdb_value::place::Selector;
 use rtdb_wire::{status::Status, told::reach::{Reach, limit_of, reach}};
 
@@ -84,7 +84,7 @@ fn selector_from_wire(wire: Option<&proto::change_interest::Selector>) -> Result
 mod tests {
     use super::*;
     use prost::Message;
-    use rtdb_typed::{model::TableName, submit::Key};
+    use rtdb_typed_model::{model::TableName, submit::Key};
     use rtdb_value::{id::TableRef, place::row_key};
 
     fn deadline() -> RowDeadlineAddress {

@@ -79,7 +79,7 @@ GATES = {
     # Clippy compiles every target of every crate, so it holds what `cargo check` would.
     "lint/clippy": "cargo clippy --locked --workspace --all-targets -- -D warnings",
     "lint/docs": "cargo doc --locked --workspace --no-deps",
-    "lint/wasi": "cargo build --locked -p rtdb-typed --target wasm32-wasip1",
+    "lint/wasi": "cargo build --locked -p rtdb-typed-engine --target wasm32-wasip1",
     "lint/bench-lock": "cargo metadata --locked --format-version 1 --manifest-path bench/Cargo.toml > /dev/null",
     "lint/alerts": "promtool check rules monitoring/rtdb-alerts.yml monitoring/logkeeper-alerts.yml",
     "terraform/format": "terraform fmt -check -recursive aws/terraform",

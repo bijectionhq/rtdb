@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
@@ -12,9 +13,9 @@ pub mod lex_native;
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
 mod selection;
-#[path = "../../../rust/crates/typed/src/ordered_merge/candidate.rs"]
+#[path = "../../../rust/crates/typed-engine/src/ordered_merge/candidate.rs"]
 mod candidate;
 
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
@@ -37,5 +38,9 @@ mod release_step;
 mod equality_step;
 
 mod laws;
+
+pub(crate) mod ordered_merge {
+    pub(crate) use crate::selection;
+}
 
 fn main() {}

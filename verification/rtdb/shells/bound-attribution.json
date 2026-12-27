@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "submitted ordinals precede skips and exclude maintenance": "(?s)for \\(mutation, op\\) in ops\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*mutation_starts\\.push\\(\\(op, writes\\.len\\(\\)\\)\\);.*?let arm_end = writes\\.len\\(\\);\\s*let folded = folded_expiry.*?writes: writes\\.get\\(\\.\\.arm_end\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?, mutation_starts: &mutation_starts, condition, branch,",
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge/bounds.rs"
+        "rust/crates/typed-model/src/judge/bounds.rs", "rust/crates/typed-engine/src/judge/bounds.rs"
       ],
       "require": {
         "condition and chosen edits partition the materialized writes": "(?s)let first = self\\.mutation_starts\\.first\\(\\)\\.map_or\\(self\\.writes\\.len\\(\\), \\|entry\\| entry\\.1\\);.*?if initial\\.len\\(\\) != self\\.condition\\.len\\(\\) \\{ return Err\\(Refusal::EvidenceUnavailable\\); \\}.*?for \\(i, &\\(op, start\\)\\) in self\\.mutation_starts\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*let end = self\\.mutation_starts\\.get\\(i \\+ 1\\)\\.map_or\\(self\\.writes\\.len\\(\\), \\|entry\\| entry\\.1\\);.*?let writes = self\\.writes\\.get\\(start\\.\\.end\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*plan\\.record\\(writes, table, debits, self\\.branch\\.into\\(\\), i, self\\.condition\\.len\\(\\) \\+ i\\)\\?;",
@@ -24,8 +24,8 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/bound/account.rs",
-        "rust/crates/typed/src/bound/ledger.rs"
+        "rust/crates/typed-model/src/bound/account.rs",
+        "rust/crates/typed-model/src/bound/ledger.rs", "rust/crates/typed-engine/src/bound/ledger.rs"
       ],
       "require": {
         "the parent's account and signed exposure use the verified sums (P11)": "let summed = exposure::granted\\(&self\\.blocks\\);[\\s\\S]*?let net = exposure::net\\(spent, &self\\.credits\\);"

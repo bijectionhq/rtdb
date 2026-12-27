@@ -1,13 +1,13 @@
 //! Exact owner-side export under a local keeper generation.
 use std::{collections::BTreeSet, io};
 use {rtdb_value::coord::TimedCut, rtdb_domain::scope::ScopeFilter};
-use rtdb_typed::{filter::Keyset, query::{Answer, Query}, replication::{Frontier, observation::{self, Capture}}};
-pub use rtdb_typed::replication::observation::{
-    Advancement, Baseline, Captured, Edit, Observation, PublicationSource, Record, Request, Turn,
-    continues, decode, decode_record, relation, unit_id,
+use rtdb_typed_model::{filter::Keyset, query::{Answer, Query}, replication::{observation::{self, Capture}, Frontier}};
+pub use rtdb_typed_model::replication::observation::{
+    continues, decode, decode_record, relation, unit_id, Advancement, Baseline, Captured, Edit, Observation,
+    PublicationSource, Record, Request, Turn,
 };
 pub use rtdb_history::archive::{Relation, SourceTip};
-pub use rtdb_typed::model::{Row as TypedRow, TableDef, TableName};
+pub use rtdb_typed_model::model::{Row as TypedRow, TableDef, TableName};
 
 use rtdb_derivation::archive::{MAX_BYTES, Refusal};
 use rtdb_journal::AnswerGuard;
@@ -78,7 +78,7 @@ pub(super) fn with_installation<T>(
     read(&Member(db, Some(incarnation)))
 }
 
-pub type Continuation<'a> = rtdb_typed::replication::Continuation<Export<'a, ()>, Export<'a, Vec<Turn>>>;
+pub type Continuation<'a> = rtdb_typed_model::replication::Continuation<Export<'a, ()>, Export<'a, Vec<Turn>>>;
 
 /// The keeper generation and in-memory owner borrow cover publication.
 pub struct Export<'a, T> {
@@ -96,9 +96,9 @@ impl<T> Export<'_, T> {
     }
 }
 
-fn frontier(owner: &dyn Source, db: &MemoryDatabase) -> rtdb_typed::replication::Frontier {
+fn frontier(owner: &dyn Source, db: &MemoryDatabase) -> rtdb_typed_model::replication::Frontier {
     let head = db.cut().basis;
-    rtdb_typed::replication::Frontier {
+    rtdb_typed_model::replication::Frontier {
         database: head.database_id(), writer: db.local_writer().public, incarnation: owner.incarnation(),
         head: head.position(), floor: db.retained_floor().0,
     }
@@ -266,7 +266,7 @@ pub async fn baseline_tracking(
 pub async fn resume<'a>(owner: &'a dyn Source, prior: &SourceTip, through: u64) -> Result<Continuation<'a>, Refusal> {
     let db = step::owned(owner.snapshot()).map_err(refusal)?;
     let _guard = hold(owner, &db)?;
-    use rtdb_typed::replication::Continuation as Plan;
+    use rtdb_typed_model::replication::Continuation as Plan;
     let capture = LocalCapture { db: &db, frontier: frontier(owner, &db) };
     Ok(match observation::resume(&capture, prior, through, MAX_BYTES, 4096).await? {
         Plan::Current(tip) => Continuation::Current(Export { _owner: owner, tip, records: (), _held: _guard }),

@@ -440,7 +440,8 @@ impl DurableSession<KeeperMedium, Destination> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::{changes::ChangeCursor, suspension::{Standing, Writer}};
+    use rtdb_typed_model::changes::ChangeCursor;
+    use rtdb_typed_engine::suspension::{Standing, Writer};
     use crate::memory::family::{ManagedFamilies, transition::MemberWriter, register::WriterRegister};
     use rtdb_value::coord::Version;
 

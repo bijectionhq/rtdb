@@ -5,7 +5,7 @@
     "rust/crates/log/src/deadline.rs",
     "rust/crates/session/src/session.rs",
     "rust/crates/tx/src/transact/adapter_resolve.rs",
-    "rust/crates/typed/src/seek.rs",
+    "rust/crates/typed-engine/src/seek.rs",
     "rust/crates/value/src/record_reader.rs"
   ],
   "flags": [
@@ -24,9 +24,9 @@
     "proof::session_w35_step::selects_snapshot": "rust/crates/session/src/session/session_w35_step.rs",
     "proof::adapter_resolve_w35_step::shortest": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
     "proof::adapter_resolve_w35_step::missed": "rust/crates/tx/src/transact/adapter_resolve/adapter_resolve_w35_step.rs",
-    "proof::seek_w35_step::course": "rust/crates/typed/src/seek/seek_w35_step.rs",
-    "proof::seek_w35_step::range_rank": "rust/crates/typed/src/seek/seek_w35_step.rs",
-    "proof::seek_w35_step::leading_fields": "rust/crates/typed/src/seek/seek_w35_step.rs",
+    "proof::seek_w35_step::course": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
+    "proof::seek_w35_step::range_rank": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
+    "proof::seek_w35_step::leading_fields": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
     "proof::record_reader_w35_step::is_ordered": "rust/crates/value/src/record_reader_w35_step.rs"
   },
   "controls": {
@@ -170,14 +170,14 @@
       "defect": "Asks the indexes although the predicate narrows the primary keys.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "file": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
           "find": "    } else if restricted {\n        Course::PrimaryKeys\n",
           "replace": "    } else if restricted {\n        Course::Indexes\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "file": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
           "function": "course",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "Ranks a longer key before a shorter one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "file": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
           "find": "    (pinned, bounded, usize::MAX - columns)\n",
           "replace": "    (pinned, bounded, columns)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "file": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
           "function": "range_rank",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "Leaves no field to the order of a key that is fixed whole.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "file": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
           "find": "        Some(columns - 1)\n",
           "replace": "        Some(columns)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/seek/seek_w35_step.rs",
+          "file": "rust/crates/typed-engine/src/seek/seek_w35_step.rs",
           "function": "leading_fields",
           "category": "postcondition not satisfied"
         }

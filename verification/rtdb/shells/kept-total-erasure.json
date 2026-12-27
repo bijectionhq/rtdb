@@ -21,18 +21,18 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
-        "definition admission checks the kept projection before staging or declaring it": "(?s)Mutation::Define\\(def\\) \\| Mutation::DefineGoverned \\{ def, \\.\\. \\} \\| Mutation::DefineWithCoverage \\{ def, \\.\\. \\} \\| Mutation::PrepareIndex \\{ def, \\.\\. \\} => \\{.*?if crate::index_projection::reads_erased_field\\(def, &uncovered_fields\\) \\{ return Err\\(Refusal::ErasedAggregateField\\); \\}\\s*def\\.validate\\(\\).*?match \\(op, committed\\) \\{\\s*\\(Mutation::PrepareIndex \\{ lease, \\.\\. \\}, committed\\) => \\{\\s*if !lease\\.valid_at\\(identity\\.time\\.0\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let committed = committed\\.ok_or_else\\(\\|\\| Refusal::UnknownTable \\{ table: def\\.table\\.clone\\(\\) \\}\\)\\?;\\s*let target = def\\.evolution\\(&committed\\.def\\)\\.map_err\\(\\|_\\| incompatible\\(\\)\\)\\?;\\s*emitted\\.push\\(stage\\(committed, &target, lease, identity\\.time\\.0, identity\\.position, mutation\\)\\?\\);\\s*\\}.*?emitted\\.push\\(Write::Define \\{ def: next, lineage, visibility, uncovered_fields \\}\\);.*?\\(_, None\\) => emitted\\.push\\(Write::Define \\{ def: def\\.clone\\(\\), lineage: Lineage::Fresh, visibility, uncovered_fields \\}\\)"
+        "definition admission checks the kept projection before staging or declaring it": "(?s)Mutation::Define\\(def\\) \\| Mutation::DefineGoverned \\{ def, \\.\\. \\} \\| Mutation::DefineWithCoverage \\{ def, \\.\\. \\} \\| Mutation::PrepareIndex \\{ def, \\.\\. \\} => \\{.*?if (?:\\w+::)+index_projection::reads_erased_field\\(def, &uncovered_fields\\) \\{ return Err\\(Refusal::ErasedAggregateField\\); \\}\\s*def\\.validate\\(\\).*?match \\(op, committed\\) \\{\\s*\\(Mutation::PrepareIndex \\{ lease, \\.\\. \\}, committed\\) => \\{\\s*if !lease\\.valid_at\\(identity\\.time\\.0\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let committed = committed\\.ok_or_else\\(\\|\\| Refusal::UnknownTable \\{ table: def\\.table\\.clone\\(\\) \\}\\)\\?;\\s*let target = def\\.evolution\\(&committed\\.def\\)\\.map_err\\(\\|_\\| incompatible\\(\\)\\)\\?;\\s*emitted\\.push\\(stage\\(committed, &target, lease, identity\\.time\\.0, identity\\.position, mutation\\)\\?\\);\\s*\\}.*?emitted\\.push\\(Write::Define \\{ def: next, lineage, visibility, uncovered_fields \\}\\);.*?\\(_, None\\) => emitted\\.push\\(Write::Define \\{ def: def\\.clone\\(\\), lineage: Lineage::Fresh, visibility, uncovered_fields \\}\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/index_projection.rs"
+        "rust/crates/typed-model/src/index_projection.rs"
       ],
       "require": {
-        "typed kept totals use only the immutable uncovered inputs": "(?s)pub\\(crate\\) fn reads_erased_field\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> bool \\{\\s*let erased = ErasedColumns::Except\\(uncovered\\);\\s*def\\.indexes\\.iter\\(\\)\\.any\\(\\|index\\| \\{\\s*let IndexKind::Total \\{ group_by, sums, keeps_erased, on_expire, \\.\\. \\} = &index\\.kind else \\{ return false \\};\\s*erased\\.covers_declaration\\(\\*keeps_erased, \\*on_expire == OnExpire::Fold, group_by, sums\\)\\s*&& sums\\.iter\\(\\)\\.all\\(\\|name\\| def\\.column\\(name\\)\\.is_some_and\\(\\|c\\| matches!\\(c\\.ty, ColumnType::Int64 \\| ColumnType::Decimal \\{ \\.\\. \\}\\)\\)\\)\\s*\\}\\)\\s*\\}"
+        "typed kept totals use only the immutable uncovered inputs": "(?s)pub(?:\\((?:crate|super)\\))? fn reads_erased_field\\(def: &TableDef, uncovered: &BTreeSet<String>\\) -> bool \\{\\s*let erased = ErasedColumns::Except\\(uncovered\\);\\s*def\\.indexes\\.iter\\(\\)\\.any\\(\\|index\\| \\{\\s*let IndexKind::Total \\{ group_by, sums, keeps_erased, on_expire, \\.\\. \\} = &index\\.kind else \\{ return false \\};\\s*erased\\.covers_declaration\\(\\*keeps_erased, \\*on_expire == OnExpire::Fold, group_by, sums\\)\\s*&& sums\\.iter\\(\\)\\.all\\(\\|name\\| def\\.column\\(name\\)\\.is_some_and\\(\\|c\\| matches!\\(c\\.ty, ColumnType::Int64 \\| ColumnType::Decimal \\{ \\.\\. \\}\\)\\)\\)\\s*\\}\\)\\s*\\}"
       }
     },
     {

@@ -6,8 +6,8 @@
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/history/src/fork_scope.rs",
     "rust/crates/tx/src/restore_proof.rs",
-    "rust/crates/typed/src/changes/hash_range.rs",
-    "rust/crates/typed/src/submit/columnar.rs"
+    "rust/crates/typed-model/src/changes/hash_range.rs",
+    "rust/crates/typed-model/src/submit/columnar.rs"
   ],
   "flags": [
     "--edition",
@@ -27,7 +27,7 @@
     "proof::fork_scope_step::descriptors_align": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
     "proof::authentic_step::is_empty_cut": "rust/crates/tx/src/restore_proof/authentic_step.rs",
     "proof::authentic_step::may_have_frame": "rust/crates/tx/src/restore_proof/authentic_step.rs",
-    "proof::placed::placed": "rust/crates/typed/src/submit/columnar/placed.rs",
+    "proof::placed::placed": "rust/crates/typed-model/src/submit/columnar/placed.rs",
     "proof::laws::meeting_has_no_side": "verification/verus/w38_c05_steps/laws.rs",
     "proof::laws::a_wider_footprint_misses_nothing": "verification/verus/w38_c05_steps/laws.rs",
     "proof::laws::a_row_needs_a_place_and_an_id": "verification/verus/w38_c05_steps/laws.rs",
@@ -209,14 +209,14 @@
       "defect": "Counts the place of a row from the first row of the submission.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/columnar/placed.rs",
+          "file": "rust/crates/typed-model/src/submit/columnar/placed.rs",
           "find": "    Some((low, index - offsets[low]))\n",
           "replace": "    Some((low, index))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/columnar/placed.rs",
+          "file": "rust/crates/typed-model/src/submit/columnar/placed.rs",
           "function": "placed",
           "category": "postcondition not satisfied"
         }

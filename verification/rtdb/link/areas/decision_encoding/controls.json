@@ -1,14 +1,14 @@
 [
   {
     "name": "adds_and_deadlines_swapped",
-    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "find": "many_layout(adds) + many_layout(row_deadlines)",
     "replace": "many_layout(row_deadlines) + many_layout(adds)",
     "theorem": "link_applied_layout"
   },
   {
     "name": "key_unframed",
-    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "find": "binding + framed_layout(key) + outcome",
     "replace": "binding + key + outcome",
     "theorem": "link_statement_layout"
@@ -22,7 +22,7 @@
   },
   {
     "name": "refusal_tagged_applied",
-    "file": "rust/crates/typed/src/submit/decision/layout.rs",
+    "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "find": "tagged_layout(2u8, seq![class])",
     "replace": "tagged_layout(1u8, seq![class])",
     "theorem": "link_refused_layout"

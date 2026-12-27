@@ -12,7 +12,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-typed/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-typed-model/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 async-lock = "3.5"
@@ -33,7 +33,7 @@ rtdb-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-store.workspace = true
-rtdb-typed.workspace = true
+rtdb-typed-model.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true

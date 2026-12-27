@@ -1,7 +1,7 @@
 {
   "summary": "Expiry clocks, spatial and lifetime index eligibility, and the block identity and retractions required to reuse a series revision.",
   "caller_sources": [
-    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed-engine/src/read.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
   ],
   "flags": [
@@ -12,13 +12,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::read_w43_step::resolve": "rust/crates/typed/src/read/read_w43_step.rs",
+    "proof::read_w43_step::resolve": "rust/crates/typed-engine/src/read/read_w43_step.rs",
     "proof::timeseries_store_w43_step::reusable": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
     "proof::laws::fixing_the_first_read_preserves_its_clock": "verification/verus/w43_a03_steps/laws.rs",
     "proof::laws::only_stored_rows_skip_expiry": "verification/verus/w43_a03_steps/laws.rs",
     "proof::laws::two_reuses_preserve_the_original_revision": "verification/verus/w43_a03_steps/laws.rs",
-    "proof::read_w43_step::may_filter_spatial": "rust/crates/typed/src/read/read_w43_step.rs",
-    "proof::read_w43_step::may_order_expiry": "rust/crates/typed/src/read/read_w43_step.rs",
+    "proof::read_w43_step::may_filter_spatial": "rust/crates/typed-engine/src/read/read_w43_step.rs",
+    "proof::read_w43_step::may_order_expiry": "rust/crates/typed-engine/src/read/read_w43_step.rs",
     "proof::laws::spatial_filtering_needs_a_live_clock": "verification/verus/w43_a03_steps/laws.rs",
     "proof::laws::membership_or_a_resume_excludes_lifetime_order": "verification/verus/w43_a03_steps/laws.rs"
   },
@@ -27,14 +27,14 @@
       "defect": "Replaces the explicit expiry instant with the current cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w43_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w43_step.rs",
           "find": "RowTime::Cut => Some(cut),\n        RowTime::At(at) => Some(at),",
           "replace": "RowTime::Cut => Some(cut),\n        RowTime::At(_) => Some(cut),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w43_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w43_step.rs",
           "function": "resolve",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "Allows spatial filtering for an expiry projection and rejects live rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w43_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w43_step.rs",
           "find": "!reads_expiry && shape",
           "replace": "reads_expiry && shape"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w43_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w43_step.rs",
           "function": "may_filter_spatial",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "Allows lifetime index order in the presence of a membership predicate.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w43_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w43_step.rs",
           "find": "unstaged && !unit && !membership && !continued",
           "replace": "unstaged && !unit && !continued"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w43_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w43_step.rs",
           "function": "may_order_expiry",
           "category": "postcondition not satisfied"
         }

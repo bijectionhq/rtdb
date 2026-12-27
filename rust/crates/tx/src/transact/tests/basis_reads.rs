@@ -2,15 +2,14 @@
 //! for what stands, and never for the whole history of the row.
 
 use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
-use rtdb_typed::{
+use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Predicate, ValidSelect, WitnessSelection},
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value as Typed},
-    query::{Answer, Query, Shape},
+    model::{ColumnDef, ColumnType, TableDef, TableName, Value as Typed}, query::{Answer, Query, Shape},
     read::TypedAnswer,
-    recorded_answer::RecordedAnswer,
     submit::{AtomicAdd, EraseUnits, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
     summary_witness::SummaryWitness,
 };
+use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 use rtdb_index_witness::witness::WitnessEvidence;
 
 use super::*;
@@ -329,7 +328,7 @@ async fn a_guard_that_no_row_matches_reads_only_what_stands_of_the_rows_that_an_
         assert!(applies, "only older versions of the row matched");
         let iid = seats.author.head().snapshot()
             .row_iid(&stored, &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
-        let (lo, hi) = rtdb_typed::seek::place_rows(b"home");
+        let (lo, hi) = rtdb_typed_engine::seek::place_rows(b"home");
         let held = reads.believed(&stored, iid, Timestamp::MIN)
             .or_else(|_| reads.seek(&stored, &lo, &hi).map(|rows| rows[0].1.as_slice()))?;
         assert_eq!(held.iter().map(|event| event.system_from.0).collect::<Vec<_>>(), [120]);

@@ -1,56 +1,56 @@
 [
   {
     "name": "a_last_removal_is_refused",
-    "file": "rust/crates/typed/src/maintained/counts.rs",
+    "file": "rust/crates/typed-model/src/maintained/counts.rs",
     "find": "0 <= prior + delta && prior + delta <= 9223372036854775807",
     "replace": "0 < prior + delta && prior + delta <= 9223372036854775807",
     "theorem": "link_count_fits"
   },
   {
     "name": "a_bad_term_looks_like_wrong_width",
-    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
     "find": "else { Some(Misshapen::Term) }",
     "replace": "else { Some(Misshapen::Arity) }",
     "theorem": "link_misshapen_spec"
   },
   {
     "name": "the_charge_overflowed_to_zero",
-    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
     "find": "None => u64::MAX as u64,",
     "replace": "None => 0u64,",
     "theorem": "link_held_or_full_spec"
   },
   {
     "name": "an_erase_enables_splitting",
-    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
     "find": "pending == false",
     "replace": "pending == true",
     "theorem": "link_pages_spec"
   },
   {
     "name": "the_unpaged_plan_recomputes",
-    "file": "rust/crates/typed/src/query/group_page_step.rs",
+    "file": "rust/crates/typed-engine/src/query/group_page_step.rs",
     "find": "if !paged { Resumption::Forbidden }",
     "replace": "if !paged { Resumption::Recomputes }",
     "theorem": "link_resumption_spec"
   },
   {
     "name": "a_resumed_page_forgets_its_start",
-    "file": "rust/crates/typed/src/query/whole_answer.rs",
+    "file": "rust/crates/typed-engine/src/query/whole_answer.rs",
     "find": "if start + size < len { start + size }",
     "replace": "if start + size < len { size }",
     "theorem": "link_page_end"
   },
   {
     "name": "a_wide_sum_escapes_into_the_finished_answer",
-    "file": "rust/crates/typed/src/query/group_limits.rs",
+    "file": "rust/crates/typed-model/src/query/group_limits.rs",
     "find": "term is Nonnegative || term is Negative || term is Float",
     "replace": "term is Nonnegative || term is Negative || term is Float || term is Wide",
     "theorem": "link_accepted"
   },
   {
     "name": "a_present_subtotal_is_subtracted",
-    "file": "rust/crates/typed/src/query/group_limits.rs",
+    "file": "rust/crates/typed-model/src/query/group_limits.rs",
     "find": "Some(b) => Some(a + b)",
     "replace": "Some(b) => Some(a - b)",
     "theorem": "link_merge_sum_spec"

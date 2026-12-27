@@ -1,5 +1,5 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
-//! `rtdb-typed` (`seek`, `planning`, `recorded_answer`, `query`, `read/primary`) and
+//! `rtdb-typed-model` and `rtdb-typed-engine` (`seek`, `planning`, `recorded_answer`, `query`, `read/primary`) and
 //! `rtdb-typed-memory` (`memory/purge`).
 
 use crate::planning_step;

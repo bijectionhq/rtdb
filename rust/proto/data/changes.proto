@@ -441,7 +441,7 @@ enum Replaced {
 // typed.change-transition binds this registration's selection, writer receipt,
 // address and delivered images. Only valid within its authenticated page and scope.
 message ChangeTransition {
-  // 32 bytes, rtdb_typed::changes::transition_binding.
+  // 32 bytes, rtdb_typed_model::changes::transition_binding.
   bytes binding = 1;
   // Exactly before.size(), zero for no match in this selection, one for a matched prior.
   uint32 matched = 2;

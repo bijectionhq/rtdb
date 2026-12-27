@@ -22,7 +22,7 @@
       "paths": [
         "rust/crates/tx/src/model.rs",
         "rust/crates/tx/src/model/effects.rs",
-        "rust/crates/typed/src/submit.rs"
+        "rust/crates/typed-model/src/submit.rs", "rust/crates/typed-engine/src/submit.rs"
       ],
       "require": {
         "possible erases include both native arms and the typed submit": "(?s)self\\.effect_use\\(\\)\\.erases \\|\\| self\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.erases\\(\\)\\).*?fn effect_use\\(&self\\) -> EffectUse \\{ self\\.then\\.used\\(\\)\\.and\\(self\\.otherwise\\.used\\(\\)\\) \\}",

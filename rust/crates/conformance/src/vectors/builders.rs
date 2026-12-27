@@ -5,7 +5,7 @@ use vstd::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{lifecycle::StageLease, total::{Overflow, TotalFrame}};
-use rtdb_typed::{
+use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, OnExpire, TableDef, Value},
     query::{Projection, Query, Shape},

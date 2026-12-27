@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, future::Future, pin::pin, sync::Mutex, task::{Context, Poll, Waker}};
 
-use rtdb_typed::submit::{Evidence, Head, HistoryWindow, WindowSide};
+use rtdb_typed_model::submit::{Evidence, Head, HistoryWindow, WindowSide};
 use rtdb_value::{coord::LogCut, error::{NotFoundKind, OutcomeEffect, UnavailableKind}};
 
 use super::*;

@@ -1,11 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/maintained/ranked_answer/layout_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs"]
 mod layout_step;
 
 #[path = "../../../rust/crates/ipc/src/decoded_schema_step.rs"]
 mod decoded_schema_step;
-#[path = "../../../rust/crates/typed/src/filter/operand_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/operand_step.rs"]
 mod operand_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"]
 mod fetch_step;

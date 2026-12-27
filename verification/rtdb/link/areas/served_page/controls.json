@@ -1,126 +1,126 @@
 [
   {
     "name": "a_family_is_counted_as_a_closed_place_set",
-    "file": "rust/crates/typed/src/read/read_step.rs",
+    "file": "rust/crates/typed-model/src/read/read_step.rs",
     "find": "out == (placed && !is_retention_hold && has_closed_places && is_row_shape)",
     "replace": "out == (placed && !is_retention_hold && is_row_shape)",
     "theorem": "link_admits_point_key_query"
   },
   {
     "name": "a_whole_place_counts_as_restricted",
-    "file": "rust/crates/typed/src/read/read_step.rs",
+    "file": "rust/crates/typed-model/src/read/read_step.rs",
     "find": "out == (points || narrowed == Some(true))",
     "replace": "out == (points || narrowed == Some(false))",
     "theorem": "link_restricts_primary"
   },
   {
     "name": "the_default_can_report_an_exact_request",
-    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "file": "rust/crates/typed-model/src/query/answer_admission.rs",
     "find": "None => !(served is Exact),",
     "replace": "None => true,",
     "theorem": "link_vector_mode_spec"
   },
   {
     "name": "full_recall_forgets_prior_approximation",
-    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "file": "rust/crates/typed-model/src/query/answer_admission.rs",
     "find": "        (!recall_is_one || (served_exact && !after_approximate))\n",
     "replace": "        (!recall_is_one || served_exact)\n",
     "theorem": "link_admits_vector_exactness"
   },
   {
     "name": "exclusions_without_a_ceiling",
-    "file": "rust/crates/typed/src/query/answer_admission.rs",
+    "file": "rust/crates/typed-model/src/query/answer_admission.rs",
     "find": "out == (beyond <= examined && (has_within || beyond == 0u64))",
     "replace": "out == (beyond <= examined)",
     "theorem": "link_admits_vector_counts"
   },
   {
     "name": "a_ranked_suffix_continues_without_a_visible_hit",
-    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
     "find": "region || resume == None || resume == Some(Some(true))",
     "replace": "region || resume == None || resume == Some(None) || resume == Some(Some(true))",
     "theorem": "link_projected_end_spec"
   },
   {
     "name": "ranked_place_may_be_empty",
-    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
     "find": "&& 0 < place && place <= cap",
     "replace": "&& place <= cap",
     "theorem": "link_ranked_identity"
   },
   {
     "name": "every_order_may_carry_a_leaf",
-    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
     "find": "out == (valid && (region || cell == 0))",
     "replace": "out == valid",
     "theorem": "link_ranked_position"
   },
   {
     "name": "ranked_cursor_crosses_generation",
-    "file": "rust/crates/typed/src/query/ranked/ranked_step.rs",
+    "file": "rust/crates/typed-model/src/query/ranked/ranked_step.rs",
     "find": "prior_valid && same_cut && same_generation && later",
     "replace": "prior_valid && same_cut && later",
     "theorem": "link_ranked_successor"
   },
   {
     "name": "extra_order_ties_reach_the_validator",
-    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
     "find": "selected && width == columns + 1",
     "replace": "selected && width >= columns + 1",
     "theorem": "link_ordered_width_spec"
   },
   {
     "name": "a_new_unit_key_fits_a_full_page",
-    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
     "find": "count < limit || (count == limit && repeated)",
     "replace": "count <= limit || (count == limit && repeated)",
     "theorem": "link_unit_room"
   },
   {
     "name": "ordered_cursor_loses_its_ties",
-    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
     "find": "selected && precise && advanced != Some(false)",
     "replace": "selected && advanced != Some(false)",
     "theorem": "link_ordered_end_spec"
   },
   {
     "name": "mixed_precision_endpoints",
-    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
     "find": "lower == None || upper == None || lower == upper",
     "replace": "lower == None || upper == None || lower != upper",
     "theorem": "link_same_precision"
   },
   {
     "name": "unit_accepts_missing_last",
-    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
     "find": "resume == None || resume == Some(Some(true))",
     "replace": "resume == None || resume == Some(None) || resume == Some(Some(true))",
     "theorem": "link_unit_end_spec"
   },
   {
     "name": "pair_repeats_the_present",
-    "file": "rust/crates/typed/src/query/series_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
     "find": "prior <= now && now < next",
     "replace": "prior <= now && now <= next",
     "theorem": "link_straddles"
   },
   {
     "name": "advance_reverses_the_key_order",
-    "file": "rust/crates/typed/src/query/series_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
     "find": "out == (ordered && (!same_key || within_key))",
     "replace": "out == (!same_key || within_key)",
     "theorem": "link_advance"
   },
   {
     "name": "resume_a_short_series_page",
-    "file": "rust/crates/typed/src/query/series_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/series_admission_step.rs",
     "find": "out == (count == limit && same)",
     "replace": "out == (count <= limit && same)",
     "theorem": "link_resume_at_last"
   },
   {
     "name": "empty_row_page_retreats",
-    "file": "rust/crates/typed/src/query/row_admission_step.rs",
+    "file": "rust/crates/typed-model/src/query/row_admission_step.rs",
     "find": "valid && advanced != Some(false) && covered != Some(false)",
     "replace": "valid && covered != Some(false)",
     "theorem": "link_row_boundary_spec"

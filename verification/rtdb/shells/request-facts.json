@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/query.rs"
+        "rust/crates/typed-model/src/query.rs", "rust/crates/typed-engine/src/query.rs"
       ],
       "require": {
         "a request is judged by the kind of its shape": "fn\\s*kind\\(\\&self\\)\\s*\\->\\s*Kind\\s*\\{\\s*match\\s*\\&self\\.shape\\s*\\{\\s*Shape::Describe\\s*=>\\s*Kind::Describe,\\s*Shape::InstantSeries\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::Series,\\s*Shape::Rows\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::Rows,\\s*Shape::PrimaryRows\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::PrimaryRows,\\s*Shape::UnitRows\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::UnitRows,\\s*Shape::StrictScan\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::StrictScan,\\s*Shape::Count\\s*=>\\s*Kind::Count,\\s*Shape::CompleteCount\\s*=>\\s*Kind::CompleteCount,\\s*Shape::CountContributors\\(_\\)\\s*=>\\s*Kind::CountContributors,\\s*Shape::Aggregate\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::Aggregate,\\s*Shape::CompleteGroups\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::CompleteGroups,\\s*Shape::Total\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::Total,\\s*Shape::Text\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Vector\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Spatial\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::Ranked,\\s*Shape::Fuse\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::SpatialJoin\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::NearestJoin\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*Kind::Composed,\\s*\\}\\s*\\}",

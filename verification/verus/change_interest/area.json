@@ -1,15 +1,15 @@
 {
   "summary": "What one commit may do with a declared change interest. An address holds one interest, of the principal that declared it, and a declaration sent again changes nothing. Both quotas bound new interests alone. An interest without a selector selects each change of its table.",
   "caller_sources": [
-    "rust/crates/typed/src/submit/interest.rs"
+    "rust/crates/typed-model/src/submit/interest.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::interest_step::declares": "rust/crates/typed/src/submit/interest/interest_step.rs",
-    "proof::interest_step::names_place": "rust/crates/typed/src/submit/interest/interest_step.rs",
-    "proof::interest_step::selects": "rust/crates/typed/src/submit/interest/interest_step.rs",
+    "proof::interest_step::declares": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
+    "proof::interest_step::names_place": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
+    "proof::interest_step::selects": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
     "proof::laws::a_repeated_declaration_needs_no_room": "verification/verus/change_interest/laws.rs",
     "proof::laws::a_standing_interest_is_never_replaced": "verification/verus/change_interest/laws.rs",
     "proof::laws::a_selector_alone_keeps_a_change_out": "verification/verus/change_interest/laws.rs"
@@ -19,14 +19,14 @@
       "defect": "A principal withdraws or relies on an interest that another principal declared.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "find": "if !held.owned { Declares::NotOwned } else if",
           "replace": "if"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "function": "declares",
           "category": "postcondition not satisfied"
         }
@@ -36,14 +36,14 @@
       "defect": "The interests of many principals grow without a bound, and each commit is matched against all of them.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "find": "if owner < most_of_owner && database < most_of_database {",
           "replace": "if owner < most_of_owner {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "function": "declares",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +53,14 @@
       "defect": "A selector names a place that no row can have.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "find": "len > 0 && len <= most",
           "replace": "len <= most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "function": "names_place",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +70,14 @@
       "defect": "An interest in a whole table never arms its deadline.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "find": "None => true",
           "replace": "None => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/interest/interest_step.rs",
+          "file": "rust/crates/typed-model/src/submit/interest/interest_step.rs",
           "function": "selects",
           "category": "postcondition not satisfied"
         }

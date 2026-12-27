@@ -50,11 +50,11 @@ pub(crate) fn require_pair(first: bool, bound: Bound, second: bool, message: &'s
     require(shape_step::pair(first, bound, second), message)
 }
 
-/// A request's page size, admitted by the verified `rtdb_typed::request_limit::admitted_limit` (Lean
+/// A request's page size, admitted by the verified `rtdb_typed_model::request_limit::admitted_limit` (Lean
 /// `RTDB.Read.Changes.admittedLimit`): zero takes `fallback`, a size within `most` is exact, and a size past `most`
 /// is refused with a page-size limit refusal.
 pub(crate) fn admit_page_limit(requested: u32, fallback: usize, most: u32, message: &'static str) -> Result<usize, Status> {
-    rtdb_typed::request_limit::admitted_limit(requested, fallback, most as usize)
+    rtdb_typed_model::request_limit::admitted_limit(requested, fallback, most as usize)
         .ok_or_else(|| limit_exceeded_status(proto::refusal::LimitKind::PageSize, Some(u64::from(most)), message))
 }
 
@@ -232,7 +232,7 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
         let transition = event.transition.as_ref().map(|_| {
             matches!(interests.target(interest), Some(super::interests::Target::Selection(_)))
         });
-        let ids_only = selection.projection == rtdb_typed::interest::ChangeProjection::Ids;
+        let ids_only = selection.projection == rtdb_typed_model::interest::ChangeProjection::Ids;
         if !step::event_disclosed(
             of_table, transition, event.writer_receipt.is_some(), event.event.is_some(), event_images(event, ids_only),
         ) {

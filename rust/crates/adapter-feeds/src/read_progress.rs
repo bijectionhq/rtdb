@@ -248,12 +248,12 @@ pub fn router_rows_changed(head: &HeadState, after: u64) -> bool {
 #[cfg(test)]
 #[test]
 fn series_only_activity_includes_retractions_and_replacements_at_the_exclusive_resume() {
-    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed_model::instant::{Edit, Op, Sample};
     use rtdb_value::coord::Version;
     let keys = rtdb_keys::lineage::LineageKeys::derive(&[7; 32]).unwrap();
     let mut manifest = rtdb_fold_persisted::history::InstantSeriesManifest::default();
     let edit = |label: &[u8], op| Edit {
-        table: rtdb_typed::model::TableName::new("app", "series").unwrap(),
+        table: rtdb_typed_model::model::TableName::new("app", "series").unwrap(),
         place: b"home".to_vec(), series_id: vec![1], key_payload: vec![2], label: label.to_vec(), op,
     };
     manifest.record_edits(Version(2), &[edit(b"A", Op::Span { from: 5, to: Some(11) })]);

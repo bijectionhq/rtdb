@@ -4,7 +4,7 @@
 mod verifier_w40_step;
 #[path = "../../../rust/crates/client/src/evidence/evidence_w40_step.rs"]
 mod evidence_w40_step;
-#[path = "../../../rust/crates/typed/src/series_query/numeric/numeric_w40_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs"]
 mod numeric_w40_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs"]
 mod deadlines_w40_step;

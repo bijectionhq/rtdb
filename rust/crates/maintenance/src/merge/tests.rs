@@ -415,7 +415,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     Ok(())
 }
 
-/// The `_units` column of a typed table (`rtdb_typed::model::UNITS`), which this crate does not depend on.
+/// The `_units` column of a typed table (`rtdb_typed_model::model::UNITS`), which this crate does not depend on.
 const UNITS_COLUMN: &str = "_units";
 
 #[tokio::test]

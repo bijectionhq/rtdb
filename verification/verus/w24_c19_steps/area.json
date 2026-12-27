@@ -2,10 +2,10 @@
   "summary": "Replay counters, resampling, retirement reachability, point transitions and ordered range scratch.",
   "caller_sources": [
     "rust/crates/tx/src/unexplained.rs",
-    "rust/crates/typed/src/series_resample.rs",
+    "rust/crates/typed-model/src/series_resample.rs",
     "rust/crates/gc/src/retirement_seals.rs",
-    "rust/crates/typed/src/changes/transition.rs",
-    "rust/crates/typed/src/read/analytics.rs"
+    "rust/crates/typed-model/src/changes/transition.rs",
+    "rust/crates/typed-engine/src/read/analytics.rs"
   ],
   "flags": [
     "--edition",
@@ -23,15 +23,15 @@
     "proof::unexplained_step::increment": "rust/crates/tx/src/unexplained_step.rs",
     "proof::unexplained_step::charge": "rust/crates/tx/src/unexplained_step.rs",
     "proof::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs",
-    "proof::series_resample_step::valid_gap": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::accepts": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::before": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::after": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::can_interpolate": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::difference": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::fraction": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::grid_payload": "rust/crates/typed/src/series_resample_step.rs",
-    "proof::series_resample_step::held_bytes": "rust/crates/typed/src/series_resample_step.rs",
+    "proof::series_resample_step::valid_gap": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::accepts": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::before": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::after": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::can_interpolate": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::difference": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::fraction": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::grid_payload": "rust/crates/typed-model/src/series_resample_step.rs",
+    "proof::series_resample_step::held_bytes": "rust/crates/typed-model/src/series_resample_step.rs",
     "proof::retirement_seals_step::holds": "rust/crates/gc/src/retirement_seals_step.rs",
     "proof::retirement_seals_step::lost": "rust/crates/gc/src/retirement_seals_step.rs",
     "proof::retirement_seals_step::visited": "rust/crates/gc/src/retirement_seals_step.rs",
@@ -40,24 +40,24 @@
     "proof::retirement_seals_step::with_loss": "rust/crates/gc/src/retirement_seals_step.rs",
     "proof::retirement_seals_step::mark_for": "rust/crates/gc/src/retirement_seals_step.rs",
     "proof::retirement_seals_step::advance": "rust/crates/gc/src/retirement_seals_step.rs",
-    "proof::transition_step::stable_number": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::transition_step::stable_point": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::transition_step::stable_member": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::transition_step::same_address": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::transition_step::source_allowed": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::transition_step::clear_action": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::transition_step::selection_allowed": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::transition_step::bindable": "rust/crates/typed/src/changes/transition_step.rs",
-    "proof::analytics_step::plus": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::triple": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::widest": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::range_charge": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::ceiling": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::field_charge": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::projectable": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::append_column": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::scalar": "rust/crates/typed/src/read/analytics_step.rs",
-    "proof::analytics_step::bitmap_bytes": "rust/crates/typed/src/read/analytics_step.rs",
+    "proof::transition_step::stable_number": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::transition_step::stable_point": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::transition_step::stable_member": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::transition_step::same_address": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::transition_step::source_allowed": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::transition_step::clear_action": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::transition_step::selection_allowed": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::transition_step::bindable": "rust/crates/typed-model/src/changes/transition_step.rs",
+    "proof::analytics_step::plus": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::triple": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::widest": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::range_charge": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::ceiling": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::field_charge": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::projectable": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::append_column": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::scalar": "rust/crates/typed-engine/src/read/analytics_step.rs",
+    "proof::analytics_step::bitmap_bytes": "rust/crates/typed-engine/src/read/analytics_step.rs",
     "proof::laws::duplicates_never_displace_a_record": "verification/verus/w24_c19_steps/laws.rs",
     "proof::laws::absent_kinds_and_full_counters_never_advance": "verification/verus/w24_c19_steps/laws.rs",
     "proof::laws::only_an_observation_has_both_timestamps": "verification/verus/w24_c19_steps/laws.rs",
@@ -209,14 +209,14 @@
       "defect": "Admits a zero gap.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    gap > 0\n",
           "replace": "    gap >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "valid_gap",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "Accepts the excluded end of the axis.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    advances && at != i64::MAX\n",
           "replace": "    advances\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "accepts",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "Loses the before timestamp of an observation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    if sample <= at { Some(sample) } else { None }\n",
           "replace": "    if sample < at { Some(sample) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "before",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "Loses the after timestamp of an observation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    if sample >= at { Some(sample) } else { None }\n",
           "replace": "    if sample > at { Some(sample) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "Interpolates with one nonfinite endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    first_finite && last_finite\n",
           "replace": "    first_finite || last_finite\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "can_interpolate",
           "category": "postcondition not satisfied"
         }
@@ -294,14 +294,14 @@
       "defect": "Reverses the signed time difference.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    end as i128 - start as i128\n",
           "replace": "    start as i128 - end as i128\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "difference",
           "category": "postcondition not satisfied"
         }
@@ -311,14 +311,14 @@
       "defect": "Measures from the wrong end of the interval.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    (difference(start, at), difference(start, end))\n",
           "replace": "    (difference(at, end), difference(start, end))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "fraction",
           "category": "postcondition not satisfied"
         }
@@ -328,14 +328,14 @@
       "defect": "Charges one byte per instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    count * 8\n",
           "replace": "    count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "grid_payload",
           "category": "postcondition not satisfied"
         }
@@ -345,14 +345,14 @@
       "defect": "Omits the inline value from the charge.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "find": "    (header + payload) as u64\n",
           "replace": "    payload as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_resample_step.rs",
+          "file": "rust/crates/typed-model/src/series_resample_step.rs",
           "function": "held_bytes",
           "category": "postcondition not satisfied"
         }
@@ -498,14 +498,14 @@
       "defect": "Admits NaNs as stable numbers.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "    !nan\n",
           "replace": "    nan\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "stable_number",
           "category": "postcondition not satisfied"
         }
@@ -515,14 +515,14 @@
       "defect": "Ignores latitude NaNs.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "    stable_number(lon_nan) && stable_number(lat_nan)\n",
           "replace": "    stable_number(lon_nan)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "stable_point",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Equates a null member with an omitted one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "    stable && !null\n",
           "replace": "    stable\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "stable_member",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "Accepts the same id in another place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "    place && id\n",
           "replace": "    id\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "same_address",
           "category": "postcondition not satisfied"
         }
@@ -566,14 +566,14 @@
       "defect": "Checks source eligibility against a different table.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "    table && source\n",
           "replace": "    source\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "source_allowed",
           "category": "postcondition not satisfied"
         }
@@ -583,14 +583,14 @@
       "defect": "Accepts a non-point action.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "        Edit::Other => false,\n",
           "replace": "        Edit::Other => true,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "clear_action",
           "category": "postcondition not satisfied"
         }
@@ -600,14 +600,14 @@
       "defect": "Binds an edit outside the selected places.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "    projection && table && place\n",
           "replace": "    projection && table\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "selection_allowed",
           "category": "postcondition not satisfied"
         }
@@ -617,14 +617,14 @@
       "defect": "Binds an image of the wrong shape.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "find": "    clear && shape\n",
           "replace": "    clear\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/transition_step.rs",
+          "file": "rust/crates/typed-model/src/changes/transition_step.rs",
           "function": "bindable",
           "category": "postcondition not satisfied"
         }
@@ -634,14 +634,14 @@
       "defect": "Drops a saturated scratch charge.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    if b > usize::MAX - a { usize::MAX } else { a + b }\n",
           "replace": "    if b > usize::MAX - a { 0 } else { a + b }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "plus",
           "category": "postcondition not satisfied"
         }
@@ -651,14 +651,14 @@
       "defect": "Reserves only two copies of decoded data.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    plus(plus(bytes, bytes), bytes)\n",
           "replace": "    plus(bytes, bytes)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "triple",
           "category": "postcondition not satisfied"
         }
@@ -668,14 +668,14 @@
       "defect": "Chooses the shorter endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    if endpoint > key { endpoint } else { key }\n",
           "replace": "    if endpoint < key { endpoint } else { key }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "widest",
           "category": "postcondition not satisfied"
         }
@@ -685,14 +685,14 @@
       "defect": "Omits the upper bound suffix.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    let end = widest(high, plus(entry, 1));\n",
           "replace": "    let end = widest(high, entry);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "range_charge",
           "category": "postcondition not satisfied"
         }
@@ -702,14 +702,14 @@
       "defect": "Omits field overhead from the reservation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    plus(plus(base, fields), triple(entry))\n",
           "replace": "    plus(base, triple(entry))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "ceiling",
           "category": "postcondition not satisfied"
         }
@@ -719,14 +719,14 @@
       "defect": "Counts only one copy of a field.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    256 + name + 3 * payload\n",
           "replace": "    256 + name + payload\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "field_charge",
           "category": "postcondition not satisfied"
         }
@@ -736,14 +736,14 @@
       "defect": "Projects a non-field reference.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    vectorized && fields_only\n",
           "replace": "    vectorized\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "projectable",
           "category": "postcondition not satisfied"
         }
@@ -753,14 +753,14 @@
       "defect": "Allows a seventeenth projected field.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    supported && count < 16\n",
           "replace": "    supported && count <= 16\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "append_column",
           "category": "postcondition not satisfied"
         }
@@ -770,14 +770,14 @@
       "defect": "Projects singletons through Arrow.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    columns == 0 || rows == 1\n",
           "replace": "    columns == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "scalar",
           "category": "postcondition not satisfied"
         }
@@ -787,14 +787,14 @@
       "defect": "Truncates the final partial bitmap byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "find": "    if rows % 8 == 0 { full } else { full + 1 }\n",
           "replace": "    full\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/analytics_step.rs",
+          "file": "rust/crates/typed-engine/src/read/analytics_step.rs",
           "function": "bitmap_bytes",
           "category": "postcondition not satisfied"
         }

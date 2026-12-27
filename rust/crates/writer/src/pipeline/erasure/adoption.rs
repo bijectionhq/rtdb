@@ -10,7 +10,11 @@ use std::sync::Arc;
 use rtdb_erase_ledger::retirement::{self, RetirementWindows};
 use rtdb_tx::transact::{BindingRetirement, GuardedWrite};
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, DescendantBindingReader, ProbeBatchError, check_probe_batch}, submit::{Evidence, Mutation, Refusal}};
+use rtdb_typed_model::{
+    erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, ProbeBatchError, check_probe_batch},
+    submit::{Evidence, Mutation, Refusal},
+};
+use rtdb_typed_engine::erase::binding::DescendantBindingReader;
 use rtdb_lineage::lineage;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -204,7 +208,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use rtdb_tx_contract::transaction_api::settlement::Outcome;
-    use rtdb_typed::{erase::binding::{BindingIntent, BoundUnit}};
+    use rtdb_typed_model::erase::binding::{BindingIntent, BoundUnit};
     use rtdb_reclaim_ledger::collection::DisposalEnd;
     use rtdb_value::{coord::Cut, error::{ForbiddenKind, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
     use uuid::Uuid;

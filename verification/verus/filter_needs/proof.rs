@@ -38,33 +38,33 @@ pub mod index_key {
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
 pub mod selection;
-#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
-#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/position.rs"]
 pub mod position;
-#[path = "../../../rust/crates/typed/src/ordered_merge/keyset.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/keyset.rs"]
 pub mod keyset;
 pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 
 pub mod seek { pub use crate::term; }
 
-#[path = "../../../rust/crates/typed/src/filter/byte_match.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/byte_match.rs"]
 pub mod byte_match;
 #[path = "../filter_meaning/leaf.rs"]
 pub mod leaf;
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
 pub mod unkeyed_order;
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 /// The declarations that `meaning.rs` reads. Its matches name every filter, so they compile against this declaration and
@@ -102,13 +102,13 @@ pub mod filter {
 #[path = "../typed_value_order/model.rs"]
 pub mod model;
 
-#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
 pub mod index_value;
 
-#[path = "../../../rust/crates/typed/src/filter/meaning.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/meaning.rs"]
 pub mod meaning;
 
-#[path = "../../../rust/crates/typed/src/filter/needs.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/needs.rs"]
 pub mod needs;
 
 fn main() {}

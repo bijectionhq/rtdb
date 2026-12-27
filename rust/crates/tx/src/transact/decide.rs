@@ -381,7 +381,7 @@ impl WrittenRows {
                         Some(Cell::Value(Value::Binary(label) | Value::FixedSizeBinary(label))) => Some(label.as_slice()),
                         _ => None,
                     };
-                    rtdb_typed::judge::write_gate::authorized(label, |label| visibility.admits_write_label(label))
+                    rtdb_typed_engine::judge::write_gate::authorized(label, |label| visibility.admits_write_label(label))
                 });
                 if authorized { written.entry(table.clone()).or_default().insert(row.id.clone()); }
             }

@@ -170,7 +170,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/seek/term.rs"
+        "rust/crates/typed-model/src/seek/term.rs"
       ],
       "require": {
         "the greatest instant leaves an expiry range open": "Compare::Le => \\(None, next\\(at\\)\\),\\s*Compare::Eq => \\(Some\\(at\\), next\\(at\\)\\),[\\s\\S]*?match window \\{ \\(from, Some\\(to\\)\\) => Some\\(\\(from, to\\)\\), \\(_, None\\) => None \\}"
@@ -178,7 +178,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/filter.rs"
+        "rust/crates/typed-model/src/filter.rs", "rust/crates/typed-engine/src/filter.rs"
       ],
       "require": {
         "no selection starts where an index marks an open end": "if\\ !def\\.instant_series\\(\\)\\ \\&\\&\\ self\\.valid\\.section_window\\(\\)\\.width\\(\\)\\ ==\\ 0\\ \\{\\s*return Err\\("

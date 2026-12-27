@@ -75,7 +75,7 @@ impl ServingScope {
     /// The change page in projected coordinates: only batches with a row visible to the scope count,
     /// and a row whose label leaves the scope closes its last visible image. A page ends with the expired answer where an
     /// erase removed a row the scope may read, or where a table with labels was dropped, and passes every other erase. A cursor from before a restore names either a
-    /// batch that the restore kept, or one that it undid, and is then refused (`rtdb_typed::changes::scoped_number`).
+    /// batch that the restore kept, or one that it undid, and is then refused (`rtdb_typed_model::changes::scoped_number`).
     pub async fn changes(&self, source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
         let (projected_head, after, until) = self.asked_interval(&source, request).await?;
         let raw_after = self.raw_start(&source, request.after, projected_head.database_id()).await?;

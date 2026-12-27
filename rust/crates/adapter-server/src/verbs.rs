@@ -10,8 +10,8 @@ use answer_step::{Met, Next, Progress, pin_fits, proceed, progress, restore_meet
 use submitted::submit_reply;
 use verbs_step::PinFeedDispatch;
 use watch_step::{WatchAsk, WatchVerdict, watch_command};
-use rtdb_typed::interest::PlaceFamilyRows;
-use rtdb_typed::read::ReadReport;
+use rtdb_typed_engine::interest::PlaceFamilyRows;
+use rtdb_typed_engine::read::ReadReport;
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use rtdb_adapter_api::{status::{field_refused, invalid_request_status}, told::field::present};
 use rtdb_adapter_api::typed as typed_wire;
@@ -300,7 +300,7 @@ fn reach(through: &FeedCursor, after: &FeedCursor) -> Reach {
         (None, _) => Reach::Whole,
         (Some(_), None) => Reach::Part,
         (Some(through), Some(after)) => {
-            use rtdb_typed::changes::assembly::DeliveryPosition;
+            use rtdb_typed_model::changes::assembly::DeliveryPosition;
             if through.precedes(after) { Reach::Short } else { Reach::Reaches }
         }
     }
@@ -1470,7 +1470,7 @@ pub async fn sealed_read(backend: &BoundHeads, request: DecodedSealedRead) -> Re
 }
 
 pub(crate) fn read_refusal_with_work(
-    verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadReport,
+    verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed_engine::read::ReadReport,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
     refusal.work = work.refused().iter().map(crate::protocol::pages::query_work).collect();

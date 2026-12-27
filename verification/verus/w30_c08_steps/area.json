@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for carrier bindings.",
   "caller_sources": [
-    "rust/crates/typed/src/judge.rs"
+    "rust/crates/typed-engine/src/judge.rs"
   ],
   "flags": [
     "--edition",
@@ -11,9 +11,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::judge_w30_step::bindings_admitted": "rust/crates/typed/src/judge/judge_w30_step.rs",
-    "proof::judge_w30_step::attachment_agrees": "rust/crates/typed/src/judge/judge_w30_step.rs",
-    "proof::judge_w30_step::misses_unit_length": "rust/crates/typed/src/judge/judge_w30_step.rs",
+    "proof::judge_w30_step::bindings_admitted": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
+    "proof::judge_w30_step::attachment_agrees": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
+    "proof::judge_w30_step::misses_unit_length": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
     "proof::laws::an_attachment_names_its_descendant": "verification/verus/w30_c08_steps/laws.rs"
   },
   "controls": {
@@ -21,14 +21,14 @@
       "defect": "Admits a carrier that names no binding.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
           "find": "bindings != 0 && bindings <= most",
           "replace": "bindings <= most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
           "function": "bindings_admitted",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "Takes the attachment of another subject.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
           "find": "same_unit && same_subject && bytes == 16",
           "replace": "same_unit && bytes == 16"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
           "function": "attachment_agrees",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "Admits an empty unit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
           "find": "bytes == 0 || bytes > most",
           "replace": "bytes > most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w30_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w30_step.rs",
           "function": "misses_unit_length",
           "category": "postcondition not satisfied"
         }

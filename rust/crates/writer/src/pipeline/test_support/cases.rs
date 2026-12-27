@@ -150,20 +150,20 @@ macro_rules! writer_case_helpers {
         }
 
         /// The typed table adapter submissions write to.
-        pub(super) fn adapter_table() -> rtdb_typed::model::TableName {
-            rtdb_typed::model::TableName::new("app", "rows").unwrap()
+        pub(super) fn adapter_table() -> rtdb_typed_model::model::TableName {
+            rtdb_typed_model::model::TableName::new("app", "rows").unwrap()
         }
 
         /// The place every adapter row of these cases lives at.
         pub(super) const ADAPTER_PLACE: &[u8] = b"home";
 
         /// The adapter table: a nullable `Binary` value, and a nullable `Int64` counter under the column the census counts.
-        pub(super) fn adapter_definition() -> rtdb_typed::model::TableDef {
-            use rtdb_typed::model::{ColumnDef, ColumnType, TableDef};
+        pub(super) fn adapter_definition() -> rtdb_typed_model::model::TableDef {
+            use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef};
             let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
             TableDef {
                 table: adapter_table(),
-                columns: vec![column("value", ColumnType::Binary), column(rtdb_typed::model::COUNT, ColumnType::Int64)],
+                columns: vec![column("value", ColumnType::Binary), column(rtdb_typed_model::model::COUNT, ColumnType::Int64)],
                 indexes: Vec::new(),
                 valid_mode: false.into(),
                 expires: false,
@@ -177,8 +177,8 @@ macro_rules! writer_case_helpers {
         }
 
         /// A put of the adapter row `id` holding `value`, carrying `units`.
-        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_typed::submit::Mutation {
-            use rtdb_typed::submit as adapter;
+        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_typed_model::submit::Mutation {
+            use rtdb_typed_model::submit as adapter;
             adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
@@ -188,7 +188,7 @@ macro_rules! writer_case_helpers {
                     valid_from: None,
                     valid_to: None,
                     expires: None,
-                    columns: [("value".to_owned(), adapter::Term::Value(rtdb_typed::model::Value::Binary(value.to_vec())))].into(),
+                    columns: [("value".to_owned(), adapter::Term::Value(rtdb_typed_model::model::Value::Binary(value.to_vec())))].into(),
                 },
             }
         }
@@ -200,7 +200,7 @@ macro_rules! writer_case_helpers {
         /// Writes the adapter row `key` under retry key `retry`, defining the adapter table in the same submission: an
         /// adapter row is keyed by its place and its binary id, which no native `RowEffect::Put` names.
         pub(super) async fn put_adapter_key(writer: &mut WriterCore, retry: u8, key: &'static [u8]) {
-            use rtdb_typed::submit as adapter;
+            use rtdb_typed_model::submit as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
                 fence_lineage: None, blinding: None,
@@ -248,7 +248,7 @@ macro_rules! typed_submission_fixture {
         const PRINCIPAL: [u8; 32] = [4; 32];
         /// The fixture principal's authenticated stable fence actor, distinct from its receipt principal.
         #[allow(dead_code)]
-        const FENCE_ACTOR: rtdb_typed::fence::FenceActor = rtdb_typed::fence::FenceActor::new([5; 32]);
+        const FENCE_ACTOR: rtdb_typed_model::fence::FenceActor = rtdb_typed_model::fence::FenceActor::new([5; 32]);
 
         /// The retry key the adapter table's definition is submitted under, apart from every test's own.
         const DEFINE_RETRY: u8 = 0xd0;
@@ -262,12 +262,12 @@ macro_rules! typed_submission_fixture {
 
         /// The one lineage the fixture's stable fence actor fences under.
         #[allow(dead_code)]
-        fn fence_namespace() -> rtdb_typed::fence::FenceNamespace {
-            rtdb_typed::fence::FenceNamespace::of_lineage(FENCE_ACTOR, &fence_lineage())
+        fn fence_namespace() -> rtdb_typed_model::fence::FenceNamespace {
+            rtdb_typed_model::fence::FenceNamespace::of_lineage(FENCE_ACTOR, &fence_lineage())
         }
 
-        fn fence_lineage() -> rtdb_typed::fence::FenceLineageName {
-            rtdb_typed::fence::FenceLineageName::new("installation-a").unwrap()
+        fn fence_lineage() -> rtdb_typed_model::fence::FenceLineageName {
+            rtdb_typed_model::fence::FenceLineageName::new("installation-a").unwrap()
         }
 
         fn submission_with_current_clocks(writer: &WriterCore, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> adapter::Submit {
@@ -305,7 +305,7 @@ macro_rules! typed_submission_fixture {
                 table: adapter_table(),
                 place: ADAPTER_PLACE.to_vec(),
                 id: id.to_vec(),
-                column: rtdb_typed::model::COUNT.to_owned(),
+                column: rtdb_typed_model::model::COUNT.to_owned(),
                 delta,
                 min: Some(min),
                 max: Some(max),
@@ -318,27 +318,27 @@ macro_rules! typed_submission_fixture {
         }
 
         /// The adapter rows at [`ADAPTER_PLACE`] that `filter` selects.
-        fn at_place(filter: Option<rtdb_typed::filter::Filter>) -> rtdb_typed::filter::Predicate {
-            rtdb_typed::filter::Predicate {
+        fn at_place(filter: Option<rtdb_typed_model::filter::Filter>) -> rtdb_typed_model::filter::Predicate {
+            rtdb_typed_model::filter::Predicate {
                 table: adapter_table(),
                 places: [ADAPTER_PLACE.to_vec()].into(),
                 families: Default::default(),
-                valid: rtdb_typed::filter::ValidSelect::All,
+                valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter,
             }
         }
 
         /// No visible version of the adapter row `id`.
         fn absent(id: &[u8]) -> Guard {
-            use rtdb_typed::filter::{Column, Compare, Filter};
-            let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed::model::Value::Id(id.to_vec()) };
+            use rtdb_typed_model::filter::{Column, Compare, Filter};
+            let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed_model::model::Value::Id(id.to_vec()) };
             Guard::Absent { predicate: at_place(Some(filter)) }
         }
 
         /// The adapter rows whose id lies in `[lo, hi)`.
-        fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_typed::filter::Predicate {
-            use rtdb_typed::filter::{Column, Compare, Filter};
-            let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_typed::model::Value::Id(id.to_vec()) };
+        fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_typed_model::filter::Predicate {
+            use rtdb_typed_model::filter::{Column, Compare, Filter};
+            let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_typed_model::model::Value::Id(id.to_vec()) };
             at_place(Some(Filter::And(vec![bound(Compare::Ge, lo), bound(Compare::Lt, hi)])))
         }
 

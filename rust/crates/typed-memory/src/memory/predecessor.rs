@@ -3,9 +3,8 @@
 use super::predecessor_step;
 use super::*;
 use std::borrow::Cow;
-use rtdb_typed::{
-    erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch},
-    submit::{VersionAt, WitnessError},
+use rtdb_typed_model::{
+    erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch}, submit::{VersionAt, WitnessError},
 };
 
 /// Merge nearby requests through one tree iterator. Bound the work across sparse gaps.
@@ -73,12 +72,12 @@ impl<'a> PredecessorView<'a> {
         (self.read_units.into_inner(), self.folded.into_inner())
     }
 
-    pub(super) fn note_fold(&self, table: &TableName) { self.folded.borrow_mut().tables.insert(rtdb_typed::bound::table_prefix(table)); }
+    pub(super) fn note_fold(&self, table: &TableName) { self.folded.borrow_mut().tables.insert(rtdb_typed_model::bound::table_prefix(table)); }
 
     fn note<'r>(&self, table: &TableName, rows: impl IntoIterator<Item = &'r Row>) {
         let mut units = self.read_units.borrow_mut();
         for row in rows {
-            if rtdb_typed::bound::is_bound_table(table) {
+            if rtdb_typed_model::bound::is_bound_table(table) {
                 self.folded.borrow_mut().note_ledger(row);
             }
             units.extend(row.units.iter().map(|unit| KeyId::of(unit)));
@@ -95,7 +94,7 @@ impl<'a> PredecessorView<'a> {
         let state = db.retained(at).map_err(|_| IndexedGuardError::History(ChangeError::Unavailable))?;
         let cut = db.timed_cut(at, state);
         let mut registry_rows = BTreeMap::new();
-        let mut replay = rtdb_typed::read::RegistryReplay::for_predicate(predicate);
+        let mut replay = rtdb_typed_engine::read::RegistryReplay::for_predicate(predicate);
         let basis = IndexedGuardBasis::capture(predicate, cut, db.state.incarnation, scope, |family, operand| {
             let registry = operand.registry;
             let table = state.tables.get(&registry.table).ok_or_else(|| read::unknown_table(&registry.table))?;
@@ -104,7 +103,7 @@ impl<'a> PredecessorView<'a> {
             let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
             if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
             let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
-                let (lo, hi) = rtdb_typed::seek::place_rows(&registry.place);
+                let (lo, hi) = rtdb_typed_engine::seek::place_rows(&registry.place);
                 table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
                     .map(|(row, _)| row).collect::<ReplayRows<'_>>()
             });
@@ -145,7 +144,7 @@ impl<'a> PredecessorView<'a> {
         if requested.is_empty() { return units; }
         for (table, data) in &db.state.tables {
             let keys: BTreeSet<_> = requested.iter().flat_map(|unit| {
-                data.posted_keys(&rtdb_typed::seek::unit_entries(unit))
+                data.posted_keys(&rtdb_typed_engine::seek::unit_entries(unit))
             }).collect();
             for (key, events) in probed_rows(&data.rows, &keys) {
                 Self::collect_row_unit_versions(table, data, key, events, requested, erased, &mut units);
@@ -203,7 +202,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     pub(super) fn prove_bindings(
-        &mut self, bindings: &[rtdb_typed::erase::binding::BindingRef], visibility: &DecisionScope,
+        &mut self, bindings: &[rtdb_typed_model::erase::binding::BindingRef], visibility: &DecisionScope,
     ) -> Result<(), Refusal> {
         let results = self.family.probe_bindings(self.db, visibility, bindings)?;
         check_probe_batch(bindings, &results).map_err(|_| Refusal::EvidenceUnavailable)?;
@@ -214,7 +213,7 @@ impl<'a> PredecessorView<'a> {
     fn record_guard_events(&self, table: &TableName, data: &Table, events: &EventList) {
         let mut units = self.read_units.borrow_mut();
         data.visit_visible_rows(events, |event| event.erased(self.erased), |row| {
-            if rtdb_typed::bound::is_bound_table(table) {
+            if rtdb_typed_model::bound::is_bound_table(table) {
                 self.folded.borrow_mut().note_ledger(row);
             }
             units.extend(row.units.iter().map(|unit| KeyId::of(unit)));
@@ -273,7 +272,7 @@ impl<'a> PredecessorView<'a> {
         let seen_places = noted_places.entry(table).or_default();
         for place in places {
             if !seen_places.insert(place.to_vec()) { continue; }
-            let range = rtdb_typed::seek::place_rows(place);
+            let range = rtdb_typed_engine::seek::place_rows(place);
             for (_, events) in data.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
                 self.record_guard_events(table, data, events);
             }
@@ -329,7 +328,7 @@ impl<'a> PredecessorView<'a> {
             let Some(data) = self.db.state.tables.get(&predicate.table) else { continue; };
             let scan = predecessor_step::guard_table_needs_unit_scan(
                 data.unit_keys.is_empty(),
-                rtdb_typed::bound::is_bound_table(&predicate.table),
+                rtdb_typed_model::bound::is_bound_table(&predicate.table),
                 predicate.table.is_retention_hold(),
             );
             if !scan { noted_all_tables.insert(&predicate.table); continue; }
@@ -413,7 +412,7 @@ impl<'a> PredecessorView<'a> {
 
     fn apply_history_erasures<'e>(
         predicate: &Predicate,
-        addresses: &rtdb_typed::filter::ErasedAddresses<'_>,
+        addresses: &rtdb_typed_model::filter::ErasedAddresses<'_>,
         entry: &Entry,
         erasures: impl Iterator<Item = &'e (Vec<u8>, ValidTime)> + Clone,
         since: u64,
@@ -443,7 +442,7 @@ impl<'a> PredecessorView<'a> {
         since: u64,
         at: u64,
         head: u64,
-        selections: &mut [(&'p Predicate, rtdb_typed::filter::ErasedAddresses<'p>, &'p mut Result<TableChanges, ChangeError>)],
+        selections: &mut [(&'p Predicate, rtdb_typed_model::filter::ErasedAddresses<'p>, &'p mut Result<TableChanges, ChangeError>)],
         live: impl Fn(&Row) -> bool,
     ) {
         for (predicate, addresses, answer) in selections {
@@ -537,7 +536,7 @@ impl ErasedUnits for PredecessorView<'_> {
 
 impl Predecessor for PredecessorView<'_> {
     fn require_series_labels(
-        &self, edit: &rtdb_typed::instant::Edit, admits: &dyn Fn(&rtdb_typed::instant::Sample) -> bool,
+        &self, edit: &rtdb_typed_model::instant::Edit, admits: &dyn Fn(&rtdb_typed_model::instant::Sample) -> bool,
     ) -> Result<(), Refusal> {
         let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
         if let Some((first, last)) = edit.op.extent()
@@ -555,9 +554,9 @@ impl Predecessor for PredecessorView<'_> {
     fn binding_adoption(&self) -> Option<&AdoptionEvidence> { Some(&self.adoption) }
 
     fn unit_binding(
-        &self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key,
-    ) -> Result<rtdb_typed::erase::binding::BindingEvidence, Refusal> {
-        use rtdb_typed::erase::binding::{self, BindingEvidence};
+        &self, binding: &rtdb_typed_model::erase::binding::BindingRef, _: &rtdb_typed_model::submit::Key,
+    ) -> Result<rtdb_typed_model::erase::binding::BindingEvidence, Refusal> {
+        use rtdb_typed_model::erase::binding::{self, BindingEvidence};
 
         let proposed = binding.intent.unit();
         let point = binding.point(self.db.binding_cell(&binding.place, &binding.subject));
@@ -575,12 +574,12 @@ impl Predecessor for PredecessorView<'_> {
         }
     }
 
-    fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
+    fn global_generation(&self, record: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> {
         self.db.state.global_generation(record)
     }
 
 
-    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
+    fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed_model::generation_floor::GenerationFloor {
         self.db.state.generation_floors.get(protection)
             .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))
     }
@@ -623,7 +622,7 @@ impl Predecessor for PredecessorView<'_> {
             .filter(|event| event.row().is_some() && !event.erased(self.erased))
             .map(|event| event.version).ok_or(Refusal::EvidenceUnavailable)
     }
-    fn unique_holders(&self, request: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> {
+    fn unique_holders(&self, request: &rtdb_typed_model::submit::UniqueRead) -> Result<u64, Refusal> {
         use rtdb_index::section::{EraseMask, IndexRead, ScanDirection, ValidSlice};
 
         let data = self.db.state.tables.get(&request.table).ok_or(Refusal::EvidenceUnavailable)?;
@@ -731,13 +730,13 @@ impl Predecessor for PredecessorView<'_> {
         if !predecessor_step::ended_deadlines_triggered(nothing_left, row_ended) { return Ok(Vec::new()); }
         self.row_deadlines(table, Some(key))
     }
-    fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed::submit::RowEnds, Refusal> {
+    fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed_model::submit::RowEnds, Refusal> {
         let events = self.db.state.tables.get(table).and_then(|data| data.rows.get(key)).ok_or(Refusal::EvidenceUnavailable)?;
         // Every stored version is listed, so none is left out that could keep an end.
         let held = events.iter().filter(|event| !event.erased(self.erased)).filter_map(|event| {
-            Some(rtdb_typed::erase::row_ends::Ending { name: version_at(event.version).into(), at: event.row()?.expires? })
+            Some(rtdb_typed_model::erase::row_ends::Ending { name: version_at(event.version).into(), at: event.row()?.expires? })
         }).collect();
-        Ok(rtdb_typed::submit::RowEnds { held, kept: BTreeSet::new() })
+        Ok(rtdb_typed_model::submit::RowEnds { held, kept: BTreeSet::new() })
     }
     fn erases_in_parts(&self) -> bool { false }
     fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
@@ -787,7 +786,7 @@ impl PredecessorView<'_> {
             return Ok(Some(Version(self.db.head)));
         }
         let selected = super::source::select_samples(&self.db.state, query, time, access, label, self.erased,
-            &mut rtdb_typed::workspace::Workspace::default(), rtdb_typed::read::series::Purpose::Replay).map_err(invalid)?;
+            &mut rtdb_typed_model::workspace::Workspace::default(), rtdb_typed_model::read::series::Purpose::Replay).map_err(invalid)?;
         self.note_fold(name);
         let agrees = answer.agrees_series(&selected, time);
         if let Some(v) = self.find_series_history_conflict(at.basis.position(), query, &selected, agrees) {
@@ -800,13 +799,13 @@ impl PredecessorView<'_> {
         &self,
         after: u64,
         query: &Query,
-        selected: &rtdb_typed::read::series::Selection,
+        selected: &rtdb_typed_model::read::series::Selection,
         agrees: bool,
     ) -> Option<Version> {
         for (&version, entry) in self.db.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Unbounded)) {
             if entry.feed.iter().any(|change| matches!(&change.change.action,
                 ChangeAction::InstantSeries(edit) if selected.intersects(query, edit, agrees)
-                    && rtdb_typed::changes::admits_series_event(edit, self.scope, change.visibility.as_ref())))
+                    && rtdb_typed_model::changes::admits_series_event(edit, self.scope, change.visibility.as_ref())))
             {
                 return Some(Version(version));
             }
@@ -882,14 +881,14 @@ impl PredecessorView<'_> {
         if memberships.peek().is_none() { return Some(None); }
         let mut members = query.predicate.places.clone();
         let mut registry_rows = BTreeMap::new();
-        let mut registry_replay = rtdb_typed::read::RegistryReplay::for_ranges(witness.footprint().memberships());
+        let mut registry_replay = rtdb_typed_engine::read::RegistryReplay::for_ranges(witness.footprint().memberships());
         for membership in memberships {
             let table = &membership.section.table;
             let name = TableName::new(&table.schema, &table.table)?;
             let registry = self.db.state.tables.get(&name)?;
             let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
             let rows = registry_rows.entry((name, membership.place.clone())).or_insert_with(|| {
-                let (lo, hi) = rtdb_typed::seek::place_rows(&membership.place);
+                let (lo, hi) = rtdb_typed_engine::seek::place_rows(&membership.place);
                 registry.rows.range::<Vec<u8>, _>(lo..hi)
                     .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
                     .map(|(row, _)| row).collect::<ReplayRows<'_>>()
@@ -915,7 +914,7 @@ impl PredecessorView<'_> {
             return self.replay_aggregate_answer(&answer, table, &members, time, access, label);
         }
         if answer.replays_sections(&table.def.def, access, label) {
-            let places = members.unwrap_or_else(|| rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(
+            let places = members.unwrap_or_else(|| rtdb_typed_engine::seek::PlaceSeeks::of(&query.predicate).with_members(
                 table.places().map(<[u8]>::to_vec),
             ));
             return self.compare_ranked_answer(&answer, &table.def, places, time, access)
@@ -1002,11 +1001,11 @@ impl PredecessorView<'_> {
             let places = if let Some(members) = &members {
                 members.clone()
             } else {
-                rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(table.places().map(<[u8]>::to_vec))
+                rtdb_typed_engine::seek::PlaceSeeks::of(&query.predicate).with_members(table.places().map(<[u8]>::to_vec))
             };
             places.into_iter().filter(|place| admitted(place)).try_fold(
                 rtdb_index::section::WideSummary::zero(width), |total, place| {
-                    let (prefix, _) = rtdb_typed::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
+                    let (prefix, _) = rtdb_typed_model::seek::ordered_prefix(&place, group).ok_or_else(AnswerReadToken::invalid)?;
                     let through = self.db.cut().system_time;
                     let (carry, _) = self.reflected.grouped_carries_at(section, &prefix, through, until, width)?;
                     total.add_expiry(&carry)

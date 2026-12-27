@@ -81,7 +81,7 @@ impl SubmitResult {
 
 pub struct SubmitAnswer {
     pub outcome: WriteOutcome<SubmitResult>,
-    pub work: Option<rtdb_typed::submit::SubmitWorkReport>,
+    pub work: Option<rtdb_typed_model::submit::SubmitWorkReport>,
 }
 
 /// The writer an admitted submit exchange is bound to: its database, the log it appends to, and its epoch.

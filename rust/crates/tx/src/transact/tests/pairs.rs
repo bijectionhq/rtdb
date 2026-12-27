@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::transact::batches::{self, ACTOR, Batch, Batches, DESCENDANT, FENCE, Feature, ISSUER, PLACE, possible};
-use rtdb_typed::{
+use rtdb_typed_model::{
     erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe},
     fence::FenceRegister,
     submit::{BoundSeedPage, Evidence, ExpiryEntry, LedgerRow, Lineage, Mutation, Refusal, SWEEP_PRINCIPAL, Submit, Write},
@@ -142,7 +142,7 @@ impl Pairs {
         let short = |key: &SectionKey| format!("{:02x?} of generation {}", &key.identity[..4], key.generation);
         let def = self.batches.with_staged_text();
         let mut told = Vec::new();
-        for projection in def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[])) {
+        for projection in def.indexes.iter().filter_map(|index| rtdb_typed_model::index_projection::projection(&def, index, &[])) {
             let others: Vec<_> = projection.other_identities().iter().map(|name| format!("{:02x?}", &name[..4])).collect();
             told.push(format!("an index is {:02x?} here and {others:?} elsewhere", &projection.identity()[..4]));
         }
@@ -199,14 +199,14 @@ impl Pairs {
         let receipt = self.done("the author's fold and its replay", at, Some(&record), &states, folded);
         self.position = at;
         self.mask(&record);
-        let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
+        let rtdb_typed_model::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else {
             self.answered = receipt.adapter;
             return Ok(None);
         };
         assert_eq!(receipt.outcome, Outcome::Then);
         assert_eq!(self.other.cut(), self.seats.author.cut());
         self.ledger.extend(writes.iter().filter_map(|write| match write {
-            Write::Put { table, row } => rtdb_typed::bound::end_key(table, &row.key()).map(|_| LedgerRow { table: table.clone(), key: row.key() }),
+            Write::Put { table, row } => rtdb_typed_model::bound::end_key(table, &row.key()).map(|_| LedgerRow { table: table.clone(), key: row.key() }),
             _ => None,
         }));
         Ok(Some(writes.clone()))
@@ -240,7 +240,7 @@ impl Pairs {
         let Some(EntryBatch::Application(mut record)) = EntryBatch::read(&append.entry()?)? else { panic!("an application entry") };
         if self.other_build {
             let def = self.batches.with_staged_text();
-            let names = def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[]))
+            let names = def.indexes.iter().filter_map(|index| rtdb_typed_model::index_projection::projection(&def, index, &[]))
                 .filter_map(|projection| Some((projection.identity(), *projection.other_identities().first()?))).collect();
             record = of_another_build(record, &names)?;
         }
@@ -274,7 +274,7 @@ impl Pairs {
             head, head.snapshot().lineage_erasures(), &SectionKey { table: table.clone(), identity, generation }, PLACE, &[],
             rtdb_domain::scope::RowAccess::All, cut.basis.version(), cut.system_time, cut.system_time, 64,
         ).expect("one place").is_some();
-        def.indexes.iter().filter_map(|index| rtdb_typed::index_projection::projection(&def, index, &[]))
+        def.indexes.iter().filter_map(|index| rtdb_typed_model::index_projection::projection(&def, index, &[]))
             .filter_map(|projection| Some([projection.identity(), *projection.other_identities().first()?].map(counted))).collect()
     }
 
@@ -454,7 +454,7 @@ async fn each_part_of_an_inherited_erase_folds_the_expired_rows_that_it_ends() -
     use crate::{decide::Dispatched, request::FamilyResolution};
 
     for (budget, expected) in [
-        (rtdb_typed::erase::parts::ERASE_PART_BYTES, vec![vec![1u8]]),
+        (rtdb_typed_engine::erase::parts::ERASE_PART_BYTES, vec![vec![1u8]]),
         (1, vec![vec![1], vec![2]]),
     ] {
         let mut pairs = Pairs::opened("an inherited erase".into(), BTreeSet::from([Feature::Units, Feature::Folds])).await?;
@@ -530,9 +530,9 @@ async fn a_landing_adopts_the_units_that_its_branch_attached_beside_others_and_b
     for on in [BTreeSet::new(), BTreeSet::from([Feature::Bound, Feature::Units, Feature::Deadline])] {
         let mut pairs = Pairs::opened("a landing".into(), on.clone()).await?;
         let Some(Mutation::PutBound { table, row, .. }) = pairs.next().ops(Batch::Bind).pop() else { panic!("a bound put") };
-        let put = |id: u8| Mutation::Put { table: table.clone(), row: rtdb_typed::submit::PutRow { id: vec![id], ..row.clone() } };
+        let put = |id: u8| Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow { id: vec![id], ..row.clone() } };
         let bound = |id: u8, bindings| {
-            Mutation::PutBound { table: table.clone(), row: rtdb_typed::submit::PutRow { id: vec![id], ..row.clone() }, bindings }
+            Mutation::PutBound { table: table.clone(), row: rtdb_typed_model::submit::PutRow { id: vec![id], ..row.clone() }, bindings }
         };
         let [first, second, third, fourth, fifth] = [1, 2, 3, 4, 5].map(|n: u8| pairs.unit([n; 32], [n; 10]).expect("a unit"));
 
@@ -561,7 +561,7 @@ async fn a_landing_adopts_the_units_that_its_branch_attached_beside_others_and_b
 
         // An erase closes an attached unit, so no later adoption brings it back. Another unit of the subject can follow it.
         assert!(pairs.land(vec![bound(3, vec![named(4, attach(fourth))])]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
-        let erase = rtdb_typed::submit::EraseUnits { units: [fourth.bytes()].into(), permit: [7; 32], hold: None, requested_at: None };
+        let erase = rtdb_typed_model::submit::EraseUnits { units: [fourth.bytes()].into(), permit: [7; 32], hold: None, requested_at: None };
         assert!(pairs.land(vec![Mutation::Erase(erase)]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
         let closed = named(4, adopt(fourth));
         assert!(pairs.land(vec![bound(3, vec![closed.clone()])]).await?.is_none(), "the unit is erased over {on:?}");
@@ -599,7 +599,7 @@ async fn a_batch_that_binds_many_units_passes_the_check_and_a_replay() -> Result
             let unit = pairs.unit(subject, random)?;
             bindings.push(BindingRef { place: PLACE.to_vec(), subject, intent: BindingIntent::Propose(unit) });
         }
-        let row = rtdb_typed::submit::PutRow { id: vec![carrier, 0], ..row.clone() };
+        let row = rtdb_typed_model::submit::PutRow { id: vec![carrier, 0], ..row.clone() };
         ops.push(Mutation::PutBound { table: table.clone(), row, bindings });
     }
     let request = pairs.submission(ops);

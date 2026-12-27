@@ -9,20 +9,20 @@ pub mod limbs;
 #[path = "../../../rust/crates/scalar/src/tens.rs"]
 pub mod tens;
 
-#[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
+#[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
 
-#[path = "../../../rust/crates/typed/src/maintained/signed384.rs"]
+#[path = "../../../rust/crates/typed-model/src/maintained/signed384.rs"]
 mod signed384;
 
-/// The constant of `rtdb_typed::model` that the sum reads.
+/// The constant of `rtdb_typed_model::model` that the sum reads.
 pub mod model {
     use vstd::prelude::*;
 
     verus! { pub const MAX_DECIMAL_PRECISION: u8 = 38; }
 }
 
-#[path = "../../../rust/crates/typed/src/maintained/decimal_sum.rs"]
+#[path = "../../../rust/crates/typed-model/src/maintained/decimal_sum.rs"]
 pub mod decimal_sum;
 
 mod laws;

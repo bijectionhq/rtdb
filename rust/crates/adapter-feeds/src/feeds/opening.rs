@@ -7,7 +7,7 @@
 
 use super::page_start::PageStart;
 #[cfg(verus_keep_ghost)]
-use rtdb_typed::changes::is_within;
+use rtdb_typed_model::changes::is_within;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "uncovered fields are fixed at the birth of their table generation": "(?s)let uncovered_fields = match \\(op, committed\\) \\{.*?if uncovered_fields != &current\\.uncovered_fields => return Err\\(incompatible\\(\\)\\),.*?\\(_, Some\\(current\\)\\) => current\\.uncovered_fields\\.clone\\(\\).*?if uncovered_fields\\.iter\\(\\)\\.any\\(\\|field\\| def\\.column\\(field\\)\\.is_none\\(\\)\\) \\{ return Err\\(invalid\\(\\)\\); \\}"
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "an expiry prefix merges admitted grouped residue before narrowing its sums": "(?s)if basis\\.carry == Carry::Groups && basis\\.carries_at\\(&place\\) \\{\\s*let \\(carry, boundary\\) = captured\\.grouped_carries\\(&key, &range\\.0, Timestamp\\(window\\.to\\), sums\\.len\\(\\)\\)\\?;\\s*grouped = grouped\\.add_expiry\\(&carry\\)\\?;.*?let total = rtdb_index::total::combine\\(&partials, sums\\.len\\(\\)\\)\\.add\\(&grouped\\);.*?rtdb_index::total::finish\\(total, \\*overflow\\)\\?;"
@@ -51,10 +51,10 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
-        "a fold carries only the original event expired at ordering": "(?s)let mut targets = crate::index_projection::expiry_fold_projections\\(defined, view\\.time\\)\\.peekable\\(\\);.*?let Some\\(row\\) = view\\.stored_row\\(table, &key\\)\\? else \\{ continue; \\};\\s*let Some\\(deadline\\) = removals::expired_at\\(row\\.expires, view\\.time\\) else \\{ continue; \\};.*?for projection in targets"
+        "a fold carries only the original event expired at ordering": "(?s)let mut targets = (?:\\w+::)+index_projection::expiry_fold_projections\\(defined, view\\.time\\)\\.peekable\\(\\);.*?let Some\\(row\\) = view\\.stored_row\\(table, &key\\)\\? else \\{ continue; \\};\\s*let Some\\(deadline\\) = removals::expired_at\\(row\\.expires, view\\.time\\) else \\{ continue; \\};.*?for projection in targets"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/erasure.rs"
       ],
       "require": {
-        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = rtdb_fold_persisted::persisted::selected_event\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && lacks\\.is_empty\\(\\) && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?for \\(\\(table, place, projection\\), events\\) in folded \\{\\s*batch = batch\\.other\\(EngineOp::FoldExpired \\{ table, place, projection, events \\}\\);"
+        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = rtdb_fold_persisted::persisted::selected_event\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if defined\\.def\\.expires && lacks\\.is_empty\\(\\) && let Some\\(ended\\) = ended && let Some\\(event\\) = expired_put\\(&key, ended, at\\)\\? \\{\\s*for projection in rtdb_typed_model::index_projection::expiry_fold_projections\\(defined, at\\.0\\).*?let group = expiry_group\\(defined, projection, at, ended, &event\\)\\?;.*?for \\(projection, event\\) in expired.*?for \\(\\(table, place, projection\\), events\\) in folded \\{\\s*batch = batch\\.other\\(EngineOp::FoldExpired \\{ table, place, projection, events \\}\\);"
       }
     },
     {

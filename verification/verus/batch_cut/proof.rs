@@ -12,7 +12,7 @@ mod line;
 mod cut;
 pub mod coord { pub use crate::{cut::{Cut, DatabaseId}, line::Version}; }
 
-#[path = "../../../rust/crates/typed/src/read/batch_cut.rs"]
+#[path = "../../../rust/crates/typed-model/src/read/batch_cut.rs"]
 mod batch_cut;
 
 fn main() {}

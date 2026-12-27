@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "each atomic add checks closure and type before emitting a put": "Mutation::AtomicAdd\\(d\\) => \\{[\\s\\S]*?unclosed\\(view, &closing, &row.units, mutation\\)\\?;\\s*let Some\\(Value::Int64\\(value\\)\\)[\\s\\S]*?return Err\\(Refusal::CounterType \\{ mutation \\}\\);\\s*\\};\\s*\\*value = required_sum\\([\\s\\S]*?emitted.push\\(Write::Put \\{ table: d.table.clone\\(\\), row \\}\\);\\s*adds.push\\(AddResult \\{ mutation_ordinal: ordinal, effective_delta: d.delta \\}\\);"

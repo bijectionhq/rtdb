@@ -253,7 +253,7 @@ const _: () = assert!(
 struct FamilyReadRelease {
     database: Arc<super::DatabaseHandle>,
     basis: InflightBasis,
-    report: Option<rtdb_typed::read::ReadReport>,
+    report: Option<rtdb_typed_engine::read::ReadReport>,
 }
 
 impl PlaintextReleaseCheck for FamilyReadRelease {
@@ -269,7 +269,7 @@ impl super::DatabaseHandle {
         admission: &ReadAdmission,
         head: UnopenedHead,
         speculative: Option<SpeculativeReadRelease>,
-        report: Option<&rtdb_typed::read::ReadReport>,
+        report: Option<&rtdb_typed_engine::read::ReadReport>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where

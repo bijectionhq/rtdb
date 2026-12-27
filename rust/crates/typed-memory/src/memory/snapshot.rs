@@ -43,7 +43,7 @@ pub(super) fn invalid() -> Anomaly {
 
 /// The refusal of bytes that this engine names as its own but wrote in another version. No part of them is read.
 pub(super) fn other_format(found: impl std::fmt::Display, reads: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_typed::errors::EMBEDDED_FORMAT, format!("This engine reads {reads} and not {found}"))
+    Anomaly::from_code(rtdb_typed_model::errors::EMBEDDED_FORMAT, format!("This engine reads {reads} and not {found}"))
 }
 
 fn require_format(body: &[u8], magic: &[u8; 8], format: u16) -> Result<()> {

@@ -39,7 +39,7 @@ use rtdb_session::{
 };
 use rtdb_store::register::{Db, Pool};
 use rtdb_tx_contract::values::TxOp;
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };

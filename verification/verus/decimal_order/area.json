@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/scalar/src/decimal128.rs",
     "rust/crates/value/src/order/number.rs",
-    "rust/crates/typed/src/query/tuple_expr.rs"
+    "rust/crates/typed-model/src/query/tuple_expr.rs"
   ],
   "flags": [
     "--no-external-by-default",

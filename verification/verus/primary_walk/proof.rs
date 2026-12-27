@@ -31,10 +31,10 @@ pub mod index_key { pub use crate::bound::*; }
 #[path = "../../../rust/crates/format/src/key_bound.rs"]
 pub mod key_bound;
 
-#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
 pub mod key_walk;
 
-#[path = "../../../rust/crates/typed/src/primary_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/primary_order.rs"]
 pub mod primary_order;
 
 #[path = "../../../rust/crates/value/src/near_list.rs"]

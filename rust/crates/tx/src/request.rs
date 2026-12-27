@@ -64,7 +64,7 @@ impl FamilyResolution {
     pub const LEAST_BUDGET: u64 = 64 << 10;
 
     pub fn new(member: [u8; 16], erase: rtdb_fold_core::erasure::FamilyErase, part: u64) -> Self {
-        Self { member, erase, part, budget: rtdb_typed::erase::parts::ERASE_PART_BYTES }
+        Self { member, erase, part, budget: rtdb_typed_engine::erase::parts::ERASE_PART_BYTES }
     }
 
     /// Its receipt key, `family-erase\0`, the member, the issuer, the position and a part past the first, under the
@@ -113,7 +113,7 @@ pub struct HeldCopies {
 #[derive(Clone, Debug)]
 pub enum HeldCopiesWork {
     /// Writes `copies`, each of which carries the preparation's unit. `custody_edep` is the dependency of their erase.
-    Write { copies: Vec<rtdb_typed::model::Row>, custody_edep: Option<u64> },
+    Write { copies: Vec<rtdb_typed_model::model::Row>, custody_edep: Option<u64> },
     /// Removes copies of about `budget` bytes of a record.
     Remove { budget: u64 },
 }

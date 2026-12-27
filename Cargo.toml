@@ -116,8 +116,9 @@ default-members = [
     "rust/crates/trust",
     "rust/crates/tx",
     "rust/crates/tx-contract",
-    "rust/crates/typed",
+    "rust/crates/typed-engine",
     "rust/crates/typed-memory",
+    "rust/crates/typed-model",
     "rust/crates/unit-store",
     "rust/crates/value",
     "rust/crates/wire",
@@ -217,7 +218,8 @@ rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
 rtdb-index = { path = "rust/crates/index" }
 rtdb-index-witness = { path = "rust/crates/index-witness" }
 rtdb-text-epochs = { path = "rust/crates/text-epochs" }
-rtdb-typed = { path = "rust/crates/typed" }
+rtdb-typed-engine = { path = "rust/crates/typed-engine" }
+rtdb-typed-model = { path = "rust/crates/typed-model" }
 rtdb-tx = { path = "rust/crates/tx" }
 rtdb-tx-contract = { path = "rust/crates/tx-contract" }
 rtdb-resolve = { path = "rust/crates/resolve" }

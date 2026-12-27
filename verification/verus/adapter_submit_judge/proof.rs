@@ -1,20 +1,21 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/judge/judge_step.rs"]
 mod production;
 
-#[path = "../../../rust/crates/typed/src/judge/staging.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/staging.rs"]
 mod staging;
 
-#[path = "../../../rust/crates/typed/src/filter/instants.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
 mod instants;
 
 mod judge { pub(crate) use crate::production as judge_step; }
 mod filter { pub(crate) use crate::instants; }
-#[path = "../../../rust/crates/typed/src/judge/unchanged.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/unchanged.rs"]
 mod unchanged;
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -27,38 +28,38 @@ pub mod big_endian;
 pub mod coord;
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
-#[path = "../../../rust/crates/typed/src/submit/window.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/window.rs"]
 mod window;
-#[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/erasure.rs"]
 mod erasure;
-#[path = "../../../rust/crates/typed/src/submit/distinct.rs"]
+#[path = "../../../rust/crates/typed-engine/src/submit/distinct.rs"]
 mod distinct;
-#[path = "../../../rust/crates/typed/src/bound/exposure.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/exposure.rs"]
 mod exposure;
 mod bound { pub(crate) use crate::exposure; }
-#[path = "../../../rust/crates/typed/src/bound/pool.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/pool.rs"]
 mod pool;
-#[path = "../../../rust/crates/typed/src/bound/timeline/span.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
 mod span;
-#[path = "../../../rust/crates/typed/src/judge/bounds/prefix.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/bounds/prefix.rs"]
 mod prefix;
-#[path = "../../../rust/crates/typed/src/judge/unique.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/unique.rs"]
 mod unique;
-#[path = "../../../rust/crates/typed/src/judge/evidence.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/evidence.rs"]
 mod evidence;
-#[path = "../../../rust/crates/typed/src/judge/guard_reads.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/guard_reads.rs"]
 mod guard_reads;
-#[path = "../../../rust/crates/typed/src/judge/unique_read.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/unique_read.rs"]
 mod unique_read;
-#[path = "../../../rust/crates/typed/src/judge/bounds/debits.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/bounds/debits.rs"]
 mod debits;
-#[path = "../../../rust/crates/typed/src/judge/bounds/rows.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/bounds/rows.rs"]
 mod rows;
-#[path = "../../../rust/crates/typed/src/judge/bounds/charges.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/bounds/charges.rs"]
 mod charges;
-#[path = "../../../rust/crates/typed/src/judge/bounds/shifts.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/bounds/shifts.rs"]
 mod shifts;
-#[path = "../../../rust/crates/typed/src/judge/bounds/verdict.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/bounds/verdict.rs"]
 mod verdict;
 mod submit {
     pub(crate) use crate::distinct;
@@ -80,7 +81,7 @@ mod model {
     }
     }
 }
-#[path = "../../../rust/crates/typed/src/bound/scope.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/scope.rs"]
 mod scope;
 
 #[path = "../../../rust/crates/index/src/kept_total/coverage.rs"]

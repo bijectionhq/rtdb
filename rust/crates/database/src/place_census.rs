@@ -9,7 +9,8 @@ use place_census_step as stamp_step;
 
 use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot::Snapshot};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
-use rtdb_typed::{model::TableName, place_census::{Census, Cursor, ObservedPage, named_hold}};
+use rtdb_typed_model::model::TableName;
+use rtdb_typed_engine::place_census::{named_hold, Census, Cursor, ObservedPage};
 use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroUsize, sync::Arc};
@@ -52,7 +53,7 @@ fn census_table(head: &CapturedHead, table: &TableName, cut: TimedCut, scope: &S
     let found = head.state().meta.definition_at_version(&name, cut.basis.version());
     let access = scope.for_table(rtdb_adapter_feeds::scope_filter::scope_column_at_cut(head, &name, cut.basis).is_some());
     match hosted::select_table(found.map(|entry| (entry.generation, entry.dropped)), access == RowAccess::All) {
-        hosted::Selection::Unknown => Err(rtdb_typed::read::unknown_table(table)),
+        hosted::Selection::Unknown => Err(rtdb_typed_engine::read::unknown_table(table)),
         hosted::Selection::Restricted => Err(Anomaly::from_code(crate::errors::DATABASE_NOT_GRANTED,
             "A complete place census needs authority over every row of the table")),
         hosted::Selection::Read(generation) => Ok((name, generation)),
@@ -64,7 +65,7 @@ fn census_table(head: &CapturedHead, table: &TableName, cut: TimedCut, scope: &S
 pub(crate) async fn page(
     head: &CapturedHead, storage: &DatabaseFiles, tokens: &ReadTokens, scope: &ScopeFilter,
     table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
-    report: &rtdb_typed::read::ReadReport,
+    report: &rtdb_typed_engine::read::ReadReport,
 ) -> Result<ObservedPage> {
     report.observe_cover(head.owner_read_evidence().edep_at(cut.basis.version())?)?;
     let (name, generation) = census_table(head, &table, cut, scope)?;

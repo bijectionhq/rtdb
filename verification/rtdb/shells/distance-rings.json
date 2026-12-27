@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/query/spatial.rs"
+        "rust/crates/typed-model/src/query/spatial.rs", "rust/crates/typed-engine/src/query/spatial.rs"
       ],
       "require": {
         "a distance read stops only at its radius or with its lookahead inside the ring": "pub fn widen<R: Clone>[^\\n]*\\{\\s*let \\(Some\\(reach\\), Area::Distance \\{ radius_m, \\.\\. \\}\\) = \\(self\\.reach, &self\\.area\\) else \\{ return false \\};\\s*let radius_m = \\*radius_m;\\s*self\\.sought = LeafRange::union\\(self\\.sought\\.iter\\(\\)\\.chain\\(&self\\.leaves\\)\\.copied\\(\\)\\.collect\\(\\)\\);\\s*if settles\\(reach >= radius_m\\.min\\(MAX_POINT_DISTANCE_METRES\\), window\\.lookahead\\(\\)\\.map\\(\\|rank\\| rank\\.score\\.0 <= reach\\)\\) \\{ return false; \\}",

@@ -2,7 +2,7 @@
 
 The R77 place census seal uses the existing witnessed guard in Submit and Publish.
 At the ordered predecessor the writer counts places whose first surviving put lies above the census cut.
-Durable single-owner Submit and Publish and embedded Submit use the same premise admission and verdict in `rtdb_typed::place_census`.
+Durable single-owner Submit and Publish and embedded Submit use the same premise admission and verdict in `rtdb_typed_engine::place_census`.
 Each supplies the occupancy count from its own admitted predecessor sections.
 A nonzero count fails the assertion, while an additional version at a place already occupied at that cut leaves it true.
 A changed erase state invalidates the witness because it could have removed a put made after the cut.
@@ -12,7 +12,7 @@ The deciding reader merges the first retained put for each place across its runs
 At most 256 places in the interval occupied the page's cut, so the first 257 distinct places at the predecessor suffice to detect a newly occupied place.
 The caller can take the existing reservation after a conflict on a passed range.
 
-Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
+Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RTDB.Transaction` · Crates: `rtdb-typed-model`, `rtdb-typed-engine`, `rtdb-tx`, `rtdb-tx-contract`, `rtdb-typed-memory`, `rtdb-session`, `rtdb-wire`, `rtdb-client-api`, `rtdb-client`, `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-native-api`, `rtdb-pgwire`.
 
 ## Durable retry evidence
 
@@ -63,7 +63,7 @@ This path takes the basis from the receipt without imposing the direct adapter e
 It makes no claim that the full guard evaluation is independent of the sample.
 
 The frame header of a recorded typed decision signs a commitment to its outcome (`HeaderCommitment::Decision`).
-The [commitment](../../rust/crates/typed/src/submit/decision.rs) covers the receipt key, the digest of the request and either the applied outcome or the class of the recorded refusal.
+The [commitment](../../rust/crates/typed-model/src/submit/decision.rs) covers the receipt key, the digest of the request and either the applied outcome or the class of the recorded refusal.
 An applied outcome covers the chosen arm, batch digest, add results, row deadlines, erasure ids, fences and write admission.
 The cut and its time are header fields of their own.
 The header outlives an erasure, so the commitment is salted with 32 random bytes that the writer draws per submission.
@@ -186,7 +186,7 @@ Opening a batch that carries it checks it as follows.
 Sealing and authenticated opening compare the receipt basis with the frame's database and aligned version.
 The frame's R127 `system_time` binds the mint stamp, and reopening preserves the recorded expiry.
 
-`rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-typed`.
+`rtdb-tx` and `rtdb-typed-memory` supply their respective predecessors to the shared typed commit judge in `rtdb-typed-engine`.
 On whole typed replay, `adapter_resolve::check_record` lowers the frame's writes at the applied cut in the same order as `Candidate::execute_adapter`.
 Writer and whole replay use the same `typed_storage` and `dropped_storage` transitions and compare ordered declarations.
 Widening preserves an existing table TTL and dropping resets it before a fresh declaration.
@@ -206,7 +206,7 @@ A remaining declaration, placement, put, delete or erase invalidates the record 
 A sweep may skip stale nominations, but a row deletion requires exactly the corresponding group of expiry ends.
 The one writer applies every record whole, so replay has no partial form.
 This comparison checks the judge's output against the record without rerunning the judge on prior rows.
-`rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
+`rtdb_typed_model::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
 It shares unchanged ledgers with retained heads, joins durable values and receipt floors, and compacts entries covered by half-open seals.
 The tenure claim judge uses the ordered predecessor and requires open-time enrollment, current-incarnation confirmation and exact equality with the claimed nonzero value.
 The ordered request binds fence claims and the expected incarnation in its retry fingerprint.
@@ -392,7 +392,7 @@ Only durable settlement supplies a replayable decision.
 The correspondence assumes authenticated lookup and correct production of versions, including absent support for erasure on descendants.
 
 A typed table is an ordinary table keyed by `_id`; its definition is a row of `rtdb._tables`, and a replacing definition drops the table to a new generation.
-`rtdb_typed::judge::SubmitJudge` resolves a typed submission at one ordered predecessor.
+`rtdb_typed_engine::judge::SubmitJudge` resolves a typed submission at one ordered predecessor.
 The judge checks every guard at the predecessor and applies one ordered list of mutations.
 The guard ordinal identifies a failed assertion.
 A caller can submit a separate audit write after a refusal.
@@ -638,7 +638,7 @@ The next attempt supplies its ticket in `SubmitRequest.reservation_ticket`.
 The grant reports count and lease microseconds under that ticket so repeated delivery can be charged once.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.
-Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).
+Expiry is one rule, `rtdb_typed_model::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).
 A SQL write keeps the rule through its claim: `ClaimEvidence::live_at` is the time its statements judged lifetimes at and `ClaimEvidence::valid_at` the current valid time they read, and `claim_unchanged` fails the claim at the commit time when a claimed row's lifetime or valid time begins or ends between that instant and the commit.
 Both are the transaction's time for a write.
 A boundary between the claim's cut and that time was already read, so it fails no claim: a retry on a quiet database keeps the old cut but takes a new time.
@@ -690,7 +690,7 @@ After a writer takeover the current map and replayed owner sections establish th
 It subtracts the old holders changed by the batch and adds the live matching rows of the final overlay, including puts and removals after the check in that batch.
 As a mutation, a duplicate returns `Refusal.duplicate` with the submitted table and index and no tuple values, holder identities or row effects.
 A failed uniqueness check refuses the batch before any mutation commits.
-The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
+The writer removes expired rows with an ordered sweep page (`rtdb_typed_model::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 The single owner's row-deadline reservation binds automatic deadline arms and committed sweep retirements to the same keeper append as their transaction.
 For each typed row write it takes the change in deadlines from the asserted valid-time slices used by index derivation.
 A replacement of the last slice carrying a deadline retires that deadline in the replacement append.
@@ -723,7 +723,7 @@ The judge deletes a row when every visible version has expired at the commit tim
 This uses the normal row delete, change entry and row-deadline release, with a tombstone spanning all valid time.
 The sweep ends each nominated entry of a removed row or whose expiry no visible version carries.
 An entry still carried by a version of a kept row remains available to guards.
-A row of an indexed table changes only through `RowBatch::change` (`rtdb_typed::seek::posting`), which adds the row's change entry in the same step, so no code path can write one without the other.
+A row of an indexed table changes only through `RowBatch::change` (`rtdb_typed_model::seek::posting`), which adds the row's change entry in the same step, so no code path can write one without the other.
 The commit judge's puts, deletes and erases go through it, and so does a fork's resolution of its family's erase.
 The hosted guard follows those entries through the committed change seek to the full history of each distinct storage key.
 Fast rebinding derives the postings from the frame and consumes them once each in staged rows and effects before patching their positions.
@@ -808,7 +808,7 @@ The ordered writer reads the slots named by its deadline seeks after a restore a
 On a fork it also omits a durable arming already ended at the head by an ancestor mask.
 The restored census excludes rows absent at the cap from deadline rewind, and the slot root excludes armings ended by a permanent mask.
 The native transaction response exposes this list in `rtdb.v1.Receipt.cancelled_deadlines`.
-One submit is one batch and one log append, bounded by `rtdb_typed::submit::SUBMIT_BATCH`, published as `Capabilities.append_envelope`.
+One submit is one batch and one log append, bounded by `rtdb_typed_model::submit::SUBMIT_BATCH`, published as `Capabilities.append_envelope`.
 At most 8192 guards and 8192 mutations count toward the append.
 The request's encoding plus the key and value bytes of every named typed row can cost up to 8 MiB.
 The hosted and the embedded database admit the same batch, each measured in its own encoding, and each decides it as one native decision.
@@ -851,7 +851,7 @@ Ordinary grants remain independent of SPAN capacity.
 An `Absent` guard whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries instead of the rows at its places.
 An erase by unit erases each reached row whole, puts back the visible versions that carry no erased unit, and copies every erased version to `rtdb.held` under its hold; the erase ledger carries it to forks.
 An erase by unit also closes each of its units: in its own decision it puts the unit's marker, a row of the reserved `xt.erased_units` keyed by `rtdb_tx::erased_units::marker_id` (a domain-separated SHA-256 of the unit), and every later decision that lands a row whose `_units` name a closed unit is refused `Erased{unit}` (`ConflictKind::Erased`, `rtdb.error.v1` `ERROR_KIND_CONFLICT_ERASED` with `erased_unit`, `rtdb.data.v1` `Refusal.Erased`).
-The rule is one pure check, `rtdb_typed::erase::check_units`, over the narrow port `ErasedUnits`: the bounded writer's `Candidate` answers it from one marker point read per unit at its speculative head and its own writes, so it binds typed submits, plain and SQL writes, and grouped writes; the typed judge also answers it at its predecessor, refusing with the put's mutation index; a shard writer implements the port over its own ledger.
+The rule is one pure check, `rtdb_typed_engine::erase::check_units`, over the narrow port `ErasedUnits`: the bounded writer's `Candidate` answers it from one marker point read per unit at its speculative head and its own writes, so it binds typed submits, plain and SQL writes, and grouped writes; the typed judge also answers it at its predecessor, refusing with the put's mutation index; a shard writer implements the port over its own ledger.
 The closure reaches the whole fork family through one record: the root's erase ledger entry names each closed unit by its `KeyId` (the marker's digest), an erase that reached no version owes one too, and every family member's `LineageErasures` (read from its chain's ledgers) closes those digests, which `Candidate` and the typed judge consult beside the markers and the shard ledger.
 So a fork taken before the erase, a fork created later from a cut before it, and a restore-chain incarnation rewound past the marker all refuse the unit.
 The entry is written and the root's masking mark raised before the erase is acknowledged, and every database whose chain holds another ledger reads those marks afresh before it decides a write (`ErasureWork::hold_family_closure`).
@@ -938,7 +938,7 @@ The judge asks for it before it reads a row, so the refusal tells nothing of one
 The deadline of a declaration has to be on a row that lives after the arm. The arm can put that row itself.
 An arm edits one interest at most once.
 
-`rtdb_typed::submit::interest::InterestRegistry::decide` is the one decision for both hosts.
+`rtdb_typed_model::submit::interest::InterestRegistry::decide` is the one decision for both hosts.
 It returns the slot edits and, where an interest began or ended, the registry that follows. Both settle with the rows and the receipt.
 A refusal of the decision is `Refusal::Interest`, and nothing of the arm is applied.
 

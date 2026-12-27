@@ -19,10 +19,14 @@ use {
     rtdb_adapter_feeds::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
-use rtdb_typed::model::{Defined, Row, TableName};
-use rtdb_typed::interest::ChangeProjection;
-use rtdb_typed::read::TypedAnswer;
+use rtdb_typed_model::changes::{
+    ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, Replaced, RowChange,
+    WriterChangeCursor, group_limit, owed, retain_latest_rows,
+};
+use rtdb_typed_engine::changes::PastRestore;
+use rtdb_typed_model::model::{Defined, Row, TableName};
+use rtdb_typed_model::interest::ChangeProjection;
+use rtdb_typed_model::read::TypedAnswer;
 
 type SharedChange = InterestChange<Arc<Row>>;
 
@@ -655,12 +659,12 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut>
 /// Columnar answers carry their rows separately and must stay on the Arrow path.
 pub fn aligned_read_page<'a>(
     read: &'a AdapterRows, query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
-) -> Result<rtdb_typed::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
+) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
     use rtdb_value::aligned::FrameError;
     if read.columnar_answers.contains_key(&query) {
         return Err(FrameError::Projection);
     }
-    rtdb_typed::read::aligned_binary_page(&read.answers, query, column, builder)
+    rtdb_typed_engine::read::aligned_binary_page(&read.answers, query, column, builder)
 }
 
 /// Visit a peer's immutable transport lease only after whole-frame admission.
@@ -737,14 +741,14 @@ fn evidence_opening(evidence: Option<&proto::ReadCutEvidence>) -> Outcome<edep::
 }
 
 fn answers_section_rows(answer: &TypedAnswer) -> bool {
-    matches!(answer.answer, rtdb_typed::query::Answer::SectionRows { .. })
+    matches!(answer.answer, rtdb_typed_model::query::Answer::SectionRows { .. })
 }
 
 /// The sealed cursor of an answer whose section goes on.
 async fn section_resume(
     answer: &TypedAnswer, cut: &proto::Cut, tokens: &rtdb_adapter_feeds::read_tokens::ReadTokens,
 ) -> Outcome<Option<proto::SectionCursor>> {
-    use rtdb_typed::query::Answer;
+    use rtdb_typed_model::query::Answer;
     let (Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. }) = &answer.answer else { return Ok(None) };
     let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
     Ok(Some(proto::SectionCursor { cut: Some(cut.clone()), token: token.into() }))
@@ -820,7 +824,7 @@ fn depend(footprint: &mut Option<proto::ReadFootprint>, dependency: Option<&prot
     }
 }
 
-pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
+pub fn query_work(work: &rtdb_typed_engine::read::QueryWork) -> proto::QueryWork {
     let access = typed_wire::work::access_to_wire(work.access);
     let executor = executor_to_wire(work.executor);
     let exact_fallback = fallback_to_wire(work.exact_fallback);
@@ -849,9 +853,9 @@ pub fn query_work(work: &rtdb_typed::read::QueryWork) -> proto::QueryWork {
     }
 }
 
-fn executor_to_wire(executor: rtdb_typed::read::Executor) -> proto::query_work::Executor {
+fn executor_to_wire(executor: rtdb_typed_model::read::Executor) -> proto::query_work::Executor {
     use proto::query_work::Executor as Wire;
-    use rtdb_typed::read::Executor;
+    use rtdb_typed_model::read::Executor;
 
     match executor {
         Executor::TypedPages => Wire::TypedPages,
@@ -864,9 +868,9 @@ fn executor_to_wire(executor: rtdb_typed::read::Executor) -> proto::query_work::
     }
 }
 
-fn fallback_to_wire(fallback: Option<rtdb_typed::read::ExactFallback>) -> proto::query_work::ExactFallback {
+fn fallback_to_wire(fallback: Option<rtdb_typed_model::read::ExactFallback>) -> proto::query_work::ExactFallback {
     use proto::query_work::ExactFallback as Wire;
-    use rtdb_typed::read::ExactFallback;
+    use rtdb_typed_model::read::ExactFallback;
 
     match fallback {
         None => Wire::Unspecified,
@@ -896,7 +900,7 @@ pub fn birth_cut_evidence(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_v
 /// Encodes both strict scan evidence forms without an independent cut anchor.
 pub fn strict_scan_evidence(
     read: &AdapterRows, scan: &rtdb_adapter_feeds::feeds::ScanPage,
-) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed::query::ScanCertificateOpening>)> {
+) -> rtdb_value::error::Result<(proto::ReadCutEvidence, Option<rtdb_typed_model::query::ScanCertificateOpening>)> {
     use rtdb_adapter_api::evidence::certificate;
     use rtdb_frame_evidence::certificate::{Invalid, SealedFrame};
     let position = read.cut.basis.position();
@@ -915,7 +919,7 @@ pub fn strict_scan_evidence(
 mod tests {
     use std::sync::Mutex;
 
-    use rtdb_typed::{changes::PutOrigin, model::TableDef};
+    use rtdb_typed_model::{changes::PutOrigin, model::TableDef};
     use rtdb_value::{id::TableRef, time::Interval, timestamp::Timestamp};
 
     use super::*;
@@ -945,7 +949,7 @@ mod tests {
 
     #[test]
     fn two_answers_fit_individually_even_when_their_envelope_exceeds_the_logical_limit() {
-        use rtdb_typed::{query::Answer, read::{AdapterRow, AnswerCharge}};
+        use rtdb_typed_model::{query::Answer, read::{AdapterRow, AnswerCharge}};
         let cap = size_of::<u64>() as u64;
         let mut page = proto::ReadPage::default();
         for count in [1, 2] {
@@ -1004,13 +1008,13 @@ mod tests {
         async fn seal_positioned_page(&self, _: &mut proto::RowChangePage) -> Outcome<()> { Ok(()) }
     }
 
-    fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed::interest::Selection {
-        rtdb_typed::interest::Selection {
+    fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed_model::interest::Selection {
+        rtdb_typed_model::interest::Selection {
             table: TableName::new("app", name).unwrap(),
             places: places.iter().map(|place| place.to_vec()).collect(),
             families: Default::default(),
             filter: None,
-            projection: rtdb_typed::interest::ChangeProjection::Full,
+            projection: rtdb_typed_model::interest::ChangeProjection::Full,
         }
     }
 
@@ -1252,16 +1256,16 @@ mod tests {
     /// nothing to a selection that did not take the image. An ordinary delete, which is visible, names its row there too.
     #[tokio::test]
     async fn an_erased_put_is_told_only_to_a_selection_that_took_the_image_it_ended() {
-        use rtdb_typed::{filter::{Column, Compare, Filter}, model::Value};
+        use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::Value};
 
         let mut interests = InterestIndex::with_scope(ScopeFilter::Unrestricted);
         for (interest, id) in [(1, b"one"), (2, b"two")] {
             let filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) });
-            interests.register(interest, rtdb_typed::interest::Selection { filter, ..selection("items", &[b"home"]) }, 0, None).unwrap();
+            interests.register(interest, rtdb_typed_model::interest::Selection { filter, ..selection("items", &[b"home"]) }, 0, None).unwrap();
         }
         for (visible, expected) in [(false, &[1][..]), (true, &[1, 2])] {
             let cells = rtdb_value::ordered::StructFields::from([(
-                rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(b"home".to_vec()),
+                rtdb_typed_model::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(b"home".to_vec()),
             )]);
             let source = Recording(Mutex::default(), vec![rtdb_adapter_feeds::feeds::AdapterTouch {
                 origin: PutOrigin::Unstated, transition_cut: None, admission: None,
@@ -1286,7 +1290,7 @@ mod tests {
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
         let cells = rtdb_value::ordered::StructFields::from([(
-            rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+            rtdb_typed_model::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
         )]);
         let source = Recording(Mutex::default(), vec![
             touch(1, AdapterChange::Put { cells: cells.clone(), valid: Interval::ALL }, vec![]),
@@ -1320,7 +1324,7 @@ mod tests {
 
     #[tokio::test]
     async fn projected_interests_share_only_identical_images_and_keep_the_original_receipt() {
-        use rtdb_typed::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, Value}};
+        use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, Value}};
         use rtdb_value::{ordered::StructFields, value::Value as Stored};
         use proto::row_event::Event;
 
@@ -1498,7 +1502,7 @@ mod tests {
     #[test]
     fn every_access_path_round_trips_through_the_refusal_work_decoder() {
         use prost::Message as _;
-        use rtdb_typed::read::AccessPath::*;
+        use rtdb_typed_model::read::AccessPath::*;
         use typed_wire::work::validate_wire_refusal_query_work;
 
         for path in [
@@ -1541,13 +1545,13 @@ mod tests {
 
     #[test]
     fn positioned_page_counts_a_fragmented_before_and_put_projection_once_at_byte_equality() {
-        use rtdb_typed::model::{ValidTime, Value};
+        use rtdb_typed_model::model::{ValidTime, Value};
 
         let table = TableName::new("app", "items").unwrap();
         let tables = BTreeMap::from([(table.clone(), Defined::fresh(TableDef {
             table: table.clone(),
-            columns: vec![rtdb_typed::model::ColumnDef {
-                name: "data".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: false, backfill: None,
+            columns: vec![rtdb_typed_model::model::ColumnDef {
+                name: "data".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: false, backfill: None,
             }],
             indexes: Vec::new(), valid_mode: true.into(), expires: false, place_by: None,
         }))]);
@@ -1823,7 +1827,7 @@ mod tests {
 
     #[tokio::test]
     async fn latest_family_rows_share_a_cursor_with_ordinary_interests() {
-        use rtdb_typed::interest::PlaceFamilyRows;
+        use rtdb_typed_engine::interest::PlaceFamilyRows;
         use rtdb_adapter_feeds::feeds::AdapterTouch;
         use rtdb_value::time::Interval;
 
@@ -1832,7 +1836,7 @@ mod tests {
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_value::ordered::StructFields::from([(
-                    rtdb_typed::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
+                    rtdb_typed_model::model::PLACE.to_owned(), rtdb_value::value::Value::Binary(place.to_vec()),
                 )]),
                 valid: Interval::ALL,
             },

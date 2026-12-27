@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/place_census.rs"
+        "rust/crates/typed-engine/src/place_census.rs"
       ],
       "require": {
         "the census cursor appends the last place after its timed cut and context": "let bytes = image\\(&stored::CursorHeader \\{\\s*cut: self\\.cut\\.basis\\.to_bytes\\(\\), system_time: self\\.cut\\.system_time\\.0, context: self\\.context,\\s*\\}\\);\\s*place_census_step::cursor_bytes\\(bytes, &self\\.after\\)",
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/place_census.rs"
+        "rust/crates/typed-engine/src/place_census.rs"
       ],
       "require": {
         "the ordered witnessed guard refuses newly occupied places over its predecessor (R77)": "let\\s+new\\s+=\\s+count_new\\(premise\\.generation,\\s+since\\)\\?;\\s+Ok\\(Judgment::Checked\\s+\\{\\s+conflict:\\s+admission::conflict\\(new,\\s+self\\.version\\.0\\)\\.map\\(Version\\)\\s+\\}\\)",
@@ -73,7 +73,7 @@
         "rust/crates/typed-memory/src/memory.rs"
       ],
       "require": {
-        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)fn row\\(&self\\) -> Option<&Row> \\{\\s*match &self\\.operation \\{\\s*EventOperation::Put\\(row\\) => Some\\(row\\),\\s*EventOperation::Delete\\(_\\) \\| EventOperation::Erased => None,.*?if let Some\\(row\\) = event\\.row\\(\\) \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, event\\.valid\\.from,\\s*row\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| KeyId::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);\\s*\\}\\s*self\\.unit_keys\\.extend\\(event\\.posted\\(\\)\\.map\\(\\|digest\\| rtdb_typed::seek::posted_key\\(&digest, &key\\)\\)\\);"
+        "every embedded retained put contributes an occupancy posting inside the commit delta (R77)": "(?s)fn row\\(&self\\) -> Option<&Row> \\{\\s*match &self\\.operation \\{\\s*EventOperation::Put\\(row\\) => Some\\(row\\),\\s*EventOperation::Delete\\(_\\) \\| EventOperation::Erased => None,.*?if let Some\\(row\\) = event\\.row\\(\\) \\{\\s*let table = &self\\.def\\.def\\.table;\\s*let posting = rtdb_index::occupancy::posting\\(&row\\.place, event\\.version, event\\.at, event\\.valid\\.from,\\s*row\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| KeyId::of\\(unit\\)\\)\\);\\s*delta\\.entry\\(rtdb_index::occupancy::key\\(table\\.table_ref\\(\\)\\)\\)\\.or_default\\(\\)\\.push\\(posting\\);\\s*\\}\\s*self\\.unit_keys\\.extend\\(event\\.posted\\(\\)\\.map\\(\\|digest\\| rtdb_typed_model::seek::posted_key\\(&digest, &key\\)\\)\\);"
       }
     },
     {
@@ -105,7 +105,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/place_census.rs"
+        "rust/crates/typed-engine/src/place_census.rs"
       ],
       "require": {
         "a continuation must name the same cut and retained selection (R77)": "if\\s+resume\\.is_some_and\\(\\|cursor\\|\\s+!admission::retained_resume\\(cursor\\.cut\\s+==\\s+cut,\\s+cursor\\.context\\s+==\\s+context\\)\\)\\s+\\{\\s+return\\s+Err\\(PageToken::invalid\\(\\)\\);\\s+\\}"
@@ -113,7 +113,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/place_census.rs"
+        "rust/crates/typed-engine/src/place_census.rs"
       ],
       "require": {
         "the shared continuation commits to the erase state and retained inventory (R77)": "stamp\\.update\\(erasure\\);\\s*stamp\\.update\\(inventory\\);"
@@ -121,7 +121,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/place_census.rs"
+        "rust/crates/typed-engine/src/place_census.rs"
       ],
       "require": {
         "the held cursor binds its live enrollment and admits only forward cuts and the unread suffix (R81)": "(?s)pub fn held_window.*?let cut = self\\.cut\\.basis;\\s*if !admission::held_cut\\(hold\\.from\\.0, cut\\.version\\(\\)\\.0\\) \\{\\s*return Err\\(PageToken::invalid\\(\\)\\);\\s*\\}.*?self\\.stamp_selection\\(&mut stamp\\);\\s*stamp\\.update\\(self\\.generation\\.to_be_bytes\\(\\)\\);\\s*stamp\\.update\\(hold\\.opened\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.from\\.0\\.to_be_bytes\\(\\)\\);.*?stamp\\.update\\(hold\\.name\\.as_bytes\\(\\)\\);\\s*stamp\\.update\\(self\\.scope\\.read_fingerprint\\(\\)\\);\\s*stamp\\.update\\(self\\.erasure\\);\\s*let context = stamp\\.finalize\\(\\)\\.into\\(\\);\\s*if\\s+resume\\.is_some_and\\(\\|cursor\\|\\s+!admission::held_resume\\(\\s+cursor\\.cut\\.basis\\.database_id\\(\\)\\s+==\\s+cut\\.database_id\\(\\),\\s+cursor\\.cut\\.basis\\.version\\(\\)\\.0,\\s+cut\\.version\\(\\)\\.0,\\s+cursor\\.context\\s+==\\s+context,\\s+\\)\\)\\s+\\{\\s+return\\s+Err\\(PageToken::invalid\\(\\)\\);\\s+\\}\\s+let range = occupancy::after\\(resume\\.map\\(\\|cursor\\| cursor\\.after\\.as_slice\\(\\)\\)\\);",
@@ -152,7 +152,7 @@
         "rust/crates/database/src/place_census.rs"
       ],
       "require": {
-        "the hosted census selects a live declaration under whole-table authority": "(?s)fn census_table\\(.*?let name = table\\.table_ref\\(\\);\\s*let found = head\\.fold\\(\\)\\.meta\\.definition_at_version\\(&name, cut\\.basis\\.version\\(\\)\\);\\s*let access = scope\\.for_table\\(crate::visibility::scope_column_at_cut\\(head, &name, cut\\.basis\\)\\.is_some\\(\\)\\);\\s*match hosted::select_table\\(found\\.map\\(\\|entry\\| \\(entry\\.generation, entry\\.dropped\\)\\), access == RowAccess::All\\) \\{\\s*hosted::Selection::Unknown => Err\\(rtdb_typed::read::unknown_table\\(table\\)\\),\\s*hosted::Selection::Restricted => Err\\(Anomaly::from_code\\(crate::errors::DATABASE_NOT_GRANTED,[^;]*?hosted::Selection::Read\\(generation\\) => Ok\\(\\(name, generation\\)\\),\\s*\\}.*?let \\(name, generation\\) = census_table\\(head, &table, cut, scope\\)\\?;.*?let census = Census \\{\\s*table: &table,\\s*generation,\\s*cut,\\s*incarnation: head\\.incarnation_at\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\),\\s*scope,\\s*erasure: head\\.erasure_fingerprint\\(\\),",
+        "the hosted census selects a live declaration under whole-table authority": "(?s)fn census_table\\(.*?let name = table\\.table_ref\\(\\);\\s*let found = head\\.fold\\(\\)\\.meta\\.definition_at_version\\(&name, cut\\.basis\\.version\\(\\)\\);\\s*let access = scope\\.for_table\\(crate::visibility::scope_column_at_cut\\(head, &name, cut\\.basis\\)\\.is_some\\(\\)\\);\\s*match hosted::select_table\\(found\\.map\\(\\|entry\\| \\(entry\\.generation, entry\\.dropped\\)\\), access == RowAccess::All\\) \\{\\s*hosted::Selection::Unknown => Err\\(rtdb_typed_engine::read::unknown_table\\(table\\)\\),\\s*hosted::Selection::Restricted => Err\\(Anomaly::from_code\\(crate::errors::DATABASE_NOT_GRANTED,[^;]*?hosted::Selection::Read\\(generation\\) => Ok\\(\\(name, generation\\)\\),\\s*\\}.*?let \\(name, generation\\) = census_table\\(head, &table, cut, scope\\)\\?;.*?let census = Census \\{\\s*table: &table,\\s*generation,\\s*cut,\\s*incarnation: head\\.incarnation_at\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\),\\s*scope,\\s*erasure: head\\.erasure_fingerprint\\(\\),",
         "the hosted enrollment must survive both floors of the captured head": "let hold = hold_name\\.map\\(\\|name\\| \\{\\s*let held = head\\.fold\\(\\)\\.meta\\.pin\\(&name\\)\\.map\\(\\|pin\\| \\(pin\\.time\\.0, pin\\)\\);\\s*let pin = hosted::retained_pin\\(held, head\\.history_floor\\(\\)\\.0\\);\\s*let floor = head\\.floor_version\\(\\);\\s*named_hold\\(name, pin, floor\\)\\s*\\}\\)\\.transpose\\(\\)\\?;",
         "the hosted inventory commits each data object and inherited cap in order": "(?s)let tries = snapshot\\.trie_catalog\\(\\)\\.current_tries\\(table\\);\\s*stamp\\.update\\(stamp_step::length_word\\(tries\\.len\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*for trie in tries \\{\\s*let key = trie\\.key\\.to_string\\(\\);\\s*stamp\\.update\\(stamp_step::length_word\\(key\\.len\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*stamp\\.update\\(key\\.as_bytes\\(\\)\\);\\s*let object = trie\\.data_object\\(\\);\\s*stamp\\.update\\(\\[stamp_step::data_tag\\(object\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(data\\) = object \\{\\s*stamp\\.update\\(data\\.sha256\\);\\s*\\}\\s*stamp_cap\\(stamp, trie\\.fork_cap\\);\\s*\\}.*?stamp_files\\(&mut inventory, open\\.snapshot\\(\\), &name\\);\\s*census\\.window\\(resume\\.as_ref\\(\\), floor, inventory\\.finalize\\(\\)\\.into\\(\\), limit\\)\\?",
         "the hosted cap commits its shape and both selected times": "let \\(tag, fields\\) = stamp_step::cap_fields\\(cap\\.map\\(\\|cap\\| \\{\\s*\\(cap\\.position, cap\\.system_time\\.0, cap\\.valid_time\\.map\\(\\|time\\| time\\.0\\)\\)\\s*\\}\\)\\);\\s*stamp\\.update\\(\\[tag\\]\\);\\s*if let Some\\(\\(head, valid\\)\\) = fields \\{\\s*stamp\\.update\\(head\\.to_be_bytes\\(\\)\\);\\s*if let Some\\(time\\) = valid \\{\\s*stamp\\.update\\(time\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*\\}",
@@ -187,7 +187,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/reservation.rs"
+        "rust/crates/typed-model/src/reservation.rs"
       ],
       "require": {
         "census reservation probes use the authenticated table generation and both passed interval bounds (R81)": "(?s)fn census_probes.*?let range = KeySpan::of\\(&page\\.range\\);\\s*delta\\.get\\(&page\\.census\\.section\\)\\.into_iter\\(\\)\\.flatten\\(\\)\\.filter_map\\(move \\|entry\\| \\{\\s*\\(entry\\.sign == Sign::Plus && entry\\.at >= page\\.census\\.generation\\s*&& range\\.holds\\(&entry\\.key\\)\\)\\s*\\.then_some\\(OccupancyProbe \\{ table: &page\\.census\\.section\\.table, generation: page\\.census\\.generation, key: &entry\\.key \\}\\)",

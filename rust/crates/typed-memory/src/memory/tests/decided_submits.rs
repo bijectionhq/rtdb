@@ -3,9 +3,9 @@
 use super::*;
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, settling_key};
 use rtdb_history::row_deadline::Edit;
-use rtdb_typed::submit::{
-    Blinding, HistoryWindow, Key,
-    RowDeadlineAddress, RowDeadlineEdit, interest::{ChangeInterest, InterestEdit}, receipt_key,
+use rtdb_typed_model::submit::{
+    Blinding, HistoryWindow, Key, RowDeadlineAddress, RowDeadlineEdit, interest::{ChangeInterest, InterestEdit},
+    receipt_key,
 };
 
 const PRINCIPAL: Digest = [4; 32];
@@ -25,7 +25,7 @@ fn seated_by(unit: &[u8]) -> MemoryDatabase {
     let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
     def.indexes = vec![IndexDef { name: "charges".into(), kind: IndexKind::Total {
         group_by: vec!["body".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-        bound: Some(rtdb_typed::model::TotalBound::new(String::new(), 1, vec!["body".into()])),
+        bound: Some(rtdb_typed_model::model::TotalBound::new(String::new(), 1, vec!["body".into()])),
     } }];
     let mut db = MemoryDatabase::create([1; 16], KEY);
     apply(&mut db, 1, vec![Mutation::Define(def)]);
@@ -127,7 +127,7 @@ fn a_batch_that_the_judge_refuses_since_still_installs() {
         Mutation::Put { table, row }
     };
     let dropped = || Mutation::DropTable { table: table(), permit: [7; 32] };
-    let place = rtdb_typed::model::PLACE;
+    let place = rtdb_typed_model::model::PLACE;
     let request = |time, ops| Submit { retry_key: perpetual_key(time), ..submission(ops) };
     let mut db = MemoryDatabase::create([1; 16], KEY);
     apply(&mut db, 1, vec![governed("label")]);
@@ -327,7 +327,7 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     assert!(DecidedSubmit::decode(&other_form).is_err());
     let mut older = bytes.clone();
     older[FORM_VERSION] = b'6';
-    assert_eq!(DecidedSubmit::decode(&older).unwrap_err().code, rtdb_typed::errors::EMBEDDED_FORMAT);
+    assert_eq!(DecidedSubmit::decode(&older).unwrap_err().code, rtdb_typed_model::errors::EMBEDDED_FORMAT);
     // The record names its request once, and the fingerprint is taken from what it names.
     let mut renamed = decided.clone();
     renamed.request.retry_key = perpetual_key(4);
@@ -396,7 +396,7 @@ fn records_over_an_older_checkpoint_leave_the_erase_pending_until_a_reclaim() {
     let later = decide_at(&mut db, &later, 4).1.expect("a decision that takes a position");
     let Recorded::Applied { erasures, .. } = &erase.recorded else { panic!("an applied erase") };
     let purged = |db: &MemoryDatabase| {
-        matches!(db.erase_status(&erasures[0]).unwrap(), rtdb_typed::purge::ErasureState::Purged { .. })
+        matches!(db.erase_status(&erasures[0]).unwrap(), rtdb_typed_model::purge::ErasureState::Purged { .. })
     };
     db.reclaim(Version(db.head)).unwrap();
     assert!(purged(&db));
@@ -440,7 +440,7 @@ fn a_fenced_engine_answers_nothing() {
 /// commitment to a guard, so it installs, and its key answers the same request before the judge sees the guard.
 #[test]
 fn a_batch_with_a_guard_that_admission_refuses_since_still_installs_and_answers_its_key() {
-    use rtdb_typed::filter::Filter;
+    use rtdb_typed_model::filter::Filter;
 
     let mut db = MemoryDatabase::create([1; 16], KEY);
     apply(&mut db, 1, vec![definition()]);
@@ -454,7 +454,7 @@ fn a_batch_with_a_guard_that_admission_refuses_since_still_installs_and_answers_
     let mut record = decide_at(&mut db.fork_snapshot(), &guarded(2, Value::Utf8("absent".into())), 2).1.expect("an applied batch");
     record.request = crate::memory::decided::Identity::of(&mistyped).unwrap();
     record.fingerprint = record.request.fingerprint(record.cover).unwrap();
-    let rtdb_typed::submit::Recorded::Applied { batch_digest, .. } = &mut record.recorded else { panic!("an applied batch") };
+    let rtdb_typed_model::submit::Recorded::Applied { batch_digest, .. } = &mut record.recorded else { panic!("an applied batch") };
     *batch_digest = record.fingerprint;
     db.install_decided(&DecidedSubmit::decode(&record.encode().unwrap()).unwrap()).unwrap();
 

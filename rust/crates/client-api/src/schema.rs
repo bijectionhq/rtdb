@@ -8,12 +8,9 @@ use std::{collections::BTreeSet, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use rtdb_typed::{
-    model::{TableDef, TableName},
-    query::Answer,
-    read::{Described, DescribedStage, Read, StageFailure},
-    submit::{Mutation, Refusal, Submit},
-    view::ViewDef,
+use rtdb_typed_model::{
+    model::{TableDef, TableName}, query::Answer, read::{Described, DescribedStage, Read, StageFailure},
+    submit::{Mutation, Refusal, Submit}, view::ViewDef,
 };
 use {rtdb_value::{coord::LogId, error::{Anomaly, Kind, NotFoundKind, Retry}, timestamp::Timestamp}, rtdb_domain::{retry_identity::{BoundedIdentity, RetryIdentity}, scope::ScopeTagColumn}};
 
@@ -359,7 +356,7 @@ async fn settle<D: Database + ?Sized>(database: &D, host: &dyn SchemaHost, reque
 
 /// `None` where the database has no such table.
 async fn describe<D: Database + ?Sized>(database: &D, table: &TableName) -> Result<Option<Described>, Anomaly> {
-    let request = ReadRequest { asks: vec![rtdb_typed::query::Query::from(Read::Describe { table: table.clone() }).into()], ..Default::default() };
+    let request = ReadRequest { asks: vec![rtdb_typed_model::query::Query::from(Read::Describe { table: table.clone() }).into()], ..Default::default() };
     let page = match database.read(&request).await {
         Ok(page) => page,
         Err(anomaly) if anomaly.kind == Kind::NotFound(NotFoundKind::Table) => return Ok(None),

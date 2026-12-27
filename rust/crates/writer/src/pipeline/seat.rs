@@ -106,7 +106,7 @@ pub(super) struct WriterState {
     /// Whether the log needs space, whichever writer this seat installs next ([`super::log_pressure`]).
     pub(super) log_pressure: super::log_pressure::LogPressure,
     pub(super) fence_open: super::fences::FenceOpen,
-    pub(super) fence_drains: std::collections::BTreeMap<rtdb_typed::fence::FenceNamespace, super::fences::FenceDrain>,
+    pub(super) fence_drains: std::collections::BTreeMap<rtdb_typed_model::fence::FenceNamespace, super::fences::FenceDrain>,
 }
 
 impl WriterState {

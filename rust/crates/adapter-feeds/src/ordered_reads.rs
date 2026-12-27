@@ -4,7 +4,7 @@ use rtdb_fold_core::erasure::{LeftInLedger, LineageErasures, RowBoundaries, Slot
 use rtdb_fold_persisted::{HeadState, index::{Repair, ordered_fronts_at, repaired_sections_at}, persisted::{KeySeek, RowWindowAllowance, ZoneMapPruningStats}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
 use rtdb_index::{router::{CommittedRouter, RouterCalibration}, section::{SectionKey, front::{RangeFront, Reading}}};
-use rtdb_typed::{changes::{ErasedEdit, surviving_slices}, model::ValidTime};
+use rtdb_typed_model::{changes::{surviving_slices, ErasedEdit}, model::ValidTime};
 use rtdb_value::index_key::{KeyRange, KeyRanges};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, zone_map::ZoneMapQuery};
 use {
@@ -80,7 +80,7 @@ impl<'a> OrderedRanges<'a> {
     /// no answer, and `stats` counts what it left out.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn seek_projected<T: Send>(
-        &self, table: &TableRef, ranges: &[OrderedSeek<'_>], valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
+        &self, table: &TableRef, ranges: &[OrderedSeek<'_>], valid: rtdb_typed_model::filter::ValidSelect, valid_from: Timestamp,
         counts: &(dyn Fn(&[rtdb_fold_persisted::persisted::ProjectedEvent<T>]) -> bool + Send + Sync),
         allowance: Option<&mut RowWindowAllowance>,
         zone_map: Option<&ZoneMapQuery>, stats: Option<&mut ZoneMapPruningStats>, budget: &mut ReadBudget,
@@ -99,7 +99,7 @@ impl<'a> OrderedRanges<'a> {
     /// The versions of each row of `iids`, in their order, over the head and at the cut of this read.
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn seek_iids<T: Send + Clone>(
-        &self, table: &TableRef, valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp, iids: &[Iid], put_columns: &[String],
+        &self, table: &TableRef, valid: rtdb_typed_model::filter::ValidSelect, valid_from: Timestamp, iids: &[Iid], put_columns: &[String],
         zone_map: Option<&ZoneMapQuery>, stats: Option<&mut ZoneMapPruningStats>, budget: &mut ReadBudget,
         project: impl Fn(&rtdb_format::event::EventRef<'_>) -> Result<Option<T>> + Send + Sync,
         retained_bytes: impl Fn(&T) -> usize + Send + Sync,

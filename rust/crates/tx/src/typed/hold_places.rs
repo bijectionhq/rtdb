@@ -1,6 +1,6 @@
 //! Logical placement of a retention-hold copy and its source.
 
-use rtdb_typed::model::TableName;
+use rtdb_typed_model::model::TableName;
 use rtdb_value::{id::TableRef, value::Value};
 
 pub fn hold_source_cells(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<(TableRef, Vec<u8>)> {

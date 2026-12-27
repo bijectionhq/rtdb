@@ -379,7 +379,7 @@ fn quorum_proof(trust: &TestIdentities, segment: &SegmentGenesis, at: Lsn, chain
 #[test]
 fn an_applied_reply_is_refused_when_any_stated_part_differs_from_the_signed_outcome() {
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
-    use rtdb_typed::submit::{self as tx, decision};
+    use rtdb_typed_model::submit::{self as tx, decision};
     use {rtdb_value::{coord::{Cut, DatabaseId, LogCut, LogId}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::generate().unwrap();
@@ -544,7 +544,7 @@ fn a_batch_counts_as_committed_only_under_a_signed_commit_that_reaches_it() {
 fn a_recorded_refusal_settles_only_the_request_it_answers() {
     use proto::refusal::{self, Reason, outside_window::Side};
     use rtdb_adapter_api::evidence::{reply::ReplyVerifier, request::DecisionRequest};
-    use rtdb_typed::submit::{self as tx, decision};
+    use rtdb_typed_model::submit::{self as tx, decision};
     use {rtdb_value::coord::DatabaseId, rtdb_domain::retry_identity::RetryIdentity};
 
     let signer = Signer::generate().unwrap();
@@ -1464,7 +1464,7 @@ mod birth_cut {
         let (signer, trust, pool) = (Signer::generate().unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
         let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {
-            let erasure = rtdb_typed::submit::erasure_id(position, 0);
+            let erasure = rtdb_typed_model::submit::erasure_id(position, 0);
             let mut receipt = proto::PurgeReceipt {
                 erasure: Bytes::copy_from_slice(&erasure),
                 erased: Some(proto::Cut { database_id: Bytes::copy_from_slice(&issuer), position: Some(position), time_micros: Some(TIME) }),
@@ -1671,7 +1671,7 @@ mod audited_page {
         typed::rows::{ReadExtra, ReadExtras, encode},
     };
     use {rtdb_frame_evidence::{audit::{AuditScope, PUBLICATION_DIR_COMMITMENT_PREFIX, audit_dir_commitment, audit_page_leaf, audit_row_leaf, catalog_page_digest}, frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, audit_row_salt, hiding_digest, record_leaf}}, rtdb_history::merkle::{RangeProof, TreeRoot}};
-    use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;

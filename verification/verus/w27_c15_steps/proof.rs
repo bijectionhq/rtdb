@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/s3/src/aws_credentials/source_step.rs"]
 mod source_step;
-#[path = "../../../rust/crates/typed/src/read/operator_cases_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/operator_cases_step.rs"]
 mod operator_cases_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs"]
 mod assembly_step;

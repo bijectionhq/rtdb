@@ -1,5 +1,7 @@
 use super::{invalid, proto::query::{self as wire, series_measure::Measure, series_reduction::Operator as Op}, Status};
-use rtdb_typed::{series_buckets::SeriesMeasure as M, series_query::{Input, Operator, Reduction}, series_resample::Method};
+use rtdb_typed_model::{
+    series_buckets::SeriesMeasure as M, series_query::{Input, Operator, Reduction}, series_resample::Method,
+};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_step;

@@ -1,11 +1,10 @@
 use super::*;
 use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
-use rtdb_typed::{
-    filter::{Column, Compare, Filter},
-    model::F64,
-    query::{MAX_SPATIAL_CANDIDATES, RankQuery, RankedPage, SpatialArea, SpatialProbe, Staged},
+use rtdb_typed_model::{
+    filter::{Column, Compare, Filter}, model::F64, query::{MAX_SPATIAL_CANDIDATES, RankedPage, SpatialArea, Staged},
     read::AdapterRow,
 };
+use rtdb_typed_engine::query::{RankQuery, SpatialProbe};
 
 fn point(id: u8, from: i64, to: i64, lon: f64) -> Mutation {
     let Mutation::Put { table, mut row } = put(id, "point", b"unit/subject") else { unreachable!() };
@@ -73,7 +72,7 @@ fn judge(db: &mut MemoryDatabase, time: u8, guard: Guard) -> Result<Evidence, Re
 #[test]
 fn regions_resume_between_pieces_and_then_at_the_newer_version_of_the_same_key() {
     let wkb = Geometry::new(Kind::Point, Coords::Point([0.0, 0.0]), GeometrySpace::wgs84_xy()).wkb();
-    for area in [within(), SpatialArea::Intersects { wkb, relation: rtdb_typed::query::SpatialRelation::Intersects, distance_m: None }] {
+    for area in [within(), SpatialArea::Intersects { wkb, relation: rtdb_typed_model::query::SpatialRelation::Intersects, distance_m: None }] {
         let mut db = database();
         let mut query = query(area, 1);
         let mut second = None;

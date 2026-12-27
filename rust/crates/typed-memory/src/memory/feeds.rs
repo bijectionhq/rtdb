@@ -3,13 +3,11 @@
 //! or the boundary that every registration must reach before acknowledgement.
 use std::{collections::BTreeMap, num::NonZeroU64};
 
-use rtdb_typed::{
-    changes::{
-        ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, LastRestore, RangeCompleteness, ReceiptedChange,
-        assembly::{Refused, Work, intersect_source}, page::{self, InvalidPage}, whole::WholeWindow,
-    },
+use rtdb_typed_model::{
+    changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, LastRestore, RangeCompleteness, ReceiptedChange, assembly::intersect_source, page::{self, InvalidPage}},
     interest::Selection,
 };
+use rtdb_typed_engine::changes::{assembly::{Refused, Work}, whole::WholeWindow};
 use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};
@@ -145,7 +143,7 @@ impl MemoryDatabase {
         self.require_ordinary_history().map_err(ReadError::Source)?;
         if self.is_feed_expired(after.0) {
             return Ok(FeedSpan::Expired(self.expired_feed(
-                ChangeCursor::Commit(after), scope, rtdb_typed::changes::WhyEnded::Unread { readable: self.retention.floor },
+                ChangeCursor::Commit(after), scope, rtdb_typed_model::changes::WhyEnded::Unread { readable: self.retention.floor },
             )));
         }
         let mut merge = FeedMerge::new(self, &window);

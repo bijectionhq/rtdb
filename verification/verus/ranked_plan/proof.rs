@@ -1,8 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_typed_model;
+
 use vstd::prelude::*;
 
-#[path = "../../../rust/crates/typed/src/request_limit.rs"]
+#[path = "../../../rust/crates/typed-model/src/request_limit.rs"]
 mod request_limit;
 
 mod read {
@@ -15,7 +17,7 @@ mod read {
     }
 }
 
-#[path = "../../../rust/crates/typed/src/maintained/ranked_plan.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/ranked_plan.rs"]
 mod ranked_plan;
 
 fn main() {}

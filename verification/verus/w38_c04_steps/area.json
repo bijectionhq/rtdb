@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the codes of a status and the sorts of an operation.",
   "caller_sources": [
     "rust/crates/wire/src/status/plain.rs",
-    "rust/crates/typed/src/submit.rs"
+    "rust/crates/typed-model/src/submit.rs"
   ],
   "flags": [
     "--edition",
@@ -13,8 +13,8 @@
   ],
   "required_functions": {
     "proof::plain_step::code_of": "rust/crates/wire/src/status/plain/plain_step.rs",
-    "proof::sorts::answers": "rust/crates/typed/src/submit/sorts.rs",
-    "proof::sorts::sorts_agree": "rust/crates/typed/src/submit/sorts.rs",
+    "proof::sorts::answers": "rust/crates/typed-model/src/submit/sorts.rs",
+    "proof::sorts::sorts_agree": "rust/crates/typed-model/src/submit/sorts.rs",
     "proof::laws::a_code_is_told_again": "verification/verus/w38_c04_steps/laws.rs",
     "proof::laws::a_number_names_one_code": "verification/verus/w38_c04_steps/laws.rs",
     "proof::laws::an_unknown_number_is_no_success": "verification/verus/w38_c04_steps/laws.rs",
@@ -42,14 +42,14 @@
       "defect": "Lets an erase go without the round that gives its time.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/sorts.rs",
+          "file": "rust/crates/typed-model/src/submit/sorts.rs",
           "find": "Ask::Round => matches!(sort, Sort::Bound | Sort::Erase { .. } | Sort::SettleCounter),",
           "replace": "Ask::Round => matches!(sort, Sort::Bound | Sort::SettleCounter),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/sorts.rs",
+          "file": "rust/crates/typed-model/src/submit/sorts.rs",
           "function": "answers",
           "category": "postcondition not satisfied"
         }

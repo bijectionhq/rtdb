@@ -1,7 +1,7 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
 //! `rtdb-query-operators` (`mark`, `sort/batches`),
 //! `rtdb-lang` (`functions/string`, `functions/temporal`),
-//! `rtdb-typed` (`changes`, `query/ranked`),
+//! `rtdb-typed-model` and `rtdb-typed-engine` (`changes`, `query/ranked`),
 //! `rtdb-eval` (`run/column`), and
 //! `rtdb-typed-memory` (`memory/predecessor`).
 

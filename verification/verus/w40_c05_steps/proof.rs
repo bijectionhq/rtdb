@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/submit/interest/interest_w40_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/interest/interest_w40_step.rs"]
 mod interest_w40_step;
 #[path = "../../../rust/crates/client/src/admin/messages/messages_w40_step.rs"]
 mod messages_w40_step;
@@ -16,7 +16,7 @@ mod reads_w40_step;
 mod collection_w40_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/row_deadlines/interests/interests_w40_step.rs"]
 mod interests_w40_step;
-#[path = "../../../rust/crates/typed/src/replication/observation/observation_w40_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/replication/observation/observation_w40_step.rs"]
 mod observation_w40_step;
 
 mod laws;

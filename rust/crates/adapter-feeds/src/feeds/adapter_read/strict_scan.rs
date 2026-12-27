@@ -1,9 +1,10 @@
 //! One physical IID page under the same retained cut and read admission as Data Read.
 
-use rtdb_typed::{
-    query::{Answer, Projection, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape, effective_limit},
-    read::{AccessPath, QueryWork, ReadBinding},
+use rtdb_typed_model::{
+    query::{effective_limit, Answer, Projection, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape},
+    read::{AccessPath, ReadBinding},
 };
+use rtdb_typed_engine::read::QueryWork;
 use rtdb_domain::cell::CellRange;
 
 use super::*;
@@ -17,7 +18,7 @@ pub struct ScanPage {
 fn strict_shape(query: &Query) -> Result<(&CellRange, &Projection, u32)> {
     match &query.shape {
         Shape::StrictScan { cells, project, limit } => Ok((cells, project, *limit)),
-        _ => Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query")),
+        _ => Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query")),
     }
 }
 
@@ -27,13 +28,13 @@ async fn scan_definition(
 ) -> Result<Defined> {
     let defined = registry_definitions(head, storage, cut, budget).await?
         .remove(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
-    query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
+    query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
     Ok(defined)
 }
 
 fn require_unrestricted(scope: &ScopeFilter, governed: bool) -> Result<()> {
     if scope.for_table(governed) != RowAccess::All {
-        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
+        return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A strict scan needs unrestricted visibility of the selected table"));
     }
     Ok(())
 }
@@ -43,8 +44,8 @@ async fn matching_rows(
     captured: &OrderedRanges<'_>, cut: Cut, valid_time: bool, query: &Query, project: &Projection,
     histories: Vec<(Iid, Vec<ProjectedEvent<TypedPut>>)>, budget: &mut ReadBudget,
 ) -> Result<Vec<AdapterRow>> {
-    let tests = rtdb_typed::filter::SpatialTests::new(&query.predicate)
-        .map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
+    let tests = rtdb_typed_model::filter::SpatialTests::new(&query.predicate)
+        .map_err(|detail| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, detail))?;
     let mut delivered = Vec::new();
     for (_, events) in histories {
         let mut rows = Vec::new();
@@ -58,7 +59,7 @@ async fn matching_rows(
 }
 
 fn project_matching(
-    tests: &rtdb_typed::filter::SpatialTests<'_>, project: &Projection,
+    tests: &rtdb_typed_model::filter::SpatialTests<'_>, project: &Projection,
     mut rows: Vec<AdapterRow>, delivered: &mut Vec<AdapterRow>,
 ) -> Result<()> {
     rows.sort_unstable_by_key(|(row, _)| row.valid.from);
@@ -73,10 +74,10 @@ fn project_matching(
 fn scan_work(examined: usize, returned: usize, serve_ns: u64) -> QueryWork {
     QueryWork {
         choice: None,
-        plan: Some(rtdb_typed::planning::PlanReceipt::new(
-            rtdb_typed::planning::PlanDomain::Scan,
-            rtdb_typed::planning::PhysicalStrategy::WholeTableScan,
-            rtdb_typed::planning::SelectionBasis::OnlyLegalCandidate,
+        plan: Some(rtdb_typed_model::planning::PlanReceipt::new(
+            rtdb_typed_model::planning::PlanDomain::Scan,
+            rtdb_typed_model::planning::PhysicalStrategy::WholeTableScan,
+            rtdb_typed_model::planning::SelectionBasis::OnlyLegalCandidate,
         )),
         join: None,
         executor: read::Executor::StrictScan,
@@ -95,7 +96,7 @@ fn scan_start(
         Some(after @ SectionCursor { position: SectionPosition::StrictScan { next, predecessor }, .. })
             if plan_page_step::scan_resume(after.goes_on(cut.basis, context), cells.start, *next, cells.end_wide()) =>
                 (*next, predecessor.clone()),
-        Some(_) => return Err(rtdb_typed::query::page_ended()),
+        Some(_) => return Err(rtdb_typed_model::query::page_ended()),
     };
     let remaining = CellRange::new(start, cells.end)?;
     Ok((remaining, predecessor))
@@ -104,7 +105,7 @@ fn scan_start(
 pub async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
     scope: &ScopeFilter,
-    report: &read::ReadReport,
+    report: &rtdb_typed_engine::read::ReadReport,
 ) -> Result<AdapterRows> {
     let (cells, project, limit) = strict_shape(query)?;
     let head = &head.read_at(cut);
@@ -130,7 +131,7 @@ pub async fn read_strict_scan_at(
         let run = remaining;
         let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
         let page = captured.seek_iid_window(
-            &table, super::shown_from(&defined, rtdb_typed::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, &mut budget,
+            &table, super::shown_from(&defined, rtdb_typed_model::filter::ValidSelect::All, cut), run, NonZeroUsize::new(limit).ok_or_else(|| crate::errors::broken_read("A scan page has no room for a row"))?, &mut budget,
             typed_put(&defined, visibility, RowAccess::All), put_bytes,
         ).await?;
         (end, resume) = plan_page_step::scan_page(page.next, run.end);
@@ -216,7 +217,7 @@ fn a_replaced_catalog_entry_cannot_certify_an_earlier_scan() {
 #[cfg(test)]
 #[test]
 fn strict_scan_reports_unreadable_geometry_before_projection() {
-    use rtdb_typed::{filter::{Filter, SpatialTests, ValidSelect}, model::{F64, Value}, query::SpatialArea};
+    use rtdb_typed_model::{filter::{Filter, SpatialTests, ValidSelect}, model::{F64, Value}, query::SpatialArea};
 
     let predicate = Predicate {
         table: TableName::new("app", "places").unwrap(), places: [vec![2]].into(),
@@ -233,7 +234,7 @@ fn strict_scan_reports_unreadable_geometry_before_projection() {
     };
     let mut delivered = Vec::new();
     let error = project_matching(&tests, &Projection::Columns(BTreeSet::new()), vec![(row, AdapterOrigin::Staged)], &mut delivered).unwrap_err();
-    assert!(error.code.is(&rtdb_typed::errors::STORED_GEOMETRY));
+    assert!(error.code.is(&rtdb_typed_model::errors::STORED_GEOMETRY));
     assert_eq!(error.context["row-id"], "01");
     assert!(delivered.is_empty());
 }

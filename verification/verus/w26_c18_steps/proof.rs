@@ -10,7 +10,7 @@ mod checks_step;
 mod row_dues_step;
 #[path = "../../../rust/crates/tx/src/typed/cells/common_step.rs"]
 mod common_step;
-#[path = "../../../rust/crates/typed/src/judge/held_account.rs"]
+#[path = "../../../rust/crates/typed-model/src/judge/held_account.rs"]
 mod held_account;
 
 mod laws;

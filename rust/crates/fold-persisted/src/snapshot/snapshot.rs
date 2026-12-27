@@ -661,7 +661,7 @@ impl Snapshot {
     /// Whether some version of `table` may carry a lifetime. SQL and document writes refuse a
     /// column named `_expires`, and an ordinary transaction stores only a timestamp there, so its presence is a lifetime.
     pub fn may_expire(&self, table: &TableRef) -> bool {
-        let expires = rtdb_typed::model::EXPIRES;
+        let expires = rtdb_typed_model::model::EXPIRES;
         self.visible.table_catalog.metadata(table).is_some_and(|metadata| metadata.column_types.contains_key(expires))
             || self.iter_segments(table).any(|segment| segment.column_types().contains_key(expires))
     }

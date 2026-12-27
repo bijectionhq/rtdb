@@ -4,7 +4,7 @@ use rtdb_history::row_deadline::{Edit, Slots};
 use rtdb_lineage::birth_records::write_birth;
 use rtdb_log::PoolLog;
 use rtdb_row_deadlines::RowDeadlineTimer;
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };

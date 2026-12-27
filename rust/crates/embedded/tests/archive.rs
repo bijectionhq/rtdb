@@ -8,7 +8,7 @@ use rtdb_client_api::{Database, Decision, archive::{
     Advance, ArchiveError, ArchiveHandle, ArchiveJournal, ArchiveScope, ArchivedEdit, JournalState, Publication, inspect_journal,
 }};
 use rtdb_embedded::{Bound, Directory, DirectoryJournal, EmbeddedDatabase};
-use rtdb_typed::{model::{TableDef, Value}, submit::Mutation};
+use rtdb_typed_model::{model::{TableDef, Value}, submit::Mutation};
 use {rtdb_value::coord::Version, rtdb_domain::scope::ScopeFilter};
 
 const COPY: [u8; 16] = [3; 16];

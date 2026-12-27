@@ -318,7 +318,7 @@ impl Erased<'_> {
         let restored = head.undid_versions();
         for table in catalog.table_catalog().tables().keys() {
             let posting = rtdb_domain::typed_tables::is_units(table);
-            let rows = rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some();
+            let rows = rtdb_typed_model::model::TableName::new(&table.schema, &table.table).is_some();
             // A restore undoes no receipt and no held copy, and each is searched in every root anyway.
             if !plan_w34_step::is_searched(rtdb_value::id::survives_restore(table), posting, rows) { continue; }
             let shown_from = plan_w34_step::shown_from(posting, head.shown_now(table));
@@ -450,9 +450,9 @@ impl Erased<'_> {
         members: &[&Member],
         tables: &mut BTreeSet<TableRef>,
     ) -> Result<()> {
-        let held = rtdb_typed::model::retention_hold_definition().table;
+        let held = rtdb_typed_model::model::retention_hold_definition().table;
         tables.insert(held.table_ref());
-        tables.insert(rtdb_typed::seek::Index::Units.of(&held));
+        tables.insert(rtdb_typed_model::seek::Index::Units.of(&held));
         tables.extend(self.unposted_tables(plan, members).await?);
         for member in members {
             let head = plan.newest_head(member)?;
@@ -1365,12 +1365,12 @@ mod tests {
 
     #[test]
     fn held_attachment_search_uses_current_segment_evidence() {
-        let held = rtdb_typed::model::retention_hold_definition().table;
+        let held = rtdb_typed_model::model::retention_hold_definition().table;
         let attached = KeyId::of(b"attached");
         let absent = KeyId::of(b"absent");
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
 
-        for table in [held.table_ref(), rtdb_typed::seek::Index::Units.of(&held)] {
+        for table in [held.table_ref(), rtdb_typed_model::seek::Index::Units.of(&held)] {
             let mut units = rtdb_catalog::SegmentUnits::for_table(&table);
             units.observe_unit(attached, &memory).unwrap();
             let file = publication::File { unit_filter: Some(units.finish().unwrap().filter), ..Default::default() };

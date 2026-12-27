@@ -46,7 +46,7 @@ impl DatabaseHandle {
     pub fn require_region(&self) -> Result<RegionServed> { self.writes.require_region() }
 
     /// Certifies a pool read's cut under this database's current writer.
-    pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<rtdb_value::coord::Cut> {
+    pub async fn certify_read_index(&self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>) -> Result<rtdb_value::coord::Cut> {
         self.writes.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis)
     }
 
@@ -163,7 +163,7 @@ impl DatabaseHandle {
     }
 
     pub async fn check_current_family(
-        &self, basis: &InflightBasis, report: Option<&rtdb_typed::read::ReadReport>,
+        &self, basis: &InflightBasis, report: Option<&rtdb_typed_engine::read::ReadReport>,
     ) -> Result<RegionServed> {
         let (masks, region) = self.writes.read_masks().await?;
         let current = basis.require_family_unchanged(&masks);
@@ -175,7 +175,7 @@ impl DatabaseHandle {
 
     /// Clears `value` for delivery once the family of the basis it was read at is rechecked.
     pub async fn clear_family<T>(
-        &self, basis: &InflightBasis, report: Option<&rtdb_typed::read::ReadReport>, value: T,
+        &self, basis: &InflightBasis, report: Option<&rtdb_typed_engine::read::ReadReport>, value: T,
     ) -> Result<Cleared<T>> {
         let region = self.check_current_family(basis, report).await?;
         Ok(Cleared::checked(value, region))

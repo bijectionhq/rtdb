@@ -12,21 +12,21 @@
     "erase_marks"
   ],
   "required_functions": {
-    "proof::feed_end::FeedEnd::at": "rust/crates/typed/src/changes/feed_end.rs",
-    "proof::feed_end::feed_end": "rust/crates/typed/src/changes/feed_end.rs",
+    "proof::feed_end::FeedEnd::at": "rust/crates/typed-model/src/changes/feed_end.rs",
+    "proof::feed_end::feed_end": "rust/crates/typed-model/src/changes/feed_end.rs",
     "proof::laws::lost_history_is_said_only_below_the_floor": "verification/verus/feed_end/laws.rs",
     "proof::laws::a_reader_of_labels_cannot_tell_the_causes": "verification/verus/feed_end/laws.rs",
     "proof::laws::each_end_lies_after_the_cursor": "verification/verus/feed_end/laws.rs",
     "proof::laws::an_edit_without_a_name_cuts_no_reader_of_every_row": "verification/verus/feed_end/laws.rs",
     "proof::laws::an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it": "verification/verus/feed_end/laws.rs",
-    "proof::erase_marks::joined_oldest": "rust/crates/typed/src/changes/erase_marks.rs",
-    "proof::erase_marks::EraseMarks::of": "rust/crates/typed/src/changes/erase_marks.rs",
-    "proof::erase_marks::EraseMarks::read": "rust/crates/typed/src/changes/erase_marks.rs",
-    "proof::erase_marks::EraseMarks::spans": "rust/crates/typed/src/changes/erase_marks.rs",
-    "proof::erase_marks::EraseMarks::newest": "rust/crates/typed/src/changes/erase_marks.rs",
-    "proof::erase_marks::EraseMarks::recorded": "rust/crates/typed/src/changes/erase_marks.rs",
-    "proof::erase_marks::EraseMarks::kept": "rust/crates/typed/src/changes/erase_marks.rs",
-    "proof::erase_marks::EraseMarks::newest_within": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::joined_oldest": "rust/crates/typed-model/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::of": "rust/crates/typed-model/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::read": "rust/crates/typed-model/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::spans": "rust/crates/typed-model/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::newest": "rust/crates/typed-model/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::recorded": "rust/crates/typed-model/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::kept": "rust/crates/typed-model/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::newest_within": "rust/crates/typed-model/src/changes/erase_marks.rs",
     "proof::laws::a_page_over_an_erase_that_its_reader_may_hold_ends": "verification/verus/feed_end/laws.rs",
     "proof::laws::an_older_mark_stays_until_the_floor_passes_it": "verification/verus/feed_end/laws.rs",
     "proof::laws::an_erase_in_the_undone_interval_keeps_the_marker": "verification/verus/feed_end/laws.rs"
@@ -36,14 +36,14 @@
       "defect": "An erase ends the feed, and the reader is told that the history below the head is gone, so it skips versions that stand.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "WhyEnded::Erased => FeedEnd::Cut { head: floor_after(after, inside, head) },",
           "replace": "WhyEnded::Erased => FeedEnd::Retired { floor: floor_after(after, inside, head) },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "function": "feed_end",
           "category": "postcondition not satisfied"
         }
@@ -53,14 +53,14 @@
       "defect": "A cursor that does not lie below the floor is told that its history is gone.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "if after < readable || (inside && after == readable) {",
           "replace": "if after <= readable {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "function": "feed_end",
           "category": "postcondition not satisfied"
         }
@@ -70,14 +70,14 @@
       "defect": "A reader of labels at the end of a commit is told why its feed ended.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "    if !whole {",
           "replace": "    if !whole && inside {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "function": "feed_end",
           "category": "postcondition not satisfied"
         }
@@ -87,14 +87,14 @@
       "defect": "A reader of labels gets the floor of a lost history and the head of an erase, and tells the two apart by the position.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "        return FeedEnd::Anew { at: floor_after(after, inside, head) };",
           "replace": "        return FeedEnd::Anew { at: match why { WhyEnded::Unread { readable } => readable, _ => floor_after(after, inside, head) } };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "function": "feed_end",
           "category": "postcondition not satisfied"
         }
@@ -104,14 +104,14 @@
       "defect": "A held copy that was shown later is told as an erase.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "WhyEnded::Untold { from } => FeedEnd::Reread { from: floor_after(after, inside, from) },",
           "replace": "WhyEnded::Untold { from } => FeedEnd::Cut { head: floor_after(after, inside, from) },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "function": "feed_end",
           "category": "postcondition not satisfied"
         }
@@ -121,14 +121,14 @@
       "defect": "The end names a head that is not after the cursor, and the reader meets the same end again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "WhyEnded::Erased => FeedEnd::Cut { head: floor_after(after, inside, head) },",
           "replace": "WhyEnded::Erased => FeedEnd::Cut { head },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "function": "feed_end",
           "category": "postcondition not satisfied"
         }
@@ -138,14 +138,14 @@
       "defect": "The end of a lost history names no version to read at.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { floor } => floor,",
           "replace": "    pub fn at(self) -> u64 {\n        match self {\n            FeedEnd::Retired { .. } => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "function": "at",
           "category": "postcondition not satisfied"
         }
@@ -155,7 +155,7 @@
       "defect": "The decision promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
+          "file": "rust/crates/typed-model/src/changes/feed_end.rs",
           "find": "    !whole ==> (out matches FeedEnd::Anew { at } && at == next_after(after, inside, head)),\n    whole && why is Erased ==> (out matches FeedEnd::Cut { head: cut } && cut == next_after(after, inside, head)),\n    whole ==> (why matches WhyEnded::Untold { from } ==>\n        (out matches FeedEnd::Reread { from: again } && again == next_after(after, inside, from))),\n    whole ==> (why matches WhyEnded::Unread { readable } ==>\n        (lies_below(after, inside, readable) ==> (out matches FeedEnd::Retired { floor } && floor == readable))\n        && (!lies_below(after, inside, readable)\n            ==> (out matches FeedEnd::Reread { from } && from == next_after(after, inside, head)))),\n",
           "replace": "    true,\n"
         }
@@ -182,7 +182,7 @@
       "defect": "The decision about one erase promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
           "find": "        out == (if shows(row.reads, row.named) { EraseNotice::Show }\n            else if may_hold(row.reads, row.may_read, row.starts_empty) { EraseNotice::End }\n            else { EraseNotice::Pass }),",
           "replace": "        true,"
         }
@@ -209,14 +209,14 @@
       "defect": "A new erase takes the marks of the older ones, and a page that ends below it passes them in silence.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "        spans.push(joined);\n",
           "replace": "        spans = Vec::new();\n        spans.push(joined);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "recorded",
           "category": "assertion failed"
         }
@@ -226,14 +226,14 @@
       "defect": "The two oldest marks are joined and the span ends at the first of them, so the second erase has no mark.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "last: spans[1].last }",
           "replace": "last: spans[0].last }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "joined_oldest",
           "category": "invariant not satisfied before loop"
         }
@@ -243,14 +243,14 @@
       "defect": "A floor inside a joined span takes the whole span, with the erases above the floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "if first <= last { spans.push",
           "replace": "if span.first == first && first <= last { spans.push"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "kept",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -260,14 +260,14 @@
       "defect": "A page asks for the newest mark alone, so one that ends below it passes an older erase in its window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "let mut found: Option<u64> = None;\n        let mut next: usize = 0;",
           "replace": "let mut found: Option<u64> = None;\n        let mut next: usize = held.len() - 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "newest_within",
           "category": "invariant not satisfied before loop"
         }
@@ -277,14 +277,14 @@
       "defect": "A page that ends inside a joined span takes its window for free of erases.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "if reaches && span.first <= through { found",
           "replace": "if reaches && span.last <= through { found"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "newest_within",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -294,14 +294,14 @@
       "defect": "A stored list of marks that overlap or fall is taken as sound.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "            if next > 0 && spans[next - 1].last >= spans[next].first { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "read",
           "category": "assertion failed"
         }
@@ -311,7 +311,7 @@
       "defect": "What a page learns of the marks is not promised.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "            forall|at: u64| #[trigger] is_within(at, after, through, inside) && self.covers(at as int) ==>\n                (out matches Some(newest) && at <= newest),\n            out matches Some(newest) ==> self.covers(newest as int),\n            out is Some ==> exists|at: u64| #[trigger] is_within(at, after, through, inside) && self.covers(at as int),\n",
           "replace": "            true,\n"
         }
@@ -338,14 +338,14 @@
       "defect": "The mark of the first erase of a table ends before it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "spans.push(EraseSpan { first: at, last: at });",
           "replace": "spans.push(EraseSpan { first: at, last: 0 });"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "of",
           "category": "assertion failed"
         }
@@ -355,14 +355,14 @@
       "defect": "The oldest mark is given for the newest, so an edit beside a later erase is named.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "let newest = self.spans[end].last;",
           "replace": "let newest = self.spans[0].last;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "newest",
           "category": "assertion failed"
         }
@@ -372,14 +372,14 @@
       "defect": "The marks that go into a record are none.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "find": "{ self.spans.as_slice() }",
           "replace": "{ vstd::slice::slice_subrange(self.spans.as_slice(), 0, 0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "file": "rust/crates/typed-model/src/changes/erase_marks.rs",
           "function": "spans",
           "category": "postcondition not satisfied"
         }

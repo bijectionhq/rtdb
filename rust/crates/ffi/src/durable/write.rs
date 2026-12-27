@@ -9,7 +9,7 @@ use prost::Message as _;
 use rtdb_adapter_api::{data::v1 as data, typed};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_embedded::{Decided, EmbeddedDatabase, SubmitError};
-use rtdb_typed::{
+use rtdb_typed_model::{
     judge::judge_step::RetryRoute, purge::ErasureState,
     submit::{ColumnarSubmitBatch, EraseUnits, Evidence, Mutation, Refusal, Submit},
 };

@@ -17,7 +17,7 @@ use rtdb_fold_persisted::{
 use rtdb_index::{router::CommittedRouter, section::{IndexDelta, SectionKey}};
 use rtdb_log::segment_log::{RecordRoom, record_excess};
 use rtdb_text_epochs::epochs::SourceDeltas;
-use rtdb_typed::model::TableName;
+use rtdb_typed_model::model::TableName;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, schema::Framed};
 
 use crate::{
@@ -290,7 +290,7 @@ mod tests {
     use rtdb_text_epochs::epochs::SourceErase;
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         index_projection::index_targets,
         model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
     };

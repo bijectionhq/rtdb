@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
-use rtdb_typed::bound;
+use rtdb_typed_model::bound;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
@@ -1039,7 +1039,7 @@ impl HeadState {
     /// Checks the erase premise of the particular observation at `at` under this admitted head. An erase after `at` of a table
     /// that the answer read refuses it where this head does not name the rows of that erase: nobody can say here that it took
     /// none of the versions, and the reader reads again.
-    pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure, at: Version) -> Result<()> {
+    pub fn check_answer_erasure(&self, erasure: &rtdb_typed_model::recorded_answer::AnswerErasure, at: Version) -> Result<()> {
         let masks = self.snapshot().lineage_erasures();
         let unnamed = self.erases_named_from(|table| erasure.reads(table)).is_some_and(|named| named > at);
         erasure.check(

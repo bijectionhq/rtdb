@@ -2,7 +2,7 @@
 #![allow(dead_code, unused_imports)]
 
 extern crate self as rtdb_index;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 
 use std::collections::{BTreeMap, BTreeSet};

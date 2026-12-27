@@ -2,7 +2,7 @@
   "summary": "Row digest order, aggregate charges, route actions, restore evidence, shipped cut invariants and Arrow traversal.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/row_groups.rs",
-    "rust/crates/typed/src/query/aggregate.rs",
+    "rust/crates/typed-engine/src/query/aggregate.rs",
     "rust/crates/cell-registers/src/records/routes/transition.rs",
     "rust/crates/fold-persisted/src/history/lineage.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/shipped.rs",
@@ -24,14 +24,14 @@
     "proof::row_groups_step::valid_window": "rust/crates/fold-persisted/src/row_groups_step.rs",
     "proof::row_groups_step::time_fields": "rust/crates/fold-persisted/src/row_groups_step.rs",
     "proof::row_groups_step::coordinates": "rust/crates/fold-persisted/src/row_groups_step.rs",
-    "proof::aggregate_step::release_page": "rust/crates/typed/src/query/aggregate_step.rs",
-    "proof::aggregate_step::pending_bytes": "rust/crates/typed/src/query/aggregate_step.rs",
-    "proof::aggregate_step::within_limit": "rust/crates/typed/src/query/aggregate_step.rs",
-    "proof::aggregate_step::account": "rust/crates/typed/src/query/aggregate_step.rs",
-    "proof::aggregate_step::group_storage": "rust/crates/typed/src/query/aggregate_step.rs",
-    "proof::aggregate_step::measure_storage": "rust/crates/typed/src/query/aggregate_step.rs",
-    "proof::aggregate_step::count_base": "rust/crates/typed/src/query/aggregate_step.rs",
-    "proof::aggregate_step::null_extreme": "rust/crates/typed/src/query/aggregate_step.rs",
+    "proof::aggregate_step::release_page": "rust/crates/typed-engine/src/query/aggregate_step.rs",
+    "proof::aggregate_step::pending_bytes": "rust/crates/typed-engine/src/query/aggregate_step.rs",
+    "proof::aggregate_step::within_limit": "rust/crates/typed-engine/src/query/aggregate_step.rs",
+    "proof::aggregate_step::account": "rust/crates/typed-engine/src/query/aggregate_step.rs",
+    "proof::aggregate_step::group_storage": "rust/crates/typed-engine/src/query/aggregate_step.rs",
+    "proof::aggregate_step::measure_storage": "rust/crates/typed-engine/src/query/aggregate_step.rs",
+    "proof::aggregate_step::count_base": "rust/crates/typed-engine/src/query/aggregate_step.rs",
+    "proof::aggregate_step::null_extreme": "rust/crates/typed-engine/src/query/aggregate_step.rs",
     "proof::transition_step::claim": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
     "proof::transition_step::reserve_birth": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
     "proof::transition_step::publish_birth": "rust/crates/cell-registers/src/records/routes/transition_step.rs",
@@ -219,14 +219,14 @@
       "defect": "Leaks the charge on a failed merge.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "!matches!(merged, Some(true))",
           "replace": "matches!(merged, Some(false))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "release_page",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +236,14 @@
       "defect": "Releases bytes from earlier pages.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "    charged - before\n",
           "replace": "    charged\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "pending_bytes",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "Refuses an overlapping page at the limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "    distinct <= limit\n",
           "replace": "    distinct < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "within_limit",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +270,14 @@
       "defect": "Drops the bytes of earlier updates.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "{ total + size }",
           "replace": "{ size }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "account",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +287,14 @@
       "defect": "Undercounts a group that exceeds the machine size.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "{ usize::MAX } else { total + bytes }",
           "replace": "{ total } else { total + bytes }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "group_storage",
           "category": "postcondition not satisfied"
         }
@@ -304,14 +304,14 @@
       "defect": "Omits the retained payload of a measure.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "    fragment + value + heap\n",
           "replace": "    fragment + value\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "measure_storage",
           "category": "postcondition not satisfied"
         }
@@ -321,14 +321,14 @@
       "defect": "Starts a fresh count at one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "Some(n) => n, None => 0 }",
           "replace": "Some(n) => n, None => 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "count_base",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "Keeps a null left extremum instead of the incoming value.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "find": "if left_null { return Some(true); }",
           "replace": "if left_null { return Some(false); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/aggregate_step.rs",
+          "file": "rust/crates/typed-engine/src/query/aggregate_step.rs",
           "function": "null_extreme",
           "category": "postcondition not satisfied"
         }

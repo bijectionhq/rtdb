@@ -4,7 +4,7 @@
 mod wire_ipc_step;
 #[path = "../../../rust/crates/database/src/adapter/adapter_step.rs"]
 mod adapter_step;
-#[path = "../../../rust/crates/typed/src/instant/instant_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/instant/instant_step.rs"]
 mod instant_step;
 #[path = "../../../rust/crates/geometry/src/cells/cells_step.rs"]
 mod cells_step;

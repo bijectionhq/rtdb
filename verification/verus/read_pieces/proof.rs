@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/coord/line.rs"]

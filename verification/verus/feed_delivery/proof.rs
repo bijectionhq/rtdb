@@ -1,21 +1,21 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
 mod delivery;
 
 #[path = "../../../rust/crates/typed-memory/src/memory/feeds/feed_step.rs"]
 mod feed_step;
 
-#[path = "../../../rust/crates/typed/src/changes/replaced.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/replaced.rs"]
 mod replaced;
 
-#[path = "../../../rust/crates/typed/src/changes/told.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/told.rs"]
 mod told;
 
-#[path = "../../../rust/crates/typed/src/changes/coverage.rs"]
+#[path = "../../../rust/crates/typed-engine/src/changes/coverage.rs"]
 mod coverage;
 
-#[path = "../../../rust/crates/typed/src/changes/scoped_number.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/scoped_number.rs"]
 mod scoped_number;
 
 #[path = "../../../rust/crates/fold-persisted/src/history/signed_line.rs"]
@@ -34,9 +34,10 @@ pub mod timestamp;
 #[path = "../../../rust/crates/value/src/position/key.rs"]
 pub mod position;
 
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_engine;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
-#[path = "../../../rust/crates/typed/src/changes/writer_cursor.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/writer_cursor.rs"]
 mod writer_cursor;
 pub mod changes {
     pub use crate::coverage::Reach;

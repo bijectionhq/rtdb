@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 
-#[path = "../../../rust/crates/typed/src/model/decimal_type.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/decimal_type.rs"]
 mod decimal_type;
 
 pub mod messages;

@@ -11,11 +11,11 @@ mod cut;
 pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
 pub mod hash { pub type Digest = [u8; 32]; }
 
-#[path = "../../../rust/crates/typed/src/erase/binding/unit.rs"]
+#[path = "../../../rust/crates/typed-model/src/erase/binding/unit.rs"]
 pub mod unit;
-#[path = "../../../rust/crates/typed/src/erase/binding/probe.rs"]
+#[path = "../../../rust/crates/typed-model/src/erase/binding/probe.rs"]
 pub mod probe;
-#[path = "../../../rust/crates/typed/src/erase/binding/verdict.rs"]
+#[path = "../../../rust/crates/typed-model/src/erase/binding/verdict.rs"]
 pub mod verdict;
 #[path = "../../../rust/crates/ipc/src/record_spans/record_spans_w35_step.rs"]
 mod record_spans_w35_step;

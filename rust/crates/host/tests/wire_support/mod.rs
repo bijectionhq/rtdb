@@ -129,10 +129,10 @@ impl Running {
     }
 
     /// Submits `ops` to the database as the typed retry `retry`.
-    pub async fn submit_typed(&self, retry: u8, ops: Vec<rtdb_typed::submit::Mutation>) {
+    pub async fn submit_typed(&self, retry: u8, ops: Vec<rtdb_typed_model::submit::Mutation>) {
         let handle = self.seat.handle().as_ref();
         let epoch = handle.adapter_writer().await.unwrap().epoch;
-        let submit = rtdb_typed::submit::Submit {
+        let submit = rtdb_typed_model::submit::Submit {
             fence_lineage: None, blinding: None, guards: vec![], within: None, ops,
             database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
             retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),

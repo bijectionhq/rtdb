@@ -7,17 +7,16 @@ mod population_step;
 use std::{collections::BTreeMap, io, num::NonZeroUsize};
 
 use bincode::Options;
-use rtdb_typed::replication::{
-    Continuation, Cursor, population::{Contribution, Error as CorrectionError, Image, Population},
+use rtdb_typed_model::replication::{
+    population::{Contribution, Error as CorrectionError, Image, Population}, Continuation, Cursor,
 };
 use rtdb_value::coord::TimedCut;
 use sha2::{Digest as _, Sha256};
 
 use rtdb_journal::CommitError;
 use rtdb_history::archive::{Refusal, Relation, SourceTip};
-use rtdb_typed::{
-    model::TableDef,
-    replication::observation::{continues, Edit, Observation, Record, Request, Turn},
+use rtdb_typed_model::{
+    model::TableDef, replication::observation::{continues, Edit, Observation, Record, Request, Turn},
 };
 use crate::{archive::codec, checkpoint::{self as derivation, JournalLoan, JournalSource, JournalWindow, PublicationJournal, Registration, Retirement}};
 use population_step::{Opening, Sum};

@@ -14,14 +14,13 @@ use rtdb_guidance::{
     sancov_is_compiled, sancov_reset, sancov_snapshot_into, shrink_lineage,
 };
 use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinTerms};
-use rtdb_typed::{
+use rtdb_typed_model::{
     filter::{Predicate, ValidSelect},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value},
-    purge::ErasureState,
-    query::{Answer, Projection, Query, Shape},
-    read::AnswerWitness,
+    purge::ErasureState, query::{Answer, Projection, Query, Shape},
     submit::{EraseUnits, Evidence, Instant, Mutation, PutRow, Refusal, Submit, Term},
 };
+use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_typed_memory::memory::{ForkShare, MemoryDatabase, ReadOptions};
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 

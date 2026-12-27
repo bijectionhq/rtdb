@@ -3,10 +3,7 @@ use super::{Adapter, Channel, Decision, Metadata, Result, Target, now, typed, wi
 use crate::{HostedCase, vectors::{Fixture, row}};
 use bytes::Bytes;
 use rtdb_domain::names::PoolName;
-use rtdb_typed::{
-    erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
-    submit::{Mutation, Refusal},
-};
+use rtdb_typed_model::{erase::binding::{self, BindingIntent, BindingRef, BoundUnit}, submit::{Mutation, Refusal}};
 use {rtdb_value::{coord::DatabaseId, place::row_key}, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_wire::grpc::pool;
 use tonic::Request;
@@ -53,11 +50,11 @@ impl Adapter {
             let mut adapter = Self::new(channel.clone(), target, metadata.clone(), &features)?;
             adapter.route = route;
             let governed = |def| Mutation::DefineGoverned {
-                def, visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
+                def, visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() },
             };
             let setup = fixture().batch(0, vec![
                 Mutation::Define(fixture().def("unit_bindings")),
-                governed(binding::definition()), governed(binding::attachment_definition()),
+                governed(rtdb_typed_model::erase::binding::definition()), governed(rtdb_typed_model::erase::binding::attachment_definition()),
             ]);
             applied(adapter.submit_batch(&setup).await.map_err(|error| format!("define on {}: {error}", adapter.target.name))?)?;
             Ok(adapter)

@@ -1592,12 +1592,12 @@ fn adapter_db_id() -> rtdb_value::coord::DatabaseId {
 
 fn adapter_submit_body(
     retry_key_num: u64,
-    ops: Vec<rtdb_typed::submit::Mutation>,
+    ops: Vec<rtdb_typed_model::submit::Mutation>,
 ) -> rtdb_adapter_api::data::v1::SubmitRequest {
     let mut key = [0u8; 16];
     key[..8].copy_from_slice(&retry_key_num.max(1).to_be_bytes());
     key[8..].copy_from_slice(&0xAD4F_5749_5245_0001u64.to_be_bytes());
-    let submit = rtdb_typed::submit::Submit {
+    let submit = rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(adapter_db_id()).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(key).unwrap(),
@@ -1617,13 +1617,13 @@ fn adapter_submit_body(
 }
 
 fn adapter_put_op(
-    table: &rtdb_typed::model::TableName,
+    table: &rtdb_typed_model::model::TableName,
     id: &str,
     tag: &str,
-) -> rtdb_typed::submit::Mutation {
-    rtdb_typed::submit::Mutation::Put {
+) -> rtdb_typed_model::submit::Mutation {
+    rtdb_typed_model::submit::Mutation::Put {
         table: table.clone(),
-        row: rtdb_typed::submit::PutRow {
+        row: rtdb_typed_model::submit::PutRow {
             id: id.as_bytes().to_vec(),
             place: b"p".to_vec(),
             units: Default::default(),
@@ -1632,7 +1632,7 @@ fn adapter_put_op(
             expires: None,
             columns: BTreeMap::from([(
                 "tag".to_owned(),
-                rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8(tag.to_owned())),
+                rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8(tag.to_owned())),
             )]),
 
         },
@@ -1695,20 +1695,20 @@ fn decode_adapter_rows(arrow_ipc: &[u8]) -> BTreeMap<String, String> {
 
 async fn adapter_read_all(
     client: &mut rtdb_adapter_api::DataClient<tonic::transport::Channel>,
-    table: &rtdb_typed::model::TableName,
+    table: &rtdb_typed_model::model::TableName,
     limit: u32,
     slow_drain: bool,
 ) -> BTreeMap<String, String> {
-    let query = rtdb_typed::query::Query {
-        predicate: rtdb_typed::filter::Predicate {
+    let query = rtdb_typed_model::query::Query {
+        predicate: rtdb_typed_model::filter::Predicate {
             table: table.clone(),
             places: BTreeSet::from([b"p".to_vec()]),
             families: Default::default(),
-            valid: rtdb_typed::filter::ValidSelect::All,
+            valid: rtdb_typed_model::filter::ValidSelect::All,
             filter: None,
         },
-        shape: rtdb_typed::query::Shape::PrimaryRows {
-            project: rtdb_typed::query::Projection::All,
+        shape: rtdb_typed_model::query::Shape::PrimaryRows {
+            project: rtdb_typed_model::query::Projection::All,
             limit,
             after: None,
             include_system_from: false,
@@ -1782,15 +1782,15 @@ fn run_adapter_wire_seed_masked(seed: u64, mask: shrink::Mask) -> AdapterWireSee
         let stats = Arc::new(StreamStats::default());
         let mut fail_closed_events = BTreeSet::new();
         let mut sometimes_hits = BTreeSet::new();
-        let docs_table = rtdb_typed::model::TableName::new("app", "wire_docs").unwrap();
-        let bp_table = rtdb_typed::model::TableName::new("app", "bp_items").unwrap();
+        let docs_table = rtdb_typed_model::model::TableName::new("app", "wire_docs").unwrap();
+        let bp_table = rtdb_typed_model::model::TableName::new("app", "bp_items").unwrap();
 
-        let define_table = |table: &rtdb_typed::model::TableName| {
-            rtdb_typed::submit::Mutation::Define(rtdb_typed::model::TableDef {
+        let define_table = |table: &rtdb_typed_model::model::TableName| {
+            rtdb_typed_model::submit::Mutation::Define(rtdb_typed_model::model::TableDef {
                 table: table.clone(),
-                columns: vec![rtdb_typed::model::ColumnDef {
+                columns: vec![rtdb_typed_model::model::ColumnDef {
                     name: "tag".into(),
-                    ty: rtdb_typed::model::ColumnType::Utf8,
+                    ty: rtdb_typed_model::model::ColumnType::Utf8,
                     nullable: false,
                     backfill: None,
                 }],

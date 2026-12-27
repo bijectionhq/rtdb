@@ -4,7 +4,7 @@
 mod key_home_w40_step;
 #[path = "../../../rust/crates/local-log/src/site/site_w40_step.rs"]
 mod site_w40_step;
-#[path = "../../../rust/crates/typed/src/read/series/series_w40_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/read/series/series_w40_step.rs"]
 mod series_w40_step;
 #[path = "../../../rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs"]
 mod interest_cuts_w40_step;

@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
@@ -35,21 +36,21 @@ pub mod lookup;
 #[path = "../../../rust/crates/domain/src/typed_tables/table_name.rs"]
 pub mod table_name;
 pub mod model { pub use crate::table_name::{self, TableName}; }
-#[path = "../../../rust/crates/typed/src/bound/bound_key.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/bound_key.rs"]
 pub mod bound_key;
 
-#[path = "../../../rust/crates/typed/src/bound/timeline/span.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
 pub mod span;
-#[path = "../../../rust/crates/typed/src/bound/timeline/scan.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/scan.rs"]
 pub mod scan;
-#[path = "../../../rust/crates/typed/src/bound/timeline/at_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/at_order.rs"]
 pub mod at_order;
 
-#[path = "../../../rust/crates/typed/src/seen.rs"]
+#[path = "../../../rust/crates/typed-model/src/seen.rs"]
 mod seen;
-#[path = "../../../rust/crates/typed/src/judge/removals.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/removals.rs"]
 mod removals;
-#[path = "../../../rust/crates/typed/src/judge/told.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/told.rs"]
 mod told;
 
 mod laws;

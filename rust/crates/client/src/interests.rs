@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use prost::Message;
 use rtdb_adapter_api::typed;
 use rtdb_client_api::{CursorEnd, Database, InterestSource, InterestStream, Notice};
-use rtdb_typed::interest::Selection;
+use rtdb_typed_model::interest::Selection;
 use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly};
 use tokio::sync::{Mutex as Turn, Notify};
 

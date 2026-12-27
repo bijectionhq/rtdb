@@ -2,7 +2,7 @@
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/typed/src/changes/page_evidence_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/page_evidence_step.rs"]
 mod page_evidence_step;
 #[path = "../../../rust/crates/value/src/error/remedy_step.rs"]
 mod remedy_step;

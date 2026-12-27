@@ -4,7 +4,7 @@
     "rust/crates/typed-memory/src/memory/controls.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/aside.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/selection.rs",
-    "rust/crates/typed/src/submit/recorded.rs",
+    "rust/crates/typed-model/src/submit/recorded.rs",
     "rust/crates/keys/src/pool_keys.rs",
     "rust/crates/log/src/seal_pack.rs"
   ],
@@ -46,14 +46,14 @@
     "proof::selection_step::takes_version": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
     "proof::selection_step::seen_entry": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
     "proof::selection_step::kept_entry": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
-    "proof::recorded_step::byte_difference": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::recorded_step::joined_difference": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::recorded_step::difference": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::recorded_step::is_same": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::recorded_step::place_of": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::recorded_step::in_arm": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::recorded_step::named_place": "rust/crates/typed/src/submit/recorded_step.rs",
-    "proof::recorded_step::named_edit": "rust/crates/typed/src/submit/recorded_step.rs",
+    "proof::recorded_step::byte_difference": "rust/crates/typed-model/src/submit/recorded_step.rs",
+    "proof::recorded_step::joined_difference": "rust/crates/typed-model/src/submit/recorded_step.rs",
+    "proof::recorded_step::difference": "rust/crates/typed-model/src/submit/recorded_step.rs",
+    "proof::recorded_step::is_same": "rust/crates/typed-model/src/submit/recorded_step.rs",
+    "proof::recorded_step::place_of": "rust/crates/typed-model/src/submit/recorded_step.rs",
+    "proof::recorded_step::in_arm": "rust/crates/typed-model/src/submit/recorded_step.rs",
+    "proof::recorded_step::named_place": "rust/crates/typed-model/src/submit/recorded_step.rs",
+    "proof::recorded_step::named_edit": "rust/crates/typed-model/src/submit/recorded_step.rs",
     "proof::pool_keys_step::has_format": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::key_start": "rust/crates/keys/src/pool_keys_step.rs",
     "proof::pool_keys_step::envelope": "rust/crates/keys/src/pool_keys_step.rs",
@@ -256,14 +256,14 @@
       "defect": "Finds no difference between two bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "    one ^ other\n}",
           "replace": "    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "byte_difference",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +273,14 @@
       "defect": "Forgets an earlier difference.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "    differs | more\n}",
           "replace": "    more\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "joined_difference",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "Takes any two values for the same one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "\n    differs\n}",
           "replace": "\n    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "difference",
           "category": "postcondition not satisfied"
         }
@@ -307,14 +307,14 @@
       "defect": "Takes a difference for sameness.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "    differs == 0\n}",
           "replace": "    differs != 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "is_same",
           "category": "postcondition not satisfied"
         }
@@ -324,14 +324,14 @@
       "defect": "Reads every ordinal as the first one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "    ordinal as usize\n}",
           "replace": "    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "place_of",
           "category": "postcondition not satisfied"
         }
@@ -341,14 +341,14 @@
       "defect": "Reaches one operation past the arm.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "    place < count\n}",
           "replace": "    place <= count\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "in_arm",
           "category": "postcondition not satisfied"
         }
@@ -358,14 +358,14 @@
       "defect": "Takes a place outside the arm.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "{ Ok(place) } else { Err(place) }",
           "replace": "{ Ok(place) } else { Ok(place) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "named_place",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "Refuses with the wrong place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "find": "None => Err(place) }\n}",
           "replace": "None => Err(0) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/recorded_step.rs",
+          "file": "rust/crates/typed-model/src/submit/recorded_step.rs",
           "function": "named_edit",
           "category": "postcondition not satisfied"
         }

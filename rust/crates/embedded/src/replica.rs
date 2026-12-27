@@ -7,11 +7,9 @@
 //! Both are the bytes that the source gave. Neither has an erasure epoch: what an erase removes, it removes from the rows.
 use std::{collections::BTreeMap, fmt};
 
-use rtdb_typed::{
-    filter::{Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{Answer, Projection, Query, Shape},
-    submit::{GlobalRef, Mutation, PutRow, Submit, Term},
+use rtdb_typed_model::{
+    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+    query::{Answer, Projection, Query, Shape}, submit::{GlobalRef, Mutation, PutRow, Submit, Term},
 };
 use rtdb_typed_memory::memory::MemoryDatabase;
 use {rtdb_value::{error::Anomaly, hash::Digest}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
@@ -20,9 +20,9 @@ pub mod iid_order;
 mod line;
 pub mod coord { pub use crate::line::Version; }
 
-#[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
 mod delivery;
-#[path = "../../../rust/crates/typed/src/changes/writer_cursor.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/writer_cursor.rs"]
 mod writer_cursor;
 pub mod changes {
     pub use crate::delivery::{is_owed, is_within, owed};

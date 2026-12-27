@@ -22,15 +22,15 @@ pub mod id { pub use crate::table::TableRef; }
 pub mod key_id;
 #[path = "../../../rust/crates/value/src/lawful_keys.rs"]
 pub mod lawful_keys;
-#[path = "../../../rust/crates/typed/src/fence/lineage.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/lineage.rs"]
 pub mod lineage;
-#[path = "../../../rust/crates/typed/src/fence/issuer_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/issuer_order.rs"]
 mod issuer_order;
-#[path = "../../../rust/crates/typed/src/fence/mark.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/mark.rs"]
 mod mark;
-#[path = "../../../rust/crates/typed/src/fence/spans.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/spans.rs"]
 mod spans;
-#[path = "../../../rust/crates/typed/src/fence/reseal.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/reseal.rs"]
 mod reseal;
 
 mod laws;

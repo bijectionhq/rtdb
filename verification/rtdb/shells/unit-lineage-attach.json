@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "LW the exact descendant witness precedes ordered closure and attachment": "\\.witness\\(binding,\\s*binding\\.intent\\.unit\\(\\),\\s*descendant\\)[\\s\\S]*?let\\s*witness\\s*=\\s*adoption_witness\\(overlay\\.view\\.view,\\s*binding,\\s*mutation,\\s*binding_ref_index\\)\\?;[\\s\\S]*?let\\s*evidence\\s*=\\s*overlay\\.view\\.view\\.unit_binding\\(binding,\\s*\\&carrier_key\\)\\?;[\\s\\S]*?if\\s*closing\\.contains\\(\\&bytes\\)\\s*\\{\\s*return\\s*Err\\(closed\\(\\)\\);\\s*\\}[\\s\\S]*?\\(PointWrite::Attach,\\s*Some\\(descendant\\)\\)\\s*=>\\s*emitted\\.push\\(binding\\.put_attachment\\(descendant,\\s*issued_at\\(\\)\\?\\)\\),",

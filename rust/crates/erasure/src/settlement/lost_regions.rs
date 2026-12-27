@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use rtdb_recovery_proof::replaced::ReplacedRegion;
 use rtdb_lineage::birth_records::{region_destruction, replaced_regions};
-use rtdb_typed::purge::DestroyedLostRegion;
+use rtdb_typed_model::purge::DestroyedLostRegion;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};

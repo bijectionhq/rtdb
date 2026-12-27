@@ -1,5 +1,5 @@
 //! What became of a submission.
-use rtdb_typed::{
+use rtdb_typed_model::{
     fence::FenceState,
     submit::{
         AddResult, Evidence, Head, HistoryWindow, Refusal, RowDeadlineCancelled, RowDeadlineEdited, Submit,

@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
@@ -39,7 +40,7 @@ pub mod model {
     pub use crate::index_value;
 }
 
-#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
 pub mod index_value;
 
 pub mod filter {
@@ -50,18 +51,18 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 pub mod seek { pub use crate::term; }
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 pub mod leaf { pub use crate::alike::settled; }
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/unkeyed_order.rs"]
 pub mod unkeyed_order;
 
 /// `decimal_order/laws.rs` names the file that it is about so.
@@ -76,43 +77,59 @@ pub mod value_laws;
 pub mod signed_bytes;
 #[path = "../../../rust/crates/scalar/src/text_order.rs"]
 pub mod text_order;
-#[path = "../../../rust/crates/typed/src/count_contributors/frame.rs"]
+#[path = "../../../rust/crates/typed-model/src/count_contributors/frame.rs"]
 mod frame;
-#[path = "../../../rust/crates/typed/src/count_contributors/value_bytes.rs"]
+#[path = "../../../rust/crates/typed-model/src/count_contributors/value_bytes.rs"]
 mod value_bytes;
 mod count_contributors { pub(crate) use crate::value_bytes::{self, shown_value}; }
 #[path = "../value_bytes/laws.rs"]
 mod bytes_laws;
 
-#[path = "../../../rust/crates/typed/src/maintained/shown.rs"]
+#[path = "../../../rust/crates/typed-model/src/maintained/shown.rs"]
 pub mod shown;
-pub mod maintained { pub use crate::shown; }
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/number_form.rs"]
+pub mod maintained {
+    pub use crate::shown;
+    pub(crate) use crate::counts;
+    pub(crate) use crate::counts::Refusal;
+}
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/number_form.rs"]
 pub mod number_form;
 use number_form::number_form;
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/group_key.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/group_key.rs"]
 mod group_key;
 #[path = "../group_key/laws.rs"]
 mod group_laws;
 
 #[path = "../../../rust/crates/scalar/src/extremum.rs"]
 pub mod extremum;
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/written_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/written_order.rs"]
 pub mod written_order;
 #[path = "../written_order/laws.rs"]
 mod written_laws;
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/written_value.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query/tuple_expr/written_value.rs"]
 mod written_value;
 
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
-#[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
+#[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
-#[path = "../../../rust/crates/typed/src/maintained/bags.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/bags.rs"]
 pub mod bags;
 
 mod laws;
+
+pub(crate) mod query {
+    pub(crate) mod tuple_expr {
+        pub(crate) use crate::group_key;
+        pub(crate) use crate::group_key::distinct_bytes;
+        pub(crate) use crate::value_order;
+        pub(crate) use crate::written_order;
+        pub(crate) use crate::written_order::NoOrder;
+        pub(crate) use crate::written_order::compare_written;
+        pub(crate) use crate::written_order::in_order;
+    }
+}
 
 fn main() {}

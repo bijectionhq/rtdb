@@ -6,7 +6,7 @@ mod query_step;
 mod conform_step;
 #[path = "../../../rust/crates/format/src/alp/alp_step.rs"]
 mod alp_step;
-#[path = "../../../rust/crates/typed/src/read/bound_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/bound_step.rs"]
 mod bound_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs"]
 mod certificate_step;

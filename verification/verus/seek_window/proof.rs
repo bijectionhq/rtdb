@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
@@ -41,10 +42,10 @@ pub mod index_key {
     pub type KeyRange = (Vec<u8>, Vec<u8>);
 }
 
-#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
 pub mod key_walk;
 
-#[path = "../../../rust/crates/typed/src/seek/window.rs"]
+#[path = "../../../rust/crates/typed-engine/src/seek/window.rs"]
 pub mod window;
 
 fn main() {}

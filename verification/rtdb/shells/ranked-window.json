@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/maintained/top_k.rs"
+        "rust/crates/typed-model/src/maintained/top_k.rs", "rust/crates/typed-engine/src/maintained/top_k.rs"
       ],
       "require": {
         "a changed key leaves the window before its new entry is placed": "let was_resident = self\\.window\\.retract\\(&key\\);",

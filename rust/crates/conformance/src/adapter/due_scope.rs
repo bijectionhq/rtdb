@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{Key, Mutation, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term},
 };

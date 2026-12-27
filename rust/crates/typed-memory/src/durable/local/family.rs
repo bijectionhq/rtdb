@@ -11,7 +11,7 @@ mod manifest;
 use manifest::Image;
 use rtdb_crypto::symmetric::hkdf_sha256;
 
-use rtdb_typed::{purge::ErasureState, submit::Submit};
+use rtdb_typed_model::{purge::ErasureState, submit::Submit};
 use {rtdb_value::{coord::{TimedCut, Version}, format_tag, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 use super::invalid;

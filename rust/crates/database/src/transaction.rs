@@ -196,9 +196,9 @@ impl ResolvedEffects {
 fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations() {
     let basis = rtdb_value::coord::Cut::new([2; 16], 9);
     let time = rtdb_value::timestamp::Timestamp(50);
-    let cancelled = rtdb_typed::submit::CancelledDeadline {
-        address: rtdb_typed::submit::RowDeadlineAddress {
-            key: rtdb_typed::submit::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
+    let cancelled = rtdb_typed_model::submit::CancelledDeadline {
+        address: rtdb_typed_model::submit::RowDeadlineAddress {
+            key: rtdb_typed_model::submit::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
             role: "expiry".into(),
         },
         armed: rtdb_history::row_deadline::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },

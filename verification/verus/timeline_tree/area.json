@@ -1,8 +1,8 @@
 {
   "summary": "The tree of a bound's timeline holds and answers what one list of its change points would (TIMELINE-TREE-1). Its nodes are read through a store that is whole: every node fits its place and each span describes what lies under its child. Every edit keeps the tree whole and moves the quantity by the change from its instant on, whether it splits, merges, collapses or removes a node. Canonical lists with one quantity are one list, so the tree and the list hold the same points after the same edit, and a scan of any range answers the same. What a decision moved is what the store must take: once it is written, the store holds the tree that the decision left, whole again. Each node is read as it was written, and bytes that are no node of the canonical tree at that place are refused.",
   "caller_sources": [
-    "rust/crates/typed/src/bound/timeline.rs",
-    "rust/crates/typed/src/judge/bounds.rs"
+    "rust/crates/typed-model/src/bound/timeline.rs",
+    "rust/crates/typed-engine/src/judge/bounds.rs"
   ],
   "macros": [
     "codec-derive"
@@ -15,54 +15,54 @@
     "silent"
   ],
   "required_functions": {
-    "proof::scan::At::digit": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::free": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::of": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::meet": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::last": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::contains": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::is_root": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::stored": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::to_key": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::place::Place::from_key": "rust/crates/typed/src/bound/timeline/place.rs",
-    "proof::tree::leaf_span": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::inner_span": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::same_span": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Node::span": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Node::copy": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Node::fits": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::one_of": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::copy_of": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::set": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::node": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::child": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::store": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::highest": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::scan": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::shift": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::shift_child": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::shift_in": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::gather": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::build": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::children": "rust/crates/typed/src/bound/timeline/tree.rs",
+    "proof::scan::At::digit": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::free": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::of": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::meet": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::last": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::contains": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::is_root": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::stored": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::to_key": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::place::Place::from_key": "rust/crates/typed-model/src/bound/timeline/place.rs",
+    "proof::tree::leaf_span": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::inner_span": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::same_span": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Node::span": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Node::copy": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Node::fits": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::one_of": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::copy_of": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::set": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::node": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::child": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::store": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::highest": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::scan": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::shift": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::shift_child": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::shift_in": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::gather": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::build": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::children": "rust/crates/typed-model/src/bound/timeline/tree.rs",
     "proof::laws::one_list": "verification/verus/timeline_tree/laws.rs",
     "proof::laws::a_tree_answers_as_a_list": "verification/verus/timeline_tree/laws.rs",
-    "proof::tree::same_points": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::same_children": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::same_node": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::toward": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::add_each": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::new": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::open": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::tree::Timeline::moved": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::scan::At::new": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::scan::At::micros": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::place::Place::to_bytes": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::node_bytes::read_rows": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::node_bytes::read_points": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::node_bytes::read_children": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::tree::Node::encode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::tree::Node::decode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::tree::same_points": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::same_children": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::same_node": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::toward": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::add_each": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::new": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::open": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::tree::Timeline::moved": "rust/crates/typed-model/src/bound/timeline/tree.rs",
+    "proof::scan::At::new": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
+    "proof::scan::At::micros": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
+    "proof::place::Place::to_bytes": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::read_rows": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::read_points": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
+    "proof::node_bytes::read_children": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
+    "proof::tree::Node::encode": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
+    "proof::tree::Node::decode": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
     "proof::laws::the_next_decision_begins_whole": "verification/verus/timeline_tree/laws.rs",
     "proof::laws::a_written_node_reads_back": "verification/verus/timeline_tree/laws.rs",
     "proof::laws::an_instant_reads_back": "verification/verus/timeline_tree/laws.rs",
@@ -73,14 +73,14 @@
       "defect": "Two digits that differ in their highest bit read alike.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "(self.0 >> (60 - 6 * depth as u64)) & 0x3F }",
           "replace": "(self.0 >> (60 - 6 * depth as u64)) & 0x1F }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "digit",
           "category": "postcondition not satisfied"
         }
@@ -90,14 +90,14 @@
       "defect": "A range leaves one bit too few free.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "u64::MAX >> (6 * depth as u64 - 2) }",
           "replace": "u64::MAX >> (6 * depth as u64 - 1) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "free",
           "category": "postcondition not satisfied"
         }
@@ -107,14 +107,14 @@
       "defect": "A range begins at the instant it was made for, so one range has many names.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "Self { depth, first: At(at.0 & !Self::free(depth)) }",
           "replace": "Self { depth, first: at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -124,14 +124,14 @@
       "defect": "A subtree is split at the root and not where its instants part.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "            depth += 1;\n        }\n        Self::of(depth, a)",
           "replace": "            depth += 1;\n        }\n        Self::of(0, a)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "meet",
           "category": "postcondition not satisfied"
         }
@@ -141,14 +141,14 @@
       "defect": "A range ends at its first instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "At(self.first.0 | Self::free(self.depth))",
           "replace": "At(self.first.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "last",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "The last instant of a range does not lie in it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "at.0 <= self.last().0",
           "replace": "at.0 < self.last().0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "contains",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "Only the depth tells the root.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "-> bool { self.depth == 0 && self.first.0 == 0 }",
           "replace": "-> bool { self.depth == 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "is_root",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "A stored child may begin inside its range.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "if depth <= DEPTHS && Self::of(depth, first).first.0 == first.0 {",
           "replace": "if depth <= DEPTHS {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "stored",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "The key of a node leaves its depth out.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "self.depth as u128 * 0x1_0000_0000_0000_0000 + self.first.0 as u128 }",
           "replace": "self.first.0 as u128 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "to_key",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "A changed node is written at the first range of its depth.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "find": "first: At((key % 0x1_0000_0000_0000_0000) as u64)",
           "replace": "first: At(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/place.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/place.rs",
           "function": "from_key",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "The span of a leaf leaves its second point out.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "let mut span = Span::one(points[0].change);\n    let mut at: usize = 1;",
           "replace": "let mut span = Span::one(points[0].change);\n    let mut at: usize = 2;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "leaf_span",
           "category": "invariant not satisfied before loop"
         }
@@ -260,14 +260,14 @@
       "defect": "Spans with different peaks count as the same.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "&& one.net == other.net && one.high == other.high }",
           "replace": "&& one.net == other.net }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "same_span",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "Every leaf has the span of one point that changes nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "Self::Leaf(points) => leaf_span(points.as_slice()),",
           "replace": "Self::Leaf(_) => Some(Span::one(0)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "span",
           "category": "postcondition not satisfied"
         }
@@ -294,14 +294,14 @@
       "defect": "The copy of an inner node has no child.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "                    copy.push(children[at]);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "copy",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -311,14 +311,14 @@
       "defect": "A stored leaf may hold any number of points.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if points.is_empty() || points.len() > LEAF { return false; }",
           "replace": "if points.is_empty() { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -328,14 +328,14 @@
       "defect": "A list made for one element is empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "    list.push(one);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "one_of",
           "category": "assertion failed"
         }
@@ -345,14 +345,14 @@
       "defect": "A node that was read before is answered as absent.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "Some(node) => Some(node.copy()),",
           "replace": "Some(_) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "copy_of",
           "category": "postcondition not satisfied"
         }
@@ -362,14 +362,14 @@
       "defect": "A node that is written is kept as absent.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "self.nodes.insert(place.to_key(), node);",
           "replace": "self.nodes.insert(place.to_key(), None);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "set",
           "category": "assertion failed"
         }
@@ -379,14 +379,14 @@
       "defect": "A node that is read is kept as absent.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "self.nodes.insert(key, copy_of(&node));",
           "replace": "self.nodes.insert(key, None);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "node",
           "category": "assertion failed"
         }
@@ -396,14 +396,14 @@
       "defect": "A child whose span is right is answered as an empty leaf.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if same_span(span, child.span) { Ok(node) }",
           "replace": "if same_span(span, child.span) { Ok(Node::Leaf(Vec::new())) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "child",
           "category": "postcondition not satisfied"
         }
@@ -413,14 +413,14 @@
       "defect": "A parent lists a child that was never written.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "        self.set(place, Some(node));\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "store",
           "category": "postcondition not satisfied"
         }
@@ -430,14 +430,14 @@
       "defect": "A quantity below zero is answered as zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "Ok(scan.answer())",
           "replace": "Ok(if scan.answer() < 0 { 0 } else { scan.answer() })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "highest",
           "category": "postcondition not satisfied"
         }
@@ -447,14 +447,14 @@
       "defect": "A child that crosses the end of the range is not read, so a peak in it is missed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if scan.ends_before(begins) {",
           "replace": "if scan.ends_before(ends) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "scan",
           "category": "assertion failed"
         }
@@ -464,14 +464,14 @@
       "defect": "A negative change is dropped.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if change == 0 { return Ok(()); }",
           "replace": "if change <= 0 { return Ok(()); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "shift",
           "category": "postcondition not satisfied"
         }
@@ -481,14 +481,14 @@
       "defect": "A child whose last point is gone stays in its parent.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "                    children.remove(i);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "shift_child",
           "category": "assertion failed"
         }
@@ -498,14 +498,14 @@
       "defect": "Of two children that are left only the first is kept.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if children.len() == 1 {\n                            #",
           "replace": "if children.len() <= 2 {\n                            #"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "shift_in",
           "category": "assertion failed"
         }
@@ -515,14 +515,14 @@
       "defect": "Children that one leaf can hold stay apart, so two trees hold one list.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if held > LEAF as u64 { return Ok(None); }",
           "replace": "if held >= LEAF as u64 { return Ok(None); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "gather",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "A leaf that was built is listed as the root.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "leaf_stands(self.view(), depth - 1, child, list); }\n                    Ok(child)",
           "replace": "leaf_stands(self.view(), depth - 1, child, list); }\n                    Ok(Child { place: Place::ROOT, span: child.span })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "build",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "The points of every digit go to the first child.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "while at < points.len() && points[at].at.digit(depth) == here {",
           "replace": "while at < points.len() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "children",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -566,7 +566,7 @@
       "defect": "The promise lets the answer stand above every instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/scan.rs",
           "find": "    &&& exists|t: u64| inside(from, to, t) && #[trigger] quantity(list, t) == high\n",
           "replace": ""
         }
@@ -583,7 +583,7 @@
       "defect": "The promise of an edit says only that the tree is well formed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "whole(final(self).view())\n                && moved_by(list_of(old(self).view()), list_of(final(self).view()), Point { at, change }),",
           "replace": "whole(final(self).view()),"
         }
@@ -600,14 +600,14 @@
       "defect": "The span of an inner node gives its end as its peak.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "proof! { assert(children@.take(at as int) =~= children@); }\n    Some(span)\n",
           "replace": "proof! { assert(children@.take(at as int) =~= children@); }\n    Some(Span { points: span.points, net: span.net, high: span.net })\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "inner_span",
           "category": "postcondition not satisfied"
         }
@@ -617,14 +617,14 @@
       "defect": "A root is written though its sums pass their type, and no later decision can read it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "        if root.is_some() && span.is_none() { return Err(Fault::Invalid); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "shift",
           "category": "assertion failed"
         }
@@ -634,14 +634,14 @@
       "defect": "A leaf in which only a change differs counts as unmoved.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "one[at].at.0 != other[at].at.0 || one[at].change != other[at].change {",
           "replace": "one[at].at.0 != other[at].at.0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "same_points",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -651,14 +651,14 @@
       "defect": "An inner node in which only a span differs counts as unmoved.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": " || !same_span(left.span, right.span) {",
           "replace": " {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "same_children",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -668,14 +668,14 @@
       "defect": "All leaves count as the same.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "(Some(Node::Leaf(one)), Some(Node::Leaf(other))) => same_points(one.as_slice(), other.as_slice()),",
           "replace": "(Some(Node::Leaf(_)), Some(Node::Leaf(_))) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "same_node",
           "category": "postcondition not satisfied"
         }
@@ -685,14 +685,14 @@
       "defect": "The path to an instant goes through the first child whatever its range.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if place.contains(at) { return Some(place); }",
           "replace": "if true { return Some(place); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "toward",
           "category": "postcondition not satisfied"
         }
@@ -702,14 +702,14 @@
       "defect": "A place is added again though it is there.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if i == places.len() { places.push(place); }",
           "replace": "places.push(place);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "add_each",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -719,19 +719,19 @@
       "defect": "A new timeline takes the tree as empty before it reads.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "        let timeline = Self { read, stored: BTreeMap::new(), nodes: BTreeMap::new() };",
           "replace": "        let mut nodes = BTreeMap::new();\n        nodes.insert(0, None);\n        let timeline = Self { read, stored: BTreeMap::new(), nodes };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "new",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -741,14 +741,14 @@
       "defect": "Paths that are not read yet are answered as an empty request.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread)) }",
           "replace": "if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(Vec::new())) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "open",
           "category": "postcondition not satisfied"
         }
@@ -758,14 +758,14 @@
       "defect": "A node that is gone is not listed, so it stays in the store.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "if !stays {",
           "replace": "if !stays && node.is_some() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "moved",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -775,14 +775,14 @@
       "defect": "An instant before the epoch lies after every later one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "Self(signed_order(micros)) }",
           "replace": "Self(micros as u64) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -792,14 +792,14 @@
       "defect": "An instant is read as the word of the tree.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "signed_order(self.0 as i64) as i64\n",
           "replace": "self.0 as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "micros",
           "category": "postcondition not satisfied"
         }
@@ -809,14 +809,14 @@
       "defect": "The key of a place gives its last byte as zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "first[6], first[7]];",
           "replace": "first[6], 0];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "to_bytes",
           "category": "assertion failed"
         }
@@ -826,14 +826,14 @@
       "defect": "Bytes that are no row end the list and are ignored.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "                return None;\n            }\n        }\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@",
           "replace": "                return Some(rows);\n            }\n        }\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "read_rows",
           "category": "postcondition not satisfied"
         }
@@ -843,14 +843,14 @@
       "defect": "Every change is read as zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "points.push(Point { at: At(instant), change: change as i128 });",
           "replace": "points.push(Point { at: At(instant), change: 0 });"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "read_points",
           "category": "assertion failed"
         }
@@ -860,14 +860,14 @@
       "defect": "The peak of a child is read as its net change.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "high: high as i128 } };",
           "replace": "high: net as i128 } };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "read_children",
           "category": "assertion failed"
         }
@@ -877,14 +877,14 @@
       "defect": "A leaf has the tag of an inner node.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "                bytes.tag(0);\n",
           "replace": "                bytes.tag(1);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "encode",
           "category": "assertion failed"
         }
@@ -894,14 +894,14 @@
       "defect": "A stored node is taken though the tree cannot hold it at its place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "        if !node.fits(place) {",
           "replace": "        if false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
         }
@@ -911,7 +911,7 @@
       "defect": "The promise of the moves lets a changed node be left out.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "==> (#[trigger] out@[i]).0.key() < (#[trigger] out@[j]).0.key(),\n            forall|place: Place| (#[trigger] self.view()(place) is Some || place == Place::ROOT) && self.view()(place) != self.disk()(place)\n                ==> exists|i: int| 0 <= i < out@.len() && (#[trigger] out@[i]).0 == place,\n",
           "replace": "==> (#[trigger] out@[i]).0.key() < (#[trigger] out@[j]).0.key(),\n"
         }
@@ -928,7 +928,7 @@
       "defect": "The promise of the reader lets it refuse a node that was written.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "            out is None ==> forall|shape: Shape| writable(place, shape) ==> #[trigger] written(shape) != bytes@,\n",
           "replace": ""
         }
@@ -945,7 +945,7 @@
       "defect": "The promise of an instant says nothing of its word.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "verus_spec(out => ensures out.0 == signed_spec(micros))",
           "replace": "verus_spec(out => ensures true)"
         }
@@ -962,7 +962,7 @@
       "defect": "The promise of a key says only its depth.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/node_bytes.rs",
           "find": "verus_spec(out => ensures out@ == seq![self.depth] + big_endian::bytes(self.first.0))",
           "replace": "verus_spec(out => ensures out@[0] == self.depth)"
         }
@@ -979,14 +979,14 @@
       "defect": "Inserting a new leaf child appends at the end instead of at its ordered slot.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "find": "        children.insert(i, added);\n",
           "replace": "        children.push(added);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/bound/timeline/tree.rs",
+          "file": "rust/crates/typed-model/src/bound/timeline/tree.rs",
           "function": "add_leaf_child",
           "category": "assertion failed"
         }

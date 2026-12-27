@@ -36,56 +36,56 @@
   },
   {
     "name": "a_final_held_page_issues_a_whole_table_witness",
-    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "file": "rust/crates/typed-engine/src/place_census/admission.rs",
     "find": "Some(h) => PageEnd::Held(h, None),",
     "replace": "Some(h) => PageEnd::Complete,",
     "theorem": "link_page_end_spec"
   },
   {
     "name": "a_first_page_precedes_its_hold",
-    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "file": "rust/crates/typed-engine/src/place_census/admission.rs",
     "find": "out == (lower <= current)",
     "replace": "out == (current <= lower)",
     "theorem": "link_held_cut"
   },
   {
     "name": "retained_inventory_is_ignored",
-    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "file": "rust/crates/typed-engine/src/place_census/admission.rs",
     "find": "out == (same_cut && same_context)",
     "replace": "out == same_cut",
     "theorem": "link_retained_resume"
   },
   {
     "name": "a_held_cursor_crosses_databases",
-    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "file": "rust/crates/typed-engine/src/place_census/admission.rs",
     "find": "same_database && previous <= current && same_context",
     "replace": "previous <= current && same_context",
     "theorem": "link_held_resume"
   },
   {
     "name": "a_range_survives_reenrollment",
-    "file": "rust/crates/typed/src/place_census/admission.rs",
+    "file": "rust/crates/typed-engine/src/place_census/admission.rs",
     "find": "same_hold && floor <= since <= predecessor",
     "replace": "floor <= since <= predecessor",
     "theorem": "link_range_admitted"
   },
   {
     "name": "page_fits_loses_boundary",
-    "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "file": "rust/crates/typed-engine/src/place_census/place_census_step.rs",
     "find": "out == (limit <= maximum)",
     "replace": "out == (limit < maximum)",
     "theorem": "link_page_fits"
   },
   {
     "name": "is_kept_loses_boundary",
-    "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "file": "rust/crates/typed-engine/src/place_census/place_census_step.rs",
     "find": "out == (floor <= from)",
     "replace": "out == (floor < from)",
     "theorem": "link_is_kept"
   },
   {
     "name": "names_place_loses_boundary",
-    "file": "rust/crates/typed/src/place_census/place_census_step.rs",
+    "file": "rust/crates/typed-engine/src/place_census/place_census_step.rs",
     "find": "out == (0 < length <= maximum)",
     "replace": "out == (length <= maximum)",
     "theorem": "link_names_place"

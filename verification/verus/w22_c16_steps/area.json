@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for typed write authority, descendant probes, merge paths, session controls, domain media and cold archives.",
   "caller_sources": [
-    "rust/crates/typed/src/client_write.rs",
+    "rust/crates/typed-engine/src/client_write.rs",
     "rust/crates/adapter-server/src/data/service/member_probe/descendant.rs",
     "rust/crates/maintenance/src/merge/planner.rs",
     "rust/crates/session/src/connection/control/set.rs",
@@ -59,14 +59,14 @@
     "proof::set_step::name_charge": "rust/crates/session/src/connection/control/set_step.rs",
     "proof::set_step::parameter_status": "rust/crates/session/src/connection/control/set_step.rs",
     "proof::set_step::require_zone": "rust/crates/session/src/connection/control/set_step.rs",
-    "proof::client_write_step::definition": "rust/crates/typed/src/client_write_step.rs",
-    "proof::client_write_step::drop_table": "rust/crates/typed/src/client_write_step.rs",
-    "proof::client_write_step::removal": "rust/crates/typed/src/client_write_step.rs",
-    "proof::client_write_step::series": "rust/crates/typed/src/client_write_step.rs",
-    "proof::client_write_step::counter": "rust/crates/typed/src/client_write_step.rs",
-    "proof::client_write_step::put": "rust/crates/typed/src/client_write_step.rs",
-    "proof::client_write_step::typed_permission": "rust/crates/typed/src/client_write_step.rs",
-    "proof::client_write_step::clear": "rust/crates/typed/src/client_write_step.rs",
+    "proof::client_write_step::definition": "rust/crates/typed-engine/src/client_write_step.rs",
+    "proof::client_write_step::drop_table": "rust/crates/typed-engine/src/client_write_step.rs",
+    "proof::client_write_step::removal": "rust/crates/typed-engine/src/client_write_step.rs",
+    "proof::client_write_step::series": "rust/crates/typed-engine/src/client_write_step.rs",
+    "proof::client_write_step::counter": "rust/crates/typed-engine/src/client_write_step.rs",
+    "proof::client_write_step::put": "rust/crates/typed-engine/src/client_write_step.rs",
+    "proof::client_write_step::typed_permission": "rust/crates/typed-engine/src/client_write_step.rs",
+    "proof::client_write_step::clear": "rust/crates/typed-engine/src/client_write_step.rs",
     "proof::laws::binding_a_put_removes_hold_authority": "verification/verus/w22_c16_steps/laws.rs",
     "proof::laws::policy_refusal_precedes_authentication": "verification/verus/w22_c16_steps/laws.rs",
     "proof::laws::probe_never_outlives_either_grant": "verification/verus/w22_c16_steps/laws.rs",
@@ -725,14 +725,14 @@
       "defect": "Classifies definition as Put instead of Define.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    Reach::Table(table, Act::Define)\n",
           "replace": "    Reach::Table(table, Act::Put)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "definition",
           "category": "postcondition not satisfied"
         }
@@ -742,14 +742,14 @@
       "defect": "Classifies drop table as Define instead of Drop.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    Reach::Table(table, Act::Drop)\n",
           "replace": "    Reach::Table(table, Act::Define)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "drop_table",
           "category": "postcondition not satisfied"
         }
@@ -759,14 +759,14 @@
       "defect": "Classifies removal as Drop instead of Remove.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    Reach::Table(table, Act::Remove)\n",
           "replace": "    Reach::Table(table, Act::Drop)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "removal",
           "category": "postcondition not satisfied"
         }
@@ -776,14 +776,14 @@
       "defect": "Classifies series as Put instead of Series.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    Reach::Table(table, Act::Series)\n",
           "replace": "    Reach::Table(table, Act::Put)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "series",
           "category": "postcondition not satisfied"
         }
@@ -793,14 +793,14 @@
       "defect": "Classifies counter as Remove instead of Count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    Reach::Table(table, Act::Count)\n",
           "replace": "    Reach::Table(table, Act::Remove)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "counter",
           "category": "postcondition not satisfied"
         }
@@ -810,14 +810,14 @@
       "defect": "Forgets that the put binds units.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    Reach::Table(table, if bound { Act::PutBound } else { Act::Put })\n",
           "replace": "    Reach::Table(table, Act::Put)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "put",
           "category": "postcondition not satisfied"
         }
@@ -827,14 +827,14 @@
       "defect": "Applies untyped authority to a typed action.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    may_touch(Caller::Typed, owner, act)\n",
           "replace": "    may_touch(Caller::Untyped, owner, act)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "typed_permission",
           "category": "postcondition not satisfied"
         }
@@ -844,14 +844,14 @@
       "defect": "Issues clearance after a refused table.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "find": "    if allowed { Some(token) } else { None }\n",
           "replace": "    Some(token)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/client_write_step.rs",
+          "file": "rust/crates/typed-engine/src/client_write_step.rs",
           "function": "clear",
           "category": "postcondition not satisfied"
         }

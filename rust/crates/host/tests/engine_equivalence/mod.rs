@@ -8,15 +8,13 @@ use rtdb_effects::{Effects, deterministic::{DeterministicEffects, FaultPlan, See
 use rtdb_fold_persisted::durable_roots::{self, ColdImage};
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_log::{CellLimits, DatabaseLog, memory::KeeperCell};
-use rtdb_typed::{
+use rtdb_typed_model::{
     changes::{ChangeAction, Replaced, RowChange, Selected},
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect, WitnessSelection},
     interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value},
-    query::{Answer, Projection, Query, Shape},
-    read::AdapterRow,
-    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
-    summary_witness::SummaryWitness,
+    query::{Answer, Projection, Query, Shape}, read::AdapterRow,
+    submit::{Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term}, summary_witness::SummaryWitness,
 };
 use rtdb_unit_store::unit_store::UnitStore;
 use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp, error::{ForbiddenKind, Kind, Result}}, rtdb_domain::{table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionRefusal}, scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
@@ -83,8 +81,8 @@ pub trait Reference {
 
     fn create(id: [u8; 16]) -> Self;
     fn cut(&self) -> TimedCut;
-    fn observe(&self, request: rtdb_typed::replication::observation::Request)
-        -> impl Future<Output = rtdb_typed::replication::observation::Observation>;
+    fn observe(&self, request: rtdb_typed_model::replication::observation::Request)
+        -> impl Future<Output = rtdb_typed_model::replication::observation::Observation>;
     fn control(&mut self, cut: TimedCut);
     fn submit(&mut self, request: &Submit, visibility: &DecisionScope, time: Timestamp) -> Evidence;
     fn versions(&self, at: Option<Version>, expected: &VersionExpectation) -> std::result::Result<ObservedVersions, VersionRefusal>;
@@ -216,7 +214,7 @@ fn seated_writer_refuses_a_read_ahead_of_genesis() {
 #[cfg(test)]
 #[test]
 fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused() {
-    use rtdb_typed::submit::{EraseUnits, HeldUnit, Hold, HoldAt};
+    use rtdb_typed_model::submit::{EraseUnits, HeldUnit, Hold, HoldAt};
 
     const ROWS: u8 = 9;
     const UNIT: &[u8] = b"unit/person";
@@ -263,7 +261,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
         let copies = async |scope: &ScopeFilter, at: u64| {
             let query = Query {
                 predicate: Predicate {
-                    table: rtdb_typed::model::retention_hold_definition().table, places: [PLACE.to_vec()].into(), families: BTreeSet::new(),
+                    table: rtdb_typed_model::model::retention_hold_definition().table, places: [PLACE.to_vec()].into(), families: BTreeSet::new(),
                     valid: ValidSelect::All, filter: None,
                 },
                 shape: Shape::PrimaryRows {
@@ -561,7 +559,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         let Some(def) = definition(defined, at) else { return Held::new() };
         let mut query = scan(100, None, false);
         if def.instant_series() {
-            query.shape = Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 100, after: None };
+            query.shape = Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 100, after: None };
         }
         let answer = match engine {
             Engine::Embedded => self.embedded.read(&query, Some(at), scope, false, None).await.unwrap().answer,
@@ -720,7 +718,7 @@ fn shown(row: &Row) -> (i64, i64) {
 
 /// Applies one change to what a reader holds. True if it names no row, so that he reads again.
 fn take_change(held: &mut Held, change: &RowChange) -> bool {
-    use rtdb_typed::instant::Op;
+    use rtdb_typed_model::instant::Op;
 
     match &change.action {
         ChangeAction::Put(row) => { held.extend([shown(row)]); }
@@ -749,7 +747,7 @@ fn take_answer(rows: &mut rtdb_adapter_feeds::feeds::AdapterRows) -> Answer<Adap
 /// What a ranked page tells its reader.
 #[derive(Debug, PartialEq)]
 struct Ranking {
-    hits: Vec<(u32, rtdb_typed::model::F64)>,
+    hits: Vec<(u32, rtdb_typed_model::model::F64)>,
     more: bool,
     scores_may_be_sampled: bool,
     /// Whether a vector page left out no row, and how many rows it examined.
@@ -859,8 +857,8 @@ fn point(id: u32) -> Query {
 }
 
 pub fn transition_observations<R: Reference>() {
-    use rtdb_typed::replication::{Continuation, observation::{self, Observation, Request}};
-    use rtdb_typed::submit::EraseUnits;
+    use rtdb_typed_model::replication::{Continuation, observation::{self, Observation, Request}};
+    use rtdb_typed_model::submit::EraseUnits;
 
     async fn hosted(db: &HostedDatabase, request: Request) -> Observation {
         let cancel = CancellationToken::new();
@@ -878,7 +876,7 @@ pub fn transition_observations<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
         pair.hosted = pair.hosted.with_capability_scope("pool".into(), ID.as_bytes().to_vec());
         let Mutation::Define(def) = define(false) else { unreachable!() };
-        pair.apply(vec![governed(def, rtdb_typed::model::PLACE)]).await;
+        pair.apply(vec![governed(def, rtdb_typed_model::model::PLACE)]).await;
         let Mutation::Put { table: name, mut row } = put(1, 10, None) else { unreachable!() };
         row.units.insert(b"unit/gone".to_vec());
         pair.apply(vec![Mutation::Put { table: name, row }]).await;
@@ -984,7 +982,7 @@ pub fn primary_pages_and_invalid_cursors<R: Reference>() {
                 Value::Id(vec![1]), Value::Binary(vec![]), Value::Binary(rtdb_value::place::row_key(b"outside", &[1])),
             ] {
                 let query = scan(2, Some(Keyset(vec![bad])), reverse);
-                assert_eq!(pair.page(query, None, false).await.unwrap_err().code, rtdb_typed::errors::INVALID_PREDICATE);
+                assert_eq!(pair.page(query, None, false).await.unwrap_err().code, rtdb_typed_model::errors::INVALID_PREDICATE);
             }
         }
     });
@@ -1043,7 +1041,7 @@ pub fn valid_slices_and_transaction_cuts<R: Reference>() {
 /// A NaN equals nothing, and a row that holds one is written, read and erased all the same, also where a count keeps what is
 /// erased.
 pub fn a_row_that_holds_a_nan_is_written_read_and_erased<R: Reference>() {
-    use rtdb_typed::{model::{F32, F64, IndexDef, IndexKind}, submit::EraseUnits};
+    use rtdb_typed_model::{model::{F32, F64, IndexDef, IndexKind}, submit::EraseUnits};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -1078,8 +1076,8 @@ pub fn a_table_defined_again_in_the_commit_of_its_drop_shows_no_old_row<R: Refer
         run(R::create(*ID.as_bytes()), async |mut pair| {
             let valid = |from, to| valid_time.then_some((from, to));
             let Mutation::Define(mut def) = define(valid_time) else { unreachable!() };
-            def.indexes = vec![rtdb_typed::model::IndexDef {
-                name: "by_seq".into(), kind: rtdb_typed::model::IndexKind::Ordered { columns: vec!["seq".into()] },
+            def.indexes = vec![rtdb_typed_model::model::IndexDef {
+                name: "by_seq".into(), kind: rtdb_typed_model::model::IndexKind::Ordered { columns: vec!["seq".into()] },
             }];
             pair.apply(vec![Mutation::Define(def.clone())]).await;
             let old = pair.apply((1..=3).map(|id| put(id, i64::from(id) * 10, valid(0, 30))).collect()).await;
@@ -1208,7 +1206,10 @@ pub fn unchanged_guards_distinguish_disjoint_writes_from_conflicts<R: Reference>
 
 /// Each engine reads the predecessor by its own means, and one judge decides over what they answer.
 pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
-    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{IndexDef, IndexKind, PLACE as BY_PLACE, ValidMode}, submit::UniqueCondition};
+    use rtdb_typed_model::{
+        instant::{Edit, Op, Sample}, model::{IndexDef, IndexKind, PLACE as BY_PLACE, ValidMode},
+        submit::UniqueCondition,
+    };
     use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn, WriteLabels};
 
     const FOREVER: i64 = 1 << 50;
@@ -1290,7 +1291,7 @@ pub fn callers_limited_to_labels_get_one_decision<R: Reference>() {
 
 /// The total counts what a reader of one place may see, also after it expires, and only a write that it may see ends the answer.
 pub fn a_folding_total_tells_a_reader_of_labels_nothing_of_another_place<R: Reference>() {
-    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire, PLACE as BY_PLACE};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire, PLACE as BY_PLACE};
 
     const OTHER: &[u8] = b"two";
     // Each submission takes one second, and the eighth is the first after this.
@@ -1454,7 +1455,7 @@ pub fn a_follower_keeps_an_exact_copy_through_changes_of_labels<R: Reference>() 
 
 /// An erase by unit takes the newest image of one row and the only one of another.
 pub fn a_follower_keeps_an_exact_copy_through_an_erase<R: Reference>() {
-    use rtdb_typed::submit::EraseUnits;
+    use rtdb_typed_model::submit::EraseUnits;
 
     const OTHER: &[u8] = b"two";
     for flushed in [false, true] {
@@ -1494,7 +1495,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_drop<R: Reference>() {
 /// A reader at the cap of a restore keeps what he holds, unless an erase that the restore keeps took a row of it. A reader of an
 /// undone commit reads again.
 pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
-    use rtdb_typed::submit::EraseUnits;
+    use rtdb_typed_model::submit::EraseUnits;
 
     for (flushed, erased) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1523,7 +1524,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
 
 /// An erase takes a sample that stands and one that an edit had removed before. A restore can undo its commit.
 pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>() {
-    use rtdb_typed::{instant::{Edit, Op, Sample}, model::ValidMode, submit::EraseUnits};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::ValidMode, submit::EraseUnits};
 
     for (flushed, restored) in [(false, false), (false, true), (true, false), (true, true)] {
         run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1560,7 +1561,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
 /// A claim over a tuple that a hidden row may hold is refused whether one holds it or not. A tuple that names a label of the
 /// caller is decided by the rows of that label alone.
 pub fn a_unique_claim_tells_nothing_of_a_hidden_holder<R: Reference>() {
-    use rtdb_typed::{model::{IndexDef, IndexKind}, submit::UniqueCondition};
+    use rtdb_typed_model::{model::{IndexDef, IndexKind}, submit::UniqueCondition};
 
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1615,7 +1616,7 @@ pub fn a_watched_answer_tells_nothing_of_a_hidden_row<R: Reference>() {
 
 /// A hidden row, in a known place of the family or in a new one, does not end a watched total. A new place of the reader does.
 pub fn a_watched_family_tells_nothing_of_a_hidden_place<R: Reference>() {
-    use rtdb_typed::model::{IndexDef, IndexKind, PLACE as BY_PLACE};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, PLACE as BY_PLACE};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -1648,7 +1649,7 @@ pub fn a_watched_family_tells_nothing_of_a_hidden_place<R: Reference>() {
 
 /// A row in a new place of the family ends a watched total only where the total reads its valid time.
 pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
-    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_typed_model::model::{IndexDef, IndexKind};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(true) else { unreachable!() };
@@ -1680,7 +1681,7 @@ pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
 
 /// An erase of a row in a place that the reader does not read ends no watched answer. One of a row that it read does.
 pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
-    use rtdb_typed::{model::{IndexDef, IndexKind, PLACE as BY_PLACE}, submit::EraseUnits};
+    use rtdb_typed_model::{model::{IndexDef, IndexKind, PLACE as BY_PLACE}, submit::EraseUnits};
 
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1715,7 +1716,10 @@ pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
 /// An erase in a place that no grant of a membership read named ends no watched answer, although the place is of the family
 /// that the read selects from. An erase in a granted place does.
 pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
-    use rtdb_typed::{filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind}, submit::EraseUnits};
+    use rtdb_typed_model::{
+        filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind},
+        submit::EraseUnits,
+    };
 
     const GRANTED: &[u8] = b"tenant\0one";
     const WITHHELD: &[u8] = b"tenant\0two";
@@ -1788,7 +1792,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
 /// An erase of a row under a label that the reader does not read ends no answer of it, also in a place that it reads. A flush
 /// moves the labels of the erase to a file.
 pub fn an_erase_tells_nothing_of_a_hidden_label<R: Reference>() {
-    use rtdb_typed::submit::EraseUnits;
+    use rtdb_typed_model::submit::EraseUnits;
 
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1822,7 +1826,7 @@ pub fn an_erase_tells_nothing_of_a_hidden_label<R: Reference>() {
 
 /// Hidden documents change neither the hits of a reader of labels, nor their scores, nor what the page says of its exactness and work.
 pub fn a_ranked_page_tells_nothing_of_a_hidden_row<R: Reference>() {
-    use rtdb_typed::model::{F32, IndexDef, IndexKind};
+    use rtdb_typed_model::model::{F32, IndexDef, IndexKind};
 
     const OTHER: &[u8] = b"two";
     run(R::create(*ID.as_bytes()), async |mut pair| {
@@ -1868,7 +1872,7 @@ pub fn a_ranked_page_tells_nothing_of_a_hidden_row<R: Reference>() {
 /// A document is put again with an expiry after the read. The same words keep the answer until the document ends, and no sweep
 /// and no other commit tells of its end.
 pub fn a_text_answer_ends_with_a_document_put_again_since_the_read<R: Reference>() {
-    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_typed_model::model::{IndexDef, IndexKind};
 
     // Each submission takes one second, and the fifth is the first after this.
     const END: i64 = 4_500_000;
@@ -1939,7 +1943,9 @@ async fn stands_past_the_expiry_it_was_told_of<R: Reference>(
 /// The rows come from the places that a registry grants. A row that expires sooner, in a place without a grant, is of no
 /// answer and names no expiry.
 pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
-    use rtdb_typed::{filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind}};
+    use rtdb_typed_model::{
+        filter::{IndexedMembership, MembershipRegistry, MembershipSelector}, model::{IndexDef, IndexKind},
+    };
 
     const GRANTED: &[u8] = b"tenant\0one";
     const WITHHELD: &[u8] = b"tenant\0two";
@@ -2004,7 +2010,7 @@ pub fn a_membership_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>()
 
 /// Row 2 expires at 4.5 s and row 3 at 60 s, and no commit follows the one at 2 s until the last.
 pub fn a_read_past_an_expiry_is_not_ended_by_it_again<R: Reference>() {
-    use rtdb_typed::model::{F32, IndexDef, IndexKind};
+    use rtdb_typed_model::model::{F32, IndexDef, IndexKind};
 
     run(R::create(*ID.as_bytes()), async |mut pair| {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
@@ -2057,10 +2063,10 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
         let Mutation::Define(mut def) = define(false) else { unreachable!() };
         def.expires = true;
         def.columns = vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }];
-        def.indexes = vec![rtdb_typed::model::IndexDef { name: "body".into(), kind: rtdb_typed::model::IndexKind::Text {
+        def.indexes = vec![rtdb_typed_model::model::IndexDef { name: "body".into(), kind: rtdb_typed_model::model::IndexKind::Text {
             column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
         } }];
-        let key = rtdb_typed::index_projection::section_key(&def, "body", 0).unwrap();
+        let key = rtdb_typed_model::index_projection::section_key(&def, "body", 0).unwrap();
         let expiry = Timestamp(3_000_000);
         let document = |id, body: &str, expires: Option<i64>| {
             let Mutation::Put { table, mut row } = put(id, 0, None) else { unreachable!() };
@@ -2086,7 +2092,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
             let mut query = scan(10, None, false);
             query.shape = Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 10, after: None };
             query.predicate.filter = live_at.map(Filter::live_at);
-            let ranked = |answer: Answer<rtdb_typed::read::AdapterRow>| {
+            let ranked = |answer: Answer<rtdb_typed_model::read::AdapterRow>| {
                 let Answer::Ranked(page) = answer else { panic!("ranked page") };
                 page.rows.into_iter().map(|((row, _), score)| (row.id, score)).collect::<Vec<_>>()
             };
@@ -2105,7 +2111,7 @@ pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {
 #[test]
 fn instant_series_writer_cuts_and_compacted_blocks_agree() {
     use rtdb_fold_persisted::persisted::timeseries_store::InstantSeriesKey;
-    use rtdb_typed::{instant::{Edit, Op, Sample}, model::ValidMode};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::ValidMode};
 
     run((), async |pair| {
         let key = InstantSeriesKey::new(table().table_ref(), PLACE.to_vec(), vec![7]);
@@ -2151,7 +2157,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let query = Query {
                 predicate: Predicate { table: table(), places: [PLACE.to_vec()].into(), families: Default::default(),
                     valid: ValidSelect::Overlaps(ValidTime { from: 10, to: Some(41) }), filter: None },
-                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
+                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 10, after: None },
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query], Some(cut.0), AdapterReadEvidence::None,
@@ -2160,7 +2166,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             assert_eq!(rows.iter().map(|(row, _)| row.valid.from).collect::<Vec<_>>(), expected);
         }
         use rtdb_fold_persisted::history::InstantSeriesManifest;
-        use rtdb_typed::{read::series::Purpose, workspace::Workspace};
+        use rtdb_typed_model::{read::series::Purpose, workspace::Workspace};
         use rtdb_domain::scope::RowAccess;
         let basis = cuts[2];
         let source = head.state().meta.instant_series();
@@ -2172,7 +2178,7 @@ fn instant_series_writer_cuts_and_compacted_blocks_agree() {
             let query = Query {
                 predicate: Predicate { table: table(), places: [PLACE.to_vec()].into(), families: Default::default(),
                     valid: ValidSelect::All, filter: None },
-                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 1, after },
+                shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![7]].into(), prefix: None, limit: 1, after },
                 staged: Default::default(), section_after: None,
             };
             let page = pair.hosted.adapter_read_columnar(vec![query.clone()], Some(basis.0), AdapterReadEvidence::None,
@@ -2213,7 +2219,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
     run(R::create(*ID.as_bytes()), async |mut pair| {
         pair.apply(vec![define(false)]).await;
         let seed = pair.apply(vec![put(1, 48, None)]).await;
-        let delta = |amount| Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
+        let delta = |amount| Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
             table: table(), place: PLACE.to_vec(), id: 1u32.to_be_bytes().to_vec(), column: "seq".into(),
             delta: amount, min: Some(0), max: None,
         });
@@ -2248,7 +2254,7 @@ pub fn hot_delta_ordered_cuts<R: Reference>() {
 /// Rows with few different values are written again, moved and deleted at random, and the commits go to several files. Every page
 /// in the order of the index is the page of the engine that reads its whole ranges at once, also before and after a restore.
 pub fn ordered_pages_over_rewritten_rows<R: Reference>(valid_time: bool) {
-    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_typed_model::model::{IndexDef, IndexKind};
 
     const ROWS: u64 = 260;
     let noted = |id: u32, seq: i64, note: i64, valid| {
@@ -2407,7 +2413,7 @@ pub fn primary_rows_empty_window_and_system_from_parity<R: Reference>() {
             let col = rows.columnar_answers.remove(&0).expect("hosted columnar primary fast path");
             let sf_col = col
                 .batch
-                .column_by_name(rtdb_typed::read::ARROW_SYSTEM_FROM)
+                .column_by_name(rtdb_typed_model::read::ARROW_SYSTEM_FROM)
                 .and_then(|c| c.as_any().downcast_ref::<TimestampMicrosecondArray>())
                 .expect("hosted batch carries _system_from");
             for i in 0..sf_col.len() {

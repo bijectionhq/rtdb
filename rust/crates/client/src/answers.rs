@@ -12,7 +12,7 @@ use rtdb_adapter_api::{
     typed::{self, SealedSectionCursor, table_versions},
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
-use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Evidence, Head, Refusal}};
+use rtdb_typed_model::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Evidence, Head, Refusal}};
 use {rtdb_value::{coord::{DatabaseId, LogCut, LogId, TimedCut, Version}, error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};
 use tonic::Status;
 
@@ -264,7 +264,7 @@ pub(crate) fn restore(restored: &proto::ChangesRestored) -> Result<LastRestore, 
 #[cfg(test)]
 mod tests {
     use proto::{RefusalEffect, refusal, submit_reply::Outcome};
-    use rtdb_typed::submit::WindowSide;
+    use rtdb_typed_model::submit::WindowSide;
     use rtdb_value::error::{BusyKind, ForbiddenKind, UnsupportedKind};
 
     use super::*;
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn a_page_answers_the_join_that_was_asked_and_no_other() {
-        use rtdb_typed::{
+        use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, model::{TableName, Value},
             query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}},
         };

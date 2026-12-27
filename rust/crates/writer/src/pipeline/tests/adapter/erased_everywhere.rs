@@ -32,9 +32,8 @@ use std::collections::BTreeMap;
 use rtdb_blob::{BlobStore as _, memory::MemoryBlobStore};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_keys::memory::ManualLeaseClock;
-use rtdb_typed::{
-    erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
-    instant::{self, Op, Sample},
+use rtdb_typed_model::{
+    erase::binding::{self, BindingIntent, BindingRef, BoundUnit}, instant::{self, Op, Sample},
     model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, TableDef, TableName, ValidMode, Value as CellValue},
 };
 use rtdb_unit_store::unit_store::PlaintextTier;
@@ -490,7 +489,7 @@ async fn write(schedule: Schedule) -> Written {
         // The kept total sums a field of the rows with a unit, so the definition says that no unit covers it.
         adapter::Mutation::DefineWithCoverage { def: every_index(), visibility: None, uncovered_fields: [COUNT.to_owned()].into() },
         adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
-        adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: place },
+        adapter::Mutation::DefineGoverned { def: rtdb_typed_model::erase::binding::definition(), visibility: place },
     ]).await;
     // The kept total has the sum of two rows, so that it does not repeat the number of one.
     let mut pair = put_unit(&markers.bytes("pair.key"), b"pair", &unit);

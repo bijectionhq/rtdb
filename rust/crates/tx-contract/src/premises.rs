@@ -3,7 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod premises_step;
 
-use rtdb_typed::fence::{FenceClaim, FenceIncarnation};
+use rtdb_typed_model::fence::{FenceClaim, FenceIncarnation};
 use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::table_versions::VersionExpectation};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

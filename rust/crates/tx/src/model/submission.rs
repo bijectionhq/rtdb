@@ -31,13 +31,13 @@ pub(crate) enum Span {
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub(crate) span: Option<Span>,
-    pub submit: rtdb_typed::submit::Submit,
+    pub submit: rtdb_typed_model::submit::Submit,
     pub(crate) custody_edep: Option<u64>,
     /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
     /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
-    pub(crate) decision: Option<rtdb_typed::submit::decision::Binding>,
+    pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
     /// Request-local authority for generation key wrapping at the ordered moment.
-    pub(crate) generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
+    pub(crate) generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
     pub(crate) fences: FencePremises,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
     pub(crate) fence_gate: Option<FenceGate>,
@@ -45,8 +45,8 @@ pub struct AdapterSubmission {
     pub(crate) fence_read_count: Option<u64>,
     /// The authenticated stable actor whose lineage `submit.fence_lineage` names, present exactly with that name.
     /// It travels in the canonical request beside the name, never in the submitted message.
-    pub(crate) fence_actor: Option<rtdb_typed::fence::FenceActor>,
-    pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
+    pub(crate) fence_actor: Option<rtdb_typed_model::fence::FenceActor>,
+    pub(crate) work: Option<rtdb_typed_engine::submit::SubmitWork>,
     pub(crate) append: rtdb_tx_contract::adapter::AppendMark,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -57,25 +57,25 @@ pub struct AdapterSubmission {
     /// Earliest authenticated deadline of the staged legs, separate from the caller's history window.
     pub(crate) publication_live_until: Option<Timestamp>,
     /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
-    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
-    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed::filter::Predicate, (u64, [u8; 32])>,
+    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed_model::filter::Predicate, u64), (u64, [u8; 32])>,
+    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed_model::filter::Predicate, (u64, [u8; 32])>,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: DecisionScope,
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
-    pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
+    pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed_engine::recorded_answer::RecordedAnswer>>,
     pub(crate) answer_floor: AnswerFloor,
     /// The caller's optional attempt and standing at the ordering authority.
     /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
-    pub(crate) turn: rtdb_typed::reservation::Turn,
+    pub(crate) turn: rtdb_typed_model::reservation::Turn,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
     pub(crate) binding_retirement: Option<BindingRetirement>,
-    pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
+    pub(crate) binding_adoption: Option<Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>>,
     /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
-    pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
+    pub(crate) hold_family: Option<Arc<[rtdb_typed_model::submit::FamilyHoldVersion]>>,
     /// The closed units that this write looked up, kept over all of its rounds. The canonical bytes leave them out.
     pub(crate) looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     /// The held copies that go ahead of this erase, `None` where its own record writes them all.
@@ -143,14 +143,14 @@ verus! {
 
 impl AdapterSubmission {
     /// What its caller submitted.
-    pub closed spec fn asked(self) -> rtdb_typed::submit::Submit { self.submit }
+    pub closed spec fn asked(self) -> rtdb_typed_model::submit::Submit { self.submit }
 
     /// The principal that submitted it.
     pub closed spec fn owner(self) -> [u8; 32] { self.principal }
 
-    pub closed spec fn deciding(self, decision: Option<rtdb_typed::submit::decision::Binding>) -> Self { Self { decision, ..self } }
+    pub closed spec fn deciding(self, decision: Option<rtdb_typed_model::submit::decision::Binding>) -> Self { Self { decision, ..self } }
 
-    pub closed spec fn leasing(self, lease: Option<rtdb_typed::generation_floor::GenerationLease>) -> Self {
+    pub closed spec fn leasing(self, lease: Option<rtdb_typed_model::generation_floor::GenerationLease>) -> Self {
         Self { generation_lease: lease, ..self }
     }
 
@@ -165,7 +165,7 @@ impl AdapterSubmission {
     /// Every ancestor of the database has ended or is disposed of.
     pub closed spec fn orphaned(self) -> Self { Self { closed_ancestors: true, ..self } }
 
-    pub closed spec fn worked(self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self { Self { work, ..self } }
+    pub closed spec fn worked(self, work: Option<rtdb_typed_engine::submit::SubmitWork>) -> Self { Self { work, ..self } }
 
     pub closed spec fn marked(self, append: rtdb_tx_contract::adapter::AppendMark) -> Self { Self { append, ..self } }
 
@@ -190,11 +190,11 @@ impl AdapterSubmission {
 
     pub closed spec fn answered(self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self { Self { looked_up: Some(own), ..self } }
 
-    pub closed spec fn adopting(self, evidence: Arc<rtdb_typed::erase::binding::AdoptionEvidence>) -> Self {
+    pub closed spec fn adopting(self, evidence: Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>) -> Self {
         Self { binding_adoption: Some(evidence), ..self }
     }
 
-    pub closed spec fn turned(self, turn: rtdb_typed::reservation::Turn) -> Self { Self { turn, ..self } }
+    pub closed spec fn turned(self, turn: rtdb_typed_model::reservation::Turn) -> Self { Self { turn, ..self } }
 
     pub closed spec fn leased(self) -> bool { self.generation_lease is Some }
 
@@ -259,7 +259,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.deciding(decision)), None => None }),
     ))]
-    pub fn with_decision(mut self, decision: Option<rtdb_typed::submit::decision::Binding>) -> Self {
+    pub fn with_decision(mut self, decision: Option<rtdb_typed_model::submit::decision::Binding>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { decision, ..held }),
             None => None,
@@ -270,7 +270,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.leasing(lease)), None => None }),
     ))]
-    pub fn with_generation_lease(mut self, lease: Option<rtdb_typed::generation_floor::GenerationLease>) -> Self {
+    pub fn with_generation_lease(mut self, lease: Option<rtdb_typed_model::generation_floor::GenerationLease>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { generation_lease: lease, ..held }),
             None => None,
@@ -300,7 +300,7 @@ impl GuardedWrite {
             self.adapter matches Some(held) && *principal == held.owner() && *submit == held.asked(),
         out is None ==> self.adapter is None,
     ))]
-    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
+    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed_model::submit::Submit)> {
         match &self.adapter {
             Some(submission) => Some((&submission.principal, &submission.submit)),
             None => None,
@@ -379,7 +379,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.worked(work)), None => None }),
     ))]
-    pub fn with_submit_work(mut self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self {
+    pub fn with_submit_work(mut self, work: Option<rtdb_typed_engine::submit::SubmitWork>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { work, ..held }),
             None => None,
@@ -402,7 +402,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.turned(turn)), None => None }),
     ))]
-    pub fn with_turn(mut self, turn: rtdb_typed::reservation::Turn) -> Self {
+    pub fn with_turn(mut self, turn: rtdb_typed_model::reservation::Turn) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { turn, ..held }),
             None => None,
@@ -519,7 +519,7 @@ impl GuardedWrite {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.adopting(evidence)), None => None }),
     ))]
-    pub fn with_binding_adoption(mut self, evidence: Arc<rtdb_typed::erase::binding::AdoptionEvidence>) -> Self {
+    pub fn with_binding_adoption(mut self, evidence: Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { binding_adoption: Some(evidence), ..held }),
             None => None,

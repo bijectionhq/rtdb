@@ -4,7 +4,7 @@
     "rust/crates/ipc/src/record_spans.rs",
     "rust/crates/unit-store/src/passthrough.rs",
     "rust/crates/format/src/parquet/decimals.rs",
-    "rust/crates/typed/src/query/fuse.rs",
+    "rust/crates/typed-model/src/query/fuse.rs",
     "rust/crates/geometry/src/measure.rs",
     "rust/crates/plan/src/control.rs",
     "rust/crates/plan/src/statement_step.rs"
@@ -55,17 +55,17 @@
     "proof::decimals_step::needs_check": "rust/crates/format/src/parquet/decimals_step.rs",
     "proof::decimals_step::extension": "rust/crates/format/src/parquet/decimals_step.rs",
     "proof::decimals_step::discards_value": "rust/crates/format/src/parquet/decimals_step.rs",
-    "proof::fuse_step::report_bytes": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::weight_state": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::include_weight": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::rank_of": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::contributes": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::has_score": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::component_count": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::page_fits": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::outer_selection": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::cursor_allowed": "rust/crates/typed/src/query/fuse_step.rs",
-    "proof::fuse_step::same_selection": "rust/crates/typed/src/query/fuse_step.rs",
+    "proof::fuse_step::report_bytes": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::weight_state": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::include_weight": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::rank_of": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::contributes": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::has_score": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::component_count": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::page_fits": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::outer_selection": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::cursor_allowed": "rust/crates/typed-model/src/query/fuse_step.rs",
+    "proof::fuse_step::same_selection": "rust/crates/typed-model/src/query/fuse_step.rs",
     "proof::measure_step::pole_turn": "rust/crates/geometry/src/measure_step.rs",
     "proof::measure_step::meridian": "rust/crates/geometry/src/measure_step.rs",
     "proof::measure_step::closed_ring": "rust/crates/geometry/src/measure_step.rs",
@@ -453,14 +453,14 @@
       "defect": "Omits truncation flags.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    if flags <= usize::MAX - served { Some(served + flags) } else { None }\n",
           "replace": "    if flags <= usize::MAX - served { Some(served) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "report_bytes",
           "category": "postcondition not satisfied"
         }
@@ -468,31 +468,31 @@
     },
     "w20_c10_fuse_negative_zero": {
       "defect": "A signed zero is refused even beside a valid positive component.",
-      "mutate": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "find": "weight_state(seen, finite, sign && magnitude != 0, !sign && magnitude != 0)", "replace": "weight_state(seen, finite, sign, !sign && magnitude != 0)"}],
-      "expect": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "function": "include_weight", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/fuse_step.rs", "find": "weight_state(seen, finite, sign && magnitude != 0, !sign && magnitude != 0)", "replace": "weight_state(seen, finite, sign, !sign && magnitude != 0)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/fuse_step.rs", "function": "include_weight", "category": "postcondition not satisfied"}]
     },
     "w20_c10_fuse_infinite_weight": {
       "defect": "Positive infinity is admitted as a finite weight.",
-      "mutate": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "find": "magnitude < 0x7ff0_0000_0000_0000", "replace": "magnitude <= 0x7ff0_0000_0000_0000"}],
-      "expect": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "function": "include_weight", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/fuse_step.rs", "find": "magnitude < 0x7ff0_0000_0000_0000", "replace": "magnitude <= 0x7ff0_0000_0000_0000"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/fuse_step.rs", "function": "include_weight", "category": "postcondition not satisfied"}]
     },
     "w20_c10_fuse_zero_based_rank": {
       "defect": "The top result contributes with rank zero.",
-      "mutate": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "find": "Some(position as u32 + 1)", "replace": "Some(position as u32)"}],
-      "expect": [{"file": "rust/crates/typed/src/query/fuse_step.rs", "function": "rank_of", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/fuse_step.rs", "find": "Some(position as u32 + 1)", "replace": "Some(position as u32)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/fuse_step.rs", "function": "rank_of", "category": "postcondition not satisfied"}]
     },
     "w20_c10_fuse_weight_state": {
       "defect": "Forgets a previous positive weight.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    if !finite || negative { None } else { Some(positive || above_zero) }\n",
           "replace": "    if !finite || negative { None } else { Some(above_zero) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "weight_state",
           "category": "postcondition not satisfied"
         }
@@ -502,14 +502,14 @@
       "defect": "Includes disabled components.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    !zero && ranked\n",
           "replace": "    ranked\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "contributes",
           "category": "postcondition not satisfied"
         }
@@ -519,14 +519,14 @@
       "defect": "Scores only empty windows.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    terms != 0\n",
           "replace": "    terms == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "has_score",
           "category": "postcondition not satisfied"
         }
@@ -536,14 +536,14 @@
       "defect": "Accepts a single component.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    count >= 2 && count <= maximum\n",
           "replace": "    count >= 1 && count <= maximum\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "component_count",
           "category": "postcondition not satisfied"
         }
@@ -553,14 +553,14 @@
       "defect": "Refuses a full window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    limit <= depth\n",
           "replace": "    limit < depth\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "page_fits",
           "category": "postcondition not satisfied"
         }
@@ -570,14 +570,14 @@
       "defect": "Permits outer staging.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    representative && !(staged || section)\n",
           "replace": "    representative && !section\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "outer_selection",
           "category": "postcondition not satisfied"
         }
@@ -587,14 +587,14 @@
       "defect": "Requires a continuation on the first page.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    match member { Some(found) => found, None => true }\n",
           "replace": "    match member { Some(found) => found, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "cursor_allowed",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "Shares observations across different overlays.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "find": "    staged && predicate\n",
           "replace": "    predicate\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse_step.rs",
+          "file": "rust/crates/typed-model/src/query/fuse_step.rs",
           "function": "same_selection",
           "category": "postcondition not satisfied"
         }

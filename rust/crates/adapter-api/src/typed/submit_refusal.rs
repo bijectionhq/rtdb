@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_typed::{generation_floor::GenerationFloor, submit as tx};
+use rtdb_typed_model::{generation_floor::GenerationFloor, submit as tx};
 use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use rtdb_wire::status::Status;
 
@@ -108,7 +108,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         }),
         tx::Refusal::ErasedAggregateField => Reason::ErasedAggregateField(proto::Empty {}),
         tx::Refusal::InvalidPredicate { ref detail } => Reason::InvalidPredicate(refusal::InvalidPredicateDetail {
-            code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: detail.clone(),
+            code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: detail.clone(),
         }),
         tx::Refusal::ConstraintAboveWriter => Reason::ConstraintAboveWriter(proto::Empty {}),
         tx::Refusal::UnknownTable { ref table } => Reason::UnknownTable(refusal::UnknownTable { table: Some(typed_wire::table_to_wire(table)) }),
@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn ordered_binding_wire_requires_exact_proposals_and_tells_what_stands_at_the_refused_reference() {
-        use rtdb_typed::erase::binding::{BindingIntent, BoundUnit};
+        use rtdb_typed_model::erase::binding::{BindingIntent, BoundUnit};
 
         let unit = BoundUnit::new_dated(54, 100, [3; 10]).unwrap();
         let binding = proto::UnitBindingRef {
@@ -544,9 +544,9 @@ mod tests {
     fn a_refusal_that_judges_a_request_comes_back_from_the_wire() {
         use tx::{Refusal, WindowSide};
 
-        let table = rtdb_typed::model::TableName::new("app", "docs").unwrap();
+        let table = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
         let disclosure = tx::CapacityDisclosure {
-            table: table.clone(), index: "spend".into(), scope: vec![rtdb_typed::model::Value::Bool(true)], full: true,
+            table: table.clone(), index: "spend".into(), scope: vec![rtdb_typed_model::model::Value::Bool(true)], full: true,
             contributors: tx::BoundContributors { mutations: [1].into() },
             first_crossing: Some(tx::BoundCrossing { mutation_index: 1, headroom: 4 }), exact_bound: false,
         };

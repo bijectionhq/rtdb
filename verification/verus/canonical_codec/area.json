@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/log/src/terminal_memo.rs",
     "rust/crates/format/src/vector_index_spec.rs",
-    "rust/crates/typed/src/place_census.rs",
+    "rust/crates/typed-engine/src/place_census.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/typed-memory/src/durable/local/family/delta.rs",
     "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
@@ -125,7 +125,7 @@
   "controls": {
     "census_cursor_context_precedes_time": {
       "defect": "The time and context exchange positions in both the issued and restored census header.",
-      "mutate": [{"file": "rust/crates/typed/src/place_census/stored.rs", "find": "pub system_time: i64,\n    pub context: [u8; 32],", "replace": "pub context: [u8; 32],\n    pub system_time: i64,"}],
+      "mutate": [{"file": "rust/crates/typed-engine/src/place_census/stored.rs", "find": "pub system_time: i64,\n    pub context: [u8; 32],", "replace": "pub context: [u8; 32],\n    pub system_time: i64,"}],
       "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "census_cursor_preserves_place", "category": "assertion failed"}]
     },
     "terminal_decision_version_changes": {

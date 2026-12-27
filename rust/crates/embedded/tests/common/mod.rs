@@ -4,11 +4,9 @@ use std::{future::Future, pin::pin, sync::{Arc, atomic::{AtomicI64, Ordering}}, 
 
 use logkeeper_effects::{WallClock, WallTime};
 use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase};
-use rtdb_typed::{
-    filter::{Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{Answer, Projection, Query, Shape},
-    submit::{EraseUnits, Instant, Mutation, PutRow, Submit, Term},
+use rtdb_typed_model::{
+    filter::{Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+    query::{Answer, Projection, Query, Shape}, submit::{EraseUnits, Instant, Mutation, PutRow, Submit, Term},
 };
 use {rtdb_value::{coord::{DatabaseId, LogId}, hash::Digest}, rtdb_domain::{scope::ScopeFilter, retry_identity::RetryIdentity}};
 

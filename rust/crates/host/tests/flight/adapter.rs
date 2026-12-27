@@ -191,10 +191,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         rights::{Right, RightSet},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_typed::{
-        model::{TableDef, TableName},
-        submit::{Evidence, Mutation, PutRow, Submit},
-    };
+    use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Evidence, Mutation, PutRow, Submit}};
     use {rtdb_value::{coord::LogId, timestamp::Timestamp}, rtdb_domain::scope::ScopeTagColumn};
     use rtdb_domain::{names::{CellName, PoolName, RootId}};
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -722,7 +719,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_frame_evidence::certificate::Selection;
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_trust::trust_roots::TrustRootFreshness;
-    use rtdb_typed::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
+    use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
     use rtdb_value::{coord::LogId};
     use rtdb_domain::{cell::CellRange};
 
@@ -2016,7 +2013,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     use rtdb_attachment::placement::AttachmentGeneration;
     use rtdb_session::serving::Attachment;
     use crate::fixtures::hosted_cell::HostedCell;
-    use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
     use uuid::Uuid;
 
@@ -2373,7 +2370,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     #[tokio::test]
     async fn retained_place_census_guards_submit_over_grpc() {
         use proto::{place_census_reply::Next, place_census_request::Start};
-        use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+        use rtdb_typed_model::reservation::{ChargingLimits, StockLimit};
         use std::num::{NonZeroU32, NonZeroU64};
 
         let running = start().await;
@@ -2622,7 +2619,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         assert_eq!(empty.edep_evidence, Some(observed(90)));
         let decoded = rtdb_adapter_api::typed::answer(&definition(), &empty.answers[0]).unwrap();
-        let rtdb_typed::query::Answer::Rows { rows, .. } = decoded.answer else {
+        let rtdb_typed_model::query::Answer::Rows { rows, .. } = decoded.answer else {
             panic!("expected point rows");
         };
         assert!(rows.is_empty());
@@ -2714,10 +2711,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
             }
             other => panic!("an erase is pending until its erase job covers it: {other:?}"),
         }
-        let sibling = Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(erased_at), 1));
+        let sibling = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(erased_at), 1));
         assert!(matches!(status(&mut client, &sibling).await,
             erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
-        let no_erase = Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(written), 0));
+        let no_erase = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(written), 0));
         match status(&mut client, &no_erase).await {
             erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. }) => {}
             other => panic!("a batch whose ledger records no erase has no erase status: {other:?}"),
@@ -2823,7 +2820,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         use logkeeper_proto::{Bucket, Condition, Objects, RegisterError, Tag, Versioning};
         use rtdb_erasure::progress::EraseProgressRecords;
         use rtdb_keys::{keyrings::{KeyringRegions, UnitKeyrings}, memory::ManualLeaseClock};
-        use rtdb_typed::purge::ErasureState;
+        use rtdb_typed_model::purge::ErasureState;
         use rtdb_value::coord::Cut;
 
         struct LaggingRecovery {
@@ -2985,7 +2982,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!((issued.database_id.as_ref(), issued.position), (DATABASE.as_bytes().as_slice(), Some(erased_at)), "the parent issued it");
         assert_eq!(reply.issuer_lineage.len(), 1, "one birth leads to the parent");
 
-        let none = ask(Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(written), 0))).await;
+        let none = ask(Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(written), 0))).await;
         assert!(!matches!(none.outcome, Some(erase_status_reply::Outcome::Pending(_) | erase_status_reply::Outcome::Purged(_))), "{none:?}");
         running.stop().await;
     }

@@ -8,7 +8,10 @@ use rtdb_history::row_deadline::RowAddress;
 use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_log::{deadline::{HeadRoots, RowDeadlineHead}, segment_log::SeatedLog};
 use rtdb_store::register::Db;
-use rtdb_typed::{erase::row_ends::takes_up, model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide}};
+use rtdb_typed_model::{
+    erase::row_ends::takes_up, model::TableName, seek,
+    submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide},
+};
 use rtdb_tx::request::RequestKind;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef};

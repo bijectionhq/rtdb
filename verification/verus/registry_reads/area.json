@@ -1,28 +1,28 @@
 {
   "summary": "Which held answers name their registries whole. Each selector of the query has its own note in turn, of the same table, place, family, keys and valid times, and there is no note besides. So no commit to a registry that the query asks passes a held answer unseen.",
   "caller_sources": [
-    "rust/crates/typed/src/recorded_answer.rs"
+    "rust/crates/typed-engine/src/recorded_answer.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::registry_reads::same": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
-    "proof::registry_reads::reads_what_is_named": "rust/crates/typed/src/recorded_answer/registry_reads.rs"
+    "proof::registry_reads::same": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
+    "proof::registry_reads::reads_what_is_named": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs"
   },
   "controls": {
     "a_missing_note_is_let_through": {
       "defect": "A held answer has a note too many or, where the query names fewer, one that belongs to no selector.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "find": "if sought.len() != noted.len() { return false; }",
           "replace": "if sought.len() > noted.len() { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "function": "reads_what_is_named",
           "category": "invariant not satisfied before loop"
         }
@@ -32,14 +32,14 @@
       "defect": "A held answer noted fewer members than its query asks for, and a new one passes unseen.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "find": "&& same(a.keys.0, b.keys.0) && same(a.keys.1, b.keys.1) && timed",
           "replace": "&& same(a.keys.0, b.keys.0) && timed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "function": "reads_what_is_named",
           "category": "assertion failed"
         }
@@ -49,14 +49,14 @@
       "defect": "A held answer was read at other valid times than its query asks.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "find": "Some((from, to)) => from == asked.during.0 && to == asked.during.1,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "function": "reads_what_is_named",
           "category": "assertion failed"
         }
@@ -66,14 +66,14 @@
       "defect": "same treats unequal byte slices as equal.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "find": "fn same(a: &[u8], b: &[u8]) -> bool { matches!(lex::compare(a, b), Ordering::Equal) }",
           "replace": "fn same(a: &[u8], b: &[u8]) -> bool { !matches!(lex::compare(a, b), Ordering::Equal) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/recorded_answer/registry_reads.rs",
+          "file": "rust/crates/typed-engine/src/recorded_answer/registry_reads.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }

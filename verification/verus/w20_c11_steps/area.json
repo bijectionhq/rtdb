@@ -2,9 +2,9 @@
   "summary": "Integer triples yield BIGINT. A calendar step retains dates, other date strides promote to a local timestamp, and timestamp pairs require compatible zones and keep the finest resolution. Series operand selection, defaults, null and flag precedence, series progression, fence authority, segment bitmap encoding, exact vector maintenance, geometry admission and statement constants.",
   "caller_sources": [
     "rust/crates/lang/src/series.rs",
-    "rust/crates/typed/src/fence/authority.rs",
+    "rust/crates/typed-model/src/fence/authority.rs",
     "rust/crates/format/src/segment_bitmap.rs",
-    "rust/crates/typed/src/maintained/vector_top_k.rs",
+    "rust/crates/typed-engine/src/maintained/vector_top_k.rs",
     "rust/crates/geometry/src/operations.rs",
     "rust/crates/plan/src/constants.rs"
   ],
@@ -31,14 +31,14 @@
     "proof::series_step::additional_slots": "rust/crates/lang/src/series_step.rs",
     "proof::series_members::growth": "rust/crates/lang/src/series_members.rs",
     "proof::series_args_step::scratch_total": "rust/crates/lang/src/series_args_step.rs",
-    "proof::authority_step::unissued_raise": "rust/crates/typed/src/fence/authority_step.rs",
-    "proof::authority_step::same_ledger": "rust/crates/typed/src/fence/authority_step.rs",
-    "proof::authority_step::same_lineage": "rust/crates/typed/src/fence/authority_step.rs",
-    "proof::authority_step::seal_within": "rust/crates/typed/src/fence/authority_step.rs",
-    "proof::authority_step::stamp_fits": "rust/crates/typed/src/fence/authority_step.rs",
-    "proof::authority_step::swap_stamps": "rust/crates/typed/src/fence/authority_step.rs",
-    "proof::authority_step::pick_left": "rust/crates/typed/src/fence/authority_step.rs",
-    "proof::authority_step::meets_floor": "rust/crates/typed/src/fence/authority_step.rs",
+    "proof::authority_step::unissued_raise": "rust/crates/typed-model/src/fence/authority_step.rs",
+    "proof::authority_step::same_ledger": "rust/crates/typed-model/src/fence/authority_step.rs",
+    "proof::authority_step::same_lineage": "rust/crates/typed-model/src/fence/authority_step.rs",
+    "proof::authority_step::seal_within": "rust/crates/typed-model/src/fence/authority_step.rs",
+    "proof::authority_step::stamp_fits": "rust/crates/typed-model/src/fence/authority_step.rs",
+    "proof::authority_step::swap_stamps": "rust/crates/typed-model/src/fence/authority_step.rs",
+    "proof::authority_step::pick_left": "rust/crates/typed-model/src/fence/authority_step.rs",
+    "proof::authority_step::meets_floor": "rust/crates/typed-model/src/fence/authority_step.rs",
     "proof::segment_bitmap_step::fill_size": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::segment_id": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::word_gap": "rust/crates/format/src/segment_bitmap_step.rs",
@@ -47,14 +47,14 @@
     "proof::segment_bitmap_step::fill_header": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::has_bit": "rust/crates/format/src/segment_bitmap_step.rs",
     "proof::segment_bitmap_step::remove_first": "rust/crates/format/src/segment_bitmap_step.rs",
-    "proof::vector_top_k_step::router_free": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::valid_score": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::within_count": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::buffer_fits": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::same_index": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::resident_prior": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::needs_image": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
-    "proof::vector_top_k_step::counter_change": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::router_free": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::valid_score": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::within_count": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::buffer_fits": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::same_index": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::resident_prior": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::needs_image": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
+    "proof::vector_top_k_step::counter_change": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
     "proof::operations_step::pipeline_length": "rust/crates/geometry/src/operations_step.rs",
     "proof::operations_step::resource_count": "rust/crates/geometry/src/operations_step.rs",
     "proof::admission_step::resource_name": "rust/crates/geometry/src/admission_step.rs",
@@ -229,14 +229,14 @@
       "defect": "Allows an unissued enrollment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    raise && !enrolling\n",
           "replace": "    raise\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "unissued_raise",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Treats a foreign ledger as the issuer's own.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    left == right\n",
           "replace": "    left != right\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "same_ledger",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "Ignores an epoch change at the same marker.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    own && marker == current_marker && epoch == current_epoch\n",
           "replace": "    own && marker == current_marker\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "same_lineage",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "Excludes a seal ending exactly at the boundary.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    matches!(upper, Some(Ordering::Less | Ordering::Equal))\n",
           "replace": "    matches!(upper, Some(Ordering::Less))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "seal_within",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "Rejects a stamp below the floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    matches!(order, Some(Ordering::Less | Ordering::Equal))\n",
           "replace": "    matches!(order, Some(Ordering::Equal))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "stamp_fits",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "Checks stamp history in reverse.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    matches!(order, Some(Ordering::Greater))\n",
           "replace": "    matches!(order, Some(Ordering::Less))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "swap_stamps",
           "category": "postcondition not satisfied"
         }
@@ -331,14 +331,14 @@
       "defect": "Keeps the older floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(false),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n",
           "replace": "    match order {\n        None => None,\n        Some(Ordering::Less) => Some(true),\n        Some(Ordering::Equal | Ordering::Greater) => Some(true),\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "pick_left",
           "category": "postcondition not satisfied"
         }
@@ -348,14 +348,14 @@
       "defect": "Admits a lineage conflict or an older floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "find": "    pick_left(order)\n",
           "replace": "    Some(true)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/authority_step.rs",
+          "file": "rust/crates/typed-model/src/fence/authority_step.rs",
           "function": "meets_floor",
           "category": "postcondition not satisfied"
         }
@@ -501,14 +501,14 @@
       "defect": "Binds an exact query to a router.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    match generation { None => true, Some(_) => false }\n",
           "replace": "    match generation { None => false, Some(_) => true }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "router_free",
           "category": "postcondition not satisfied"
         }
@@ -518,14 +518,14 @@
       "defect": "Lets a NaN pass both comparisons.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    finite && !negative && !above_two\n",
           "replace": "    !negative && !above_two\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "valid_score",
           "category": "postcondition not satisfied"
         }
@@ -535,14 +535,14 @@
       "defect": "Counts distant rows as eligible.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    if same_ceiling && examined >= beyond {\n        Some(examined - beyond)\n    } else {\n        None\n    }\n",
           "replace": "    if same_ceiling && examined >= beyond {\n        Some(examined)\n    } else {\n        None\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "within_count",
           "category": "postcondition not satisfied"
         }
@@ -552,14 +552,14 @@
       "defect": "Certifies an incomplete full snapshot.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    buffered <= count && (!complete || buffered == count)\n",
           "replace": "    buffered <= count\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "buffer_fits",
           "category": "postcondition not satisfied"
         }
@@ -569,14 +569,14 @@
       "defect": "Ignores a table generation change.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    table == baseline && same_projection\n",
           "replace": "    same_projection\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "same_index",
           "category": "postcondition not satisfied"
         }
@@ -586,14 +586,14 @@
       "defect": "Rejects a resident with no supplied image.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    match known_match { None => true, Some(equal) => equal }\n",
           "replace": "    match known_match { None => false, Some(equal) => equal }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "resident_prior",
           "category": "postcondition not satisfied"
         }
@@ -603,14 +603,14 @@
       "defect": "Demands an external image for a resident row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    tracks && !resident\n",
           "replace": "    tracks\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "needs_image",
           "category": "postcondition not satisfied"
         }
@@ -620,14 +620,14 @@
       "defect": "Publishes counters even when untracked.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "find": "    tracks && !equal\n",
           "replace": "    !equal\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/vector_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/vector_top_k_step.rs",
           "function": "counter_change",
           "category": "postcondition not satisfied"
         }

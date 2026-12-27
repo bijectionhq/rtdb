@@ -31,7 +31,7 @@ pub mod bit_run;
 pub mod builders { pub use crate::bit_run; }
 #[path = "../../../rust/crates/columnar/src/page.rs"]
 pub mod page;
-#[path = "../../../rust/crates/typed/src/submit/columnar/live_items.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/columnar/live_items.rs"]
 mod live_items;
 
 #[path = "../../../rust/crates/scalar/src/truth.rs"]

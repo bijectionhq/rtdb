@@ -141,7 +141,7 @@
   },
   {
     "name": "local_settlement_ignores_publication",
-    "file": "rust/crates/typed/src/purge_step.rs",
+    "file": "rust/crates/typed-model/src/purge_step.rs",
     "find": "if barrier < memory { memory } else { barrier }",
     "replace": "memory",
     "theorem": "link_removal_time"

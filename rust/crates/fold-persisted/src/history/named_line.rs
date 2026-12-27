@@ -3,7 +3,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod named_step;
 
-use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor};
+use rtdb_typed_model::changes::{LeftOut, LossReason, LostHistory, WriterChangeCursor};
 use rtdb_value::coord::Version;
 
 use super::DbHead;

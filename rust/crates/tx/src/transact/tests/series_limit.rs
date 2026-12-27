@@ -1,6 +1,9 @@
 //! Admission applies to authored puts, including those in mixed decisions.
 
-use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}, submit::{EraseUnits, Mutation}};
+use rtdb_typed_model::{
+    instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
+    submit::{EraseUnits, Mutation},
+};
 
 use super::*;
 
@@ -55,7 +58,7 @@ async fn at_the_limit_only_more_samples_are_refused() -> Result<()> {
         assert_eq!(applied.outcome, Outcome::Then, "at {position}");
     }
 
-    seats.author = limited(&seats.author, rtdb_typed::instant::MAX_INSTANT_SERIES_BYTES)?;
+    seats.author = limited(&seats.author, rtdb_typed_model::instant::MAX_INSTANT_SERIES_BYTES)?;
     let applied = seats.adopt_and_replay(&request(9, vec![sample(8)]), 7).await?;
     assert_eq!(applied.outcome, Outcome::Then, "the replay takes a sample above its own limit");
     assert!(held(&seats) > seats.follower.head().meta.limits().instant_series_bytes);

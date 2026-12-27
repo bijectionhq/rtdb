@@ -14,15 +14,15 @@ mod top_k_step;
 mod sum_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs"]
 mod believed_step;
-#[path = "../../../rust/crates/typed/src/query/resumable/equality/equality_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs"]
 mod equality_step;
 #[path = "../../../rust/crates/geometry/src/encounters/encounter_step.rs"]
 mod encounter_step;
 #[path = "../../../rust/crates/geometry/src/encounters/time_step.rs"]
 mod time_step;
 
-extern crate self as rtdb_typed;
-#[path = "../../../rust/crates/typed/src/changes/coverage.rs"]
+extern crate self as rtdb_typed_engine;
+#[path = "../../../rust/crates/typed-engine/src/changes/coverage.rs"]
 mod coverage;
 pub mod changes { pub use crate::coverage::Reach; }
 #[path = "../../../rust/crates/adapter-feeds/src/feeds/batch_order.rs"]

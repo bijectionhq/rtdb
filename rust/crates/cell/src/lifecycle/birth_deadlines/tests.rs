@@ -14,9 +14,11 @@ use rtdb_keys::keyrings::{Key32, LineageKey};
 use rtdb_row_deadlines::RowDeadlineTimer;
 use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-    submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term, interest::{ChangeInterest, InterestEdit, Rearm}},
+    submit::{
+        self as adapter, interest::{ChangeInterest, InterestEdit, Rearm}, Evidence, Key, Mutation, PutRow, Submit, Term,
+    },
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;

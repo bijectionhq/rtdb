@@ -1,7 +1,7 @@
 //! The stored cell of a typed value and its type, shared by the writer and by the reads that take a table's columns from its
 //! definition.
 
-use rtdb_typed::model::{ColumnType, EXPIRES, Value};
+use rtdb_typed_model::model::{ColumnType, EXPIRES, Value};
 use rtdb_value::{
     decimal_text::DecimalValue, error::Result, list_value::ListValue,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, value::Value as Stored,
@@ -103,7 +103,7 @@ pub fn stored_type(ty: &ColumnType) -> LogicalType {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed::model::{F32, F64, FieldType};
+    use rtdb_typed_model::model::{F32, F64, FieldType};
 
     use super::*;
 

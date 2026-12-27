@@ -5,9 +5,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::atomic_add::checked": "rust/crates/typed/src/judge/atomic_add.rs",
+    "proof::atomic_add::checked": "rust/crates/typed-engine/src/judge/atomic_add.rs",
     "proof::atomic_add_projects": "verification/verus/sql_resolution_candidate/proof.rs",
-    "proof::atomic_add::may_reach": "rust/crates/typed/src/judge/atomic_add.rs",
+    "proof::atomic_add::may_reach": "rust/crates/typed-engine/src/judge/atomic_add.rs",
     "proof::a_checked_add_replays": "verification/verus/sql_resolution_candidate/proof.rs"
   },
   "controls": {
@@ -15,14 +15,14 @@
       "defect": "Refuses the inclusive upper endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/atomic_add.rs",
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
           "find": "next <= maximum",
           "replace": "next < maximum"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/atomic_add.rs",
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -32,14 +32,14 @@
       "defect": "Refuses the inclusive lower endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/atomic_add.rs",
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
           "find": "minimum <= next",
           "replace": "minimum < next"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/atomic_add.rs",
+          "file": "rust/crates/typed-engine/src/judge/atomic_add.rs",
           "function": "checked",
           "category": "postcondition not satisfied"
         }
@@ -47,7 +47,7 @@
     }
   },
   "caller_sources": [
-    "rust/crates/typed/src/judge.rs",
+    "rust/crates/typed-engine/src/judge.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ]
 }

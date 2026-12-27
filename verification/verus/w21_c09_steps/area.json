@@ -5,7 +5,7 @@
     "rust/crates/delivery/src/egress.rs",
     "rust/crates/database/src/delivery/egress.rs",
     "rust/crates/index/src/generation.rs",
-    "rust/crates/typed/src/optimizer.rs",
+    "rust/crates/typed-engine/src/optimizer.rs",
     "rust/crates/cell-registers/src/records/terminal_principal_revocations.rs",
     "rust/crates/read-tiers/src/peer_server.rs"
   ],
@@ -27,13 +27,13 @@
     "proof::generation_step::holds_routers": "rust/crates/index/src/generation_step.rs",
     "proof::generation_step::committed_row": "rust/crates/index/src/generation_step.rs",
     "proof::generation_step::surfaces": "rust/crates/index/src/generation_step.rs",
-    "proof::optimizer_step::narrowed": "rust/crates/typed/src/optimizer_step.rs",
-    "proof::optimizer_step::seek_cost": "rust/crates/typed/src/optimizer_step.rs",
-    "proof::optimizer_step::may_cost": "rust/crates/typed/src/optimizer_step.rs",
-    "proof::optimizer_step::ranges_after": "rust/crates/typed/src/optimizer_step.rs",
-    "proof::optimizer_step::ceiling": "rust/crates/typed/src/optimizer_step.rs",
-    "proof::optimizer_step::without": "rust/crates/typed/src/optimizer_step.rs",
-    "proof::optimizer_step::ended": "rust/crates/typed/src/optimizer_step.rs",
+    "proof::optimizer_step::narrowed": "rust/crates/typed-engine/src/optimizer_step.rs",
+    "proof::optimizer_step::seek_cost": "rust/crates/typed-engine/src/optimizer_step.rs",
+    "proof::optimizer_step::may_cost": "rust/crates/typed-engine/src/optimizer_step.rs",
+    "proof::optimizer_step::ranges_after": "rust/crates/typed-engine/src/optimizer_step.rs",
+    "proof::optimizer_step::ceiling": "rust/crates/typed-engine/src/optimizer_step.rs",
+    "proof::optimizer_step::without": "rust/crates/typed-engine/src/optimizer_step.rs",
+    "proof::optimizer_step::ended": "rust/crates/typed-engine/src/optimizer_step.rs",
     "proof::revocations_step::may_act": "rust/crates/cell-registers/src/records/revocations_step.rs",
     "proof::revocations_step::complete_page": "rust/crates/cell-registers/src/records/revocations_step.rs",
     "proof::revocations_step::distinct_page": "rust/crates/cell-registers/src/records/revocations_step.rs",
@@ -234,14 +234,14 @@
       "defect": "Counts no candidates where there are too many.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "find": "{ 0xffff } else { count as u16 }",
           "replace": "{ 0 } else { count as u16 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "function": "narrowed",
           "category": "postcondition not satisfied"
         }
@@ -251,14 +251,14 @@
       "defect": "Leaves the starts of ranges out of the cost.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "find": "(entries as u128 + ranges as u128, entries)",
           "replace": "(entries as u128, entries)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "function": "seek_cost",
           "category": "postcondition not satisfied"
         }
@@ -268,14 +268,14 @@
       "defect": "Goes on with costing after memory ran out.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "find": "    !exhausted && ranges > 0\n",
           "replace": "    ranges > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "function": "may_cost",
           "category": "postcondition not satisfied"
         }
@@ -285,14 +285,14 @@
       "defect": "Takes range slots without spending them.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "find": "Some(ranges - width)",
           "replace": "Some(ranges)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "function": "ranges_after",
           "category": "postcondition not satisfied"
         }
@@ -302,14 +302,14 @@
       "defect": "Leaves no allowance near the largest count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "find": "{ u64::MAX } else { charged + allowance }\n}\n\n#[cfg_attr",
           "replace": "{ charged } else { charged + allowance }\n}\n\n#[cfg_attr"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "function": "ceiling",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "Keeps an allowance that is spent.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "find": "if taken >= held { 0 } else",
           "replace": "if taken >= held { held } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "function": "without",
           "category": "postcondition not satisfied"
         }
@@ -336,14 +336,14 @@
       "defect": "Fails a read because an alternative had no memory.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "find": "Err(error) => if memory { Ended::Released } else { Ended::Failed(error) },",
           "replace": "Err(error) => Ended::Failed(error),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/optimizer_step.rs",
+          "file": "rust/crates/typed-engine/src/optimizer_step.rs",
           "function": "ended",
           "category": "postcondition not satisfied"
         }

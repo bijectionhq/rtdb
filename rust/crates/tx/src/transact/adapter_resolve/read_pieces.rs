@@ -9,7 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_typed::{erase::binding::{BindingEvidence, BindingRef}, submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead}};
+use rtdb_typed_model::{
+    erase::binding::{BindingEvidence, BindingRef}, submit::{ChangeError, IndexedGuardError, Key, Refusal, UniqueRead},
+};
 use rtdb_value::keyed::{Grouped, Members, Tables};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use rtdb_value::keyed::{Contained, Shown};

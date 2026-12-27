@@ -34,7 +34,7 @@ use uuid::Uuid;
 pub const MAX_ROW_DEADLINES: usize = 8;
 /// The fired deadline page a zero request is given.
 pub const DEFAULT_FIRED_PAGE_SIZE: usize = 64;
-/// The largest fired deadline page a request is admitted with (`rtdb_typed::request_limit::admitted_limit`): one
+/// The largest fired deadline page a request is admitted with (`rtdb_typed_model::request_limit::admitted_limit`): one
 /// page is copied out of the head and answered in one reply, so a larger request is refused, never clamped.
 pub const MAX_FIRED_PAGE_SIZE: u32 = 128;
 pub use removal::valid_time;

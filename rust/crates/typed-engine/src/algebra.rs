@@ -1,0 +1,1938 @@
+//! Compositional query algebra over delivered operator properties and requirements.
+//!
+//! Every query operator consumes inputs with delivered [`Properties`] and imposes
+//! [`Requirements`]. Composition succeeds only when every input satisfies the
+//! operator's requirements; otherwise it refuses with a typed [`CompositionRefusal`]
+//! before reading any data.
+//!
+//! Physical choices in [`crate::planning`], [`crate::optimizer`], and
+//! [`crate::query::join_chain`] never alter delivered [`Properties`] and never
+//! enter a continuation seal or answer.
+
+use rtdb_typed_model::{
+    algebra::{
+        algebra_step::{self, JoinedName, Paging, Rows}, continuation_of, AccessPredicate, Approximation, Basis, Bounds,
+        CompositionRefusal, Continuation, CursorBinding, Dependency, FastPathRefusal, Identity, Maintenance,
+        Multiplicity, MultiplicityNeed, Order, OrderTerm, Properties, RankOrder, Requirements, ValidTime,
+    },
+    query::equijoin::Mode,
+};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence;
+
+pub use evidence::{
+    AchievedMaintenance, AdmittedPlan, ExecutionOutcome, ExecutionSource, FallbackReason, MaintainedAdmissionEvidence,
+    MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, RequestedApproximation, RequestedProperties,
+};
+
+const fn rows_of(multiplicity: Multiplicity) -> Rows {
+    match multiplicity {
+        Multiplicity::AtMostOne => Rows::AtMostOne,
+        Multiplicity::Unique => Rows::Unique,
+        Multiplicity::Bag => Rows::Bag,
+        Multiplicity::CountedBag => Rows::Counted,
+    }
+}
+
+const fn multiplicity_of(rows: Rows) -> Multiplicity {
+    match rows {
+        Rows::AtMostOne => Multiplicity::AtMostOne,
+        Rows::Unique => Multiplicity::Unique,
+        Rows::Bag => Multiplicity::Bag,
+        Rows::Counted => Multiplicity::CountedBag,
+    }
+}
+
+/// The continuation of an input under an operator whose order is `total` or not.
+const fn reordered(continuation: Continuation, total: bool) -> Continuation {
+    match continuation {
+        Continuation::OrderedSeek { binding, tie_broken } => {
+            Continuation::OrderedSeek { binding, tie_broken: algebra_step::seek_stays_total(tie_broken, total) }
+        },
+        other => other,
+    }
+}
+
+/// What an operator that adds up rows asks of an input. A `weight_aware` one reads the number of copies of each.
+fn weighed(weight_aware: bool, requires_exact: bool) -> Requirements {
+    Requirements {
+        multiplicity: if weight_aware { MultiplicityNeed::WeightAware } else { MultiplicityNeed::UnweightedOnly },
+        requires_exact,
+        requires_clear_fields: true,
+        ..Requirements::default()
+    }
+}
+
+/// Where a filter is placed relative to a join boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilterPlacement {
+    /// Post-join tuple predicate (`matching`) or standalone row filter.
+    PostTuple,
+    /// Pushed into the right side of a join before matching (`side_filter`).
+    PushedIntoRight { join_mode: Mode },
+}
+
+/// Compose a filter over an input.
+///
+/// Refuses [`CompositionRefusal::UnsafePredicatePushdown`] when attempting to push a post-join
+/// predicate into the right side of a `Left` or `Anti` join (Law 1). Every evaluator keeps
+/// a row only when the predicate is true, so a predicate's use of null decides nothing here.
+pub fn compose_filter(
+    input: &Properties,
+    placement: FilterPlacement,
+    clear_tested_fields: bool,
+) -> Result<Properties, CompositionRefusal> {
+    if !clear_tested_fields {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    }
+    if let FilterPlacement::PushedIntoRight { join_mode: Mode::Left | Mode::Anti } = placement {
+        return Err(CompositionRefusal::UnsafePredicatePushdown);
+    }
+    input.satisfies(Requirements {
+        multiplicity: MultiplicityNeed::Any,
+        requires_clear_fields: true,
+        ..Requirements::default()
+    })?;
+    Ok(input.clone())
+}
+
+/// Specification of a projection / column rename.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectSpec {
+    pub keeps_order_columns: bool,
+    pub keeps_identity: bool,
+    pub drops_key_columns: bool,
+    pub clear_fields: bool,
+}
+
+/// Compose a projection or rename over an input.
+///
+/// Dropping a key column of a [`Multiplicity::CountedBag`] refuses
+/// [`CompositionRefusal::MultiplicityCollapse`] unless re-grouped with `SUM(copies)`.
+pub fn compose_project(
+    input: &Properties,
+    spec: &ProjectSpec,
+) -> Result<Properties, CompositionRefusal> {
+    if !spec.clear_fields {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    }
+    input.satisfies(Requirements::default())?;
+    if algebra_step::merges_counts(rows_of(input.multiplicity), spec.drops_key_columns) {
+        return Err(CompositionRefusal::MultiplicityCollapse);
+    }
+    let order = if spec.keeps_order_columns { input.order.clone() } else { Order::Unordered };
+    let identity = if spec.keeps_identity { input.identity } else { Identity::Anonymous };
+    let multiplicity = multiplicity_of(algebra_step::projected_rows(rows_of(input.multiplicity), spec.keeps_identity));
+    let continuation = reordered(input.continuation, order.is_tie_broken());
+    Ok(Properties {
+        order,
+        identity,
+        multiplicity,
+        valid_time: input.valid_time,
+        access_predicate: input.access_predicate,
+        dependency: input.dependency,
+        approximation: input.approximation,
+        continuation,
+        bounds: input.bounds,
+    })
+}
+
+/// Compose a computed scalar column (`extend`) over an input.
+pub fn compose_computed(
+    input: &Properties,
+    clear_referenced_fields: bool,
+) -> Result<Properties, CompositionRefusal> {
+    if !clear_referenced_fields {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    }
+    input.satisfies(Requirements::default())?;
+    Ok(input.clone())
+}
+
+/// Specification of a relational equality join step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinSpec {
+    pub mode: Mode,
+    /// True iff the right join key is unique (at most one partner per left tuple) over all places that the reader sees.
+    /// A unique condition holds at one place, so it says this only where the key fixes the place of its row too.
+    pub right_unique: bool,
+    /// True iff the join streams pairs directly (binary equijoin page) rather than folding a chain.
+    pub streaming: bool,
+    /// True iff join key columns are clear on both sides.
+    pub clear_keys: bool,
+    /// True iff the operator explicitly multiplies weights for [`Multiplicity::CountedBag`].
+    pub weight_aware: bool,
+    /// Whether pending erasures forbid continuation on this join.
+    pub pending_erasure: bool,
+    pub logical_limit: Option<u64>,
+}
+
+/// Compose a join of `left` and `right`.
+pub fn compose_join(
+    left: &Properties,
+    right: &Properties,
+    spec: JoinSpec,
+) -> Result<Properties, CompositionRefusal> {
+    if !spec.clear_keys {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    }
+    let req = weighed(spec.weight_aware, false);
+    left.satisfies(req)?;
+    right.satisfies(req)?;
+
+    let Basis { valid_time, access_predicate, dependency } = left.basis().join(right.basis());
+
+    let approximation = left.approximation.join(right.approximation);
+
+    let order = if spec.streaming {
+        Order::LeftMajorRightIndex
+    } else {
+        Order::Unordered
+    };
+
+    let one_sided = matches!(spec.mode, Mode::Semi | Mode::Anti);
+    let identity = joined_identity(left.identity, right.identity, one_sided, spec.streaming);
+    let multiplicity = multiplicity_of(algebra_step::joined_rows(
+        one_sided, rows_of(left.multiplicity), rows_of(right.multiplicity), spec.right_unique,
+    ));
+    let continuation = continuation_of(algebra_step::joined_paging(
+        approximation.is_recall_bounded(), spec.pending_erasure, spec.streaming,
+    ));
+
+    let bounds = left.bounds.join(right.bounds, spec.logical_limit);
+
+    Ok(Properties {
+        order,
+        identity,
+        multiplicity,
+        valid_time,
+        access_predicate,
+        dependency,
+        approximation,
+        continuation,
+        bounds,
+    })
+}
+
+const fn joined_identity(left: Identity, right: Identity, one_sided: bool, streaming: bool) -> Identity {
+    match algebra_step::joined_name(one_sided, streaming, left.is_stable(), right.is_stable()) {
+        JoinedName::Left => left,
+        JoinedName::Pair => Identity::Pair,
+        JoinedName::Nothing => Identity::Anonymous,
+    }
+}
+
+/// Guard checking whether a downstream reference to right-side columns is allowed after `mode`.
+pub const fn check_right_columns_available(mode: Mode) -> Result<(), CompositionRefusal> {
+    match mode {
+        Mode::Inner | Mode::Left => Ok(()),
+        Mode::Semi | Mode::Anti => Err(CompositionRefusal::RightColumnsUnavailable),
+    }
+}
+
+/// Specification of a group / aggregate operator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupSpec {
+    pub by: Vec<String>,
+    pub clear_fields: bool,
+    /// True iff the operator weights `COUNT(*)` / `SUM` by `copies` when given [`Multiplicity::CountedBag`].
+    pub weight_aware: bool,
+    pub pending_erasure: bool,
+    pub logical_limit: Option<u64>,
+    pub continuation: Continuation,
+}
+
+/// Whether a group over `continuation` may split its replies. The caller names the continuation, so it is read as given.
+const fn splits_replies(pending_erasure: bool, continuation: Continuation) -> bool {
+    let paging = if matches!(continuation, Continuation::Forbidden) { Paging::Forbidden } else { Paging::Recompute };
+    algebra_step::splits_replies(pending_erasure, paging)
+}
+
+/// Compose a group / aggregate over an input.
+pub fn compose_group(
+    input: &Properties,
+    spec: GroupSpec,
+) -> Result<Properties, CompositionRefusal> {
+    if !spec.clear_fields {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    }
+    input.satisfies(weighed(spec.weight_aware, true))?;
+    let terms = spec
+        .by
+        .iter()
+        .map(|column| OrderTerm { column: column.clone(), descending: false, nulls_last: true })
+        .collect();
+    let multiplicity = multiplicity_of(algebra_step::grouped_rows(spec.by.len()));
+    let continuation = if spec.pending_erasure {
+        Continuation::Forbidden
+    } else {
+        spec.continuation
+    };
+    let dependency = input.dependency.resting_on(input.valid_time, input.access_predicate);
+    Ok(Properties {
+        order: Order::GroupKey { terms, key_tie_broken: true },
+        identity: Identity::GroupKey,
+        multiplicity,
+        valid_time: input.valid_time,
+        access_predicate: input.access_predicate,
+        dependency,
+        approximation: input.approximation,
+        continuation,
+        bounds: Bounds {
+            logical_limit: spec.logical_limit,
+            work_charged: true,
+            workspace_charged: true,
+            reply_byte_split: splits_replies(spec.pending_erasure, continuation),
+        },
+    })
+}
+
+/// Encode an ungrouped relation as distinct output tuples paired with a `copies` count.
+///
+/// Always delivers [`Multiplicity::CountedBag`] so downstream operators cannot confuse it with
+/// [`Multiplicity::Unique`].
+pub fn compose_counted_bag(
+    input: &Properties,
+    output_columns: Vec<String>,
+    clear_fields: bool,
+    pending_erasure: bool,
+    logical_limit: Option<u64>,
+    continuation: Continuation,
+) -> Result<Properties, CompositionRefusal> {
+    let mut grouped = compose_group(
+        input,
+        GroupSpec {
+            by: output_columns,
+            clear_fields,
+            weight_aware: true,
+            pending_erasure,
+            logical_limit,
+            continuation,
+        },
+    )?;
+    grouped.identity = Identity::Anonymous;
+    grouped.multiplicity = Multiplicity::CountedBag;
+    Ok(grouped)
+}
+
+/// Materialize each `(row, copies)` of a [`Multiplicity::CountedBag`] into `copies` rows.
+pub fn compose_expand_copies(
+    input: &Properties,
+    logical_limit: Option<u64>,
+) -> Result<Properties, CompositionRefusal> {
+    if input.multiplicity != Multiplicity::CountedBag {
+        return Err(CompositionRefusal::MultiplicityCollapse);
+    }
+    Ok(Properties {
+        multiplicity: Multiplicity::Bag,
+        identity: Identity::Anonymous,
+        bounds: Bounds {
+            logical_limit: logical_limit.or(input.bounds.logical_limit),
+            ..input.bounds
+        },
+        ..input.clone()
+    })
+}
+
+/// Specification of a partitioned window (`deduplicate` or competition `rank`)
+/// over a weight-aware relational input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowAlgebraSpec {
+    /// True for keyed `deduplicate` (emits exactly 1 canonical representative per
+    /// non-empty partition); false for competition `rank` (`ties: complete_row`).
+    pub is_deduplicate: bool,
+    /// True when the window has one or more partition expressions; false for a
+    /// single global partition.
+    pub partitioned: bool,
+    /// True when `Rank` emits distinct complete rows paired with an explicit `copies`
+    /// multiplicity column (`Multiplicity::CountedBag`).
+    pub counted_output: bool,
+    /// True when base index order matches the leading partition expression so
+    /// partitions stream via stateless ordered seeks.
+    pub streaming_index: bool,
+    pub paged: bool,
+    pub clear_fields: bool,
+    pub pending_erasure: bool,
+    pub logical_limit: Option<u64>,
+}
+
+/// Compose a partitioned window (`deduplicate` or competition `rank`) over an input.
+///
+/// Enforces exactness and clear-field scope admission, preserves or collapses multiplicity
+/// truthfully (`Unique` for `deduplicate`, `CountedBag` or `Bag` for `rank`), forbids
+/// incremental delta maintenance (`Maintenance::SnapshotOnly`), and reports honest
+/// pagination (`OrderedSeek` only for streaming index walks; `RecomputesPerPage` for
+/// bounded materialized/top-k folds; `Forbidden` under pending erasure).
+pub fn compose_window(
+    input: &Properties,
+    spec: WindowAlgebraSpec,
+) -> Result<Properties, CompositionRefusal> {
+    if !spec.clear_fields {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    }
+    input.satisfies(weighed(true, true))?;
+    let multiplicity = multiplicity_of(algebra_step::window_rows(
+        spec.is_deduplicate, spec.partitioned, spec.counted_output, rows_of(input.multiplicity),
+    ));
+    let paging = algebra_step::window_paging(spec.paged, spec.pending_erasure, spec.streaming_index);
+    let dependency = Dependency { maintenance: Maintenance::SnapshotOnly, ..input.dependency }
+        .resting_on(input.valid_time, input.access_predicate);
+    Ok(Properties {
+        order: Order::GroupKey { terms: Vec::new(), key_tie_broken: true },
+        identity: Identity::Anonymous,
+        multiplicity,
+        valid_time: input.valid_time,
+        access_predicate: input.access_predicate,
+        dependency,
+        approximation: input.approximation,
+        continuation: continuation_of(paging),
+        bounds: Bounds {
+            logical_limit: spec.logical_limit,
+            work_charged: true,
+            workspace_charged: true,
+            reply_byte_split: algebra_step::splits_replies(spec.pending_erasure, paging),
+        },
+    })
+}
+
+/// Specification of an ordering and optional top-`n` limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OrderLimitSpec {
+    pub terms: Vec<OrderTerm>,
+    pub tie_broken: bool,
+    pub clear_order_fields: bool,
+    pub limit: Option<u64>,
+    pub paged: bool,
+}
+
+impl RequestedApproximation {
+    /// Canonical exact-vs-approximate classification for vector ranking inputs.
+    /// The one reading of `exact || recall >= 1.0`, for planning here and for a caller that classifies its own queries.
+    pub fn for_vector(exact: bool, recall: Option<f64>) -> Self {
+        if algebra_step::wants_exact(exact, recall.is_some_and(|target| target >= 1.0)) {
+            Self::ExactOnly
+        } else {
+            Self::RecallBoundedAllowed
+        }
+    }
+}
+
+impl FallbackReason {
+    /// True iff this reason depends solely on declared schema, query shape, or
+    /// the caller's scope — never on underlying row statistics, cache residency, or
+    /// cross-reader runtime state.
+    pub const fn is_policy_only(self) -> bool {
+        matches!(
+            self,
+            Self::StagedWrites
+                | Self::ScopeExcluded
+                | Self::ShapeIneligible
+                | Self::ReaderScope
+        )
+    }
+
+    /// Canonical closed snake_case wire code.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CacheMiss => "cache_miss",
+            Self::NotSeeded => "not_seeded",
+            Self::Evicted => "evicted",
+            Self::Expired => "expired",
+            Self::EpochChanged => "epoch_changed",
+            Self::ClockInvalidated => "clock_invalidated",
+            Self::ErasureInvalidated => "erasure_invalidated",
+            Self::NoActiveRouter => "no_active_router",
+            Self::ReaderScope => "reader_scope",
+            Self::LookaheadExhausted => "lookahead_exhausted",
+            Self::Rebaselined => "rebaselined",
+            Self::CorpusStatsDrifted => "corpus_stats_drifted",
+            Self::IndexVersionChanged => "index_version_changed",
+            Self::RouterCalibrated => "router_calibrated",
+            Self::FusedRankShift => "fused_rank_shift",
+            Self::PartnerMutation => "partner_mutation",
+            Self::ScopeExcluded => "scope_excluded",
+            Self::ShapeIneligible => "shape_ineligible",
+            Self::StagedWrites => "staged_writes",
+            Self::BudgetExceeded => "budget_exceeded",
+            Self::CrossProcess => "cross_process",
+            Self::WitnessUnavailable => "witness_unavailable",
+        }
+    }
+}
+
+/// Which fast path or router execution attempted before serving or falling back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AttemptedFastPath {
+    #[default]
+    None,
+    MaintainedDelta,
+    MaintainedRanked,
+    RetainedPages,
+    OrderedSeek,
+    ApproximateRouter,
+}
+
+impl AttemptedFastPath {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::MaintainedDelta => "maintained_delta",
+            Self::MaintainedRanked => "maintained_ranked",
+            Self::RetainedPages => "retained_pages",
+            Self::OrderedSeek => "ordered_seek",
+            Self::ApproximateRouter => "approximate_router",
+        }
+    }
+}
+
+impl ExecutionSource {
+    /// Canonical closed wire token.
+    pub const fn wire_str(&self) -> &'static str {
+        match self {
+            Self::Fresh => "fresh",
+            Self::MaintainedDeltaHit(_) | Self::MaintainedScopedDeltaHit(_) => "maintained_delta",
+            Self::MaintainedRankedHit(_) => "maintained_ranked",
+            Self::RetainedPageHit => "retained_hit",
+            Self::OrderedSeekPage => "resumable_seek",
+            Self::RecomputedAfterMiss { .. } => "recomputed",
+            Self::Rebaselined { .. } | Self::Restarted { .. } => self.began_again(),
+            Self::SilenceCertified => "silence_certified",
+        }
+    }
+
+    /// The token of a view that began again: with another base, or from nothing.
+    const fn began_again(&self) -> &'static str {
+        if matches!(self, Self::Restarted { .. }) { "restarted" } else { "rebaselined" }
+    }
+
+    pub const fn fallback_reason(&self) -> Option<FallbackReason> {
+        match self {
+            Self::RecomputedAfterMiss { reason }
+            | Self::Rebaselined { reason }
+            | Self::Restarted { reason } => Some(*reason),
+            Self::Fresh
+            | Self::MaintainedDeltaHit(_)
+            | Self::MaintainedScopedDeltaHit(_)
+            | Self::MaintainedRankedHit(_)
+            | Self::RetainedPageHit
+            | Self::OrderedSeekPage
+            | Self::SilenceCertified => None,
+        }
+    }
+}
+
+impl AchievedMaintenance {
+    /// Canonical closed wire token.
+    pub const fn wire_str(&self) -> &'static str {
+        match self {
+            Self::NotMaintained => "not_maintained",
+            Self::MaintainedDeltaHit => "maintained_delta",
+            Self::MaintainedRankedHit => "maintained_ranked",
+            Self::SilenceCertified => "silence_certified",
+            Self::WakeOnlyCertified => "wake_only",
+            Self::Rebaselined { .. } => "rebaselined",
+            Self::RecomputedFallback { .. } => "recomputed",
+        }
+    }
+
+    pub const fn fallback_reason(&self) -> Option<FallbackReason> {
+        match self {
+            Self::Rebaselined { reason } | Self::RecomputedFallback { reason } => Some(*reason),
+            Self::NotMaintained
+            | Self::MaintainedDeltaHit
+            | Self::MaintainedRankedHit
+            | Self::SilenceCertified
+            | Self::WakeOnlyCertified => None,
+        }
+    }
+}
+
+/// Final delivered properties separating requested intent, eligible properties, attempted fast path,
+/// and actual runtime execution outcomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeliveredProperties {
+    pub requested: RequestedProperties,
+    pub eligible: Properties,
+    pub attempted: AttemptedFastPath,
+    pub actual_approximation: Approximation,
+    pub actual_continuation: Continuation,
+    pub execution_source: ExecutionSource,
+    pub achieved_maintenance: AchievedMaintenance,
+    pub complete: bool,
+    pub truncated: bool,
+}
+
+impl DeliveredProperties {
+    /// Realize runtime `outcome` against an [`AdmittedPlan`], refusing any execution that
+    /// violates admitted exactness, continuation, fast-path, or delivery-consistency invariants.
+    pub fn realize(
+        admitted: &AdmittedPlan,
+        outcome: ExecutionOutcome,
+    ) -> Result<Self, CompositionRefusal> {
+        Self::realize_with_attempt(admitted, outcome, AttemptedFastPath::None)
+    }
+
+    /// Realize runtime `outcome` together with which fast path execution attempted before
+    /// serving or falling back, enforcing all algebraic admission and delivery-consistency checks.
+    pub fn realize_with_attempt(
+        admitted: &AdmittedPlan,
+        outcome: ExecutionOutcome,
+        attempted: AttemptedFastPath,
+    ) -> Result<Self, CompositionRefusal> {
+        admitted.check_delivery(&outcome)?;
+        Ok(Self {
+            requested: *admitted.requested(),
+            eligible: admitted.eligible().clone(),
+            attempted,
+            actual_approximation: outcome.approximation,
+            actual_continuation: outcome.continuation,
+            execution_source: outcome.source,
+            achieved_maintenance: outcome.maintenance,
+            complete: outcome.complete,
+            truncated: outcome.truncated,
+        })
+    }
+}
+
+/// Compose a bag union (`UNION ALL`) of two or more inputs evaluated at the same cut.
+///
+/// Refuses empty/singleton branch lists or unweighted [`Multiplicity::CountedBag`] inputs,
+/// preserves componentwise-OR scope admission, clock, erasure, and weakest approximation across
+/// every branch, and delivers [`Order::Unordered`], [`Identity::Anonymous`], and
+/// [`Multiplicity::Bag`].
+pub fn compose_union_all(
+    branches: &[Properties],
+    pending_erasure: bool,
+    logical_limit: Option<u64>,
+) -> Result<Properties, CompositionRefusal> {
+    let (Some((first, others)), 2..) = (branches.split_first(), branches.len()) else {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    };
+    let req = weighed(false, false);
+    first.satisfies(req)?;
+    let mut basis = first.basis();
+    let mut approximation = first.approximation;
+    let mut bounds = first.bounds;
+    for branch in others {
+        branch.satisfies(req)?;
+        basis = basis.join(branch.basis());
+        approximation = approximation.join(branch.approximation);
+        bounds = bounds.join(branch.bounds, logical_limit);
+    }
+    let Basis { valid_time, access_predicate, dependency } = basis;
+    let continuation = continuation_of(algebra_step::joined_paging(approximation.is_recall_bounded(), pending_erasure, false));
+    bounds.logical_limit = logical_limit;
+    Ok(Properties {
+        order: Order::Unordered,
+        identity: Identity::Anonymous,
+        multiplicity: Multiplicity::Bag,
+        valid_time,
+        access_predicate,
+        dependency,
+        approximation,
+        continuation,
+        bounds,
+    })
+}
+
+/// The exactness of an input after a limit. An exact ranking is then exact only down to its depth.
+const fn limited(input: &Properties, limited: bool, paged: bool) -> Approximation {
+    let exact = matches!(input.approximation, Approximation::Exact);
+    let ranked = matches!(input.order, Order::Rank { .. });
+    if algebra_step::ends_at_depth(exact, ranked, limited, paged) { Approximation::DepthTruncated } else { input.approximation }
+}
+
+/// Compose an explicit sort and limit (`by ... first(n)`) over an input.
+pub fn compose_order_limit(
+    input: &Properties,
+    spec: OrderLimitSpec,
+) -> Result<Properties, CompositionRefusal> {
+    if !spec.clear_order_fields {
+        return Err(CompositionRefusal::ScopeUnsatisfied);
+    }
+    input.satisfies(Requirements {
+        multiplicity: MultiplicityNeed::Any,
+        requires_clear_fields: true,
+        ..Requirements::default()
+    })?;
+    if algebra_step::pages_approximately(spec.paged, input.approximation.is_recall_bounded()) {
+        return Err(CompositionRefusal::ApproximateNotAllowed);
+    }
+    let logical_limit = rtdb_value::tighter_limit::tighter_limit(input.bounds.logical_limit, spec.limit);
+    let approximation = limited(input, spec.limit.is_some(), spec.paged);
+    let continuation = reordered(input.continuation, spec.tie_broken);
+    Ok(Properties {
+        order: Order::GroupKey { terms: spec.terms, key_tie_broken: spec.tie_broken },
+        approximation,
+        continuation,
+        bounds: Bounds { logical_limit, ..input.bounds },
+        ..input.clone()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed_model::read::ExactFallback;
+
+    fn public_scan(col: &str) -> Properties {
+        Properties::index_scan(vec![col.into()], false, ValidTime::Atemporal, AccessPredicate::PUBLIC, true, Some(1024))
+    }
+
+    #[test]
+    fn c01_1_filter_join_computed_group_order_limit_preserves_and_updates_all_properties() {
+        let orders = public_scan("customer");
+        let customers = Properties::index_scan(
+            vec!["id".into()],
+            false,
+            ValidTime::MovingPresent,
+            AccessPredicate {
+                row_filtered: true,
+                clear_fields_only: true,
+                row_exclusion_sensitive: true,
+                expiry_enforced: true,
+            },
+            true,
+            Some(1024),
+        );
+        let filtered = compose_filter(&orders, FilterPlacement::PostTuple, true).unwrap();
+        let joined = compose_join(
+            &filtered,
+            &customers,
+            JoinSpec {
+                mode: Mode::Left,
+                right_unique: true,
+                streaming: false,
+                clear_keys: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(5000),
+            },
+        )
+        .unwrap();
+        assert_eq!(joined.order, Order::Unordered);
+        assert_eq!(joined.valid_time, ValidTime::MovingPresent);
+        assert!(joined.access_predicate.row_filtered);
+        assert!(joined.access_predicate.row_exclusion_sensitive);
+        assert!(joined.access_predicate.expiry_enforced);
+        assert!(joined.dependency.clock_bound);
+        assert!(joined.dependency.erasure_bound);
+        assert!(joined.continuation.recomputes_per_page());
+
+        let computed = compose_computed(&joined, true).unwrap();
+        assert!(computed.dependency.clock_bound);
+
+        let grouped = compose_group(
+            &computed,
+            GroupSpec {
+                by: vec!["region".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(100),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            },
+        )
+        .unwrap();
+        assert_eq!(grouped.identity, Identity::GroupKey);
+        assert_eq!(grouped.multiplicity, Multiplicity::Unique);
+        assert!(grouped.order.is_tie_broken());
+        assert!(grouped.dependency.clock_bound);
+        assert!(grouped.dependency.erasure_bound);
+
+        let top = compose_order_limit(
+            &grouped,
+            OrderLimitSpec {
+                terms: vec![OrderTerm { column: "spend".into(), descending: true, nulls_last: true }],
+                tie_broken: true,
+                clear_order_fields: true,
+                limit: Some(10),
+                paged: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(top.bounds.logical_limit, Some(10));
+        assert!(top.dependency.clock_bound);
+    }
+
+    #[test]
+    fn c01_2_counted_bag_cannot_silently_collapse_downstream() {
+        let left = public_scan("k");
+        let right = public_scan("k");
+        let joined = compose_join(
+            &left,
+            &right,
+            JoinSpec {
+                mode: Mode::Inner,
+                right_unique: false,
+                streaming: false,
+                clear_keys: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(1000),
+            },
+        )
+        .unwrap();
+        assert_eq!(joined.multiplicity, Multiplicity::Bag);
+
+        let counted = compose_counted_bag(
+            &joined,
+            vec!["k".into(), "x".into()],
+            true,
+            false,
+            Some(1000),
+            Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+        )
+        .unwrap();
+        assert_eq!(counted.multiplicity, Multiplicity::CountedBag);
+
+        // Unweighted group refuses rather than computing wrong COUNT(*)/SUM.
+        assert_eq!(
+            compose_group(
+                &counted,
+                GroupSpec {
+                    by: vec!["k".into()],
+                    clear_fields: true,
+                    weight_aware: false,
+                    pending_erasure: false,
+                    logical_limit: Some(100),
+                    continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+                }
+            ),
+            Err(CompositionRefusal::MultiplicityCollapse)
+        );
+
+        // Dropping a key column on CountedBag refuses.
+        assert_eq!(
+            compose_project(
+                &counted,
+                &ProjectSpec {
+                    keeps_order_columns: false,
+                    keeps_identity: false,
+                    drops_key_columns: true,
+                    clear_fields: true,
+                }
+            ),
+            Err(CompositionRefusal::MultiplicityCollapse)
+        );
+
+        // Unweighted join refuses CountedBag.
+        assert_eq!(
+            compose_join(
+                &counted,
+                &right,
+                JoinSpec {
+                    mode: Mode::Inner,
+                    right_unique: true,
+                    streaming: false,
+                    clear_keys: true,
+                    weight_aware: false,
+                    pending_erasure: false,
+                    logical_limit: Some(100),
+                }
+            ),
+            Err(CompositionRefusal::MultiplicityCollapse)
+        );
+
+        // Explicit expansion restores Bag so downstream operators run safely.
+        let expanded = compose_expand_copies(&counted, Some(1000)).unwrap();
+        assert_eq!(expanded.multiplicity, Multiplicity::Bag);
+        assert!(compose_group(
+            &expanded,
+            GroupSpec {
+                by: vec!["k".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(100),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            }
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn c01_4_counterexample_left_and_anti_predicate_pushdown_refused() {
+        let right = public_scan("k");
+        assert_eq!(
+            compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Left }, true),
+            Err(CompositionRefusal::UnsafePredicatePushdown)
+        );
+        assert_eq!(
+            compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Anti }, true),
+            Err(CompositionRefusal::UnsafePredicatePushdown)
+        );
+        assert!(compose_filter(&right, FilterPlacement::PushedIntoRight { join_mode: Mode::Inner }, true).is_ok());
+        assert_eq!(check_right_columns_available(Mode::Semi), Err(CompositionRefusal::RightColumnsUnavailable));
+        assert_eq!(check_right_columns_available(Mode::Anti), Err(CompositionRefusal::RightColumnsUnavailable));
+    }
+
+    #[test]
+    fn c01_4_counterexample_approximate_paging_and_exact_fallback_mutual_exclusion() {
+        // ExactFallback is exact, never approximate.
+        let exact_fb = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::ExactFallback(ExactFallback::ReaderScope),
+            AccessPredicate::PUBLIC,
+            true,
+            Some(32),
+        )
+        .unwrap();
+        assert!(exact_fb.approximation.is_exact());
+        assert!(!exact_fb.approximation.is_recall_bounded());
+        assert_eq!(exact_fb.approximation.exact_fallback(), Some(ExactFallback::ReaderScope));
+        assert_eq!(exact_fb.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false });
+
+        // Approximate vector refuses paged continuation.
+        assert_eq!(
+            Properties::ranked(
+                RankOrder::VectorDistance,
+                Approximation::RecallBounded { truncated: true },
+                AccessPredicate::PUBLIC,
+                true,
+                Some(32),
+            ),
+            Err(CompositionRefusal::ApproximateNotAllowed)
+        );
+
+        // Unpaged approximate vector -> join -> filter preserves RecallBounded and forbids continuation.
+        let approx = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            AccessPredicate::PUBLIC,
+            false,
+            Some(32),
+        )
+        .unwrap();
+        assert_eq!(approx.continuation, Continuation::Forbidden);
+        assert_eq!(approx.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true });
+
+        let joined = compose_join(
+            &approx,
+            &public_scan("id"),
+            JoinSpec {
+                mode: Mode::Inner,
+                right_unique: true,
+                streaming: true,
+                clear_keys: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(32),
+            },
+        )
+        .unwrap();
+        let filtered = compose_filter(&joined, FilterPlacement::PostTuple, true).unwrap();
+        assert!(filtered.approximation.is_recall_bounded());
+        assert_eq!(filtered.continuation, Continuation::Forbidden);
+    }
+
+    #[test]
+    fn requested_eligible_delivered_separation_and_fast_path_guards() {
+        let plain_group = compose_group(
+            &public_scan("region"),
+            GroupSpec {
+                by: vec!["region".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(128),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            },
+        )
+        .unwrap();
+        let req = RequestedProperties {
+            multiplicity: Multiplicity::Unique,
+            valid_time: ValidTime::Atemporal,
+            approximation: RequestedApproximation::ExactOnly,
+            paged: true,
+            ordered: true,
+            logical_limit: Some(128),
+        };
+        let admitted = AdmittedPlan::admit(req, plain_group).unwrap();
+        assert_eq!(admitted.can_use_retained_pages(), Ok(()));
+        assert_eq!(admitted.can_use_maintained_answers(), Ok(()));
+        assert_eq!(admitted.can_use_ordered_seek(), Ok(()));
+
+        // Delivered runtime outcome separates eligible from achieved execution.
+        let delivered = DeliveredProperties::realize(
+            &admitted,
+            ExecutionOutcome {
+                source: ExecutionSource::RecomputedAfterMiss { reason: FallbackReason::Evicted },
+                approximation: Approximation::Exact,
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+                maintenance: AchievedMaintenance::RecomputedFallback { reason: FallbackReason::Evicted },
+                complete: false,
+                truncated: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            delivered.execution_source,
+            ExecutionSource::RecomputedAfterMiss { reason: FallbackReason::Evicted }
+        );
+        assert_eq!(
+            delivered.achieved_maintenance,
+            AchievedMaintenance::RecomputedFallback { reason: FallbackReason::Evicted }
+        );
+
+        // Moving-present or fixed-instant timeline forbids retained pages and maintained answers (N13-2).
+        let timeline_scan = Properties::index_scan(
+            vec!["entity".into()],
+            false,
+            ValidTime::FixedInstant,
+            AccessPredicate::PUBLIC,
+            false,
+            Some(64),
+        );
+        let timeline_group = compose_group(
+            &timeline_scan,
+            GroupSpec {
+                by: vec!["entity".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(64),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            },
+        )
+        .unwrap();
+        let timeline_admitted = AdmittedPlan::admit(
+            RequestedProperties { valid_time: ValidTime::FixedInstant, ..req },
+            timeline_group,
+        )
+        .unwrap();
+        assert_eq!(
+            timeline_admitted.can_use_retained_pages(),
+            Err(FastPathRefusal::TemporalAxisNotAtemporal)
+        );
+        assert_eq!(
+            timeline_admitted.can_use_maintained_answers(),
+            Err(FastPathRefusal::TemporalAxisNotAtemporal)
+        );
+        assert_eq!(
+            DeliveredProperties::realize(
+                &timeline_admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::RetainedPageHit,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::RetainedState {
+                        binding: CursorBinding::FULL,
+                        repeatable: true,
+                    },
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::MovingPresentNotAllowed)
+        );
+    }
+
+    #[test]
+    fn exact_fallback_versus_recall_bounded_and_vector_request_unification() {
+        assert_eq!(RequestedApproximation::for_vector(true, None), RequestedApproximation::ExactOnly);
+        assert_eq!(RequestedApproximation::for_vector(false, Some(1.0)), RequestedApproximation::ExactOnly);
+        assert_eq!(
+            RequestedApproximation::for_vector(false, Some(0.95)),
+            RequestedApproximation::RecallBoundedAllowed
+        );
+        assert_eq!(
+            RequestedApproximation::for_vector(false, None),
+            RequestedApproximation::RecallBoundedAllowed
+        );
+
+        let approx_props = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            AccessPredicate::PUBLIC,
+            false,
+            Some(16),
+        )
+        .unwrap();
+
+        // Requesting ExactOnly refuses recall-bounded eligibility.
+        assert_eq!(
+            AdmittedPlan::admit(
+                RequestedProperties {
+                    multiplicity: Multiplicity::Unique,
+                    valid_time: ValidTime::Atemporal,
+                    approximation: RequestedApproximation::ExactOnly,
+                    paged: false,
+                    ordered: true,
+                    logical_limit: Some(16),
+                },
+                approx_props.clone(),
+            ),
+            Err(CompositionRefusal::ApproximateNotAllowed)
+        );
+
+        // RecallBoundedAllowed admitted -> runtime fallback to ExactFallback(ScopeFilter) succeeds
+        // and records exact_by_fallback rather than recall-bounded approximation.
+        let admitted = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::Atemporal,
+                approximation: RequestedApproximation::RecallBoundedAllowed,
+                paged: false,
+                ordered: true,
+                logical_limit: Some(16),
+            },
+            approx_props,
+        )
+        .unwrap();
+        let delivered = DeliveredProperties::realize(
+            &admitted,
+            ExecutionOutcome {
+                source: ExecutionSource::Fresh,
+                approximation: Approximation::ExactFallback(ExactFallback::ReaderScope),
+                continuation: Continuation::None,
+                maintenance: AchievedMaintenance::NotMaintained,
+                complete: true,
+                truncated: false,
+            },
+        )
+        .unwrap();
+        assert!(delivered.actual_approximation.is_exact());
+        assert_eq!(
+            delivered.actual_approximation.exact_fallback(),
+            Some(ExactFallback::ReaderScope)
+        );
+
+        // Serving a continuation over a recall-bounded result is refused.
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::Fresh,
+                    approximation: Approximation::RecallBounded { truncated: true },
+                    continuation: Continuation::OrderedSeek {
+                        binding: CursorBinding::FULL,
+                        tie_broken: true,
+                    },
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: false,
+                    truncated: true,
+                },
+            ),
+            Err(CompositionRefusal::ApproximateNotAllowed)
+        );
+    }
+
+    #[test]
+    fn compose_union_all_propagates_scope_admission_and_refuses_counted_bag() {
+        let public = public_scan("k");
+        let governed = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::MovingPresent,
+            AccessPredicate {
+                row_filtered: true,
+                clear_fields_only: true,
+                row_exclusion_sensitive: true,
+                expiry_enforced: true,
+            },
+            false,
+            Some(64),
+        );
+        let unioned = compose_union_all(&[public.clone(), governed], false, Some(128)).unwrap();
+        assert_eq!(unioned.order, Order::Unordered);
+        assert_eq!(unioned.identity, Identity::Anonymous);
+        assert_eq!(unioned.multiplicity, Multiplicity::Bag);
+        assert_eq!(unioned.valid_time, ValidTime::MovingPresent);
+        assert!(unioned.access_predicate.row_filtered);
+        assert!(unioned.access_predicate.row_exclusion_sensitive);
+        assert!(unioned.access_predicate.expiry_enforced);
+        assert!(unioned.dependency.clock_bound);
+        assert!(unioned.dependency.erasure_bound);
+
+        let counted = compose_counted_bag(
+            &public,
+            vec!["k".into()],
+            true,
+            false,
+            Some(64),
+            Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+        )
+        .unwrap();
+        assert_eq!(
+            compose_union_all(&[counted, public], false, Some(128)),
+            Err(CompositionRefusal::MultiplicityCollapse)
+        );
+    }
+
+    /// A view of the present holds one instant of each row, so it answers for no input that is read over an interval.
+    #[test]
+    fn a_present_input_does_not_hide_an_interval_beside_it() {
+        let scan = |valid_time| Properties::index_scan(vec!["k".into()], false, valid_time, AccessPredicate::PUBLIC, false, Some(64));
+        let present = scan(ValidTime::MovingPresent);
+        let series = scan(ValidTime::Interval { closed: false });
+        let spec = || JoinSpec {
+            mode: Mode::Inner, right_unique: true, streaming: false, clear_keys: true, weight_aware: false,
+            pending_erasure: false, logical_limit: Some(64),
+        };
+        for answer in [
+            compose_join(&present, &series, spec()).unwrap(),
+            compose_join(&series, &present, spec()).unwrap(),
+            compose_union_all(&[present.clone(), series.clone()], false, Some(64)).unwrap(),
+            compose_union_all(&[series, present], false, Some(64)).unwrap(),
+        ] {
+            assert_eq!(answer.valid_time, ValidTime::Interval { closed: false });
+            assert_eq!(answer.check_scoped_maintained_structure(), Err(FastPathRefusal::TemporalAxisNotAtemporal));
+            assert!(answer.dependency.clock_bound, "the answer still moves with the present");
+        }
+    }
+
+    fn test_live_check(
+        kind: MaintainedKind,
+        scope: MaintainedScopeBinding,
+        epochs: [u8; 32],
+    ) -> MaintainedLiveCheck {
+        MaintainedLiveCheck {
+            kind,
+            expected_scope: scope,
+            view_read_digest: scope.read_digest(),
+            view_authority_epoch_digest: scope.authority_epoch_digest(),
+            cut_epochs_digest: epochs,
+            live_head_epochs_digest: epochs,
+            view_epochs_digest: epochs,
+            cut_pos: scope.cut_pos(),
+            view_basis_pos: 1,
+            view_valid_through_pos: scope.cut_pos().saturating_add(2),
+            view_last_change_pos: Some(1),
+            present_micros: 2_000_000,
+            view_created_clock_micros: 1_000_000,
+            view_valid_from_floor_micros: Some(1_000_000),
+            view_time_boundary_micros: Some(5_000_000),
+            standing_until_micros: Some(6_000_000),
+            requires_standing_window: true,
+            frame_age_micros: 1_000_000,
+            view_age_micros: 1_000_000,
+            standing_window_micros: 10_000_000,
+            pending_erasure: false,
+            frame_has_erasure_units: false,
+            view_unit_free: true,
+            custody_matched: true,
+            valid_mode_matched: true,
+            covering_predicates_complete: true,
+        }
+    }
+
+    #[test]
+    fn scoped_maintained_admission_separates_structure_binds_scope_and_rejects_adverse_cases() {
+        let governed_scan = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::MovingPresent,
+            AccessPredicate {
+                row_filtered: true,
+                clear_fields_only: true,
+                row_exclusion_sensitive: true,
+                expiry_enforced: true,
+            },
+            false,
+            Some(64),
+        );
+        let grouped = compose_group(
+            &governed_scan,
+            GroupSpec {
+                by: vec!["k".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(64),
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+            },
+        )
+        .unwrap();
+        let unbound = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::MovingPresent,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: false,
+                ordered: true,
+                logical_limit: Some(64),
+            },
+            grouped.clone(),
+        )
+        .unwrap();
+
+        // Plain maintained path stays refused; pure structural check yields exact obligations.
+        assert!(unbound.can_use_maintained_answers().is_err());
+        let obligations = unbound.check_scoped_maintained_structure().unwrap();
+        assert!(obligations.requires_scoped_evidence);
+        assert!(obligations.requires_unit_exclusion);
+        assert!(obligations.requires_time_boundary);
+        assert!(obligations.requires_valid_time_mode);
+
+        // Zero digests cannot construct a scope binding.
+        assert_eq!(MaintainedScopeBinding::new([0u8; 32], 5, [1u8; 32]), Err(FastPathRefusal::ScopeUnbound));
+        assert_eq!(MaintainedScopeBinding::new([1u8; 32], 5, [0u8; 32]), Err(FastPathRefusal::ScopeUnbound));
+
+        let scope_a = MaintainedScopeBinding::new([0xAA; 32], 5, [0x11; 32]).unwrap();
+        let epochs = [0xEE; 32];
+        let base_check = test_live_check(MaintainedKind::ScopedDelta, scope_a, epochs);
+
+        // Unbound plan refuses live admission.
+        assert_eq!(unbound.validate_maintained_admission(&base_check), Err(FastPathRefusal::ScopeUnbound));
+
+        // Positive governed path: scope-bound plan validates live evidence for a cut
+        // strictly past view_basis_pos (`view_basis_pos = 1 < cut_pos = 5 <= view_valid_through_pos = 7`)
+        // without echoing request cut into the view's identity (`F12-19` #1).
+        let admitted_a = unbound.clone().bind_maintained_scope(scope_a);
+        let evidence_a = admitted_a.validate_maintained_admission(&base_check).unwrap();
+        assert_eq!(evidence_a.kind(), MaintainedKind::ScopedDelta);
+        assert_eq!(evidence_a.scope(), scope_a);
+        assert_eq!(evidence_a.valid_until_micros(), Some(5_000_000));
+        assert!(evidence_a.satisfies_group_properties(admitted_a.eligible()));
+
+        // View carrying a different authority/epoch scope digest fails closed even at the same cut.
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                view_authority_epoch_digest: [0x22; 32],
+                ..base_check
+            }),
+            Err(FastPathRefusal::ScopeMismatch)
+        );
+
+        let delivered = DeliveredProperties::realize(
+            &admitted_a,
+            ExecutionOutcome {
+                source: evidence_a.execution_source(),
+                approximation: Approximation::Exact,
+                continuation: Continuation::None,
+                maintenance: AchievedMaintenance::MaintainedDeltaHit,
+                complete: true,
+                truncated: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(delivered.execution_source, ExecutionSource::MaintainedScopedDeltaHit(evidence_a));
+
+        // Adverse 1: Same read digest, changed authorization -> cannot reuse evidence_a.
+        let scope_other_auth = MaintainedScopeBinding::new([0xAA; 32], 5, [0x22; 32]).unwrap();
+        let admitted_other_auth = unbound.clone().bind_maintained_scope(scope_other_auth);
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted_other_auth,
+                ExecutionOutcome {
+                    source: evidence_a.execution_source(),
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::MaintainedDeltaHit,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::ScopeUnsatisfied)
+        );
+
+        // Adverse 2: Same read digest & authorization, changed cut -> cannot reuse evidence_a.
+        let scope_other_cut = MaintainedScopeBinding::new([0xAA; 32], 6, [0x11; 32]).unwrap();
+        let admitted_other_cut = unbound.clone().bind_maintained_scope(scope_other_cut);
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted_other_cut,
+                ExecutionOutcome {
+                    source: evidence_a.execution_source(),
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::MaintainedDeltaHit,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::ScopeUnsatisfied)
+        );
+
+        // Adverse 3: Stale live-head epoch between preparation and delivery -> EpochDrifted.
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                live_head_epochs_digest: [0xFF; 32],
+                ..base_check
+            }),
+            Err(FastPathRefusal::EpochDrifted)
+        );
+
+        // Adverse 4: Skipped temporal event tightened floor above reader present_micros -> ClockBound.
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                view_valid_from_floor_micros: Some(2_500_000),
+                ..base_check
+            }),
+            Err(FastPathRefusal::ClockBound)
+        );
+        // Clock-bound plan with missing floor fails closed.
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                view_valid_from_floor_micros: None,
+                ..base_check
+            }),
+            Err(FastPathRefusal::ClockBound)
+        );
+
+        // Adverse 5: Pending erasure or non-unit-free view fails closed.
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                pending_erasure: true,
+                ..base_check
+            }),
+            Err(FastPathRefusal::ContinuationForbidden)
+        );
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                view_unit_free: false,
+                ..base_check
+            }),
+            Err(FastPathRefusal::RowExclusionSensitive)
+        );
+
+        // Adverse 6: Expired subscription / RG-964 standing window fails closed.
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                standing_until_micros: Some(2_000_000),
+                ..base_check
+            }),
+            Err(FastPathRefusal::StandingLapsed)
+        );
+        assert_eq!(
+            admitted_a.validate_maintained_admission(&MaintainedLiveCheck {
+                view_age_micros: 10_000_000,
+                ..base_check
+            }),
+            Err(FastPathRefusal::StandingLapsed)
+        );
+
+        // Adverse 7: Interval valid-time plans are never structurally eligible.
+        let interval_scan = Properties::index_scan(
+            vec!["k".into()],
+            false,
+            ValidTime::Interval { closed: true },
+            AccessPredicate::PUBLIC,
+            false,
+            Some(64),
+        );
+        assert_eq!(
+            interval_scan.check_scoped_maintained_structure(),
+            Err(FastPathRefusal::TemporalAxisNotAtemporal)
+        );
+    }
+
+    #[test]
+    fn f16_07_exact_text_vector_spatial_and_fused_ranked_maintenance_admitted_while_approximate_refused() {
+        let scope = MaintainedScopeBinding::new([0xBB; 32], 3, [0x33; 32]).unwrap();
+        let epochs = [0xDD; 32];
+        for (kind, approx) in [
+            (RankOrder::SpatialDistance, Approximation::Exact),
+            (RankOrder::SpatialLeaf, Approximation::Exact),
+            (RankOrder::VectorDistance, Approximation::Exact),
+            (RankOrder::TextBm25, Approximation::Exact),
+            (RankOrder::FusedScore, Approximation::DepthTruncated),
+        ] {
+            let props = Properties::ranked(kind, approx, AccessPredicate::PUBLIC, false, Some(16)).unwrap();
+            let admitted = AdmittedPlan::admit(
+                RequestedProperties {
+                    multiplicity: Multiplicity::Unique,
+                    valid_time: ValidTime::Atemporal,
+                    approximation: if matches!(approx, Approximation::DepthTruncated) {
+                        RequestedApproximation::DepthBounded
+                    } else {
+                        RequestedApproximation::ExactOnly
+                    },
+                    paged: false,
+                    ordered: true,
+                    logical_limit: Some(16),
+                },
+                props,
+            )
+            .unwrap()
+            .bind_maintained_scope(scope);
+            assert_eq!(admitted.can_use_ranked_top_k_maintenance(), Ok(()));
+            let check = MaintainedLiveCheck {
+                view_valid_from_floor_micros: None,
+                view_time_boundary_micros: None,
+                standing_until_micros: None,
+                requires_standing_window: false,
+                ..test_live_check(MaintainedKind::RankedTopK, scope, epochs)
+            };
+            let evidence = admitted.validate_maintained_admission(&check).unwrap();
+            assert!(!evidence.satisfies_group_properties(admitted.eligible()));
+            assert!(DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: evidence.execution_source(),
+                    approximation: approx,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::MaintainedRankedHit,
+                    complete: true,
+                    truncated: false,
+                },
+            )
+            .is_ok());
+
+            // N16-1: Ranked admission also refuses lapsed RG-964 standing window and drifted epochs.
+            assert_eq!(
+                admitted.validate_maintained_admission(&MaintainedLiveCheck {
+                    requires_standing_window: true,
+                    view_age_micros: 10_000_000,
+                    ..check
+                }),
+                Err(FastPathRefusal::StandingLapsed)
+            );
+            assert_eq!(
+                admitted.validate_maintained_admission(&MaintainedLiveCheck {
+                    live_head_epochs_digest: [0x99; 32],
+                    ..check
+                }),
+                Err(FastPathRefusal::EpochDrifted)
+            );
+        }
+
+        let approx_vec = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            AccessPredicate::PUBLIC,
+            false,
+            Some(16),
+        )
+        .unwrap();
+        assert_eq!(approx_vec.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::NotExact));
+    }
+
+    #[test]
+    fn delivery_realization_refuses_false_maintained_and_contradictory_completeness_claims() {
+        let scan = public_scan("customer");
+        let mut group = compose_group(
+            &scan,
+            GroupSpec {
+                by: vec!["customer".into()],
+                clear_fields: true,
+                weight_aware: false,
+                pending_erasure: false,
+                logical_limit: Some(64),
+                continuation: Continuation::OrderedSeek {
+                    binding: CursorBinding::FULL,
+                    tie_broken: true,
+                },
+            },
+        )
+        .unwrap();
+        // A read of an index alone follows no change, so only a maintained view can certify silence.
+        group.dependency.maintenance = Maintenance::DeltaMaintained;
+        let admitted = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::Atemporal,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: true,
+                ordered: true,
+                logical_limit: Some(64),
+            },
+            group,
+        )
+        .unwrap();
+
+        // Positive: attempted maintained delta that rebaselined or restarted records truthful wire tokens.
+        let restarted = DeliveredProperties::realize_with_attempt(
+            &admitted,
+            ExecutionOutcome {
+                source: ExecutionSource::Restarted { reason: FallbackReason::CrossProcess },
+                approximation: Approximation::Exact,
+                continuation: Continuation::RecomputesPerPage { binding: CursorBinding::FULL },
+                maintenance: AchievedMaintenance::RecomputedFallback {
+                    reason: FallbackReason::CrossProcess,
+                },
+                complete: false,
+                truncated: true,
+            },
+            AttemptedFastPath::RetainedPages,
+        )
+        .unwrap();
+        assert_eq!(restarted.attempted, AttemptedFastPath::RetainedPages);
+        assert_eq!(restarted.execution_source.wire_str(), "restarted");
+        assert_eq!(restarted.execution_source.fallback_reason(), Some(FallbackReason::CrossProcess));
+        assert_eq!(restarted.achieved_maintenance.wire_str(), "recomputed");
+        assert!(!restarted.achieved_maintenance.is_direct_hit());
+
+        // Positive: silence certification requires matching AchievedMaintenance::SilenceCertified.
+        let silent = DeliveredProperties::realize_with_attempt(
+            &admitted,
+            ExecutionOutcome {
+                source: ExecutionSource::SilenceCertified,
+                approximation: Approximation::Exact,
+                continuation: Continuation::None,
+                maintenance: AchievedMaintenance::SilenceCertified,
+                complete: true,
+                truncated: false,
+            },
+            AttemptedFastPath::MaintainedDelta,
+        )
+        .unwrap();
+        assert_eq!(silent.execution_source.wire_str(), "silence_certified");
+        assert_eq!(silent.achieved_maintenance.wire_str(), "silence_certified");
+
+        // Adverse 1: claiming AchievedMaintenance::MaintainedDeltaHit on a Fresh execution is refused.
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::Fresh,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::MaintainedDeltaHit,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+
+        // Adverse 2: claiming ExecutionSource::MaintainedDeltaHit with NotMaintained is refused
+        // even when carrying authentic scope-bound MaintainedAdmissionEvidence.
+        let scope = MaintainedScopeBinding::new([0xCC; 32], 5, [0x44; 32]).unwrap();
+        let epochs = [0xEE; 32];
+        let admitted_bound = admitted.clone().bind_maintained_scope(scope);
+        let plain_check = MaintainedLiveCheck {
+            view_valid_from_floor_micros: None,
+            view_time_boundary_micros: None,
+            standing_until_micros: None,
+            requires_standing_window: false,
+            ..test_live_check(MaintainedKind::PlainDelta, scope, epochs)
+        };
+        let plain_evidence = admitted_bound.validate_maintained_admission(&plain_check).unwrap();
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted_bound,
+                ExecutionOutcome {
+                    source: ExecutionSource::MaintainedDeltaHit(plain_evidence),
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+
+        // Adverse 2b: SilenceCertified on a SnapshotOnly (unmaintainable) plan is refused (`F12-19` #2).
+        let snapshot_only_props = compose_window(
+            &scan,
+            WindowAlgebraSpec {
+                is_deduplicate: true,
+                partitioned: true,
+                counted_output: false,
+                streaming_index: true,
+                paged: false,
+                clear_fields: true,
+                pending_erasure: false,
+                logical_limit: Some(64),
+            },
+        )
+        .unwrap();
+        let snapshot_admitted = AdmittedPlan::admit(
+            RequestedProperties {
+                multiplicity: Multiplicity::Unique,
+                valid_time: ValidTime::Atemporal,
+                approximation: RequestedApproximation::ExactOnly,
+                paged: false,
+                ordered: true,
+                logical_limit: Some(64),
+            },
+            snapshot_only_props,
+        )
+        .unwrap();
+        assert_eq!(
+            DeliveredProperties::realize(
+                &snapshot_admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::SilenceCertified,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::SilenceCertified,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+
+        // Adverse 3: claiming complete == true alongside an active continuation or truncated == true is refused.
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::Fresh,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::OrderedSeek {
+                        binding: CursorBinding::FULL,
+                        tie_broken: true,
+                    },
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: true,
+                    truncated: false,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+        assert_eq!(
+            DeliveredProperties::realize(
+                &admitted,
+                ExecutionOutcome {
+                    source: ExecutionSource::Fresh,
+                    approximation: Approximation::Exact,
+                    continuation: Continuation::None,
+                    maintenance: AchievedMaintenance::NotMaintained,
+                    complete: true,
+                    truncated: true,
+                },
+            ),
+            Err(CompositionRefusal::InconsistentDelivery)
+        );
+
+        // Adverse 4: FallbackReason scope admission partitioning keeps data/cache reasons non-policy-only.
+        assert!(FallbackReason::StagedWrites.is_policy_only());
+        assert!(FallbackReason::ScopeExcluded.is_policy_only());
+        assert!(FallbackReason::ShapeIneligible.is_policy_only());
+        assert!(FallbackReason::ReaderScope.is_policy_only());
+        assert!(!FallbackReason::Evicted.is_policy_only());
+        assert!(!FallbackReason::CorpusStatsDrifted.is_policy_only());
+        assert!(!FallbackReason::BudgetExceeded.is_policy_only());
+        assert!(!FallbackReason::CrossProcess.is_policy_only());
+    }
+
+    #[test]
+    fn ranked_join_top_k_maintenance_admits_exact_and_refuses_approximate_or_plain_join() {
+        let followed = |leading: &str, access_predicate| {
+            let mut scan = Properties::index_scan(
+                vec![leading.to_owned()], false, ValidTime::Atemporal, access_predicate, true, Some(20),
+            );
+            scan.dependency.maintenance = Maintenance::DeltaMaintained;
+            scan
+        };
+        let right_public = followed("docId", AccessPredicate::PUBLIC);
+        let join_spec = JoinSpec {
+            mode: Mode::Inner,
+            right_unique: true,
+            streaming: true,
+            clear_keys: true,
+            weight_aware: false,
+            pending_erasure: false,
+            logical_limit: Some(20),
+        };
+
+        // Positive: exact text, exact vector, and exact fused left rankings composed with a
+        // followed public right index produce LeftMajorRightIndex + uncalibrated RankedLookahead
+        // and pass `can_use_ranked_top_k_maintenance()`.
+        for (kind, approx) in [
+            (RankOrder::TextBm25, Approximation::Exact),
+            (RankOrder::VectorDistance, Approximation::Exact),
+            (RankOrder::FusedScore, Approximation::DepthTruncated),
+        ] {
+            let left = Properties::ranked(kind, approx, AccessPredicate::PUBLIC, false, Some(20)).unwrap();
+            let joined = compose_join(&left, &right_public, join_spec).unwrap();
+            assert_eq!(joined.order, Order::LeftMajorRightIndex);
+            assert_eq!(joined.dependency.maintenance, Maintenance::RankedLookahead { calibrated: false });
+            assert_eq!(joined.can_use_ranked_top_k_maintenance(), Ok(()));
+
+            // A right index that the view does not follow leaves nothing to maintain.
+            let snapshot = Properties::index_scan(
+                vec!["docId".to_owned()], false, ValidTime::Atemporal, AccessPredicate::PUBLIC, true, Some(20),
+            );
+            let joined = compose_join(&left, &snapshot, join_spec).unwrap();
+            assert_eq!(joined.dependency.maintenance, Maintenance::SnapshotOnly);
+            assert_eq!(joined.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::UnsupportedRankOrder));
+        }
+
+        // A cursor across a frozen fusion does not make its legs exact.
+        let mut frozen = Properties::ranked(
+            RankOrder::FusedScore, Approximation::DepthTruncated, AccessPredicate::PUBLIC, true, Some(20),
+        ).unwrap();
+        frozen.dependency.maintenance = Maintenance::RankedLookahead { calibrated: true };
+        let joined = compose_join(&frozen, &right_public, join_spec).unwrap();
+        for props in [frozen, joined] {
+            assert!(matches!(props.continuation, Continuation::OrderedSeek { .. }));
+            assert_eq!(props.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::NotExact));
+        }
+
+        // Adverse 1: approximate left vector ranking joined with a public right index is refused
+        // with `NotExact` (never equated with exact maintenance).
+        let approx_left = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            AccessPredicate::PUBLIC,
+            false,
+            Some(20),
+        )
+        .unwrap();
+        let approx_joined = compose_join(&approx_left, &right_public, join_spec).unwrap();
+        assert_eq!(approx_joined.can_use_ranked_top_k_maintenance(), Err(FastPathRefusal::NotExact));
+
+        // Adverse 2: plain index-to-index streaming equijoin (`DeltaMaintained`, not ranked)
+        // stays refused with `UnsupportedRankOrder`.
+        let plain_left = followed("id", AccessPredicate::PUBLIC);
+        let plain_joined = compose_join(&plain_left, &right_public, join_spec).unwrap();
+        assert_eq!(
+            plain_joined.can_use_ranked_top_k_maintenance(),
+            Err(FastPathRefusal::UnsupportedRankOrder)
+        );
+
+        // Adverse 3: exact left ranking joined with a protected or expiring right partner
+        // is refused by scope admission / expiry checks.
+        let right_protected = followed("docId", AccessPredicate { row_filtered: true, ..AccessPredicate::PUBLIC });
+        let exact_left = Properties::ranked(
+            RankOrder::TextBm25,
+            Approximation::Exact,
+            AccessPredicate::PUBLIC,
+            false,
+            Some(20),
+        )
+        .unwrap();
+        let protected_joined = compose_join(&exact_left, &right_protected, join_spec).unwrap();
+        assert_eq!(
+            protected_joined.can_use_ranked_top_k_maintenance(),
+            Err(FastPathRefusal::RowFiltered)
+        );
+    }
+
+    #[test]
+    fn compose_window_enforces_scope_admission_exactness_multiplicity_and_honest_continuation() {
+        let base = Properties::index_scan(
+            vec!["team".into()],
+            false,
+            ValidTime::Atemporal,
+            AccessPredicate::PUBLIC,
+            false,
+            None,
+        );
+        // Keyed deduplicate collapses to Unique and supports OrderedSeek when index-aligned.
+        let dedup = compose_window(
+            &base,
+            WindowAlgebraSpec {
+                is_deduplicate: true,
+                partitioned: true,
+                counted_output: false,
+                streaming_index: true,
+                paged: true,
+                clear_fields: true,
+                pending_erasure: false,
+                logical_limit: Some(64),
+            },
+        )
+        .unwrap();
+        assert_eq!(dedup.multiplicity, Multiplicity::Unique);
+        assert_eq!(dedup.dependency.maintenance, Maintenance::SnapshotOnly);
+        assert!(matches!(
+            dedup.continuation,
+            Continuation::OrderedSeek { tie_broken: true, .. }
+        ));
+        assert!(dedup.can_use_ordered_seek().is_ok());
+
+        // Global deduplicate yields AtMostOne.
+        let global_dedup = compose_window(
+            &base,
+            WindowAlgebraSpec {
+                is_deduplicate: true,
+                partitioned: false,
+                counted_output: false,
+                streaming_index: false,
+                paged: false,
+                clear_fields: true,
+                pending_erasure: false,
+                logical_limit: Some(1),
+            },
+        )
+        .unwrap();
+        assert_eq!(global_dedup.multiplicity, Multiplicity::AtMostOne);
+        assert_eq!(global_dedup.continuation, Continuation::None);
+
+        // Counted rank over a CountedBag preserves CountedBag and reports RecomputesPerPage.
+        let counted_input = compose_counted_bag(
+            &base,
+            vec!["team".into(), "score".into()],
+            true,
+            false,
+            Some(128),
+            Continuation::None,
+        )
+        .unwrap();
+        let ranked = compose_window(
+            &counted_input,
+            WindowAlgebraSpec {
+                is_deduplicate: false,
+                partitioned: true,
+                counted_output: true,
+                streaming_index: false,
+                paged: true,
+                clear_fields: true,
+                pending_erasure: false,
+                logical_limit: Some(128),
+            },
+        )
+        .unwrap();
+        assert_eq!(ranked.multiplicity, Multiplicity::CountedBag);
+        assert!(matches!(ranked.continuation, Continuation::RecomputesPerPage { .. }));
+
+        // Pending erasure forbids continuation.
+        let erased = compose_window(
+            &base,
+            WindowAlgebraSpec {
+                is_deduplicate: false,
+                partitioned: true,
+                counted_output: true,
+                streaming_index: true,
+                paged: true,
+                clear_fields: true,
+                pending_erasure: true,
+                logical_limit: Some(64),
+            },
+        )
+        .unwrap();
+        assert_eq!(erased.continuation, Continuation::Forbidden);
+
+        // Unclear fields refuse ScopeUnsatisfied.
+        assert_eq!(
+            compose_window(
+                &base,
+                WindowAlgebraSpec {
+                    is_deduplicate: true,
+                    partitioned: true,
+                    counted_output: false,
+                    streaming_index: false,
+                    paged: false,
+                    clear_fields: false,
+                    pending_erasure: false,
+                    logical_limit: Some(64),
+                },
+            ),
+            Err(CompositionRefusal::ScopeUnsatisfied),
+        );
+
+        // Approximate input refuses ApproximateNotAllowed.
+        let approx = Properties::ranked(
+            RankOrder::VectorDistance,
+            Approximation::RecallBounded { truncated: true },
+            AccessPredicate::PUBLIC,
+            false,
+            Some(16),
+        )
+        .unwrap();
+        assert_eq!(
+            compose_window(
+                &approx,
+                WindowAlgebraSpec {
+                    is_deduplicate: true,
+                    partitioned: true,
+                    counted_output: false,
+                    streaming_index: false,
+                    paged: false,
+                    clear_fields: true,
+                    pending_erasure: false,
+                    logical_limit: Some(16),
+                },
+            ),
+            Err(CompositionRefusal::ApproximateNotAllowed),
+        );
+    }
+}

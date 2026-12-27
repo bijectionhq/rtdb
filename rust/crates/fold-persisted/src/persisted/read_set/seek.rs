@@ -129,7 +129,7 @@ impl<T> HistoryEvent for ProjectedEvent<T> {
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
+    valid: rtdb_typed_model::filter::ValidSelect, valid_from: Timestamp,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -146,7 +146,7 @@ pub async fn seek_projected_with_zone_map<T: Send>(
 #[allow(clippy::too_many_arguments)]
 pub async fn seek_projected_with_zone_map_prefetch<T: Send>(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
-    valid: rtdb_typed::filter::ValidSelect, valid_from: Timestamp,
+    valid: rtdb_typed_model::filter::ValidSelect, valid_from: Timestamp,
     counts: &(dyn Fn(&[ProjectedEvent<T>]) -> bool + Send + Sync),
     allowance: Option<&mut RowWindowAllowance>, admission: &mut Admission,
     zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
@@ -182,7 +182,7 @@ pub async fn seek_iids_projected_with_zone_map<T: Send + Clone>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
-    valid: rtdb_typed::filter::ValidSelect,
+    valid: rtdb_typed_model::filter::ValidSelect,
     valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,
@@ -218,7 +218,7 @@ pub async fn seek_iids_projected_with_zone_map_prefetch<T: Send + Clone>(
     storage: &Arc<BufferPool>,
     table: &TableRef,
     at: Cut,
-    valid: rtdb_typed::filter::ValidSelect,
+    valid: rtdb_typed_model::filter::ValidSelect,
     valid_from: Timestamp,
     iids: &[Iid],
     put_columns: Option<&[String]>,
@@ -526,7 +526,7 @@ impl BatchScope {
 }
 
 /// The projected basis of `cut` under `scope`: how many batches wrote, ended or erased a row under a label the scope reads,
-/// from the newest restore record at or below the cut, whose position the count starts at ([`rtdb_typed::changes::scoped_number`]).
+/// from the newest restore record at or below the cut, whose position the count starts at ([`rtdb_typed_model::changes::scoped_number`]).
 pub async fn projected_basis(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &ScopeGrant,
 ) -> Result<u64> {
@@ -536,7 +536,7 @@ pub async fn projected_basis(
         Some(first) => counted_batches(head, storage, memory, cut, first..=through, scope).await?.meeting,
         None => 0,
     };
-    Ok(rtdb_typed::changes::scoped_number(restored, seen))
+    Ok(rtdb_typed_model::changes::scoped_number(restored, seen))
 }
 
 /// Whether the batch at `position` names a label that `scope` reads, or none where its row is not held.

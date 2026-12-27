@@ -701,7 +701,7 @@ pub fn mixed_entry() -> Anomaly {
 pub(crate) fn erasure_derived_tables(
     submission: &crate::transact::RecordedSubmission, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
-    use rtdb_typed::submit::Mutation;
+    use rtdb_typed_model::submit::Mutation;
     if !submission.erased_only() { return None; }
     let mut tables = posted_changes(effects);
     tables.insert(crate::erased_units::marker_table());
@@ -713,7 +713,7 @@ pub(crate) fn erasure_derived_tables(
 
 /// The `changes` index of each typed table that `effects` erase versions of. Every such erase posts its row there.
 fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::id::TableRef> {
-    use rtdb_typed::{seek::Index, model::TableName};
+    use rtdb_typed_model::{seek::Index, model::TableName};
     effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, .. } => {
             Some(Index::Changes.of(&TableName { schema: table.schema.clone(), name: table.table.clone() }))
@@ -762,8 +762,8 @@ fn derived_write(effect: &Effect, derived: &std::collections::BTreeSet<rtdb_valu
         Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } => (table, false),
         _ => return false,
     };
-    let bound = rtdb_typed::model::TableName::new(&table.schema, &table.table)
-        .is_some_and(|name| rtdb_typed::bound::is_bound_table(&name));
+    let bound = rtdb_typed_model::model::TableName::new(&table.schema, &table.table)
+        .is_some_and(|name| rtdb_typed_model::bound::is_bound_table(&name));
     log_entry_step::erasure_write(bound, put, derived.contains(table))
 }
 

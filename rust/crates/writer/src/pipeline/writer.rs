@@ -143,7 +143,7 @@ use rtdb_fold_persisted::router_rows::{decode_generation, router_row_id};
 use rtdb_index::generation::{router_generations_table, router_models_table};
 use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
 use crate::publication::PublicationAdmission;
-use rtdb_typed::submit::Decided;
+use rtdb_typed_model::submit::Decided;
 use super::adapter_submit::not_seat;
 use super::grant::scope_step;
 use super::receipt_evidence::{ReceiptsNow, Recorded};
@@ -205,8 +205,8 @@ enum Submission {
     Shutdown(leave::Leaving, Reply<()>),
     End(leave::Leaving, Reply<()>),
     FenceForMove(leave::Leaving, super::MoveBasis, Reply<super::FencedForMove>),
-    DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
-    ResumeFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
+    DrainFenceLineage { namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
+    ResumeFenceLineage { namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid, reply: Reply<()> },
     Flush(Reply<Option<LogPosition>>),
     IdleOwnerTime { after: Version, through: Version, reply: Reply<Option<IdleMark>> },
     ReceiptWitness { horizon: Timestamp, reply: Reply<ReceiptWitness> },
@@ -227,7 +227,7 @@ enum Control {
     Shutdown(leave::Leaving, Reply<()>),
     End(leave::Leaving, Reply<()>),
     FenceForMove(leave::Leaving, super::MoveBasis, Reply<super::FencedForMove>),
-    DrainFenceLineage { namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
+    DrainFenceLineage { namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid, reply: Reply<Lsn> },
 }
 
 pub struct Scope {
@@ -257,7 +257,7 @@ pub enum Origin {
     /// receipt and the frame that proves it.
     Typed {
         epoch: u64,
-        grant: Option<rtdb_typed::submit::SubmitGrant>,
+        grant: Option<rtdb_typed_model::submit::SubmitGrant>,
         options: AdapterSubmitOptions,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
@@ -364,7 +364,7 @@ pub(super) enum TransactionOrder<'a> {
     Granted { epoch: u64, expiry: Timestamp, erases: bool },
     Typed {
         epoch: u64,
-        grant: Option<&'a rtdb_typed::submit::SubmitGrant>,
+        grant: Option<&'a rtdb_typed_model::submit::SubmitGrant>,
         scope: Option<&'a SubmitScope>,
         require_dedicated_turn: bool,
     },
@@ -461,7 +461,7 @@ impl Work {
     fn can_use_append_witness(
         &self, durable: &ReadSet, lower: Timestamp, ceiling: Timestamp, meta: &rtdb_fold_persisted::history::DbHead,
     ) -> bool {
-        let needs_round = self.request.adapter_submit().is_some_and(|(_, submit)| submit.all_ops().any(rtdb_typed::submit::Mutation::needs_round));
+        let needs_round = self.request.adapter_submit().is_some_and(|(_, submit)| submit.all_ops().any(rtdb_typed_model::submit::Mutation::needs_round));
         if !plan_step::allows_append_witness(self.force_stamped, self.batchable(), self.can_prepare_open_time(durable), needs_round) {
             return false;
         }
@@ -1023,8 +1023,8 @@ impl WriterHandle {
     /// head and group-committed with the writes beside it, one frame of a shared batch, and keeps its own receipt.
     /// The answer carries its own frame with its inclusion proof under the original seal of the batch holding it.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
+        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(
             epoch, principal, submit, grant, visibility,
@@ -1036,21 +1036,21 @@ impl WriterHandle {
     /// Carries the optional attempt and the writer's standing to the owner that decides the submission.
     /// Public writers also use the reservation book because they can overlap a public reservation.
     pub async fn adapter_submit_ordered(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
+        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, grant, visibility, turn, work, options,
             Default::default(), None, None, None).await
     }
 
     pub async fn adapter_submit_with_fences(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
+        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        turn: rtdb_typed_model::reservation::Turn, work: Option<rtdb_typed_engine::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
-        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
+        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         maintenance_authority::require_public_submit(&submit).map_err(Anomaly::with_prior_use_unknown)?;
         let database = Uuid::from_bytes(self.database_id);
@@ -1076,9 +1076,9 @@ impl WriterHandle {
     }
 
     async fn order_adapter_with_probes(
-        &self, epoch: u64, request: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
+        &self, epoch: u64, request: GuardedWrite, grant: Option<rtdb_typed_model::submit::SubmitGrant>,
         mut options: AdapterSubmitOptions, looked_up: Arc<OwnAnswers>,
-        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
+        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::ProbeRound;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));
@@ -1362,10 +1362,10 @@ impl WriterHandle {
 
     /// Locates the ordered submit port even while there is no speculative head.
     /// Only the writer's ordered decision admits fresh work under this epoch.
-    pub fn bind_submit_writer(&self) -> Result<rtdb_typed::submit::AdapterWriter> {
+    pub fn bind_submit_writer(&self) -> Result<rtdb_typed_model::submit::AdapterWriter> {
         if self.actor_gone() { return Err(self.unsent(asked::Asked::Step)); }
         let epoch = self.status.borrow().seated_epoch.ok_or_else(no_writer)?;
-        Ok(rtdb_typed::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch })
+        Ok(rtdb_typed_model::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch })
     }
 
     /// Reads the live floor and committed family masks on the caller's task, even with appends in flight.
@@ -1441,8 +1441,8 @@ impl WriterHandle {
 
     /// Certifies the exact cut of the writer's applied head under its head lease, or else of the shared fresh round,
     /// under the current writer.
-    pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<super::ReadIndex> {
-        let leased_scope = scope.as_ref().map(|scope| rtdb_typed::read::ReadIndexScope { epoch: scope.epoch, pool: scope.pool.clone() });
+    pub async fn certify_read_index(&self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>) -> Result<super::ReadIndex> {
+        let leased_scope = scope.as_ref().map(|scope| rtdb_typed_engine::read::ReadIndexScope { epoch: scope.epoch, pool: scope.pool.clone() });
         let leased = self.leased(|reply| ports::LeasedRead::CertifyReadIndex { scope: leased_scope, reply }).await?;
         if let Some(index) = leased { return Ok(index) }
         let cut = self.fresh_cut().await?;
@@ -1527,19 +1527,19 @@ impl WriterHandle {
         self.control(|reply| Control::FenceForMove(self.leave.ask(), basis, reply)).await
     }
 
-    pub async fn drain_fence_lineage(&self, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
+    pub async fn drain_fence_lineage(&self, namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid) -> Result<Lsn> {
         self.control(|reply| Control::DrainFenceLineage { namespace, rebuild, reply }).await
     }
 
     /// Captures the applied fence fold and its physical log frontier for declared-loss recovery.
-    pub async fn applied_fence_floors(&self) -> Result<(Lsn, rtdb_typed::fence::FenceRegister)> {
+    pub async fn applied_fence_floors(&self) -> Result<(Lsn, rtdb_typed_model::fence::FenceRegister)> {
         self.capture_answer_custody(|core| {
             let state = core.require_prefix()?;
             Ok((state.head, state.transactions.head().meta.fence_floors().clone()))
         }).await
     }
 
-    pub async fn resume_fence_lineage(&self, namespace: rtdb_typed::fence::FenceNamespace, rebuild: Uuid) -> Result<()> {
+    pub async fn resume_fence_lineage(&self, namespace: rtdb_typed_model::fence::FenceNamespace, rebuild: Uuid) -> Result<()> {
         self.request(|reply| Submission::ResumeFenceLineage { namespace, rebuild, reply }).await
     }
 
@@ -3457,7 +3457,7 @@ fn binding_incomplete() -> Anomaly {
 }
 
 fn binding_caller_end(
-    within: Option<rtdb_typed::submit::HistoryWindow>, grant: Option<rtdb_typed::submit::SubmitGrant>,
+    within: Option<rtdb_typed_model::submit::HistoryWindow>, grant: Option<rtdb_typed_model::submit::SubmitGrant>,
 ) -> Option<Timestamp> {
     rtdb_value::tighter_limit::tighter_limit(within.and_then(|within| within.before()), grant.map(|grant| grant.expiry))
 }
@@ -3498,7 +3498,7 @@ fn applied_plainly(write: &Append) -> bool {
         tx.row_removals().is_empty()
             && matches!(
                 tx.receipt().adapter.as_ref(),
-                Some(rtdb_typed::submit::Evidence::Applied { row_deadlines, cancelled, erasures, .. })
+                Some(rtdb_typed_model::submit::Evidence::Applied { row_deadlines, cancelled, erasures, .. })
                     if desk_step::applied_plainly(row_deadlines.len(), cancelled.len(), erasures.len())
             )
     })
@@ -4669,7 +4669,7 @@ impl Writes<'_> {
 
 /// The request kind a transaction is admitted as, read from its decoded operations and never from a client flag
 /// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff
-/// [`rtdb_typed::submit::erases_only`] holds of its branches, the one classification pool ingress also wakes a
+/// [`rtdb_typed_engine::submit::erases_only`] holds of its branches, the one classification pool ingress also wakes a
 /// parked suspended database by; a mixed submit, an erase beside anything else, and every other transaction are
 /// [`RequestKind::Write`].
 /// Whether an admission is refused while the database's physical removal is behind its deadlines (SHARD-v2 §5.1 K11): a write is,
@@ -4689,7 +4689,7 @@ impl Throttle {
 
 pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
     let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
-    let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(&submit.ops);
+    let erase_only = request.otherwise.is_empty() && rtdb_typed_engine::submit::erases_only(&submit.ops);
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 

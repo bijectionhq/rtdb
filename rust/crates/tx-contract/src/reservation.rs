@@ -9,8 +9,8 @@ use reservation_w41_step::{Fixed, ended_span, fixed_refusal};
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
 /// Which refusal it is, for the rules of the two step modules. Up to four its text is fixed.
-fn reservation_refusal_tag(refusal: &rtdb_typed::reservation::Refusal) -> u8 {
-    use rtdb_typed::reservation::Refusal;
+fn reservation_refusal_tag(refusal: &rtdb_typed_model::reservation::Refusal) -> u8 {
+    use rtdb_typed_model::reservation::Refusal;
     match refusal {
         Refusal::Disabled => 0,
         Refusal::EmptyFootprint | Refusal::InvalidFootprint => 1,
@@ -50,8 +50,8 @@ fn reservation_stock_exhausted(exhaustion: rtdb_value::error::ReservationStockEx
 
 /// The refusal of the ordering owner's reservation `refusal` (SHARD-v2 R40, K1), as a typed error: a lapsed turn ends
 /// `Expired` with no effect, and a full book reports the exhausted reservation stock.
-pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly {
-    use rtdb_typed::reservation::Refusal;
+pub fn reservation_refused(refusal: rtdb_typed_model::reservation::Refusal) -> Anomaly {
+    use rtdb_typed_model::reservation::Refusal;
     let tag = reservation_refusal_tag(&refusal);
     match reservation_step::reservation_refusal_form(tag) {
         reservation_step::ReservationRefusalForm::StaticCode => static_reservation_refusal(tag),
@@ -89,7 +89,7 @@ pub fn reservation_restored(database: [u8; 16], marker: u64, cap: u64, cap_time:
 }
 
 /// The refusal at the successor of a reservation ticket or deciding conflict of the database it succeeded (SHARD-v2 R60 §3).
-pub fn reservation_succeeded(succession: rtdb_typed::reservation::Succession) -> Anomaly {
+pub fn reservation_succeeded(succession: rtdb_typed_model::reservation::Succession) -> Anomaly {
     let predecessor: String = succession.predecessor.iter().map(|byte| format!("{byte:02x}")).collect();
     let (marker, cap) = ended_span(succession.cut);
     Anomaly::undone_by(

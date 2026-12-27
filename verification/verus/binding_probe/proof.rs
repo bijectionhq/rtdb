@@ -11,9 +11,9 @@ mod cut;
 pub mod coord { pub use crate::{cut::DatabaseId, line::Version}; }
 pub mod hash { pub type Digest = [u8; 32]; }
 
-#[path = "../../../rust/crates/typed/src/erase/binding/unit.rs"]
+#[path = "../../../rust/crates/typed-model/src/erase/binding/unit.rs"]
 pub mod unit;
-#[path = "../../../rust/crates/typed/src/erase/binding/probe.rs"]
+#[path = "../../../rust/crates/typed-model/src/erase/binding/probe.rs"]
 pub mod probe;
 
 mod laws;

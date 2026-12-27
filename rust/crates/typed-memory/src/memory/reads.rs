@@ -11,7 +11,7 @@ mod reads_w40_step;
 
 use super::*;
 use rtdb_index::read_token::SectionCursorToken;
-use rtdb_typed::query::SectionCursor;
+use rtdb_typed_model::query::SectionCursor;
 
 /// Recorded answers either join a memory transaction under the family lock
 /// or leave the evaluator as an uninstalled batch owned by the WAL session.
@@ -101,7 +101,7 @@ impl MemoryDatabase {
     pub fn plan_join_order(
         &self,
         at: Option<u64>,
-        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        request: &rtdb_typed_engine::planning::JoinOrderPlanRequest,
         scope: &ScopeFilter,
     ) -> Result<MemoryJoinOrder, read::ReadRefusal> {
         let report = read::ReadReport::default();
@@ -113,12 +113,12 @@ impl MemoryDatabase {
     fn plan_with_report(
         &self,
         at: Option<u64>,
-        request: &rtdb_typed::planning::JoinOrderPlanRequest,
+        request: &rtdb_typed_engine::planning::JoinOrderPlanRequest,
         scope: &ScopeFilter,
         report: &read::ReadReport,
-    ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
+    ) -> Result<rtdb_typed_engine::planning::PlanChoice<Vec<usize>>> {
         self.require_ordinary_history()?;
-        rtdb_typed::planning::validate_join_order_request(request)?;
+        rtdb_typed_engine::planning::validate_join_order_request(request)?;
         let selected = match step::plan_basis(at) {
             step::Basis::Head => BasisSelector::Head,
             step::Basis::Exact(version) => BasisSelector::Exact(Version(version)),
@@ -148,8 +148,8 @@ impl MemoryDatabase {
         // Per-table governance (`table.visibility`) and `scope.for_table(...)` are enforced
         // inside `MemorySnapshotStats` on every lookup; ungoverned public tables remain
         // eligible for public and scoped readers while governed tables always withhold stats.
-        let choice = rtdb_typed::planning::plan_join_order_from_source(&source, request, access)?;
-        let check = rtdb_typed::planning::validate_join_order_choice(request, &choice);
+        let choice = rtdb_typed_engine::planning::plan_join_order_from_source(&source, request, access)?;
+        let check = rtdb_typed_engine::planning::validate_join_order_choice(request, &choice);
         step::validated(choice, check)
     }
 
@@ -178,7 +178,7 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport, target: AnswerTarget<'_>,
     ) -> Result<MemoryRead> {
-        use rtdb_typed::count_contributors;
+        use rtdb_typed_model::count_contributors;
 
         self.check_fault("read")?;
         let held = count_contributors::redemption(queries, at.is_some())?;
@@ -188,7 +188,7 @@ impl MemoryDatabase {
                 "Recorded reads require the owning durable session"));
         }
         if reads_w31_step::redeems_unwitnessed(unwitnessed, held.is_some()) {
-            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
+            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A read of count contributors presents its recorded answer"));
         }
         let at = at.unwrap_or(self.head);
         if self.observe_terminal(now).is_some_and(|seal| !seal.admits(at)) {

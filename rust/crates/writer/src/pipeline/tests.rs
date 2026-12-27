@@ -3354,7 +3354,7 @@ async fn a_read_index_is_refused_under_the_wrong_epoch_or_without_the_writer() {
 
     pipeline.retained_root(None).await.unwrap();
     let confirmed = pipeline.confirm_read().await.unwrap();
-    let scope = |epoch, pool| Some(rtdb_typed::read::ReadIndexScope { epoch, pool });
+    let scope = |epoch, pool| Some(rtdb_typed_engine::read::ReadIndexScope { epoch, pool });
     let certified = pipeline.certify_read_index(scope(epoch, None)).await.unwrap().basis();
     assert_eq!(certified, rtdb_value::coord::Cut::new(receipt.basis.database_id(), confirmed.0));
     assert!(certified.order(receipt.basis).is_some_and(|order| order.is_ge()));

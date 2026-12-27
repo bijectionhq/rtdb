@@ -3,12 +3,12 @@
   "caller_sources": [
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/index_key.rs",
-    "rust/crates/typed/src/filter.rs",
-    "rust/crates/typed/src/query/tuple_expr.rs",
-    "rust/crates/typed/src/ordered_merge.rs",
-    "rust/crates/typed/src/seek.rs",
-    "rust/crates/typed/src/read.rs",
-    "rust/crates/typed/src/recorded_answer.rs",
+    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/typed-model/src/query/tuple_expr.rs",
+    "rust/crates/typed-engine/src/ordered_merge.rs",
+    "rust/crates/typed-engine/src/seek.rs",
+    "rust/crates/typed-engine/src/read.rs",
+    "rust/crates/typed-engine/src/recorded_answer.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_read.rs",
     "rust/crates/format/src/ordered_index_key.rs",
     "rust/crates/fold-persisted/src/index/sql.rs",
@@ -90,68 +90,68 @@
     "proof::order::variant": "rust/crates/value/src/index_key/order.rs",
     "proof::ordered::ordered_bytes": "rust/crates/value/src/index_key/ordered.rs",
     "proof::ordered::ordered_place": "rust/crates/value/src/index_key/ordered.rs",
-    "proof::page::after": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::clip": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::earlier": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::later": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::position_key": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::refine": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::row_follows": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::stops_short": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::suffix_decides": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::page::through": "rust/crates/typed/src/ordered_merge/page.rs",
-    "proof::candidate::entry_count": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::candidate::head_seat": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::candidate::offered": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::candidate::position_of": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::candidate::range_of": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::candidate::first_of_key": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::candidate::suffix": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::candidate::tied": "rust/crates/typed/src/ordered_merge/candidate.rs",
-    "proof::production::advance": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::arrange": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::ordered_position": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::position_order": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::position_transitive": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::precedes": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::rank_order": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::rank_transitive": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::production::page_order_is_lawful": "rust/crates/typed/src/ordered_merge/selection.rs",
-    "proof::position::a_chained_comparison": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::a_difference_stays": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::a_later_row_follows": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::a_mirrored_comparison": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::a_row_follows_every_earlier_one": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::a_sort_and_a_continuation_agree": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::a_written_position_reads_back": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::consecutive_pages_meet": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::no_two_rows_follow_each_other": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::settle": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::Ties::carried": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::Ties::kept": "rust/crates/typed/src/ordered_merge/position.rs",
-    "proof::position::Ties::same": "rust/crates/typed/src/ordered_merge/position.rs",
+    "proof::page::after": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::clip": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::earlier": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::later": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::position_key": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::refine": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::row_follows": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::stops_short": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::suffix_decides": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::page::through": "rust/crates/typed-model/src/ordered_merge/page.rs",
+    "proof::candidate::entry_count": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::head_seat": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::offered": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::position_of": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::range_of": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::first_of_key": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::suffix": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::candidate::tied": "rust/crates/typed-engine/src/ordered_merge/candidate.rs",
+    "proof::production::advance": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::arrange": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::ordered_position": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::position_order": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::position_transitive": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::precedes": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::rank_order": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::rank_transitive": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::production::page_order_is_lawful": "rust/crates/typed-model/src/ordered_merge/selection.rs",
+    "proof::position::a_chained_comparison": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::a_difference_stays": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::a_later_row_follows": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::a_mirrored_comparison": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::a_row_follows_every_earlier_one": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::a_sort_and_a_continuation_agree": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::a_written_position_reads_back": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::consecutive_pages_meet": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::no_two_rows_follow_each_other": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::settle": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::Ties::carried": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::Ties::kept": "rust/crates/typed-model/src/ordered_merge/position.rs",
+    "proof::position::Ties::same": "rust/crates/typed-model/src/ordered_merge/position.rs",
     "proof::field::split_instant": "rust/crates/value/src/index_key/field.rs",
     "proof::keys::a_number_is_read_back": "verification/verus/ordered_selection/keys.rs",
-    "proof::observed::part": "rust/crates/typed/src/ordered_merge/observed.rs",
-    "proof::observed::observed": "rust/crates/typed/src/ordered_merge/observed.rs",
+    "proof::observed::part": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
+    "proof::observed::observed": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
     "proof::laws::a_row_outside_the_footprint_comes_after_the_page": "verification/verus/ordered_selection/laws.rs",
     "proof::laws::a_page_without_an_end_depends_on_its_whole_ranges": "verification/verus/ordered_selection/laws.rs"
   },
   "controls": {
     "a_whole_prefix_loses_its_empty_suffix": {
       "defect": "Refuse a key exactly as long as its fixed prefix.",
-      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "if start > key.len()", "replace": "if start >= key.len()"}],
-      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "if start > key.len()", "replace": "if start >= key.len()"}],
+      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "suffix", "category": "postcondition not satisfied"}]
     },
     "a_tie_crosses_places": {
       "defect": "One candidate consumes every place with the same suffix.",
-      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "ordered_position(reverse, key, origin, suffix, place)", "replace": "ordered_position(reverse, key, place, suffix, place)"}],
-      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "tied", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "ordered_position(reverse, key, origin, suffix, place)", "replace": "ordered_position(reverse, key, place, suffix, place)"}],
+      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "tied", "category": "postcondition not satisfied"}]
     },
     "a_timeline_forgets_its_key": {
       "defect": "The next slice emits its key again.",
-      "mutate": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "find": "*previous = Some(key);", "replace": "*previous = None;"}],
-      "expect": [{"file": "rust/crates/typed/src/ordered_merge/candidate.rs", "function": "first_of_key", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "find": "*previous = Some(key);", "replace": "*previous = None;"}],
+      "expect": [{"file": "rust/crates/typed-engine/src/ordered_merge/candidate.rs", "function": "first_of_key", "category": "postcondition not satisfied"}]
     },
     "a_lesser_value_is_told_as_the_greater": {
       "defect": "the lesser of two values is told as the greater one",
@@ -225,14 +225,14 @@
       "defect": "Order tied suffixes by descending place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "find": "lex::compare(left_place, right_place)",
           "replace": "lex::compare(right_place, left_place)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "ordered_position",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "Serve a reverse page in ascending suffix order.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "find": "let order = if reverse {",
           "replace": "let order = if false && reverse {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "ordered_position",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "Let two ranges tie, so the heap's shape picks one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "find": "Ordering::Equal => left.2 < right.2,",
           "replace": "Ordering::Equal => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -276,14 +276,14 @@
       "defect": "Install the emitted head again in place of its successor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "find": "            Some(follower)\n",
           "replace": "            Some(head)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -293,19 +293,19 @@
       "defect": "Admit a successor that precedes the emitted head.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "find": "if let Ordering::Less = ordered_position(reverse, suffix,",
           "replace": "if let Ordering::Greater = ordered_position(reverse, suffix,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "advance",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -315,14 +315,14 @@
       "defect": "Refuse a second slice or section entry of the emitted key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "find": "if let Ordering::Less = ordered_position(reverse, suffix, head.1, head.0, head.1) { return None; }",
           "replace": "if let Ordering::Less | Ordering::Equal = ordered_position(reverse, suffix, head.1, head.0, head.1) { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -332,14 +332,14 @@
       "defect": "Resume past the cursor's row and lose its later slices.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "Ordering::Equal => within_row,",
           "replace": "Ordering::Equal => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -349,14 +349,14 @@
       "defect": "Resume at tied places the page already delivered.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "            Ordering::Less => false,\n        },\n        None",
           "replace": "            Ordering::Less => true,\n        },\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -366,14 +366,14 @@
       "defect": "Continue a reverse page upward.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "clip(range, position_key(prefix, cursor.0), !reverse, ties)",
           "replace": "clip(range, position_key(prefix, cursor.0), true, ties)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -383,14 +383,14 @@
       "defect": "Record a tied place the page did not reach.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "        Ordering::Greater => false,\n        _ => true,",
           "replace": "        Ordering::Greater => true,\n        _ => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -400,14 +400,14 @@
       "defect": "Take the bound itself where every key it begins must move across it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "let end = successor(&bound);",
           "replace": "let end = bound;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "clip",
           "category": "postcondition not satisfied"
         }
@@ -417,14 +417,14 @@
       "defect": "End a read at its allowance while candidates remain.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "-> bool { examined == work && pending > 0 }",
           "replace": "-> bool { examined == work && pending > 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "stops_short",
           "category": "postcondition not satisfied"
         }
@@ -604,14 +604,14 @@
       "defect": "Deliver the cursor's own slice again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "Some(from) => start.0 > from,\n",
           "replace": "Some(from) => start.0 >= from,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "row_follows",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Skip the later slices of the cursor's row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "                    Some(from) => start.0 > from,\n",
           "replace": "                    Some(_) => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "row_follows",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +638,14 @@
       "defect": "Let a later value overturn an earlier one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "        decided => decided,\n",
           "replace": "        _ => next,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "refine",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "A position of a temporal read keeps the place alone.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "find": "            Ties::PlaceAndStart\n        } else if places {",
           "replace": "            Ties::Place\n        } else if places {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "function": "kept",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +672,14 @@
       "defect": "A position with one more value is taken whatever the value is.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "find": "1 => if place { Some(Ties::Place) } else { None },",
           "replace": "1 => Some(Ties::Place),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "function": "carried",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "A descending key is compared as an ascending one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "find": "refine(Ordering::Equal, next, descending)",
           "replace": "refine(Ordering::Equal, next, false)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "function": "settle",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "The footprint of a page keeps the keys after its end and drops those that it answered.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "find": "through(whole, &prefix, run.place, reverse, last)",
           "replace": "through(whole, &prefix, run.place, !reverse, last)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "function": "part",
           "category": "postcondition not satisfied"
         }
@@ -740,14 +740,14 @@
       "defect": "A range of the page that still holds keys is left out of its footprint.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "find": "Ordering::Less => true,",
           "replace": "Ordering::Less => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "function": "observed",
           "category": "assertion failed"
         }
@@ -757,14 +757,14 @@
       "defect": "A range that does not hold its own prefix is clipped at a key that means nothing there.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "find": "    if run.suffix_start > run.range.0.len() { return whole; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "function": "part",
           "category": "assertion failed"
         }
@@ -774,14 +774,14 @@
       "defect": "`copied` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "find": "copy\n}",
           "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/observed.rs",
+          "file": "rust/crates/typed-engine/src/ordered_merge/observed.rs",
           "function": "copied",
           "category": "postcondition not satisfied"
         }
@@ -791,14 +791,14 @@
       "defect": "`position_key` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "key\n}",
           "replace": "Vec::new()\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "position_key",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "`same` answers `matches!(other, Ties::Place)` where it must answer `matches!(other, Ties::Row)` for `Ties::Row`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "find": "Ties::Row => matches!(other, Ties::Row),",
           "replace": "Ties::Row => matches!(other, Ties::Place),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/position.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/position.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -842,14 +842,14 @@
       "defect": "`later` answers `a` where it must answer `b` for `Ordering::Less`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "Ordering::Less => b,",
           "replace": "Ordering::Less => a,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "later",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "`earlier` answers `b` where it must answer `a` for `Ordering::Less`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "find": "Ordering::Less => a,",
           "replace": "Ordering::Less => b,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/page.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/page.rs",
           "function": "earlier",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "Heads are arranged backwards.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "find": "        ordered_from(reverse, final(heads)@, 0)",
           "replace": "        ordered_from(!reverse, final(heads)@, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/ordered_merge/selection.rs",
+          "file": "rust/crates/typed-model/src/ordered_merge/selection.rs",
           "function": "arrange",
           "category": "postcondition not satisfied"
         }

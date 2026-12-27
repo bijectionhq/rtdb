@@ -26,7 +26,7 @@ impl AppendMark {
 
 /// Hears the speculative place of a decision that readers can already see, before its receipt is durable. It is dropped
 /// uncalled when the submit ends without such a decision.
-pub type DecidedHook = Box<dyn FnOnce(rtdb_typed::submit::Decided) + Send + Sync>;
+pub type DecidedHook = Box<dyn FnOnce(rtdb_typed_model::submit::Decided) + Send + Sync>;
 
 /// Fresh admission, basis and progress of one typed adapter submit.
 #[derive(Default)]
@@ -38,10 +38,10 @@ pub struct AdapterSubmitOptions {
     pub require_dedicated_turn: bool,
     pub span: bool,
     pub basis_generation: Option<rtdb_value::coord::SpeculativeGeneration>,
-    pub generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
+    pub generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
     /// The authenticated stable actor that owns the submission's named fence lineage and the counters it adds to; never a
     /// request field.
-    pub fence_actor: Option<rtdb_typed::fence::FenceActor>,
+    pub fence_actor: Option<rtdb_typed_model::fence::FenceActor>,
     pub decided: Option<DecidedHook>,
     /// The versions a fresh decision requires; an exact retry replays its retained receipt first.
     pub versions: Option<VersionExpectation>,

@@ -1,6 +1,6 @@
 //! The one head that can answer what a database holds now.
 
-use rtdb_typed::model::{Defined, TableName};
+use rtdb_typed_model::model::{Defined, TableName};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::WriterHandle;
 

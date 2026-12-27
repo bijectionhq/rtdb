@@ -1,8 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/client_write/gate.rs"]
+extern crate self as rtdb_typed_model;
+
+#[path = "../../../rust/crates/typed-model/src/client_write/gate.rs"]
 mod gate;
-#[path = "../../../rust/crates/typed/src/client_write_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/client_write_step.rs"]
 mod client_write_step;
 #[path = "../../../rust/crates/adapter-server/src/data/service/member_probe/descendant_step.rs"]
 mod descendant_step;
@@ -18,5 +20,9 @@ mod domain_media_step;
 mod cold_archive_step;
 
 mod laws;
+
+pub(crate) mod client_write {
+    pub(crate) use crate::gate;
+}
 
 fn main() {}

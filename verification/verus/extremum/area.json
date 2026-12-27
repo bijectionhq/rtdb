@@ -4,8 +4,8 @@
     "rust/crates/lang/src/functions/arithmetic.rs",
     "rust/crates/query-operators/src/reduction.rs",
     "rust/crates/query-operators/src/vectorized_agg.rs",
-    "rust/crates/typed/src/query.rs",
-    "rust/crates/typed/src/query/aggregate.rs"
+    "rust/crates/typed-engine/src/query.rs",
+    "rust/crates/typed-engine/src/query/aggregate.rs"
   ],
   "flags": [
     "--no-external-by-default",

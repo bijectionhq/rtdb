@@ -10,7 +10,7 @@ mod rows_only_step;
 mod incidents_step;
 #[path = "../../../rust/crates/host/src/meters/keeper_premises_step.rs"]
 mod keeper_premises_step;
-#[path = "../../../rust/crates/typed/src/erase/dated_work/earliest_end.rs"]
+#[path = "../../../rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs"]
 mod earliest_end;
 
 mod laws;

@@ -1,12 +1,8 @@
-use rtdb_typed::{
+use rtdb_typed_model::{
     filter::{Column, Compare, Filter, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
-    submit::{Guard, PutRow, Term},
+    model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, submit::{Guard, PutRow, Term},
 };
-use rtdb_typed::{
-    model::{TableDef, TableName},
-    submit::{Evidence, Mutation, Submit},
-};
+use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Evidence, Mutation, Submit}};
 use rtdb_typed_memory::memory::MemoryDatabase;
 use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 use std::{

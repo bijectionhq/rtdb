@@ -102,7 +102,7 @@ mod kernel_step;
 extern crate self as rtdb_format;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_tx_contract;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 
 extern crate self as rtdb_frame_evidence;
 extern crate self as rtdb_history;
@@ -196,7 +196,7 @@ mod delivery;
 #[path = "../../../../rust/crates/fold-persisted/src/persisted/visible/receipt.rs"]
 mod receipt;
 
-#[path = "../../../../rust/crates/typed/src/judge/judge_step.rs"]
+#[path = "../../../../rust/crates/typed-model/src/judge/judge_step.rs"]
 pub mod judge_step;
 
 #[path = "../../../../rust/crates/fold-persisted/src/persisted/visible/selection.rs"]

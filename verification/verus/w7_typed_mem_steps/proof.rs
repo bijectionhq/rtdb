@@ -1,12 +1,12 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/model/model_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/model_step.rs"]
 mod model_step;
-#[path = "../../../rust/crates/typed/src/bound/bound_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/bound_step.rs"]
 mod bound_step;
-#[path = "../../../rust/crates/typed/src/fence/fence_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/fence_step.rs"]
 mod fence_step;
-#[path = "../../../rust/crates/typed/src/workspace/workspace_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/workspace/workspace_step.rs"]
 mod workspace_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/retention_step.rs"]
 mod retention_step;

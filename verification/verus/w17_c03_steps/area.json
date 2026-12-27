@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for operator properties, read times, recovery barriers, folded successor chains and the shared read cache.",
   "caller_sources": [
-    "rust/crates/typed/src/algebra.rs",
+    "rust/crates/typed-engine/src/algebra.rs",
     "rust/crates/fold-persisted/src/read/capture.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
     "rust/crates/erasure/src/passes/erasure/fold.rs",
@@ -15,21 +15,21 @@
     "silent"
   ],
   "required_functions": {
-    "proof::algebra_step::clock_bound": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::pages_approximately": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::read_paging": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::joined_paging": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::window_paging": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::merges_counts": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::projected_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::seek_stays_total": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::joined_name": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::joined_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::grouped_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::window_rows": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::splits_replies": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::wants_exact": "rust/crates/typed/src/algebra/algebra_step.rs",
-    "proof::algebra_step::ends_at_depth": "rust/crates/typed/src/algebra/algebra_step.rs",
+    "proof::algebra_step::clock_bound": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::pages_approximately": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::read_paging": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::joined_paging": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::window_paging": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::merges_counts": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::projected_rows": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::seek_stays_total": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::joined_name": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::joined_rows": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::grouped_rows": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::window_rows": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::splits_replies": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::wants_exact": "rust/crates/typed-model/src/algebra/algebra_step.rs",
+    "proof::algebra_step::ends_at_depth": "rust/crates/typed-model/src/algebra/algebra_step.rs",
     "proof::capture_step::later": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::earlier": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::latest_seen": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
@@ -85,14 +85,14 @@
       "defect": "Forgets that rows expire.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    moving || expires\n",
           "replace": "    moving\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "clock_bound",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "Refuses every answer that may miss rows, also one without pages.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    paged && bounded\n",
           "replace": "    bounded\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "pages_approximately",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "Pages through a ranking that may miss rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    if bounded {\n        Paging::Forbidden\n    } else if paged {\n        Paging::Seek\n    } else {\n        Paging::Unpaged",
           "replace": "    if bounded {\n        Paging::Seek\n    } else if paged {\n        Paging::Seek\n    } else {\n        Paging::Unpaged"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "read_paging",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "Goes on with a join while an erasure is pending.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    if bounded || erasing {",
           "replace": "    if bounded {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "joined_paging",
           "category": "postcondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "Recomputes pages of a window while an erasure is pending.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    } else if erasing {\n        Paging::Forbidden",
           "replace": "    } else if erasing {\n        Paging::Recompute"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "window_paging",
           "category": "postcondition not satisfied"
         }
@@ -170,14 +170,14 @@
       "defect": "Lets a projection merge counted rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "        Rows::Counted => drops_keys,",
           "replace": "        Rows::Counted => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "merges_counts",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "Calls rows unique that lost their identity.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "if keeps_identity { Rows::Unique } else { Rows::Bag }",
           "replace": "if keeps_identity { Rows::Unique } else { Rows::Unique }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "projected_rows",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "Seeks over tied rows as if none were tied.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    held && total\n",
           "replace": "    held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "seek_stays_total",
           "category": "postcondition not satisfied"
         }
@@ -221,14 +221,14 @@
       "defect": "Names a folded pair by its parts.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "streaming && left_stable && right_stable {",
           "replace": "left_stable && right_stable {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "joined_name",
           "category": "postcondition not satisfied"
         }
@@ -238,14 +238,14 @@
       "defect": "Loses the copies of a counted input.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "(_, Rows::Counted) => Rows::Counted,",
           "replace": "(_, Rows::Counted) => Rows::Bag,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "joined_rows",
           "category": "postcondition not satisfied"
         }
@@ -255,14 +255,14 @@
       "defect": "Says that a group with a key has one row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "if keys == 0 {",
           "replace": "if keys <= 1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "grouped_rows",
           "category": "postcondition not satisfied"
         }
@@ -272,14 +272,14 @@
       "defect": "Calls the rows of a rank over counted rows unique.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "            Rows::Counted => Rows::Bag,\n            Rows::AtMostOne",
           "replace": "            Rows::Counted => Rows::Unique,\n            Rows::AtMostOne"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "window_rows",
           "category": "postcondition not satisfied"
         }
@@ -289,14 +289,14 @@
       "defect": "Splits a reply that no next page can go on with.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "        Paging::Forbidden => false,",
           "replace": "        Paging::Forbidden => !erasing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "splits_replies",
           "category": "postcondition not satisfied"
         }
@@ -306,14 +306,14 @@
       "defect": "Approximates where the caller asks for every match.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    exact || full_recall\n",
           "replace": "    exact\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "wants_exact",
           "category": "postcondition not satisfied"
         }
@@ -323,14 +323,14 @@
       "defect": "Calls a page of a ranking cut at its depth.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "find": "    exact && ranked && limited && !paged\n",
           "replace": "    exact && ranked && limited\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/algebra/algebra_step.rs",
+          "file": "rust/crates/typed-model/src/algebra/algebra_step.rs",
           "function": "ends_at_depth",
           "category": "postcondition not satisfied"
         }

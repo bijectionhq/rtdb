@@ -11,9 +11,9 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_index::total::Overflow;
-use rtdb_typed::filter::{Column, Compare, KeysetSide, ValidSelect};
-use rtdb_typed::model::{OnExpire, TableName, ValidTime};
-use rtdb_typed::submit::{DeadlineMinimumArm, HistoryWindow, Instant, VersionAt};
+use rtdb_typed_model::filter::{Column, Compare, KeysetSide, ValidSelect};
+use rtdb_typed_model::model::{OnExpire, TableName, ValidTime};
+use rtdb_typed_model::submit::{DeadlineMinimumArm, HistoryWindow, Instant, VersionAt};
 use rtdb_value::id::{PlacementClass, TableRef};
 use rtdb_value::logical::TimeUnit;
 use rtdb_value::timestamp::Timestamp;

@@ -4,7 +4,7 @@
     "rust/crates/format/src/fsst.rs",
     "rust/crates/read-tiers/src/read_tiers.rs",
     "rust/crates/host/src/config/yaml.rs",
-    "rust/crates/typed/src/count_contributors/row.rs",
+    "rust/crates/typed-model/src/count_contributors/row.rs",
     "rust/crates/grpc/src/server.rs",
     "rust/crates/lineage/src/lineage/fork_retention.rs"
   ],
@@ -48,14 +48,14 @@
     "proof::yaml_step::mapping_allowed": "rust/crates/host/src/config/yaml_step.rs",
     "proof::yaml_step::fresh": "rust/crates/host/src/config/yaml_step.rs",
     "proof::yaml_step::negative": "rust/crates/host/src/config/yaml_step.rs",
-    "proof::row_step::selected": "rust/crates/typed/src/count_contributors/row_step.rs",
-    "proof::row_step::flag": "rust/crates/typed/src/count_contributors/row_step.rs",
-    "proof::row_step::fits_count": "rust/crates/typed/src/count_contributors/row_step.rs",
-    "proof::row_step::count": "rust/crates/typed/src/count_contributors/row_step.rs",
-    "proof::row_step::descend": "rust/crates/typed/src/count_contributors/row_step.rs",
-    "proof::row_step::allowed_member": "rust/crates/typed/src/count_contributors/row_step.rs",
-    "proof::row_step::signed_word": "rust/crates/typed/src/count_contributors/row_step.rs",
-    "proof::row_step::decimal_scale": "rust/crates/typed/src/count_contributors/row_step.rs",
+    "proof::row_step::selected": "rust/crates/typed-model/src/count_contributors/row_step.rs",
+    "proof::row_step::flag": "rust/crates/typed-model/src/count_contributors/row_step.rs",
+    "proof::row_step::fits_count": "rust/crates/typed-model/src/count_contributors/row_step.rs",
+    "proof::row_step::count": "rust/crates/typed-model/src/count_contributors/row_step.rs",
+    "proof::row_step::descend": "rust/crates/typed-model/src/count_contributors/row_step.rs",
+    "proof::row_step::allowed_member": "rust/crates/typed-model/src/count_contributors/row_step.rs",
+    "proof::row_step::signed_word": "rust/crates/typed-model/src/count_contributors/row_step.rs",
+    "proof::row_step::decimal_scale": "rust/crates/typed-model/src/count_contributors/row_step.rs",
     "proof::server_step::queue_capacity": "rust/crates/grpc/src/server_step.rs",
     "proof::server_step::can_transfer": "rust/crates/grpc/src/server_step.rs",
     "proof::server_step::received": "rust/crates/grpc/src/server_step.rs",
@@ -453,14 +453,14 @@
       "defect": "Drops columns when no projection is specified.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    match named { None => true, Some(found) => found }\n",
           "replace": "    match named { None => false, Some(found) => found }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "selected",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +470,14 @@
       "defect": "Accepts a noncanonical flag.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    match byte { 0 => Some(false), 1 => Some(true), _ => None }\n",
           "replace": "    match byte { 0 => Some(false), 1 => Some(true), _ => Some(false) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "flag",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +487,14 @@
       "defect": "Refuses the largest representable count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    raw <= usize::MAX as u64\n",
           "replace": "    raw < usize::MAX as u64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "fits_count",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +504,14 @@
       "defect": "Reads a nonempty collection as empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    if fits_count(raw) { Some(raw as usize) } else { None }\n",
           "replace": "    if fits_count(raw) { Some(0) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "count",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +521,14 @@
       "defect": "Restores the consumed nesting level.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    if depth > 0 { Some(depth - 1) } else { None }\n",
           "replace": "    if depth > 0 { Some(depth) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "descend",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +538,14 @@
       "defect": "Accepts null as a collection member.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    !null\n",
           "replace": "    null\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "allowed_member",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +555,14 @@
       "defect": "Shifts every negative integer up by one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    if bits <= i64::MAX as u64 {\n        bits as i64\n    } else {\n        -1 - (u64::MAX - bits) as i64\n    }\n",
           "replace": "    if bits <= i64::MAX as u64 {\n        bits as i64\n    } else {\n        -((u64::MAX - bits) as i64)\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "signed_word",
           "category": "postcondition not satisfied"
         }
@@ -572,14 +572,14 @@
       "defect": "Reads every decimal as unscaled.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "find": "    byte as u32\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors/row_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors/row_step.rs",
           "function": "decimal_scale",
           "category": "postcondition not satisfied"
         }

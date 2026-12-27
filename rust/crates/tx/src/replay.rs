@@ -348,7 +348,7 @@ fn require_fits(body: &rtdb_history::Entry) -> Result<()> {
 }
 
 /// Says of an erase that fits no record that it did nothing and that no setting changes that. A caller would otherwise repeat it.
-/// Only a batch of erases by unit is recorded in parts ([`rtdb_typed::erase::parts`]).
+/// Only a batch of erases by unit is recorded in parts ([`rtdb_typed_engine::erase::parts`]).
 fn name_erase(mut refused: rtdb_value::error::Anomaly, erase: &ResolvedTransact) -> rtdb_value::error::Anomaly {
     if refused.code == rtdb_log::errors::RECORD_TOO_LARGE {
         refused.message = Some(format!(
@@ -2949,7 +2949,7 @@ mod schema_admission_tests {
     fn fence_enrollment_cannot_name_another_writer_epoch() -> Result<()> {
         use super::*;
         use rtdb_fold_persisted::history::FencesEnrolled;
-        use rtdb_typed::fence::FenceIncarnation;
+        use rtdb_typed_model::fence::FenceIncarnation;
         use rtdb_value::schema::Schema;
 
         let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
@@ -3678,7 +3678,7 @@ mod stream_index_tests {
         catalogs.erase_reader = Arc::new(ErasureReader::new(Arc::clone(&catalogs.store), "test".into(), Uuid::nil(), Some(marks.clone())));
         let head = roots::empty(database, &catalogs);
         let unit = rtdb_value::key_id::KeyId::of(b"unit/closed");
-        let sample = |at, attachment: &[u8]| rtdb_typed::instant::Sample {
+        let sample = |at, attachment: &[u8]| rtdb_typed_model::instant::Sample {
             at_micros: at, label: vec![1], value: vec![2], units: [attachment.to_vec()].into(),
             accepted_micros: Some(1), expires_micros: None, expires_after_micros: None,
         };

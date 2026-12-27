@@ -795,7 +795,7 @@ mod tests {
     #[test]
     fn a_restore_caps_no_file_of_a_table_that_survives_it_and_a_fork_still_does() -> Result<()> {
         use rtdb_fold_core::temporal::time_map::receipts_table;
-        use rtdb_typed::{model::retention_hold_definition, seek::Index};
+        use rtdb_typed_model::{model::retention_hold_definition, seek::Index};
 
         let held = retention_hold_definition().table;
         let surviving: Vec<TableRef> = [receipts_table(), held.table_ref()].into_iter().chain(Index::ALL.map(|index| index.of(&held))).collect();

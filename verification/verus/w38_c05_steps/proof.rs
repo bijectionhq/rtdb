@@ -10,7 +10,7 @@ mod mask_w38_step;
 mod fork_scope_step;
 #[path = "../../../rust/crates/tx/src/restore_proof/authentic_step.rs"]
 mod authentic_step;
-#[path = "../../../rust/crates/typed/src/submit/columnar/placed.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/columnar/placed.rs"]
 mod placed;
 
 mod laws;

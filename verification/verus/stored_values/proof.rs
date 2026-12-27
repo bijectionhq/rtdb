@@ -1,11 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
-#[path = "../../../rust/crates/typed/src/model/decimal_type.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/decimal_type.rs"]
 mod decimal_type;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;

@@ -10,7 +10,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::after_erase::after_erase": "rust/crates/typed/src/changes/after_erase.rs",
+    "proof::after_erase::after_erase": "rust/crates/typed-model/src/changes/after_erase.rs",
     "proof::laws::an_erased_image_is_never_put_again": "verification/verus/after_erase/laws.rs",
     "proof::laws::an_exactly_erased_version_keeps_covering_its_slice": "verification/verus/after_erase/laws.rs",
     "proof::laws::a_readable_put_is_put_again": "verification/verus/after_erase/laws.rs",
@@ -21,14 +21,14 @@
       "defect": "The feed puts the erased image again after its erase marker.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "file": "rust/crates/typed-model/src/changes/after_erase.rs",
           "find": "{ None } else { Some(put && !masked) }\n}",
           "replace": "{ None } else { Some(put) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "file": "rust/crates/typed-model/src/changes/after_erase.rs",
           "function": "after_erase",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "An exactly erased version stops covering its slice, so an older image the row had replaced shows again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "file": "rust/crates/typed-model/src/changes/after_erase.rs",
           "find": "    if gone { None }",
           "replace": "    if gone || masked { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "file": "rust/crates/typed-model/src/changes/after_erase.rs",
           "function": "after_erase",
           "category": "postcondition not satisfied"
         }
@@ -55,7 +55,7 @@
       "defect": "The decision promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/after_erase.rs",
+          "file": "rust/crates/typed-model/src/changes/after_erase.rs",
           "find": "    ensures out == if gone { None } else { Some(put && !masked) },",
           "replace": "    ensures true,"
         }

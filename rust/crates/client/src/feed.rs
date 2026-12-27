@@ -7,7 +7,9 @@ use rtdb_adapter_api::{
     typed::{self, changes::{HostedChange, InterestChange}},
 };
 use rtdb_client_api::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
-use rtdb_typed::{changes::{ChangeGroup, LeftOut, page::{InvalidPage, Window}}, interest::{ChangeProjection, Selection}};
+use rtdb_typed_model::{
+    changes::{page::{InvalidPage, Window}, ChangeGroup, LeftOut}, interest::{ChangeProjection, Selection},
+};
 use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}};
 use tonic::{Request, Streaming, transport::Channel};
 
@@ -258,7 +260,7 @@ fn event(InterestChange { change, replaced, .. }: InterestChange) -> ChangeEvent
 #[cfg(test)]
 mod tests {
     use proto::{RefusalEffect, refusal, row_change_page::LeftOut as Left};
-    use rtdb_typed::{changes::LastRestore, model::TableName};
+    use rtdb_typed_model::{changes::LastRestore, model::TableName};
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;

@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use rtdb_adapter_api::typed::append::{binding_ref_from_wire, binding_ref_to_wire};
 use rtdb_database::serving::FamilyPointGrant;
 use rtdb_trust::capability::LabelCoverage;
-use rtdb_typed::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe, DescendantBindingReader};
+use rtdb_typed_model::erase::binding::{BindingRef, BoundUnit, DescendantBindingProbe};
+use rtdb_typed_engine::erase::binding::DescendantBindingReader;
 use {rtdb_value::{coord::Version, error::UnsupportedKind}, rtdb_domain::scope::{DecisionScope, WriteLabels}};
 
 use super::*;
@@ -242,7 +243,7 @@ fn anomaly(status: Status) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::erase::binding::BindingIntent;
+    use rtdb_typed_model::erase::binding::BindingIntent;
 
     #[test]
     fn a_binding_grant_cannot_move_to_another_ordinal_member_or_label() {

@@ -17,7 +17,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/interest.rs"
+        "rust/crates/typed-model/src/interest.rs", "rust/crates/typed-engine/src/interest.rs"
       ],
       "require": {
         "indexed Changes captures registry dependencies and the distinct row selection separately": "(?s)pub async fn capture<S: SectionSource>.*?predicate\\.check_read\\(&defined\\.def\\).*?read::resolve_place_set\\(source, definitions, &predicate, cut, scope, budget, None\\)\\.await\\?;\\s*let footprint = dependencies\\.into_iter\\(\\)\\.fold\\(DerivedFootprint::place_selection\\(\\), DerivedFootprint::with_membership\\);.*?let rows = if positioned \\{ predicate\\.at\\(places\\)\\.map\\(\\|rows\\| Selection::of\\(rows, self\\.projection\\)\\) \\} else \\{ None \\};\\s*Ok\\(WitnessInterest \\{ evidence, rows \\}\\)"
@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/filter.rs"
+        "rust/crates/typed-model/src/filter.rs", "rust/crates/typed-engine/src/filter.rs"
       ],
       "require": {
         "a literal union narrows a predicate to its distinct exact destinations and keeps the residual": "(?s)pub fn literal_union.*?if !self\\.places\\.is_empty\\(\\) \\|\\| !self\\.families\\.is_empty\\(\\).*?PlaceSetSelector::ExactDestination\\(place\\).*?Some\\(place\\.clone\\(\\)\\),.*?PlaceSetSelector::IndexedIntervals \\{ \\.\\. \\} => None,\\s*\\}\\)\\.collect::<Option<_>>\\(\\)\\?;.*?places, families: BTreeSet::new\\(\\), valid: self\\.valid, filter: residual\\.as_deref\\(\\)\\.cloned\\(\\)"
@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/filter.rs"
+        "rust/crates/typed-model/src/filter.rs", "rust/crates/typed-engine/src/filter.rs"
       ],
       "require": {
         "predicate validation has no place or family count cap": "pub fn check\\(&self, def: &TableDef\\) -> Result<\\(\\), String> \\{\\s*self\\.check_cleared\\(\\)\\?;\\s*self\\.check_filter\\(def, if self\\.is_cleared\\(\\) \\{ self\\.row_filter\\(\\) \\} else \\{ self\\.filter\\.as_ref\\(\\) \\}\\)\\s*\\}"
@@ -208,7 +208,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "query work counts distinct admitted place set roots before matching data": "(?s)async fn indexed_members.*?let mut places = BTreeSet::new\\(\\);.*?let visible = read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\);.*?for place in dependency\\.members_at\\(&visible, cut\\.system_time\\).*?places\\.insert\\(place\\);.*?Ok\\(\\(places, dependency\\)\\).*?async fn resolve_place_set.*?let mut members = BTreeSet::new\\(\\);.*?members\\.insert\\(place\\.clone\\(\\)\\);.*?indexed_members\\(source, defined, membership, family, scope, cut, budget, observed\\.as_mut\\(\\)\\)\\.await\\?;.*?members\\.extend\\(places\\);\\s*dependencies\\.push\\(dependency\\);.*?let mut work = clock\\.map_or_else\\(Vec::new, \\|_\\| vec!\\[QueryWork::empty\\(\\); queries\\.len\\(\\)\\]\\);.*?let selection = if query\\.predicate\\.has_membership\\(\\) \\{\\s*let \\(members, dependencies\\) = resolve_place_set\\(captured_ref, definitions, &query\\.predicate, cut, scope, admission, None\\)\\.await\\?;.*?if let Some\\(report\\) = work\\.get_mut\\(number\\).*?!= RowAccess::Hidden\\s*\\{\\s*report\\.member_roots = members\\.len\\(\\) as u64;\\s*\\}.*?Some\\(\\(members, dependencies\\)\\)"
@@ -219,7 +219,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "the per-query wire report carries the admitted member root count": "(?s)fn query_work\\(work: &rtdb_typed::read::QueryWork\\) -> proto::QueryWork.*?member_roots: work\\.member_roots,"
+        "the per-query wire report carries the admitted member root count": "(?s)fn query_work\\(work: &rtdb_typed_engine::read::QueryWork\\) -> proto::QueryWork.*?member_roots: work\\.member_roots,"
       }
     },
     {
@@ -232,7 +232,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read/work.rs"
+        "rust/crates/typed-model/src/read/work.rs", "rust/crates/typed-engine/src/read/work.rs"
       ],
       "require": {
         "a refused read carries no returned row count": "pub\\s*fn\\s*refused\\(&self\\)\\s*->\\s*Vec<QueryWork>\\s*\\{\\s*let\\s*Some\\(recorded\\)\\s*=\\s*&self\\.0\\.work\\s*else\\s*\\{\\s*return\\s*Vec::new\\(\\);\\s*\\};\\s*let\\s*mut\\s*work\\s*=\\s*std::mem::take\\(&mut\\s*\\*recorded\\.lock\\(\\)\\);\\s*for\\s*report\\s*in\\s*&mut\\s*work\\s*\\{\\s*report\\.choice\\s*=\\s*None;\\s*report\\.plan\\s*=\\s*None;\\s*report\\.join\\s*=\\s*None;\\s*report\\.exact_fallback\\s*=\\s*None;\\s*report\\.index\\s*=\\s*None;\\s*report\\.secondary_index\\s*=\\s*None;\\s*report\\.rows_returned\\s*=\\s*0;\\s*\\}\\s*work"

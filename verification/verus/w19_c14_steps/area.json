@@ -5,7 +5,7 @@
     "rust/crates/query-operators/src/scalar_key.rs",
     "rust/crates/columnar/src/schema.rs",
     "rust/crates/query-scan/src/visibility.rs",
-    "rust/crates/typed/src/reservation.rs",
+    "rust/crates/typed-model/src/reservation.rs",
     "rust/crates/domain/src/names/syntax.rs"
   ],
   "flags": [
@@ -74,16 +74,16 @@
     "proof::visibility_step::append_column": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::decode_expiry": "rust/crates/query-scan/src/visibility_step.rs",
     "proof::visibility_step::expiry_value": "rust/crates/query-scan/src/visibility_step.rs",
-    "proof::reservation_step::header_bytes": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::footprint_limit": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::has_footprint": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::within_budget": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::valid_payload": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::guard_fits": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::wire_guard": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::guard_index": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::encode_guard": "rust/crates/typed/src/reservation_step.rs",
-    "proof::reservation_step::decode_guard": "rust/crates/typed/src/reservation_step.rs",
+    "proof::reservation_step::header_bytes": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::footprint_limit": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::has_footprint": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::within_budget": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::valid_payload": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::guard_fits": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::wire_guard": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::guard_index": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::encode_guard": "rust/crates/typed-model/src/reservation_step.rs",
+    "proof::reservation_step::decode_guard": "rust/crates/typed-model/src/reservation_step.rs",
     "proof::laws::family_claim_round_trip": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::family_claim_bytes": "verification/verus/w19_c14_steps/laws.rs",
     "proof::laws::ordered_scale_round_trip": "verification/verus/w19_c14_steps/laws.rs",
@@ -904,14 +904,14 @@
       "defect": "Omits the guard from the conflict header.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    16 + 32 + 32 + 8 + 8 + 32 + 4\n",
           "replace": "    16 + 32 + 32 + 8 + 8 + 32\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "header_bytes",
           "category": "postcondition not satisfied"
         }
@@ -921,14 +921,14 @@
       "defect": "Shrinks the durable footprint limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    1024 * 1024\n",
           "replace": "    1024 * 1023\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "footprint_limit",
           "category": "postcondition not satisfied"
         }
@@ -938,14 +938,14 @@
       "defect": "Rejects a single byte of evidence.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    size != 0\n",
           "replace": "    size > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "has_footprint",
           "category": "postcondition not satisfied"
         }
@@ -955,14 +955,14 @@
       "defect": "Rejects a footprint exactly at the limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    size <= limit\n",
           "replace": "    size < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "within_budget",
           "category": "postcondition not satisfied"
         }
@@ -972,14 +972,14 @@
       "defect": "Admits an empty payload.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    has_footprint(size) && within_budget(size, limit)\n",
           "replace": "    has_footprint(size) || within_budget(size, limit)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "valid_payload",
           "category": "postcondition not satisfied"
         }
@@ -989,14 +989,14 @@
       "defect": "Rejects the last representable guard.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    guard <= u32::MAX as usize\n",
           "replace": "    guard < u32::MAX as usize\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "guard_fits",
           "category": "postcondition not satisfied"
         }
@@ -1006,14 +1006,14 @@
       "defect": "Encodes every guard at index zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    if guard_fits(guard) { Some(guard as u32) } else { None }\n",
           "replace": "    if guard_fits(guard) { Some(0) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "wire_guard",
           "category": "postcondition not satisfied"
         }
@@ -1023,14 +1023,14 @@
       "defect": "Restores every guard at the first index.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    guard as usize\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "guard_index",
           "category": "postcondition not satisfied"
         }
@@ -1040,14 +1040,14 @@
       "defect": "Writes a guard without valid evidence.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    if valid_payload(size, limit) { wire_guard(guard) } else { None }\n",
           "replace": "    if valid_payload(size, limit) { wire_guard(guard) } else { Some(0) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "encode_guard",
           "category": "postcondition not satisfied"
         }
@@ -1057,14 +1057,14 @@
       "defect": "Accepts a header without its footprint.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "find": "    if valid_payload(size, limit) { Some(guard_index(guard)) } else { None }\n",
           "replace": "    if valid_payload(size, limit) { Some(guard_index(guard)) } else { Some(0) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/reservation_step.rs",
+          "file": "rust/crates/typed-model/src/reservation_step.rs",
           "function": "decode_guard",
           "category": "postcondition not satisfied"
         }

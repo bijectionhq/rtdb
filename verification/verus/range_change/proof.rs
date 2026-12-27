@@ -16,10 +16,10 @@ pub mod key_bounds;
 mod selection;
 #[path = "../../../rust/crates/domain/src/birth.rs"]
 mod birth;
-#[path = "../../../rust/crates/typed/src/changes/told.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/told.rs"]
 mod told;
 
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 pub mod changes {
     pub use crate::told::{RemovalSeen, names_series};

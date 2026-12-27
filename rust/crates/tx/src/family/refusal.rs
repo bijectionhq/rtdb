@@ -1,10 +1,8 @@
 //! Protobuf codec for adapter refusals carried by submit frames and stored receipts.
 
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use rtdb_typed::generation_floor::GenerationFloor;
-use rtdb_typed::submit::{
-    BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide,
-};
+use rtdb_typed_model::generation_floor::GenerationFloor;
+use rtdb_typed_model::submit::{BoundContributors, BoundCrossing, Capacity, CapacityDisclosure, Refusal, WindowSide};
 use rtdb_value::{
     coord::Version as LogVersion,
     error::{Anomaly, Result},

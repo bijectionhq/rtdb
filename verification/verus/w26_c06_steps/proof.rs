@@ -8,7 +8,7 @@ mod binary_step;
 mod selection_step;
 #[path = "../../../rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs"]
 mod ledger_step;
-#[path = "../../../rust/crates/typed/src/submit/ordinal_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/ordinal_step.rs"]
 mod ordinal_step;
 #[path = "../../../rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs"]
 mod otlp_step;

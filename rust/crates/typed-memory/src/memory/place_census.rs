@@ -7,11 +7,10 @@ use rtdb_read_token::TokenSealer;
 use rtdb_index_witness::witness::{PlaceCensusHold, PlaceCensusPremise, PlaceCensusRangePremise, WitnessEvidence};
 use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, ForbiddenKind, Kind}, id::TableRef, index_key::KeyRange, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
-use rtdb_typed::{
-    filter::WitnessSelection,
-    place_census::{Census, Cursor, Judgment, ObservedPage, PageToken, Predecessor, Request, Start, named_hold},
+use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_typed_engine::{
+    place_census::{named_hold, Census, Cursor, Judgment, ObservedPage, PageToken, Predecessor, Request, Start},
     read::{ReadRefusal, ReadReport},
-    summary_witness::SummaryWitness,
 };
 
 use super::{MemoryDatabase, PredecessorView, Result, State, erasure_fingerprint, retention_step};
@@ -44,7 +43,7 @@ impl MemoryDatabase {
         let (at, resume) = self.census_start(&sealer, request.start, hold.as_ref())?;
         let state = self.retained(at)?;
         report.observe_cover(state.custody_edep)?;
-        let table = state.tables.get(&request.table).ok_or_else(|| rtdb_typed::read::unknown_table(&request.table))?;
+        let table = state.tables.get(&request.table).ok_or_else(|| rtdb_typed_engine::read::unknown_table(&request.table))?;
         require_whole_table(scope.for_table(table.visibility.is_some()))?;
         let erased = {
             let family = self.erasures.lock().expect("memory erase ledger");
@@ -159,7 +158,7 @@ impl Occupancy {
 
 impl State {
     pub(super) fn retains_occupancy(
-        &self, probe: rtdb_typed::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<KeyId>,
+        &self, probe: rtdb_typed_model::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<KeyId>,
     ) -> Result<bool> {
         let Some(section) = self.sections.get(&occupancy::key(probe.table.clone())) else { return Ok(false); };
         let range = probe.range();

@@ -14,19 +14,17 @@ use rtdb_value::{
     key_id::KeyId,
 };
 
-use rtdb_typed::{
-    changes::{ChangeAction, EditSeen},
-    erase::binding::{self, AdoptionBirth, BindingRef, BindingState, DescendantBindingProbe},
-    judge::StoredRows,
-    model::{PLACE, Row, TableName},
-    submit::{Refusal, Write},
+use rtdb_typed_model::{
+    changes::{ChangeAction, EditSeen}, erase::binding::{BindingRef, BindingState, DescendantBindingProbe},
     index_projection::{counts_ended, folds_expired, keeps_on_erase, kept_group, maintained_keys},
-    purge::{ErasureState, PurgeFacts},
-    submit::{FamilyHoldVersion, UnitVersion, erasure_of},
+    model::{PLACE, Row, TableName}, purge::{ErasureState, PurgeFacts},
+    submit::{erasure_of, FamilyHoldVersion, Refusal, UnitVersion, Write},
 };
+use rtdb_typed_model::erase::binding::{self, AdoptionBirth};
+use rtdb_typed_engine::judge::StoredRows;
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity};
 
-use rtdb_typed::instant::{Edit, Op, Sample};
+use rtdb_typed_model::instant::{Edit, Op, Sample};
 
 use super::erase_turn::{EraseTurn, erase_turn};
 use super::family::transition::{StoredTerminal, Terminal, TerminalAccess};
@@ -114,7 +112,7 @@ impl<'u> SeriesInstants<'u> {
     }
 
     /// Takes each erased sample out of an edit that put or removed it, by the decision that the persisted store takes too
-    /// ([`rtdb_typed::changes::edit_keeps`]).
+    /// ([`rtdb_typed_model::changes::edit_keeps`]).
     pub(super) fn forget(&self, edit: &mut Edit, ordinal: u64, cut: &EndedHere<'_>) {
         let put = match &edit.op {
             Op::Put(sample) if !self.closes(sample) => return,
@@ -543,7 +541,7 @@ impl Family {
         bindings: &[BindingRef],
     ) -> Result<Vec<DescendantBindingProbe>, Refusal> {
         let (descendant, birth, position, state) = self.validate_probe_target(parent, visibility, bindings)?;
-        let Some(table) = state.tables.get(&binding::table()) else {
+        let Some(table) = state.tables.get(&rtdb_typed_model::erase::binding::table()) else {
             return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
         };
         if table.def.def != binding::definition() || table.visibility.as_ref().is_none_or(|v| v.column != PLACE) {
@@ -778,7 +776,7 @@ impl Family {
         let mut starts = BTreeSet::new();
         for event in feed.iter().rev() {
             let ChangeAction::InstantSeries(edit) = &event.change.action else { continue };
-            let rtdb_typed::instant::Op::Put(sample) = &edit.op else { continue };
+            let rtdb_typed_model::instant::Op::Put(sample) = &edit.op else { continue };
             let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
             if Self::is_duplicate_feed_winner(state, position, &key, sample, &mut starts)? { continue; }
             if sample.units.is_disjoint(units) || sample.is_erased(|unit| closed.contains(unit)) { continue; }
@@ -898,7 +896,7 @@ impl Table {
     pub(super) fn unit_row_keys(&self, units: &BTreeSet<KeyId>) -> BTreeSet<Vec<u8>> {
         units.iter().flat_map(|unit| {
             self.unit_keys.range(unit.0.to_vec()..).take_while(move |key| key.starts_with(&unit.0))
-                .filter_map(|key| rtdb_typed::seek::unit_row(key))
+                .filter_map(|key| rtdb_typed_model::seek::unit_row(key))
         }).collect()
     }
 
@@ -939,7 +937,7 @@ impl State {
 
     fn admit_history_inherited_carries(
         table: &Table,
-        projections: &[(&str, rtdb_index::projection::Projection, &[rtdb_typed::model::ColumnDef], rtdb_index::section::SectionKey)],
+        projections: &[(&str, rtdb_index::projection::Projection, &[rtdb_typed_model::model::ColumnDef], rtdb_index::section::SectionKey)],
         history: &EventList,
         carries: &mut CarryBook,
         time: Timestamp,
@@ -1188,7 +1186,7 @@ impl MemoryDatabase {
         units: &BTreeSet<KeyId>,
         closed: &BTreeSet<KeyId>,
         at: Timestamp,
-        ended: &mut Vec<(&'a rtdb_typed::model::Defined, Cow<'a, Row>)>,
+        ended: &mut Vec<(&'a rtdb_typed_model::model::Defined, Cow<'a, Row>)>,
     ) {
         for events in table.unit_row_keys(units).into_iter().filter_map(|key| table.rows.get(&key)) {
             ended.extend(table.visible(events, |event| event.excluded_from_purge(owner, units, closed))
@@ -1206,7 +1204,7 @@ impl MemoryDatabase {
         if ended.is_empty() { return Ok(Vec::new()); }
         let stored = PurgedRows { state: &self.state, closed, at };
         let whole = BTreeSet::new();
-        rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(defined, row)| (*defined, row.as_ref(), &whole))).map_err(|_| {
+        rtdb_typed_engine::judge::settle_erased(&stored, ended.iter().map(|(defined, row)| (*defined, row.as_ref(), &whole))).map_err(|_| {
             Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "A purged row's bound has no ledger to refund")
         })
     }
@@ -1248,7 +1246,7 @@ impl MemoryDatabase {
         name: &TableName,
         table: &'a Table,
         units: &BTreeSet<KeyId>,
-        addresses: &mut BTreeSet<(TableName, Vec<u8>, rtdb_typed::model::ValidTime)>,
+        addresses: &mut BTreeSet<(TableName, Vec<u8>, rtdb_typed_model::model::ValidTime)>,
         labels: &mut BTreeMap<TableName, BTreeSet<Vec<u8>>>,
         rows: &mut BTreeMap<(TableName, Vec<u8>), &'a Option<rtdb_domain::scope::ScopeTagColumn>>,
     ) {

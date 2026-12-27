@@ -1,6 +1,6 @@
 //! An in-memory log and section source for the typed data plane.
 
-use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed_model::summary_witness::SummaryWitness;
 use std::borrow::Cow;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -19,25 +19,21 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, WhyEnded, feed_end, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, page::{NativeBudget, change_bytes}, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
-    index_projection::{Image, index_targets, maintained_keys, staged_projections},
-    erase::ErasedUnits,
+use rtdb_typed_model::{
+    changes::{change_before_images, erase_notice, feed_end, feed_window, may_hold_erased, names_series, page::{change_bytes, NativeBudget}, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, ExpiredFeed, FeedWindow, KeyedSelection, LastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, WhyEnded},
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
-    interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
-    judge::{judge_step::{RetryRoute, retry_route}, woken::{self, first_woken}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
-    model::{Defined, Row, TableName, ValidTime, retention_hold_definition},
-    query::{Query, Shape},
-    read::{self, AdapterOrigin, AnswerWitness, ReadResult},
-    reservation::{self, AfterConflict},
-    submit::{
-        ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
-        IndexedGuardSelection, Mutation, Predecessor, Recorded, Refusal, RetainedReceipt,
-        Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
-        interest::{InterestRegistry, require_read_scope},
-    },
-    recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer},
-    total_basis::TotalBasis,
+    index_projection::{index_targets, maintained_keys, staged_projections, Image},
+    interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
+    model::{retention_hold_definition, Defined, Row, TableName, ValidTime}, query::{Query, Shape},
+    read::AdapterOrigin, recorded_answer::{AnswerErasure, AnswerObservation}, reservation::{self, AfterConflict},
+    submit::{interest::{require_read_scope, InterestRegistry}, ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
+};
+use rtdb_typed_model::read::{self};
+use rtdb_typed_engine::{
+    changes::{IntervalErase, IntervalErases, PastRestore}, erase::ErasedUnits,
+    interest::{PlaceFamilyRows, WitnessInterest},
+    judge::{woken::{self, first_woken}, PreparedBatch, Resolution, SubmitJudge}, read::{AnswerWitness, ReadResult},
+    recorded_answer::RecordedAnswer, submit::Predecessor, total_basis::TotalBasis,
 };
 
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, guard_token::GuardToken, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload}, section::{HeadSection, IndexDelta, Section, SectionKey}};
@@ -145,7 +141,7 @@ type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 /// mask in force when the statistics were inspected.
 #[derive(Debug)]
 pub struct MemoryJoinOrder {
-    pub choice: rtdb_typed::planning::PlanChoice<Vec<usize>>,
+    pub choice: rtdb_typed_engine::planning::PlanChoice<Vec<usize>>,
     pub custody_edep: Option<u64>,
 }
 
@@ -188,8 +184,8 @@ impl MemoryRead {
     /// ```
     pub fn aligned_page<'a>(
         &'a self, query: usize, column: &'a str, builder: &'a mut rtdb_value::aligned::AlignedFrameBuilder,
-    ) -> Result<rtdb_typed::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
-        rtdb_typed::read::aligned_binary_page(&self.result.answers, query, column, builder)
+    ) -> Result<rtdb_typed_engine::read::AlignedBinaryPage<'a>, rtdb_value::aligned::FrameError> {
+        rtdb_typed_engine::read::aligned_binary_page(&self.result.answers, query, column, builder)
     }
 }
 
@@ -228,11 +224,11 @@ impl FeedCatalog<'_> {
     /// definition predates retention. The commit judge's private bounds
     /// ledgers have no public row feed. Charge before copying each name.
     pub fn tables(
-        &self, work: &mut rtdb_typed::changes::assembly::Work,
-    ) -> Result<BTreeSet<TableName>, rtdb_typed::changes::assembly::Refused> {
+        &self, work: &mut rtdb_typed_engine::changes::assembly::Work,
+    ) -> Result<BTreeSet<TableName>, rtdb_typed_engine::changes::assembly::Refused> {
         let mut tables = BTreeSet::new();
         for table in self.state.tables.keys().chain(self.state.dropped.keys()) {
-            if rtdb_typed::bound::is_bound_table(table) { continue; }
+            if rtdb_typed_model::bound::is_bound_table(table) { continue; }
             work.charge(std::mem::size_of::<TableName>().saturating_add(table.schema.len()).saturating_add(table.name.len()), 1)?;
             tables.insert(table.clone());
         }
@@ -278,7 +274,7 @@ pub enum SubmitOrder {
 impl SubmitOrder {
     /// Project only after journaling. Retained evidence always stays in its
     /// physical order, so a replay can project through its own input slots.
-    pub fn submitted(mut self, ordinals: &rtdb_typed::submit::SubmissionOrdinals) -> Option<Self> {
+    pub fn submitted(mut self, ordinals: &rtdb_typed_model::submit::SubmissionOrdinals) -> Option<Self> {
         let mapped = match &mut self {
             Self::Settled(evidence) => ordinals.evidence(evidence),
             Self::RecordedRefusal { cause, .. } | Self::Refused(cause) | Self::Conflict { refusal: cause, .. } =>
@@ -350,7 +346,7 @@ pub struct MemoryDatabase {
     history: imbl::OrdMap<u64, Arc<Entry>>,
     keyed_history: KeyedHistory,
     named_global_history: Shared<BTreeMap<Vec<u8>, BTreeSet<Version>>>,
-    /// By [`receipt_key`](rtdb_typed::submit::receipt_key), as the hosted slots are. It tells whether a key is used and until
+    /// By [`receipt_key`](rtdb_typed_model::submit::receipt_key), as the hosted slots are. It tells whether a key is used and until
     /// when, and holds neither the principal nor the key a caller sent, so a redacted receipt keeps no more than their digest.
     receipts: imbl::OrdMap<rtdb_domain::retry_identity::RetryIdentity, MemoryReceipt>,
     reservations: Shared<reservation::Book>,
@@ -393,14 +389,14 @@ struct Folded {
 
 impl Folded {
     fn note_ledger(&mut self, row: &Row) {
-        match rtdb_typed::bound::ledger_table_prefix(row) {
+        match rtdb_typed_model::bound::ledger_table_prefix(row) {
             Some(prefix) => { self.tables.insert(prefix); }
             None => self.any = true,
         }
     }
 
     fn reached_by(&self, erased: &BTreeSet<TableName>) -> bool {
-        self.any || erased.iter().any(|table| self.tables.contains(&rtdb_typed::bound::table_prefix(table)))
+        self.any || erased.iter().any(|table| self.tables.contains(&rtdb_typed_model::bound::table_prefix(table)))
     }
 }
 
@@ -443,9 +439,9 @@ struct Dropped {
 struct State {
     /// The log this cut descends from.
     ancestry: ancestry::Ancestry,
-    instant_series: imbl::OrdMap<(TableName, Vec<u8>, Vec<u8>), Arc<rtdb_typed::read::series::IndexedTimeline>>,
+    instant_series: imbl::OrdMap<(TableName, Vec<u8>, Vec<u8>), Arc<rtdb_typed_model::read::series::IndexedTimeline>>,
     custody_edep: Option<u64>,
-    generation_floors: rtdb_typed::generation_floor::GenerationFloors,
+    generation_floors: rtdb_typed_model::generation_floor::GenerationFloors,
     named_globals: imbl::OrdMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
     incarnation: u64,
@@ -475,7 +471,7 @@ struct TableExpiries {
 impl TableExpiries {
     fn posting((at, key): &(i64, Vec<u8>)) -> Vec<u8> {
         let (place, id) = rtdb_value::place::split_key(key).expect("a typed expiry names a row");
-        rtdb_typed::seek::expires_key(place, *at, id)
+        rtdb_typed_model::seek::expires_key(place, *at, id)
     }
 
     fn insert(&mut self, entry: (i64, Vec<u8>)) {
@@ -497,8 +493,8 @@ impl State {
         self.tables.insert(name, Arc::new(table));
     }
 
-    fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
-        use rtdb_typed::submit::GlobalRef;
+    fn global_generation(&self, record: &rtdb_typed_model::submit::GlobalRef) -> Option<Version> {
+        use rtdb_typed_model::submit::GlobalRef;
         match record {
             GlobalRef::Definition(table) => self.tables.get(table).map(|table| table.defined_at),
             GlobalRef::Named(key) => self.named_globals.get(key).copied(),
@@ -626,7 +622,7 @@ impl EventList {
     fn push(&mut self, event: Event) { self.push_shared(Arc::new(event)); }
 
     fn push_shared(&mut self, event: Arc<Event>) {
-        let envelope = envelope::appended(self.len(), |at| self.block(at), span(event.valid));
+        let envelope = rtdb_typed_engine::changes::envelope::appended(self.len(), |at| self.block(at), span(event.valid));
         let slot = HistorySlot { event, envelope };
         match &mut self.slots {
             EventSlots::Empty => self.slots = EventSlots::Single(slot.event),
@@ -655,13 +651,13 @@ impl EventList {
         let len = self.len();
         let mut below = len;
         std::iter::from_fn(move || {
-            below = envelope::newest_meeting(|at| self.block(at), len.saturating_sub(than), below, from, to)?;
+            below = rtdb_typed_engine::changes::envelope::newest_meeting(|at| self.block(at), len.saturating_sub(than), below, from, to)?;
             Some((len - below - 1, self[below].valid))
         })
     }
 
     fn window(&self, from: i64, to: i64) -> impl Iterator<Item = &Event> {
-        rtdb_typed::changes::window_closure(self, from, to).into_iter()
+        rtdb_typed_model::changes::window_closure(self, from, to).into_iter()
             .map(|position| &self[self.len() - 1 - position])
     }
 
@@ -872,7 +868,7 @@ impl Table {
         let Some(events) = self.rows.get(key) else { return };
         for digest in posted {
             if !events.iter().any(|event| event.posted().any(|held| held == digest)) {
-                self.unit_keys.remove(&rtdb_typed::seek::posted_key(&digest, key));
+                self.unit_keys.remove(&rtdb_typed_model::seek::posted_key(&digest, key));
             }
         }
     }
@@ -1023,11 +1019,11 @@ impl Entry {
     /// The place of each series that holds a sample under `units` here, or an edit that put one. A later edit of the same
     /// commit can have replaced it, and then no state holds it.
     fn erased_series(&self, units: &BTreeSet<KeyId>) -> BTreeSet<(TableName, Vec<u8>)> {
-        let closed = |sample: &rtdb_typed::instant::Sample| sample.is_erased(|unit| units.contains(unit));
+        let closed = |sample: &rtdb_typed_model::instant::Sample| sample.is_erased(|unit| units.contains(unit));
         let held = self.state.instant_series.iter().filter(|(_, samples)| samples.values().any(|(_, sample)| closed(sample)))
             .map(|((table, place, _), _)| (table.clone(), place.clone()));
         let put = self.feed.iter().filter_map(|event| match &event.change.action {
-            ChangeAction::InstantSeries(edit) if matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if closed(sample)) =>
+            ChangeAction::InstantSeries(edit) if matches!(&edit.op, rtdb_typed_model::instant::Op::Put(sample) if closed(sample)) =>
                 Some((edit.table.clone(), edit.place.clone())),
             _ => None,
         });
@@ -1065,7 +1061,7 @@ impl ErasedAddresses {
             .filter(move |table| rows.is_none_or(|rows| rows.table == **table))
             .map(move |table| {
                 let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
-                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
+                let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, visibility);
                 IntervalErase { at, reads, may_read }
             })
     }
@@ -1098,7 +1094,7 @@ impl ErasedAddresses {
 
     /// Whether the reader reads an erased row of `table` at `place`, and whether it may have read it.
     fn reads_row(&self, table: &TableName, visibility: Option<&ScopeTagColumn>, place: &[u8], scope: &ScopeFilter) -> (bool, bool) {
-        rtdb_typed::changes::reads_erased_row(scope, visibility, place, Some(self.names(table, scope)))
+        rtdb_typed_model::changes::reads_erased_row(scope, visibility, place, Some(self.names(table, scope)))
     }
 
     /// Whether a label of the removed versions of `table` is one that the reader reads.
@@ -1169,14 +1165,14 @@ fn sort_feed(feed: &mut [StoredChange]) {
 #[derive(Default)]
 struct CommitPuts<'a> {
     at: u64,
-    by_series: BTreeMap<(&'a [u8], &'a [u8]), Vec<(u64, &'a rtdb_typed::instant::Sample)>>,
+    by_series: BTreeMap<(&'a [u8], &'a [u8]), Vec<(u64, &'a rtdb_typed_model::instant::Sample)>>,
 }
 
 impl<'a> CommitPuts<'a> {
     fn of(at: u64, feed: &'a [StoredChange], table: &TableName) -> Self {
         let mut by_series = BTreeMap::<_, Vec<_>>::new();
         for event in feed.iter().filter(|event| event.change.table == *table) {
-            if let ChangeAction::InstantSeries(edit) = &event.change.action && let rtdb_typed::instant::Op::Put(sample) = &edit.op {
+            if let ChangeAction::InstantSeries(edit) = &event.change.action && let rtdb_typed_model::instant::Op::Put(sample) = &edit.op {
                 by_series.entry((edit.place.as_slice(), edit.series_id.as_slice())).or_default().push((event.series_ordinal, sample));
             }
         }
@@ -1189,7 +1185,7 @@ impl<'a> CommitPuts<'a> {
 
     /// What is known of the samples under `edit`, the edit at `ordinal`, once the puts of its own commit before it are seen.
     fn cover(
-        &self, edit: &rtdb_typed::instant::Edit, ordinal: u64, erased: &BTreeSet<KeyId>, mut covered: Covered,
+        &self, edit: &rtdb_typed_model::instant::Edit, ordinal: u64, erased: &BTreeSet<KeyId>, mut covered: Covered,
     ) -> Covered {
         for (put, sample) in self.by_series.get(&(edit.place.as_slice(), edit.series_id.as_slice())).into_iter().flatten() {
             if engine_step::put_under(*put, ordinal, edit.op.covers(sample.at_micros)) {
@@ -1277,7 +1273,7 @@ struct Effects {
     kept_totals: BTreeSet<KeptTotalIdentity>,
 }
 
-impl rtdb_typed::changes::ValidTimeIndex for EventList {
+impl rtdb_typed_model::changes::ValidTimeIndex for EventList {
     fn valid(&self, position: usize) -> ValidTime { self[self.len() - 1 - position].valid }
     fn meeting(&self, from: i64, to: i64) -> Vec<usize> {
         self.newest_first(usize::MAX, from, to).map(|(position, _)| position).collect()
@@ -1336,7 +1332,7 @@ impl MemoryDatabase {
             Defined::fresh(held), Version(0), ScopeTagColumn::builtin(&held_ref).cloned(), 0,
         ));
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
-        for def in rtdb_typed::bound::ledger_tables() {
+        for def in rtdb_typed_model::bound::ledger_tables() {
             state.insert_table(def.table.clone(), Table::new(
                 Defined::fresh(def), Version(0), None, 0,
             ));
@@ -1408,9 +1404,9 @@ impl MemoryDatabase {
 
     /// Projects the global register from the same retained state that answers row reads.
     pub fn global_generations_at(
-        &self, cut: Cut, records: &[rtdb_typed::submit::GlobalRef], scope: &ScopeFilter,
-    ) -> Result<rtdb_typed::submit::GlobalGenerationsAt> {
-        use rtdb_typed::{fence::FenceIncarnation, submit::GlobalGenerationsAt};
+        &self, cut: Cut, records: &[rtdb_typed_model::submit::GlobalRef], scope: &ScopeFilter,
+    ) -> Result<rtdb_typed_model::submit::GlobalGenerationsAt> {
+        use rtdb_typed_model::{fence::FenceIncarnation, submit::GlobalGenerationsAt};
         self.require_ordinary_history()?;
         match memory_step::gate_global_generations(*scope == ScopeFilter::Unrestricted, cut.database_id() == self.id) {
             memory_step::GlobalGenGate::Allowed => {}
@@ -1436,9 +1432,10 @@ impl MemoryDatabase {
 
     /// Reads the next ordered named-global changes from the current embedded snapshot.
     pub fn named_global_changes(
-        &self, keys: &BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>, scope: &ScopeFilter,
-    ) -> Result<rtdb_typed::submit::global_changes::Page> {
-        use rtdb_typed::{fence::FenceIncarnation, submit::global_changes::{Cursor, page, require_scope}};
+        &self, keys: &BTreeSet<Vec<u8>>, after: Option<rtdb_typed_engine::submit::global_changes::Cursor>, scope: &ScopeFilter,
+    ) -> Result<rtdb_typed_engine::submit::global_changes::Page> {
+        use rtdb_typed_model::fence::FenceIncarnation;
+        use rtdb_typed_engine::submit::global_changes::{page, require_scope, Cursor};
         self.require_ordinary_history()?;
         require_scope(scope)?;
         let head = Cursor {
@@ -1456,7 +1453,7 @@ impl MemoryDatabase {
     /// Opens the virtual R97 cell for a binding key without reading the binding.
     /// The IID subkey is shared by the embedded fork family.
     pub fn binding_cell(&self, place: &[u8], subject: &Digest) -> u64 {
-        let table = rtdb_typed::erase::binding::table().table_ref();
+        let table = rtdb_typed_model::erase::binding::table().table_ref();
         let digest = rtdb_value::place::with_row_key(place, subject, |key| self.row_iids.row_digest(&table, key));
         u64::from_be_bytes(*digest.first_chunk().expect("a row digest contains eight bytes"))
     }
@@ -1851,8 +1848,8 @@ impl MemoryDatabase {
     pub fn changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &Selection, scope: &ScopeFilter,
     ) -> Result<Changes> {
-        let normalized = if selection.filter.as_ref().is_some_and(rtdb_typed::filter::Filter::contains_place_set) {
-            Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE,
+        let normalized = if selection.filter.as_ref().is_some_and(rtdb_typed_model::filter::Filter::contains_place_set) {
+            Some(selection.literal_union().ok_or_else(|| Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE,
                 "An indexed place set is followed through a witnessed interest"))?)
         } else { None };
         let selection = normalized.as_ref().unwrap_or(selection);
@@ -1900,7 +1897,7 @@ impl MemoryDatabase {
 
     /// Whether the history no longer holds every version after the cursor. This engine drops history by version alone.
     fn is_feed_expired(&self, after: u64) -> bool {
-        rtdb_typed::changes::expired_by_version(after, self.retention.floor)
+        rtdb_typed_model::changes::expired_by_version(after, self.retention.floor)
     }
 
     /// Whether `cursor` stands inside the commit at the floor and that commit is told to nobody any more. The cut stays, so a
@@ -1944,7 +1941,7 @@ impl MemoryDatabase {
     #[allow(clippy::too_many_arguments)]
     fn put_again_beside(
         &self, at: u64, stored: &StoredChange, told: &RowChange, rows: &Selection, valid: ValidSelect, scope: &ScopeFilter,
-        erased: &BTreeSet<KeyId>, time: Timestamp, def: Option<&rtdb_typed::model::TableDef>,
+        erased: &BTreeSet<KeyId>, time: Timestamp, def: Option<&rtdb_typed_model::model::TableDef>,
     ) -> Result<Vec<Selected>> {
         if !matches!(told.action, ChangeAction::Erased) { return Ok(Vec::new()); }
         let RowChange { table, place, id, .. } = &stored.change;
@@ -1970,7 +1967,7 @@ impl MemoryDatabase {
     ) -> bool {
         let ChangeAction::InstantSeries(edit) = &stored.change.action else { return true };
         if shows_sample(edit, erased) { return true; }
-        let put = matches!(edit.op, rtdb_typed::instant::Op::Put(_));
+        let put = matches!(edit.op, rtdb_typed_model::instant::Op::Put(_));
         let marked = self.history.range(at..).any(|(_, entry)| entry.erased.series.contains(&edit.table));
         let mut covered = self.covered_before(at, edit, erased);
         covered.reached |= marked;
@@ -1982,7 +1979,7 @@ impl MemoryDatabase {
     }
 
     /// What is known of the samples that `edit` covers in the state before the commit `at`.
-    fn covered_before(&self, at: u64, edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<KeyId>) -> Covered {
+    fn covered_before(&self, at: u64, edit: &rtdb_typed_model::instant::Edit, erased: &BTreeSet<KeyId>) -> Covered {
         let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
         let before = self.history.range(..at).next_back().and_then(|(_, entry)| entry.state.instant_series.get(&key));
         let mut covered = Covered { stands: false, reached: false };
@@ -2232,7 +2229,7 @@ impl MemoryDatabase {
             // An edit that lost its place can be of any place, so a reader of the table is told of it or ends. An earlier page
             // can have given a reader of labels the sample that the edit replaced.
             if let ChangeAction::InstantSeries(edit) = &stored.change.action && edit.names_no_series() {
-                let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, stored.visibility.as_ref());
+                let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, stored.visibility.as_ref());
                 match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
                     EraseNotice::Show => {}
                     EraseNotice::Pass => continue,
@@ -2341,7 +2338,7 @@ impl MemoryDatabase {
         let definitions = state.definitions.as_ref();
         let source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
         let mut budget = source::Budget::new(budget);
-        let interest = rtdb_typed::interest::capture_interest(selection, &source, definitions, cut, self.state.incarnation, scope, now, positioned, &mut budget).await?;
+        let interest = rtdb_typed_engine::interest::capture_interest(selection, &source, definitions, cut, self.state.incarnation, scope, now, positioned, &mut budget).await?;
         self.admit_witness_interest(interest, scope)
     }
 
@@ -2485,7 +2482,7 @@ impl MemoryDatabase {
             .filter(|_| basis.tables.get(&witness.selection().table).is_some_and(|table| {
                 maintained_keys(&table.def, table.generation, witness.cut().system_time.0).any(|(_, projection, _, key)| {
                     witness.footprint().summary_section() == Some(&key)
-                        && rtdb_typed::index_projection::groups_kept_erasures(&projection)
+                        && rtdb_typed_model::index_projection::groups_kept_erasures(&projection)
                 })
             }))
             .map(|at| at.0);
@@ -2539,7 +2536,7 @@ impl MemoryDatabase {
                     .filter(|(row, _)| engine_step::can_end_answer(
                         row.expires == Some(*expiry), members || predicate.admits_place(&row.place), valid.admits(&row.valid), table.admits(access, row),
                     ))
-                    .find_map(|(row, _)| rtdb_typed::witness_expiry::ends_answer(
+                    .find_map(|(row, _)| rtdb_typed_engine::witness_expiry::ends_answer(
                         witness.footprint(), matcher, &table.def, table.generation, row.into_owned(), self.head,
                     ))
             })
@@ -2566,14 +2563,14 @@ impl MemoryDatabase {
     /// The entries of the rows at `keys` that live at `start` and that no closed unit hides.
     fn clock_slices(
         witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, table: &Table,
-        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed::model::ColumnDef>, access: RowAccess<'_>,
+        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed_model::model::ColumnDef>, access: RowAccess<'_>,
         (start, erased): (Timestamp, &BTreeSet<KeyId>), keys: BTreeSet<&Vec<u8>>,
     ) -> Vec<rtdb_index::section::SignedEntry> {
         let mut slices = Vec::new();
         for events in keys.into_iter().filter_map(|key| table.rows.get(key)) {
             for (row, event) in table.visible(events, |event| event.erased(erased)) {
                 if row.live_at(start.0) && table.admits(access, &row) {
-                    rtdb_typed::index_projection::summary_slice(target, row.into_owned(), event.version, witness.cut(), &mut slices);
+                    rtdb_typed_model::index_projection::summary_slice(target, row.into_owned(), event.version, witness.cut(), &mut slices);
                 }
             }
         }
@@ -2587,7 +2584,7 @@ impl MemoryDatabase {
     ) -> BTreeSet<&'t Vec<u8>> {
         let Some(start) = ends_after else {
             return witness.footprint().summary_places().flat_map(|place| {
-                let (from, to) = rtdb_typed::seek::place_rows(&place);
+                let (from, to) = rtdb_typed_engine::seek::place_rows(&place);
                 table.rows.range::<Vec<u8>, _>(from..to).map(|(key, _)| key)
             }).collect();
         };
@@ -2846,7 +2843,7 @@ impl StoredChange {
     fn ends_feed(&self, scope: &ScopeFilter, ended: &ErasedAddresses, starts_empty: bool) -> bool {
         let (_, may_read) = ended.reads_row(&self.change.table, self.visibility.as_ref(), &self.change.place, scope);
         matches!(self.change.action, ChangeAction::Erased)
-            && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed::model::PLACE)
+            && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed_model::model::PLACE)
             && ended.of(&self.change.table).any(|(key, _)| rtdb_value::place::split_key(key)
                 == Some((self.change.place.as_slice(), self.change.id.as_slice())))
             && erase_notice(ErasedRow { reads: false, may_read, named: true, starts_empty }) == EraseNotice::End
@@ -2855,7 +2852,7 @@ impl StoredChange {
     #[allow(clippy::too_many_arguments)]
     fn select(
         &self, selection: &Selection, valid: ValidSelect, scope: &ScopeFilter, erased: &BTreeSet<KeyId>,
-        time: Timestamp, def: Option<&rtdb_typed::model::TableDef>, commit: (&Entry, u64), named: bool,
+        time: Timestamp, def: Option<&rtdb_typed_model::model::TableDef>, commit: (&Entry, u64), named: bool,
     ) -> Result<Option<Selected>> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
@@ -2878,7 +2875,7 @@ impl StoredChange {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());
         let kind = match &change.action {
-            ChangeAction::InstantSeries(edit) => return rtdb_typed::changes::admits_series_event(edit, scope, visibility),
+            ChangeAction::InstantSeries(edit) => return rtdb_typed_model::changes::admits_series_event(edit, scope, visibility),
             ChangeAction::Put(row) => return self.admits(access, row),
             ChangeAction::Delete | ChangeAction::Erased => memory_step::ChangeVisKind::DeleteOrErased,
             ChangeAction::Touched | ChangeAction::ErasedAddress => memory_step::ChangeVisKind::TouchedOrErasedAddress,
@@ -2898,7 +2895,7 @@ impl StoredChange {
     /// Whether the label of the rows is their place, and the reader reads this one.
     fn admits_place(&self, access: RowAccess<'_>) -> bool {
         self.visibility.as_ref()
-            .is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&self.change.place)))
+            .is_some_and(|label| label.column == rtdb_typed_model::model::PLACE && access.admits(Some(&self.change.place)))
     }
 
     /// Whether this is a put that an erase hides. It is told by the images that it ended alone, as a put of a label that the
@@ -2946,7 +2943,7 @@ impl StoredChange {
     ) -> (RowChange<&Row>, bool) {
         let mut change = self.change.as_ref();
         if let ChangeAction::InstantSeries(edit) = &mut change.action {
-            rtdb_typed::changes::purge_series_event(edit, |unit| erased.contains(unit));
+            rtdb_typed_model::changes::purge_series_event(edit, |unit| erased.contains(unit));
         }
         let masks_image = self.hides_image(erased);
         let masked_put = puts_erased(&self.change.action, erased);
@@ -3017,8 +3014,8 @@ fn puts_erased(action: &ChangeAction, erased: &BTreeSet<KeyId>) -> bool {
 }
 
 /// Whether an edit of a series puts a sample that no erase took.
-fn shows_sample(edit: &rtdb_typed::instant::Edit, erased: &BTreeSet<KeyId>) -> bool {
-    matches!(&edit.op, rtdb_typed::instant::Op::Put(sample) if !sample.is_erased(|unit| erased.contains(unit)))
+fn shows_sample(edit: &rtdb_typed_model::instant::Edit, erased: &BTreeSet<KeyId>) -> bool {
+    matches!(&edit.op, rtdb_typed_model::instant::Op::Put(sample) if !sample.is_erased(|unit| erased.contains(unit)))
 }
 
 fn row_erased(row: &Row, erased: &BTreeSet<KeyId>) -> bool {
@@ -3044,7 +3041,7 @@ impl Table {
         }
         let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {
-            let range = rtdb_typed::seek::place_rows(place);
+            let range = rtdb_typed_engine::seek::place_rows(place);
             for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
                 visit(events);
             }
@@ -3054,7 +3051,7 @@ impl Table {
     /// The keys of the rows that the `units` entries in `range` name.
     fn posted_keys(&self, range: &rtdb_value::index_key::KeyRange) -> BTreeSet<Vec<u8>> {
         self.unit_keys.range(range.0.clone()..).take_while(|entry| rtdb_value::index_key::KeySpan::of(range).reaches(entry))
-            .filter_map(|entry| rtdb_typed::seek::unit_row(entry)).collect()
+            .filter_map(|entry| rtdb_typed_model::seek::unit_row(entry)).collect()
     }
 
     /// The places that `predicate` selects, or none where it takes every place.
@@ -3087,9 +3084,9 @@ impl Table {
             if let Some(last) = events.last() && last.valid == ValidTime::ALWAYS {
                 return vec![last];
             }
-            let len = rtdb_typed::changes::visible_history_len(
+            let len = rtdb_typed_model::changes::visible_history_len(
                 events.iter().rev().map(|event| event.valid),
-                rtdb_typed::changes::HistoryWindow::of(valid), usize::MAX,
+                rtdb_typed_model::changes::HistoryWindow::of(valid), usize::MAX,
             );
             return events.iter().rev().take(len).collect();
         }
@@ -3177,7 +3174,7 @@ impl Table {
                 row.units.iter().map(|unit| KeyId::of(unit)));
             delta.entry(rtdb_index::occupancy::key(table.table_ref())).or_default().push(posting);
         }
-        self.unit_keys.extend(event.posted().map(|digest| rtdb_typed::seek::posted_key(&digest, &key)));
+        self.unit_keys.extend(event.posted().map(|digest| rtdb_typed_model::seek::posted_key(&digest, &key)));
         let is_new = existing.is_none();
         let mut events = existing.cloned().unwrap_or_default();
         if is_new { self.list_place(&key); }
@@ -3216,7 +3213,7 @@ impl Table {
         if memory_w40_step::starts_over(first) && let Some(held) = self.rows.get(key).cloned() {
             for event in &held {
                 self.version_keys.remove(&event.version);
-                for digest in event.posted() { self.unit_keys.remove(&rtdb_typed::seek::posted_key(&digest, key)); }
+                for digest in event.posted() { self.unit_keys.remove(&rtdb_typed_model::seek::posted_key(&digest, key)); }
             }
         }
         self.list_place(key);
@@ -3225,7 +3222,7 @@ impl Table {
             let event = &events[index];
             let replaced = self.version_keys.insert(event.version, (key.to_vec(), index)).is_some();
             fresh = memory_w40_step::stays_fresh(fresh, replaced);
-            self.unit_keys.extend(event.posted().map(|digest| rtdb_typed::seek::posted_key(&digest, key)));
+            self.unit_keys.extend(event.posted().map(|digest| rtdb_typed_model::seek::posted_key(&digest, key)));
         }
         self.rows.insert(key.to_vec(), events);
         fresh
@@ -3234,7 +3231,7 @@ impl Table {
     /// Lists the place of a row, unless a row before it did.
     fn list_place(&mut self, key: &[u8]) {
         if let Some((place, _)) = rtdb_value::place::split_key(key) {
-            self.place_directory.entry(rtdb_typed::seek::places_key(place))
+            self.place_directory.entry(rtdb_typed_model::seek::places_key(place))
                 .or_insert_with(|| place.to_vec());
         }
     }
@@ -3331,8 +3328,8 @@ impl CarryBook {
 
 mod state;
 
-fn version_at(version: VersionId) -> rtdb_typed::submit::VersionAt {
-    rtdb_typed::submit::VersionAt { system_from: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal }
+fn version_at(version: VersionId) -> rtdb_typed_model::submit::VersionAt {
+    rtdb_typed_model::submit::VersionAt { system_from: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal }
 }
 
 mod predecessor;

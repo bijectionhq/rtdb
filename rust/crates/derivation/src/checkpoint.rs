@@ -5,7 +5,7 @@ use std::io;
 use bincode::Options;
 use rtdb_journal::{CommitError, Expectation};
 use rtdb_history::archive::{Refusal, SourceTip};
-use rtdb_typed::replication::observation::{Captured, PublicationSource, Request};
+use rtdb_typed_model::replication::observation::{Captured, PublicationSource, Request};
 use crate::{archive::{codec, MAX_BYTES}, closure, lifecycle::Destination};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn lost_authority_before_and_after_selection_have_different_evidence() {
-        use rtdb_typed::replication::observation::{Captured, Request};
+        use rtdb_typed_model::replication::observation::{Captured, Request};
 
         struct Window { admitted: bool, expected: Destination }
 

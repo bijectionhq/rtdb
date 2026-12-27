@@ -14,7 +14,7 @@ mod materialized_w41_step;
 mod fork_retention_w41_step;
 #[path = "../../../rust/crates/log/src/ended/ended_w41_step.rs"]
 mod ended_w41_step;
-#[path = "../../../rust/crates/typed/src/model/model_w41_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/model_w41_step.rs"]
 mod model_w41_step;
 
 mod laws;

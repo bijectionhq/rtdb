@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/index_projection.rs"
+        "rust/crates/typed-model/src/index_projection.rs"
       ],
       "require": {
         "index images are projected for active and live staged indexes (SHARD-v2 R60)": "(?s)pub fn maintained_keys\\(.*?let active = defined\\.def\\.indexes\\.iter\\(\\)\\.flat_map\\(move \\|index\\| projections\\(&defined\\.def, index\\)\\.map\\(.*?let staged = defined\\.live_staged\\(now_micros\\)\\.flat_map\\(move \\|stage\\| staged_projections\\(&defined\\.def, stage\\)\\.map\\(.*?active\\.chain\\(staged\\)\\.filter\\(.*?pub fn index_targets\\(.*?maintained_keys\\(defined, generation, now_micros\\)\\.map\\("

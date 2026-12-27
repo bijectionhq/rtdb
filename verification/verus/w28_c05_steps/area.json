@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for change page evidence, carried remedies, Flight SQL actions, partition shares and writer roll leads.",
   "caller_sources": [
-    "rust/crates/typed/src/changes/page.rs",
+    "rust/crates/typed-model/src/changes/page.rs",
     "rust/crates/value/src/error/remedy.rs",
     "rust/crates/flight-sql/src/actions.rs",
     "rust/crates/log/src/limits.rs",
@@ -15,16 +15,16 @@
     "silent"
   ],
   "required_functions": {
-    "proof::page_evidence_step::erase_names_row": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::unlabelled": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::series_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::image_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::shows_none": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::shows_some": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::claim_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::has_transition": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::counts_images": "rust/crates/typed/src/changes/page_evidence_step.rs",
-    "proof::page_evidence_step::transition_agrees": "rust/crates/typed/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::erase_names_row": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::unlabelled": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::series_agrees": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::image_agrees": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::shows_none": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::shows_some": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::claim_agrees": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::has_transition": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::counts_images": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
+    "proof::page_evidence_step::transition_agrees": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
     "proof::remedy_step::formed": "rust/crates/value/src/error/remedy_step.rs",
     "proof::remedy_step::keyed": "rust/crates/value/src/error/remedy_step.rs",
     "proof::remedy_step::context_entry": "rust/crates/value/src/error/remedy_step.rs",
@@ -61,14 +61,14 @@
       "defect": "Refuses an erase that names its row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "!erased || id > 0",
           "replace": "!erased"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "erase_names_row",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "Discloses the units of a sample.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "Some(count) => count == 0,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "unlabelled",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +95,14 @@
       "defect": "Takes the edit of another series.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "    place && table && series && unlabelled(units)\n",
           "replace": "    place && table && unlabelled(units)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "series_agrees",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "Discloses the units of an image.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "    place && id && units == 0\n",
           "replace": "    place && id\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "image_agrees",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "Takes a delete for a fresh put.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "    put && before == 0\n",
           "replace": "    before == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "shows_none",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Lets a put without images claim to show them.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "    put && before != 0\n",
           "replace": "    put\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "shows_some",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "Takes a shown claim without an image.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "Claim::Shown => shows_some(put, before),",
           "replace": "Claim::Shown => put,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "claim_agrees",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "Gives a delete without an image a transition.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "    put || (delete && before == 1)\n",
           "replace": "    put || delete\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "has_transition",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "Lets a transition count several images.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "    before <= 1 && matched as usize == before\n",
           "replace": "    matched as usize == before\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "counts_images",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Proves a transition from a partly shown commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "find": "!partial && has_transition(",
           "replace": "has_transition("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/page_evidence_step.rs",
+          "file": "rust/crates/typed-model/src/changes/page_evidence_step.rs",
           "function": "transition_agrees",
           "category": "postcondition not satisfied"
         }

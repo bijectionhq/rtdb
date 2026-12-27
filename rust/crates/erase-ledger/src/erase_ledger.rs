@@ -144,7 +144,7 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part_of: Option<([u8; 16], u64)>,
     /// Identities of payload-free carries applied with this erase by its owner.
-    #[serde(deserialize_with = "rtdb_typed::purge::decode_kept_totals")]
+    #[serde(deserialize_with = "rtdb_typed_model::purge::decode_kept_totals")]
     pub kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     /// How many copies its erases made in `rtdb.held`, as the committed record says. The stored receipt repeats it. A member's
     /// resolution made none.
@@ -227,7 +227,7 @@ impl Entry {
 
     /// A descendant in an originating unit erase needs its family claim or disposal.
     /// Coverage alone does not establish that the member's staging was clear.
-    pub fn discharged_by(&self, issuer: [u8; 16], settlement: &rtdb_typed::purge::DurableSettlement) -> bool {
+    pub fn discharged_by(&self, issuer: [u8; 16], settlement: &rtdb_typed_model::purge::DurableSettlement) -> bool {
         let members: Vec<finished::Member> = self.scope.iter().map(|db| finished::Member {
             issuer: *db == issuer,
             evidence: settlement.members.get(&rtdb_value::coord::DatabaseId(*db)).map(evidence_of),
@@ -251,8 +251,8 @@ impl Entry {
 fn asks_beside_files(table: &TableRef) -> bool { *table == rtdb_index::generation::router_models_table() }
 
 /// Of which kind the evidence of a member's discharge is. A new kind of discharge has to be placed here.
-fn evidence_of(discharge: &rtdb_typed::purge::MemberDischarge) -> finished::Evidence {
-    use rtdb_typed::purge::MemberDischarge;
+fn evidence_of(discharge: &rtdb_typed_model::purge::MemberDischarge) -> finished::Evidence {
+    use rtdb_typed_model::purge::MemberDischarge;
     match discharge {
         MemberDischarge::CoveredThrough(_) => finished::Evidence::Covered,
         MemberDischarge::RewrittenAt(_) => finished::Evidence::Claimed,
@@ -2464,7 +2464,7 @@ mod tests {
 
     #[test]
     fn each_kind_of_discharge_is_evidence_of_its_own_kind() {
-        use rtdb_typed::purge::MemberDischarge;
+        use rtdb_typed_model::purge::MemberDischarge;
         for (discharge, evidence, clears_what_a_descendant_staged) in [
             (MemberDischarge::CoveredThrough(9), finished::Evidence::Covered, false),
             (MemberDischarge::RewrittenAt(9), finished::Evidence::Claimed, true),
@@ -3569,7 +3569,7 @@ mod tests {
     fn a_settled_erase_keeps_its_unit_closed_and_moves_no_read_fingerprint() {
         crate::run(async {
             use crate::purge_archive::tests::{entry, receipt};
-            use rtdb_typed::purge::{MemberDischarge, StoreSurface, destroyed_log_line};
+            use rtdb_typed_model::purge::{MemberDischarge, StoreSurface, destroyed_log_line};
             use rtdb_value::coord::DatabaseId;
 
             let store = rtdb_unit_store::memory::writer();

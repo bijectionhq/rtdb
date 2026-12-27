@@ -1,8 +1,8 @@
 {
   "summary": "The bags of a maintained view. A change adds its copies to one value and touches no other, whatever tells equal values apart. No entry stands for nothing, so an empty bag holds nothing. A row of a stored relation leaves no more often than it came. The contracts ask for a lawful order of what the bag holds. The rows and tuples of a live join are held under their bytes and have one (`shown_rows`). So have the values of its measures (`written_value`).",
   "caller_sources": [
-    "rust/crates/typed/src/maintained.rs",
-    "rust/crates/typed/src/maintained/relational.rs"
+    "rust/crates/typed-engine/src/maintained.rs",
+    "rust/crates/typed-engine/src/maintained/relational.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -10,36 +10,36 @@
   "required_functions": {
     "proof::comparison::comparison": "rust/crates/scalar/src/comparison.rs",
     "proof::lookup::at": "rust/crates/scalar/src/lookup.rs",
-    "proof::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::bags::an_entry_has_the_copies": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::one_value_has_one_count": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::one_entry_moves": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::nothing_is_held_below_zero": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::a_count_fits": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::the_change_is_added": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::held": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::settle": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::adjust": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::consolidate_entry": "rust/crates/typed/src/maintained/bags.rs",
+    "proof::counts::counted": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::bags::an_entry_has_the_copies": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::one_value_has_one_count": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::one_entry_moves": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::nothing_is_held_below_zero": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::a_count_fits": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::the_change_is_added": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::held": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::settle": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::adjust": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::consolidate_entry": "rust/crates/typed-engine/src/maintained/bags.rs",
     "proof::laws::two_changes_in_either_order": "verification/verus/counted_bag/laws.rs",
     "proof::laws::an_empty_bag_holds_nothing": "verification/verus/counted_bag/laws.rs",
     "proof::laws::a_row_that_leaves_leaves_nothing": "verification/verus/counted_bag/laws.rs",
-    "proof::bags::moved": "rust/crates/typed/src/maintained/bags.rs",
-    "proof::bags::foreseen": "rust/crates/typed/src/maintained/bags.rs"
+    "proof::bags::moved": "rust/crates/typed-engine/src/maintained/bags.rs",
+    "proof::bags::foreseen": "rust/crates/typed-engine/src/maintained/bags.rs"
   },
   "controls": {
     "a_value_that_is_not_there_has_a_copy": {
       "defect": "A value without an entry counts as one copy.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }
@@ -49,14 +49,14 @@
       "defect": "A value that has one copy is left out of the bag.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "    let had = if count == 0 {",
           "replace": "    if count == 1 { return; }\n    let had = if count == 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "settle",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "A change of nothing is told as a new entry, and the bound of distinct values counts it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "if next == 0 { MapMutation::Unchanged } else { MapMutation::Inserted }",
           "replace": "MapMutation::Inserted"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "The last copy leaves, and the bound of distinct values still counts the entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "        MapMutation::Removed\n",
           "replace": "        MapMutation::Unchanged\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "A change that no count holds is taken as done.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "None => return Err(Refusal::Overflow)",
           "replace": "None => return Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "consolidate_entry",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "The last copy of a value leaves, and its entry is said to stay.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "        MapMutation::Removed\n",
           "replace": "        MapMutation::Unchanged\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "moved",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "A change is foreseen as if it moved nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "    let next = counted(had, delta)?;\n    Ok(moved(had, next))\n}\n\n/// Takes copies into the bag of a stored",
           "replace": "    let next = counted(had, 0)?;\n    Ok(moved(had, next))\n}\n\n/// Takes copies into the bag of a stored"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "foreseen",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "adjust reports MapMutation::Inserted regardless of the prior and next counts.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "find": "    proof! { if stands(&start) { the_change_is_added(&start, &*bag, value, had, delta, next); } }\n    Ok(moved(had, next))\n}",
           "replace": "    proof! { if stands(&start) { the_change_is_added(&start, &*bag, value, had, delta, next); } }\n    let _ = (had, next);\n    Ok(MapMutation::Inserted)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/bags.rs",
+          "file": "rust/crates/typed-engine/src/maintained/bags.rs",
           "function": "adjust",
           "category": "postcondition not satisfied"
         }

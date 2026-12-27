@@ -1,88 +1,88 @@
 {
   "summary": "A maintained decimal sum adds each term exactly, at the scale that it shares with the total, and refuses where 384 signed bits do not hold the answer. A count of rows never wraps and never falls below zero. Every touched group is asked for its next answer, and each one that shows another answer is told. The deltas of a publication are empty exactly where every shown group stays equal, and the answer to a batch says whether readers may read, have to wait, or need the state built again.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained.rs",
-    "rust/crates/typed/src/maintained/coverage.rs",
-    "rust/crates/typed/src/maintained/relational.rs"
+    "rust/crates/typed-engine/src/maintained.rs",
+    "rust/crates/typed-model/src/maintained/coverage.rs",
+    "rust/crates/typed-engine/src/maintained/relational.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::counts::counted": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::next_count": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::count_patch": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::install_patch": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::advance": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::checked_add_u64": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::checked_mul_u64": "rust/crates/typed/src/maintained/counts.rs",
+    "proof::counts::counted": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::next_count": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::count_patch": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::install_patch": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::advance": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::checked_add_u64": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::checked_mul_u64": "rust/crates/typed-model/src/maintained/counts.rs",
     "proof::limbs::low_is_below_its_place": "rust/crates/scalar/src/limbs.rs",
     "proof::limbs::low_reads_its_limbs": "rust/crates/scalar/src/limbs.rs",
-    "proof::signed384::high_reads_its_limbs": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::high_is_no_less_than_zero": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::split": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::the_top_bit_tells_the_half": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::one_more_limb": "rust/crates/typed/src/maintained/signed384.rs",
+    "proof::signed384::high_reads_its_limbs": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::high_is_no_less_than_zero": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::split": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::the_top_bit_tells_the_half": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::one_more_limb": "rust/crates/typed-model/src/maintained/signed384.rs",
     "proof::tens::tens_rise": "rust/crates/scalar/src/tens.rs",
-    "proof::signed384::tens_add": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::two_limbs": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::add_limb": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::added": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::negated": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::scaled": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::divided": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::ten_to": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::raised": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::signed": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::term": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::zero": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::size": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::plus": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::times_ten_to": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::plus_term": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::over_ten_to": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::signed384::Signed384::to_i128": "rust/crates/typed/src/maintained/signed384.rs",
-    "proof::publication::silence_means_no_change": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::deltas": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::Standing::withheld": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::Standing::withhold": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::Standing::publish": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::Published::answer": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::BatchAnswer::is_failed": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::BatchAnswer::settled": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::staged": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::changes": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::a_moved_group_is_told": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::publication::Published::readable": "rust/crates/typed/src/maintained/publication.rs",
-    "proof::counts::RowsMoved::none": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::RowsMoved::add": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::HeldRows::within": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::HeldRows::take_row": "rust/crates/typed/src/maintained/counts.rs",
-    "proof::counts::HeldRows::take": "rust/crates/typed/src/maintained/counts.rs"
+    "proof::signed384::tens_add": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::two_limbs": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::add_limb": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::added": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::negated": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::scaled": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::divided": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::ten_to": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::raised": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::signed": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::term": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::zero": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::size": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::plus": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::times_ten_to": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::plus_term": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::over_ten_to": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::signed384::Signed384::to_i128": "rust/crates/typed-model/src/maintained/signed384.rs",
+    "proof::publication::silence_means_no_change": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::deltas": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::Standing::withheld": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::Standing::withhold": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::Standing::publish": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::Published::answer": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::BatchAnswer::is_failed": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::BatchAnswer::settled": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::staged": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::changes": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::a_moved_group_is_told": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::publication::Published::readable": "rust/crates/typed-engine/src/maintained/publication.rs",
+    "proof::counts::RowsMoved::none": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::RowsMoved::add": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::HeldRows::within": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::HeldRows::take_row": "rust/crates/typed-model/src/maintained/counts.rs",
+    "proof::counts::HeldRows::take": "rust/crates/typed-model/src/maintained/counts.rs"
   },
   "controls": {
     "a_last_dependency_lingers": {
       "defect": "The last removal leaves the previous multiplicity in the dependency map.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/counts.rs", "find": "if rows == 0 { Ok(CountPatch::Remove) }", "replace": "if rows == 0 { Ok(CountPatch::Unchanged) }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/counts.rs", "function": "count_patch", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/maintained/counts.rs", "find": "if rows == 0 { Ok(CountPatch::Remove) }", "replace": "if rows == 0 { Ok(CountPatch::Unchanged) }"}],
+      "expect": [{"file": "rust/crates/typed-model/src/maintained/counts.rs", "function": "count_patch", "category": "postcondition not satisfied"}]
     },
     "a_rejected_patch_replaces_the_seed": {
       "defect": "A rejected observation still replaces the captured root.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/counts.rs", "find": "    if !accepted { return false; }\n    *seed = candidate;", "replace": "    *seed = candidate;\n    if !accepted { return false; }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/counts.rs", "function": "install_patch", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/maintained/counts.rs", "find": "    if !accepted { return false; }\n    *seed = candidate;", "replace": "    *seed = candidate;\n    if !accepted { return false; }"}],
+      "expect": [{"file": "rust/crates/typed-model/src/maintained/counts.rs", "function": "install_patch", "category": "postcondition not satisfied"}]
     },
     "a_batch_takes_one_row_too_many": {
       "defect": "A batch may take one row more than there is, and the count falls below zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "            if next < 0 {\n                Err(",
           "replace": "            if next < -1 {\n                Err("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "next_count",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "A sum drops the carry between two limbs.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "        let (limb, next) = add_limb(left[i], right[i], carry);",
           "replace": "        let (limb, next) = add_limb(left[i], right[i], false);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "added",
           "category": "precondition not satisfied"
         }
@@ -109,14 +109,14 @@
       "defect": "A total that passes 384 bits is kept without its highest part.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "    if carry == 0 { Some(out) } else { None }",
           "replace": "    Some(out)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "scaled",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "A sum past the largest total comes out below zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "if left == right && sum != left { None } else",
           "replace": "if false { None } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "plus",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "A total goes back to a smaller scale and loses digits.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "            if rest != 0 { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "over_ten_to",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -160,14 +160,14 @@
       "defect": "The least i128 has no place in the answer.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "        } else if negative && digits == i128::MAX as u128 + 1 {\n            Some(i128::MIN)\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "to_i128",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "A count falls below zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "Some(next) => if next < 0 {",
           "replace": "Some(next) => if next < -1 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "A group whose answer stays equal is told.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "Some(after) => same(before, after),",
           "replace": "Some(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "deltas",
           "category": "assertion failed"
         }
@@ -211,14 +211,14 @@
       "defect": "A group that leaves the answer is not told.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "                None => false,\n                Some(after) => same",
           "replace": "                None => true,\n                Some(after) => same"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "deltas",
           "category": "assertion failed"
         }
@@ -228,14 +228,14 @@
       "defect": "A publication after an overflow looks like any other.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "if restored { Published::Restored(changes) } else { Published::Continued(changes) }",
           "replace": "Published::Continued(changes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "publish",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "A state that failed counts as whole.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "BatchAnswer::Failed(_) => true,",
           "replace": "BatchAnswer::Failed(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "is_failed",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "A touched group that leaves the answer is skipped.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "Ok((next, remove)) => updates.push(Update { key, next, remove }),",
           "replace": "Ok((next, remove)) => if !remove { updates.push(Update { key, next, remove }); },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "staged",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -279,14 +279,14 @@
       "defect": "A group is told without the answer that it showed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "Ok(before) => moves.push(Move { key: update.key, before, after",
           "replace": "Ok(before) => moves.push(Move { key: update.key, before: None, after"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "changes",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -296,14 +296,14 @@
       "defect": "A publication is held back and the state forgets it, so readers see the old answer.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "        self.withheld = true;\n        Published::Held",
           "replace": "        Published::Held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "withhold",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "An owner that cannot wait is refused an answer that is readable again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "            Published::Continued(deltas) | Published::Restored(deltas) => Ok(deltas),\n            Published::Held => Err(Refusal::Overflow),",
           "replace": "            Published::Continued(deltas) => Ok(deltas),\n            Published::Restored(_) | Published::Held => Err(Refusal::Overflow),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "readable",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "A relation holds more rows than its bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "        if next > self.max as i128 {\n            return Err(Refusal::RowBound);\n        }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -347,14 +347,14 @@
       "defect": "`withheld` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "pub(super) fn withheld(&self) -> bool { self.withheld }",
           "replace": "pub(super) fn withheld(&self) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "withheld",
           "category": "postcondition not satisfied"
         }
@@ -364,14 +364,14 @@
       "defect": "`answer` answers `BatchAnswer::Held` where it must answer `BatchAnswer::Applied(deltas)` for `Published::Continued(deltas)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "pub(super) fn answer(self) -> BatchAnswer<D> {\n        match self {\n            Published::Continued(deltas) => BatchAnswer::Applied(deltas),",
           "replace": "pub(super) fn answer(self) -> BatchAnswer<D> {\n        match self {\n            Published::Continued(deltas) => BatchAnswer::Held,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "answer",
           "category": "postcondition not satisfied"
         }
@@ -381,14 +381,14 @@
       "defect": "`settled` answers `Err(Refusal::Overflow)` where it must answer `Ok(deltas)` for `BatchAnswer::Applied(deltas)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "find": "pub(super) fn settled(self) -> Result<D, Refusal> {\n        match self {\n            BatchAnswer::Applied(deltas) => Ok(deltas),",
           "replace": "pub(super) fn settled(self) -> Result<D, Refusal> {\n        match self {\n            BatchAnswer::Applied(deltas) => Err(Refusal::Overflow),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/publication.rs",
+          "file": "rust/crates/typed-engine/src/maintained/publication.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -398,14 +398,14 @@
       "defect": "`add` answers `Err(Refusal::Overflow)` where it must answer `{ self.by = by; Ok(()) }` for `Some(by)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "Some(by) => {\n                self.by = by;\n                Ok(())\n            },",
           "replace": "Some(by) => Err(Refusal::Overflow),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "add",
           "category": "postcondition not satisfied"
         }
@@ -415,14 +415,14 @@
       "defect": "`take_row` always ends with the answer `Ok(())`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
-          "find": "pub(super) fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { self.take(RowsMoved { by: weight as i128 }) }",
-          "replace": "pub(super) fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { Ok(()) }"
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
+          "find": "pub fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { self.take(RowsMoved { by: weight as i128 }) }",
+          "replace": "pub fn take_row(&mut self, weight: i64) -> Result<(), Refusal> { Ok(()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "take_row",
           "category": "postcondition not satisfied"
         }
@@ -432,14 +432,14 @@
       "defect": "`checked_add_u64` answers `Err(Refusal::MemoryBound)` where it must answer `Ok(sum)` for `Some(sum)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "Some(sum) => Ok(sum),",
           "replace": "Some(sum) => Err(Refusal::MemoryBound),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "checked_add_u64",
           "category": "postcondition not satisfied"
         }
@@ -449,14 +449,14 @@
       "defect": "`checked_mul_u64` answers `Err(Refusal::MemoryBound)` where it must answer `Ok(product)` for `Some(product)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "Some(product) => Ok(product),",
           "replace": "Some(product) => Err(Refusal::MemoryBound),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "checked_mul_u64",
           "category": "postcondition not satisfied"
         }
@@ -466,14 +466,14 @@
       "defect": "`add_limb` compares `wide >= 0x1_0000_0000_0000_0000` with `>` in place of `>=`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "(wide as u64, wide >= 0x1_0000_0000_0000_0000)",
           "replace": "(wide as u64, wide > 0x1_0000_0000_0000_0000)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "add_limb",
           "category": "postcondition not satisfied"
         }
@@ -483,14 +483,14 @@
       "defect": "`signed` no longer asks for `size[5] >= TOP`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "if size[5] >= TOP && !(negative && limbs[5] >= TOP) { None } else { Some(Signed384 { limbs }) }",
           "replace": "if !(negative && limbs[5] >= TOP) { None } else { Some(Signed384 { limbs }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "signed",
           "category": "postcondition not satisfied"
         }
@@ -500,14 +500,14 @@
       "defect": "`times_ten_to` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "signed(negative, raised(size, places)?)",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "times_ten_to",
           "category": "postcondition not satisfied"
         }
@@ -517,14 +517,14 @@
       "defect": "A changed multiplicity is judged and not kept.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "    *count = counted(*count, delta)?;\n",
           "replace": "    counted(*count, delta)?;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "advance",
           "category": "postcondition not satisfied"
         }
@@ -534,14 +534,14 @@
       "defect": "A term is scaled as the sum before it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "held.plus(term(unscaled, weight, places)?)",
           "replace": "held.plus(term(unscaled, weight, shift)?)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "plus_term",
           "category": "postcondition not satisfied"
         }
@@ -551,14 +551,14 @@
       "defect": "A group is bounded at no rows, whatever bound it was given.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "{ Self { live: 0, max } }",
           "replace": "{ Self { live: 0, max: 0 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "within",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "`added` never says that a sum passed 2^384.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "        let (limb, next) = add_limb(left[i], right[i], carry);\n        out[i] = limb;\n        carry = next;\n",
           "replace": "        let (limb, next) = add_limb(left[i], right[i], carry);\n        out[i] = limb;\n        carry = next && i < 5;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "added",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -585,14 +585,14 @@
       "defect": "A batch counts a row before it takes one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "find": "{ Self { by: 0 } }",
           "replace": "{ Self { by: 1 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/counts.rs",
+          "file": "rust/crates/typed-model/src/maintained/counts.rs",
           "function": "none",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "A sum without a term is one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "let out = Self { limbs: [0; 6] };",
           "replace": "let out = Self { limbs: [1, 0, 0, 0, 0, 0] };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "zero",
           "category": "postcondition not satisfied"
         }
@@ -619,14 +619,14 @@
       "defect": "The size of a number below zero is its two's complement.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "(negative, if negative { negated(self.limbs) } else { self.limbs })",
           "replace": "(negative, self.limbs)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "size",
           "category": "postcondition not satisfied"
         }
@@ -636,14 +636,14 @@
       "defect": "A division tells no rest, so a rounded quotient passes for an exact one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "    (out, rest)\n",
           "replace": "    (out, 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "divided",
           "category": "postcondition not satisfied"
         }
@@ -653,14 +653,14 @@
       "defect": "A number changes its sign by its complement alone, one too low.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "    let mut carry = true;\n",
           "replace": "    let mut carry = false;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "negated",
           "category": "invariant not satisfied before loop"
         }
@@ -670,14 +670,14 @@
       "defect": "A number that is brought to a finer scale stays as it is.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "    let mut out = limbs;\n    let mut left = places;\n",
           "replace": "    let mut out = limbs;\n    let mut left = 0u8;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "raised",
           "category": "invariant not satisfied before loop"
         }
@@ -687,14 +687,14 @@
       "defect": "A power of ten begins at ten.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "    let mut out = 1u64;\n",
           "replace": "    let mut out = 10u64;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "ten_to",
           "category": "invariant not satisfied before loop"
         }
@@ -704,14 +704,14 @@
       "defect": "A term is taken from the sum where it is to be added.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "find": "    signed(negative, raised(scaled(limbs, copies)?, places)?)",
           "replace": "    signed(!negative, raised(scaled(limbs, copies)?, places)?)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "file": "rust/crates/typed-model/src/maintained/signed384.rs",
           "function": "term",
           "category": "postcondition not satisfied"
         }

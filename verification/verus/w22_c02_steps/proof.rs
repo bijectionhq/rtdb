@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/read/held/held_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/held/held_step.rs"]
 mod held_step;
 #[path = "../../../rust/crates/log/src/scoped_head/installed_keepers/keepers_step.rs"]
 mod keepers_step;

@@ -1,7 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
-extern crate self as rtdb_typed;
 
 #[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
 pub mod time_unit;
@@ -33,12 +32,12 @@ pub mod key_id;
 pub mod lawful_keys;
 pub mod hash { pub type Digest = [u8; 32]; }
 
-#[path = "../../../rust/crates/typed/src/fence/actor.rs"]
+#[path = "../../../rust/crates/typed-model/src/fence/actor.rs"]
 mod actor;
 pub mod fence { pub use crate::actor::{FenceActor, actors_are_ordered}; }
-#[path = "../../../rust/crates/typed/src/owner_counter/address.rs"]
+#[path = "../../../rust/crates/typed-model/src/owner_counter/address.rs"]
 pub mod address;
-#[path = "../../../rust/crates/typed/src/owner_counter/admission.rs"]
+#[path = "../../../rust/crates/typed-model/src/owner_counter/admission.rs"]
 mod counter_admission;
 
 #[path = "../../../rust/crates/cell-registers/src/records/drop/drop_step.rs"]

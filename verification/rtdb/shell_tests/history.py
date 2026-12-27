@@ -2439,7 +2439,7 @@ class HistoryShellTests(ShellCase):
             ("event_visible(head, &write.table, batch.cut.system_time, event, &self.labels)",),
         )
         law = "a feed window over a version that records its position is a window over positions"
-        window = "rtdb_typed::changes::within(position, after, through, request.after_event.is_some());"
+        window = "rtdb_typed_model::changes::within(position, after, through, request.after_event.is_some());"
         self.check_rejected_replacements(shell, law, window, (
             window.replace("position, after, through", "position, 0, through"),
             window.replace("position, after, through", "position, after, u64::MAX"),

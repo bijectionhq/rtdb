@@ -4,7 +4,7 @@
     "rust/crates/native-api/src/grpc/query.rs",
     "rust/crates/columnar/src/conform.rs",
     "rust/crates/format/src/alp.rs",
-    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed-engine/src/read.rs",
     "rust/crates/adapter-api/src/evidence/recovery_certificate_read.rs",
     "rust/crates/erasure/src/passes/erasure/expiry_names.rs"
   ],
@@ -58,18 +58,18 @@
     "proof::alp_step::page_part": "rust/crates/format/src/alp/alp_step.rs",
     "proof::alp_step::farthest": "rust/crates/format/src/alp/alp_step.rs",
     "proof::alp_step::sums_exactly": "rust/crates/format/src/alp/alp_step.rs",
-    "proof::bound_step::is_full": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::raised_by": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::range_bytes": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::may_end_ranking": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::awaits_calibration": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::ranks_without_router": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::is_fragment": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::counts_whole_ranges": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::mass_left": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::filters_versions": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::reports_parts": "rust/crates/typed/src/read/bound_step.rs",
-    "proof::bound_step::read_entries": "rust/crates/typed/src/read/bound_step.rs",
+    "proof::bound_step::is_full": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::raised_by": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::range_bytes": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::may_end_ranking": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::awaits_calibration": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::ranks_without_router": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::is_fragment": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::counts_whole_ranges": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::mass_left": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::filters_versions": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::reports_parts": "rust/crates/typed-engine/src/read/bound_step.rs",
+    "proof::bound_step::read_entries": "rust/crates/typed-engine/src/read/bound_step.rs",
     "proof::laws::recovery_family_witness": "verification/verus/w19_c04_steps/laws.rs",
     "proof::certificate_step::has_evidence": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
     "proof::certificate_step::regresses": "rust/crates/adapter-api/src/evidence/recovery_certificate_read/certificate_step.rs",
@@ -99,7 +99,7 @@
     "proof::laws::a_covered_cut_is_before_the_expiry": "verification/verus/w19_c04_steps/laws.rs",
     "proof::laws::a_bucket_covers_each_earlier_cut": "verification/verus/w19_c04_steps/laws.rs",
     "proof::laws::more_masks_are_charged_no_less": "verification/verus/w19_c04_steps/laws.rs",
-    "proof::bound_step::unit_exhausted": "rust/crates/typed/src/read/bound_step.rs"
+    "proof::bound_step::unit_exhausted": "rust/crates/typed-engine/src/read/bound_step.rs"
   },
   "controls": {
     "native_trailer_progress": {
@@ -905,14 +905,14 @@
       "defect": "Takes a page past its limit for a full one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "rows == limit",
           "replace": "rows >= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "is_full",
           "category": "postcondition not satisfied"
         }
@@ -922,14 +922,14 @@
       "defect": "A counter that overflows stands still.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "{ total + more } else { u64::MAX }",
           "replace": "{ total + more } else { total }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "raised_by",
           "category": "postcondition not satisfied"
         }
@@ -939,14 +939,14 @@
       "defect": "Charges nothing for the slot of a range.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "raised_by(raised_by(lower as u64, upper as u64), slot as u64)",
           "replace": "raised_by(lower as u64, upper as u64)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "range_bytes",
           "category": "postcondition not satisfied"
         }
@@ -956,14 +956,14 @@
       "defect": "Ends the ranking of a small population early.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "pub(super) fn may_end_ranking(needed: usize, past_small: bool) -> bool {\n    needed == 0 && past_small",
           "replace": "pub(super) fn may_end_ranking(needed: usize, past_small: bool) -> bool {\n    needed == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "may_end_ranking",
           "category": "postcondition not satisfied"
         }
@@ -973,14 +973,14 @@
       "defect": "Waits for a calibration that nothing applied.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "pub(super) fn awaits_calibration(waits: bool, activated: bool, applied: bool) -> bool {\n    waits || (activated && applied)",
           "replace": "pub(super) fn awaits_calibration(waits: bool, activated: bool, applied: bool) -> bool {\n    waits || activated"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "awaits_calibration",
           "category": "postcondition not satisfied"
         }
@@ -990,14 +990,14 @@
       "defect": "Routes a reader that does not see every row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "exact || !unrestricted",
           "replace": "exact"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "ranks_without_router",
           "category": "postcondition not satisfied"
         }
@@ -1007,14 +1007,14 @@
       "defect": "Takes the last part of an answer for the whole.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "continued || resumes",
           "replace": "resumes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "is_fragment",
           "category": "postcondition not satisfied"
         }
@@ -1024,14 +1024,14 @@
       "defect": "Counts groups by whole ranges.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "pub(super) fn counts_whole_ranges(grouped: bool, in_ranges: bool) -> bool {\n    !grouped && in_ranges",
           "replace": "pub(super) fn counts_whole_ranges(grouped: bool, in_ranges: bool) -> bool {\n    in_ranges"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "counts_whole_ranges",
           "category": "postcondition not satisfied"
         }
@@ -1041,14 +1041,14 @@
       "defect": "Counts the rows of a group twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "Some(left - rows)",
           "replace": "Some(left)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "mass_left",
           "category": "postcondition not satisfied"
         }
@@ -1058,14 +1058,14 @@
       "defect": "Looks at each version of a group that tells its label.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "&& labelled && !grouped",
           "replace": "&& labelled"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "filters_versions",
           "category": "postcondition not satisfied"
         }
@@ -1075,14 +1075,14 @@
       "defect": "Reports a join of which no part ran.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked && parts > 0",
           "replace": "pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {\n    clocked"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "reports_parts",
           "category": "postcondition not satisfied"
         }
@@ -1092,14 +1092,14 @@
       "defect": "Reports entries that nothing read.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "after > before",
           "replace": "after >= before"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "read_entries",
           "category": "postcondition not satisfied"
         }
@@ -1364,14 +1364,14 @@
       "defect": "Abandons the rest of a place after one full batch.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "find": "    keys < wanted\n}",
           "replace": "    keys <= wanted\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
           "function": "unit_exhausted",
           "category": "postcondition not satisfied"
         }

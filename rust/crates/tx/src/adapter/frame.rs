@@ -2,8 +2,9 @@ use prost::Message as _;
 use rtdb_value::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use rtdb_typed::judge::{BatchOutcome, PreparedBatch};
-use rtdb_typed::submit::{
+use rtdb_typed_model::judge::BatchOutcome;
+use rtdb_typed_engine::judge::PreparedBatch;
+use rtdb_typed_model::submit::{
     AddResult, Evidence, Head, Refusal, RetainedReceipt, RowDeadlineCancelled, RowDeadlineEdited, WindowSide, Write,
 };
 use rtdb_tx_contract::proto;
@@ -59,7 +60,7 @@ pub struct SubmitFrame {
     fingerprint: Digest,
     publication_manifest: Option<Digest>,
     metadata_digest: Option<Digest>,
-    fences: Option<Vec<rtdb_typed::fence::FenceState>>,
+    fences: Option<Vec<rtdb_typed_model::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
     empty_order: EmptyOrder,
@@ -91,7 +92,7 @@ impl SubmitFrame {
         self
     }
 
-    pub(crate) fn set_fences(&mut self, states: Vec<rtdb_typed::fence::FenceState>) {
+    pub(crate) fn set_fences(&mut self, states: Vec<rtdb_typed_model::fence::FenceState>) {
         self.fences = Some(states);
     }
 
@@ -99,7 +100,7 @@ impl SubmitFrame {
         self.metadata_digest = digest;
     }
 
-    pub(crate) fn bind_empty_order(&mut self, submit: &rtdb_typed::submit::Submit) -> Result<()> {
+    pub(crate) fn bind_empty_order(&mut self, submit: &rtdb_typed_model::submit::Submit) -> Result<()> {
         self.empty_order = self.expected_empty_order(submit)?;
         Ok(())
     }
@@ -109,7 +110,7 @@ impl SubmitFrame {
         Ok(())
     }
 
-    fn expected_empty_order(&self, submit: &rtdb_typed::submit::Submit) -> Result<EmptyOrder> {
+    fn expected_empty_order(&self, submit: &rtdb_typed_model::submit::Submit) -> Result<EmptyOrder> {
         let BatchOutcome::Writes { .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
         match frame_step::order_of(self.needs_empty_order(), submit.edits_interests()) {
             Ordered::ByEffect => Ok(EmptyOrder::Unspecified),
@@ -140,7 +141,7 @@ impl SubmitFrame {
         Ok(())
     }
 
-    pub(crate) fn fences(&self) -> Option<&[rtdb_typed::fence::FenceState]> {
+    pub(crate) fn fences(&self) -> Option<&[rtdb_typed_model::fence::FenceState]> {
         self.fences.as_deref()
     }
 
@@ -297,7 +298,7 @@ fn capacity_refusal_of(wire: proto::AdapterRefusal) -> Result<Refusal> {
 }
 
 /// The fences that an outcome was admitted under, each named once.
-fn fences_of(wire: proto::FenceOutcome, applied: bool) -> Result<Vec<rtdb_typed::fence::FenceState>> {
+fn fences_of(wire: proto::FenceOutcome, applied: bool) -> Result<Vec<rtdb_typed_model::fence::FenceState>> {
     let states = wire.states.into_iter().map(crate::family::fences::state_of).collect::<Result<Vec<_>>>()?;
     let sorted = states.is_sorted_by(|left, right| left.fence < right.fence);
     if frame_step::companions_stand(false, Some(sorted), applied) { Ok(states) } else { Err(invalid_frame()) }
@@ -411,7 +412,7 @@ impl SubmitFrame {
         &self,
         applied_head: Head,
         frame_digest: Digest,
-    ) -> Result<RetainedReceipt<rtdb_typed::submit::Recorded>> {
+    ) -> Result<RetainedReceipt<rtdb_typed_model::submit::Recorded>> {
         if applied_head != self.head() {
             return Err(invalid_frame());
         }
@@ -442,8 +443,8 @@ fn invalid_frame() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::submit::{AddResult, Lineage};
-    use rtdb_typed::model::{TableDef, TableName};
+    use rtdb_typed_model::submit::{AddResult, Lineage};
+    use rtdb_typed_model::model::{TableDef, TableName};
 
     fn valid() -> proto::SubmitFrame {
         proto::SubmitFrame {
@@ -509,20 +510,20 @@ mod tests {
 
     #[test]
     fn an_interest_only_submit_binds_its_selected_edit() {
-        use rtdb_typed::submit::{Key, Mutation, RowDeadlineAddress, interest::InterestEdit};
+        use rtdb_typed_model::submit::{Key, Mutation, RowDeadlineAddress, interest::InterestEdit};
 
         let mut frame = applied(Vec::new(), Vec::new());
         let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
         writes.empty_order = EmptyOrder::Interest as i32;
         let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
-        let mut submit = rtdb_typed::submit::Submit {
+        let mut submit = rtdb_typed_model::submit::Submit {
             database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,
             ops: vec![Mutation::Interest(InterestEdit::Withdraw { deadline: RowDeadlineAddress {
                 key: Key { table: rtdb_value::id::TableRef::new("app", "notes"), bytes: bytes::Bytes::from_static(b"k") }, role: "changed".into(),
             } })],
             fence_lineage: None, blinding: None,
         };
-        let check = |submit: &rtdb_typed::submit::Submit| {
+        let check = |submit: &rtdb_typed_model::submit::Submit| {
             let request = crate::transact::GuardedWrite::adapter([2; 32], submit.clone());
             let recorded = crate::transact::RecordedRequest::of(&request, crate::transact::Answered::of(opened.outcome()))
                 .unwrap().decode().unwrap();
@@ -647,7 +648,7 @@ mod tests {
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: true, place_by: None };
         let writes = vec![
             Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new(), bounds: [("by_label".to_owned(), 3)].into() }, visibility: None, uncovered_fields: Default::default() },
-            Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed::submit::DeleteValidTime::FromCommit, units: Default::default() },
+            Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed_model::submit::DeleteValidTime::FromCommit, units: Default::default() },
             Write::Drop(notes),
         ];
         let bytes = applied(writes.clone(), vec![AddResult { mutation_ordinal: 1, effective_delta: 0 }]).encode_to_vec();
@@ -655,8 +656,8 @@ mod tests {
         let BatchOutcome::Writes { writes: decoded, .. } = frame.outcome() else { panic!("applied writes") };
         assert_eq!(decoded, &writes);
         assert_eq!(frame.encode().unwrap(), bytes, "a frame has one encoding");
-        let Evidence::Applied { batch_digest, .. } = frame.evidence(rtdb_typed::submit::batch_digest(&bytes)) else { panic!("applied") };
-        assert_eq!(batch_digest, rtdb_typed::submit::batch_digest(&bytes));
+        let Evidence::Applied { batch_digest, .. } = frame.evidence(rtdb_typed_model::submit::batch_digest(&bytes)) else { panic!("applied") };
+        assert_eq!(batch_digest, rtdb_typed_model::submit::batch_digest(&bytes));
     }
 
     #[test]
@@ -671,7 +672,7 @@ mod tests {
 
     #[test]
     fn a_stage_frame_round_trips_with_an_applied_receipt() {
-        use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
+        use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();
         let def = TableDef { table: notes, columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None };
         let staged = vec![StagedIndex {
@@ -687,12 +688,12 @@ mod tests {
         let frame = SubmitFrame::decode(&bytes).unwrap();
         assert!(matches!(frame.outcome(), BatchOutcome::Writes { writes: decoded, .. } if decoded == &writes));
         assert_eq!(frame.encode().unwrap(), bytes);
-        assert!(matches!(frame.evidence(rtdb_typed::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
+        assert!(matches!(frame.evidence(rtdb_typed_model::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
     }
 
     #[test]
     fn a_frame_s_cancelled_deadlines_round_trip_into_its_receipt_and_an_unordered_or_nil_one_refuses() {
-        use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineCancelled};
+        use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineCancelled};
         let notes = TableName::new("app", "notes").unwrap();
         let cancelled = |ordinal: u32, event: u128| RowDeadlineCancelled {
             mutation_ordinal: ordinal,
@@ -700,14 +701,14 @@ mod tests {
             armed: rtdb_history::row_deadline::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
         };
         let with = |ended: Vec<RowDeadlineCancelled>| {
-            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed::submit::DeleteValidTime::FromCommit, units: Default::default() }], Vec::new());
+            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed_model::submit::DeleteValidTime::FromCommit, units: Default::default() }], Vec::new());
             let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
             writes.cancelled = ended.iter().map(typed::row_deadline_cancelled).collect();
             frame.encode_to_vec()
         };
         let bytes = with(vec![cancelled(0, 1), cancelled(0, 2)]);
         let frame = SubmitFrame::decode(&bytes).unwrap();
-        let Evidence::Applied { cancelled: reported, .. } = frame.evidence(rtdb_typed::submit::batch_digest(&bytes)) else { panic!("applied") };
+        let Evidence::Applied { cancelled: reported, .. } = frame.evidence(rtdb_typed_model::submit::batch_digest(&bytes)) else { panic!("applied") };
         assert_eq!(reported, vec![cancelled(0, 1), cancelled(0, 2)]);
         assert_eq!(frame.encode().unwrap(), bytes, "a frame has one encoding");
         for invalid in [vec![cancelled(1, 1), cancelled(0, 2)], vec![cancelled(0, 0)], vec![cancelled(0, 1), cancelled(0, 1)]] {

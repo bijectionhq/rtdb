@@ -204,7 +204,7 @@
       ]
     },
     "answers": {
-      "rust/crates/typed/src/read/page_cuts.rs::require_exact": "verification/rtdb/shells/answer-guard.json"
+      "rust/crates/typed-model/src/read/page_cuts.rs::require_exact": "verification/rtdb/shells/answer-guard.json"
     }
   },
   "schedule": {
@@ -1813,24 +1813,24 @@
       "model": "DatabaseAndSessionConcurrency",
       "test": "rust/crates/typed-memory/src/memory/tests.rs::indexed_history_matches_scanned_windows_across_overwrites_and_gaps"
     },
-    "rust/crates/typed/src/read.rs::answer_at": {
+    "rust/crates/typed-engine/src/read.rs::answer_at": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed/src/read.rs::primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering"
+      "test": "rust/crates/typed-engine/src/read.rs::primary_replay_masks_the_committed_key_before_visibility_and_projects_after_filtering"
     },
-    "rust/crates/typed/src/read.rs::indexed_members": {
+    "rust/crates/typed-engine/src/read.rs::indexed_members": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed/src/read.rs::typed_page_plan_captures_each_fusion_component_and_its_registry"
+      "test": "rust/crates/typed-engine/src/read.rs::typed_page_plan_captures_each_fusion_component_and_its_registry"
     },
-    "rust/crates/typed/src/read/operator_cases.rs::cases": {
+    "rust/crates/typed-engine/src/read/operator_cases.rs::cases": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed/src/read/held.rs::a_read_answers_only_for_ranges_its_window_contains"
+      "test": "rust/crates/typed-engine/src/read/held.rs::a_read_answers_only_for_ranges_its_window_contains"
     },
-    "rust/crates/typed/src/read/series.rs::resident": {
-      "test": "rust/crates/typed/src/read/series.rs::a_resident_scan_refuses_a_page_that_is_not_ready"
+    "rust/crates/typed-model/src/read/series.rs::resident": {
+      "test": "rust/crates/typed-model/src/read/series.rs::a_resident_scan_refuses_a_page_that_is_not_ready"
     },
-    "rust/crates/typed/src/recorded_answer.rs::capture_erasure": {
+    "rust/crates/typed-engine/src/recorded_answer.rs::capture_erasure": {
       "model": "DatabaseAndSessionConcurrency",
-      "test": "rust/crates/typed/src/recorded_answer.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
+      "test": "rust/crates/typed-engine/src/recorded_answer.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
     },
     "rust/crates/writer/src/pipeline/erasure/hold.rs::settle_stream": {
       "model": "WriterConcurrency",

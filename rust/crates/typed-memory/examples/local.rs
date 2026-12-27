@@ -3,12 +3,11 @@
 use std::{collections::BTreeMap, fs, io};
 
 use rtdb_local_log::Directory;
-use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes},
-    interest::PlaceFamilyRows,
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+use rtdb_typed_model::{
+    changes::{ChangeCursor, ChangeLimits, Changes}, model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{Evidence, Mutation, PutRow, Submit, Term},
 };
+use rtdb_typed_engine::interest::PlaceFamilyRows;
 use rtdb_typed_memory::durable::LocalDatabase;
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, retry_identity::RetryIdentity}};
 

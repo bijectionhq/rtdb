@@ -11,13 +11,13 @@ pub mod index_key { pub use crate::bound::*; }
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
 mod selection;
-#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 mod page;
-#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/position.rs"]
 mod position;
-#[path = "../../../rust/crates/typed/src/ordered_merge/keyset.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/keyset.rs"]
 mod keyset;
 
 fn main() {}

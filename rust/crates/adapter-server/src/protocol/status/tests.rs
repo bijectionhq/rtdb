@@ -197,7 +197,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::UnknownTable(refusal::UnknownTable { table: None }),
         Reason::NotErasable(Empty {}),
-        Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
+        Reason::InvalidPredicate(refusal::InvalidPredicateDetail { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: "invalid filter".into() }),
         Reason::UnitIdTooShort(Empty {}),
         Reason::RowPageUnbounded(Empty {}),
         Reason::Conflict(refusal::Conflict {
@@ -905,7 +905,7 @@ fn read_status_preserves_and_joins_refusal_evidence() {
 
 #[test]
     fn a_lapsed_reservation_is_expired_without_a_mutation_index() {
-        let error = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
+        let error = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired);
         assert_eq!(rtdb_adapter_api::status::anomaly_refusal(&error), Some(Reason::Expired(proto::refusal::Expired { mutation_index: None })));
     }
 

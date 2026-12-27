@@ -30,15 +30,15 @@
     "proof::scan::Scan::with_settlement": "rust/crates/fold-persisted/src/persisted/visible/scan.rs",
     "proof::laws::persisted_traversal": "verification/verus/visible_slices/laws.rs",
     "proof::standing::may_stand": "rust/crates/catalog/src/cold_manifest/standing.rs",
-    "proof::window_step::WindowEdge::reach": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::WindowEdge::may_improve": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::within": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::meeting": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::first_holder": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::edges": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::latest_end": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::earliest_start": "rust/crates/typed/src/changes/window_step.rs",
-    "proof::window_step::kept": "rust/crates/typed/src/changes/window_step.rs",
+    "proof::window_step::WindowEdge::reach": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::WindowEdge::may_improve": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::within": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::meeting": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::first_holder": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::edges": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::latest_end": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::earliest_start": "rust/crates/typed-model/src/changes/window_step.rs",
+    "proof::window_step::kept": "rust/crates/typed-model/src/changes/window_step.rs",
     "proof::event_order::precedence": "rust/crates/value/src/time/event_order.rs",
     "proof::gather::newer": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
     "proof::gather::wanted": "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
@@ -56,9 +56,9 @@
     "proof::event_order::NewestEvent::shown": "rust/crates/value/src/time/event_order.rs",
     "proof::event_order::NewestEvent::covers": "rust/crates/value/src/time/event_order.rs",
     "proof::laws::a_row_shows_its_timeline": "verification/verus/visible_slices/laws.rs",
-    "proof::prior_slices::PriorSlices::new": "rust/crates/typed/src/changes/prior_slices.rs",
-    "proof::prior_slices::PriorSlices::take": "rust/crates/typed/src/changes/prior_slices.rs",
-    "proof::prior_slices::PriorSlices::settled": "rust/crates/typed/src/changes/prior_slices.rs",
+    "proof::prior_slices::PriorSlices::new": "rust/crates/typed-model/src/changes/prior_slices.rs",
+    "proof::prior_slices::PriorSlices::take": "rust/crates/typed-model/src/changes/prior_slices.rs",
+    "proof::prior_slices::PriorSlices::settled": "rust/crates/typed-model/src/changes/prior_slices.rs",
     "proof::laws::a_write_names_the_images_it_replaced": "verification/verus/visible_slices/laws.rs",
     "proof::laws::a_settled_window_needs_no_older_version": "verification/verus/visible_slices/laws.rs",
     "proof::laws::one_version_shows_an_instant": "verification/verus/visible_slices/laws.rs",
@@ -287,14 +287,14 @@
       "defect": "The slices before a change start with an empty span.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "find": "timeline: Timeline::new(), replaced }",
           "replace": "timeline: Timeline::new(), replaced: { let _ = replaced; (0, 0) } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -321,14 +321,14 @@
       "defect": "The replaced image is given past the end of the write, so a reader takes a slice from the row that still stands.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "find": "if self.replaced.1 < valid.1 { self.replaced.1 } else { valid.1 }",
           "replace": "valid.1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "An older version without an image is given as one that the write replaced.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "find": "Edit { lo, hi, shows, erases: false }",
           "replace": "Edit { lo, hi, shows: true, erases: false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -355,14 +355,14 @@
       "defect": "The walk stops where the versions hold a part of what was replaced.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "find": "self.timeline.settled(self.replaced.0, self.replaced.1)",
           "replace": "self.timeline.settled(self.replaced.1, self.replaced.1)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/prior_slices.rs",
+          "file": "rust/crates/typed-model/src/changes/prior_slices.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
         }
@@ -491,14 +491,14 @@
       "defect": "The version that ends a shown slice after the window is not kept, so the slice is reported too long.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "    if let Some(position) = end { out.push(position); }\n",
           "replace": "    let _ = end;\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "kept",
           "category": "assertion failed"
         }
@@ -508,14 +508,14 @@
       "defect": "A page is left unread although a version in it could stop the slice nearer.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "EdgeSide::Before => found < (if upper < self.to { upper } else { self.to }),",
           "replace": "EdgeSide::Before => upper < found,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "may_improve",
           "category": "postcondition not satisfied"
         }
@@ -525,14 +525,14 @@
       "defect": "The bound before the window is the first end found, not the last.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "                    (if held < hi { held } else { hi }) <= (if span.1 < hi { span.1 } else { hi })\n",
           "replace": "                    span.1 < held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "latest_end",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -739,14 +739,14 @@
       "defect": "`reach` answers `if self.from < span.0 { span.0 } else { self.from }` where it must answer `if span.1 < self.to { span.1 } else { self.to }` for `EdgeSide::Before`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "EdgeSide::Before => if span.1 < self.to { span.1 } else { self.to },",
           "replace": "EdgeSide::Before => if self.from < span.0 { span.0 } else { self.from },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "reach",
           "category": "postcondition not satisfied"
         }
@@ -756,14 +756,14 @@
       "defect": "`within` no longer asks for `span.0 < span.1`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "span.0 < span.1 && span.0 < to && from < span.1 && from < to",
           "replace": "span.0 < to && from < span.1 && from < to"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "within",
           "category": "postcondition not satisfied"
         }
@@ -807,14 +807,14 @@
       "defect": "A version still holds the instant at which it ends.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "if span.0 <= at && at < span.1 { return Some(k); }",
           "replace": "if span.0 <= at && at <= span.1 { return Some(k); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "first_holder",
           "category": "postcondition not satisfied"
         }
@@ -1152,14 +1152,14 @@
       "defect": "No line meets a window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "        i += 1;\n    }\n    out\n}",
           "replace": "        i += 1;\n    }\n    { let _ = out; Vec::new() }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "meeting",
           "category": "postcondition not satisfied"
         }
@@ -1169,14 +1169,14 @@
       "defect": "The edge before a window is lost.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "    (before, after)\n",
           "replace": "    { let _ = before; (None, after) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "edges",
           "category": "postcondition not satisfied"
         }
@@ -1186,14 +1186,14 @@
       "defect": "No line starts first.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "find": "            if earlier { best = Some(i); }\n        }\n        i += 1;\n    }\n    best\n}",
           "replace": "            if earlier { best = Some(i); }\n        }\n        i += 1;\n    }\n    { let _ = best; None }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/window_step.rs",
+          "file": "rust/crates/typed-model/src/changes/window_step.rs",
           "function": "earliest_start",
           "category": "postcondition not satisfied"
         }

@@ -11,9 +11,9 @@
     "rust/crates/sql/src/bind.rs",
     "rust/crates/query-operators/src/effect.rs",
     "rust/crates/query-operators/src/expression_execution.rs",
-    "rust/crates/typed/src/maintained/fused_top_k.rs",
-    "rust/crates/typed/src/query/group_page.rs",
-    "rust/crates/typed/src/query/window.rs"
+    "rust/crates/typed-engine/src/maintained/fused_top_k.rs",
+    "rust/crates/typed-engine/src/query/group_page.rs",
+    "rust/crates/typed-engine/src/query/window.rs"
   ],
   "flags": [
     "--edition",
@@ -102,33 +102,33 @@
     "proof::expression_execution_step::outer_rows_next_len": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::correlated_depth_in_bounds": "rust/crates/query-operators/src/expression_execution_step.rs",
     "proof::expression_execution_step::correlated_lookup_step": "rust/crates/query-operators/src/expression_execution_step.rs",
-    "proof::fused_top_k_step::fused_seed_bounds_valid": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_seed_valid": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_all_legs_complete_flag": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_truncated_flag": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_count_matches": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_batch_needs_recompute": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_position_rank": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_window_truncated": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::fused_leg_own_bytes": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_seed_bounds_valid": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_bucket_seed_valid": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_bucket_total_next": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_can_insert_row": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::fused_top_k_step::partner_guard_can_update": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
-    "proof::window_step::window_spec_verdict": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_page_size_valid": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_cursor_widths_match": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_release_clamped": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_input_row_width_valid": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_partition_limit_reached": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_row_total_step": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_checked_add_copies": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_total_fits_i64": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_finish_settlement": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_is_last_partition_entry": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_fallback_kind": "rust/crates/typed/src/query/window/window_step.rs",
-    "proof::window_step::window_seek_decision": "rust/crates/typed/src/query/window/window_step.rs",
+    "proof::fused_top_k_step::fused_seed_bounds_valid": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_leg_seed_valid": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_all_legs_complete_flag": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_truncated_flag": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_leg_count_matches": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_batch_needs_recompute": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_leg_position_rank": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_window_truncated": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::fused_leg_own_bytes": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::partner_seed_bounds_valid": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::partner_bucket_seed_valid": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::partner_bucket_total_next": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::partner_can_insert_row": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::fused_top_k_step::partner_guard_can_update": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
+    "proof::window_step::window_spec_verdict": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_page_size_valid": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_cursor_widths_match": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_release_clamped": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_input_row_width_valid": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_partition_limit_reached": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_row_total_step": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_checked_add_copies": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_total_fits_i64": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_finish_settlement": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_is_last_partition_entry": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_fallback_kind": "rust/crates/typed-engine/src/query/window/window_step.rs",
+    "proof::window_step::window_seek_decision": "rust/crates/typed-engine/src/query/window/window_step.rs",
     "proof::laws::context_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::deadlines_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::collection_step_invariants_hold": "verification/verus/w12_qtqtls_steps/laws.rs",
@@ -1410,14 +1410,14 @@
       "defect": "Allows 1 leg instead of requiring >= 2 legs.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "    legs_len >= 2 && legs_len <= max_components && limit >= 1 && limit <= max_window\n}",
           "replace": "    legs_len >= 1 && legs_len <= max_components && limit >= 1 && limit <= max_window\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_seed_bounds_valid",
           "category": "postcondition not satisfied"
         }
@@ -1427,14 +1427,14 @@
       "defect": "Admits poisoned legs during seed validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "    leg_limit == max_window && !leg_poisoned\n}",
           "replace": "    let _ = leg_poisoned; leg_limit == max_window\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_leg_seed_valid",
           "category": "postcondition not satisfied"
         }
@@ -1444,14 +1444,14 @@
       "defect": "Reports complete even when fused operator is poisoned.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn fused_all_legs_complete_flag(is_poisoned: bool, all_legs_complete: bool) -> bool {\n    !is_poisoned && all_legs_complete\n}",
           "replace": "pub(crate) fn fused_all_legs_complete_flag(is_poisoned: bool, all_legs_complete: bool) -> bool {\n    let _ = is_poisoned; all_legs_complete\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_all_legs_complete_flag",
           "category": "postcondition not satisfied"
         }
@@ -1461,14 +1461,14 @@
       "defect": "Reports truncated even when fused operator is poisoned.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn fused_truncated_flag(is_poisoned: bool, current_truncated: bool) -> bool {\n    !is_poisoned && current_truncated\n}",
           "replace": "pub(crate) fn fused_truncated_flag(is_poisoned: bool, current_truncated: bool) -> bool {\n    let _ = is_poisoned; current_truncated\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_truncated_flag",
           "category": "postcondition not satisfied"
         }
@@ -1478,14 +1478,14 @@
       "defect": "Uses <= instead of == for leg count check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn fused_leg_count_matches(given: usize, expected: usize) -> bool {\n    given == expected\n}",
           "replace": "pub(crate) fn fused_leg_count_matches(given: usize, expected: usize) -> bool {\n    given <= expected\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_leg_count_matches",
           "category": "postcondition not satisfied"
         }
@@ -1495,14 +1495,14 @@
       "defect": "Ignores any_ceiling_batch in fused recompute gate.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "    any_leg_changed || any_ceiling_batch\n}",
           "replace": "    let _ = any_ceiling_batch; any_leg_changed\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_batch_needs_recompute",
           "category": "postcondition not satisfied"
         }
@@ -1512,14 +1512,14 @@
       "defect": "Returns 0-based position instead of 1-based rank.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "        Some((position as u32) + 1)",
           "replace": "        Some(position as u32)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_leg_position_rank",
           "category": "postcondition not satisfied"
         }
@@ -1529,14 +1529,14 @@
       "defect": "Uses >= instead of > for window truncation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn fused_window_truncated(ranked_len: usize, limit: usize) -> bool {\n    ranked_len > limit\n}",
           "replace": "pub(crate) fn fused_window_truncated(ranked_len: usize, limit: usize) -> bool {\n    ranked_len >= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_window_truncated",
           "category": "postcondition not satisfied"
         }
@@ -1546,14 +1546,14 @@
       "defect": "Returns full retained bytes without subtracting repeated bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn fused_leg_own_bytes(retained: u64, repeated: u64) -> u64 {\n    if retained >= repeated {\n        retained - repeated\n    } else {\n        0\n    }\n}",
           "replace": "pub(crate) fn fused_leg_own_bytes(retained: u64, repeated: u64) -> u64 {\n    let _ = repeated; retained\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "fused_leg_own_bytes",
           "category": "postcondition not satisfied"
         }
@@ -1563,14 +1563,14 @@
       "defect": "Allows pair_limit == 0 in partner seed validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "    pair_limit > 0 && max_fanout > 0 && max_total > 0 && by_row_len <= max_total\n}",
           "replace": "    let _ = pair_limit; max_fanout > 0 && max_total > 0 && by_row_len <= max_total\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "partner_seed_bounds_valid",
           "category": "postcondition not satisfied"
         }
@@ -1580,14 +1580,14 @@
       "defect": "Ignores in_left_keys during partner bucket seed check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "    in_left_keys && bucket_len <= max_fanout\n}",
           "replace": "    let _ = in_left_keys; bucket_len <= max_fanout\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "partner_bucket_seed_valid",
           "category": "postcondition not satisfied"
         }
@@ -1597,14 +1597,14 @@
       "defect": "Returns current without adding bucket_len.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn partner_bucket_total_next(current: usize, bucket_len: usize) -> Option<usize> {\n    current.checked_add(bucket_len)\n}",
           "replace": "pub(crate) fn partner_bucket_total_next(current: usize, bucket_len: usize) -> Option<usize> {\n    let _ = bucket_len; Some(current)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "partner_bucket_total_next",
           "category": "postcondition not satisfied"
         }
@@ -1614,14 +1614,14 @@
       "defect": "Uses <= instead of < for total partner cap.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "    total_rows < max_total && current_fanout < max_fanout\n}",
           "replace": "    total_rows <= max_total && current_fanout < max_fanout\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "partner_can_insert_row",
           "category": "postcondition not satisfied"
         }
@@ -1631,14 +1631,14 @@
       "defect": "Allows guard key update even when partner_complete is true.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "find": "pub(crate) fn partner_guard_can_update(is_poisoned: bool, partner_complete: bool) -> bool {\n    !is_poisoned && !partner_complete\n}",
           "replace": "pub(crate) fn partner_guard_can_update(is_poisoned: bool, partner_complete: bool) -> bool {\n    let _ = partner_complete; !is_poisoned\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/fused_top_k_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/fused_top_k_step.rs",
           "function": "partner_guard_can_update",
           "category": "postcondition not satisfied"
         }
@@ -1648,14 +1648,14 @@
       "defect": "Admits per_partition_limit == Some(0) as Valid.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    } else if matches!(rank_limit, Some(0)) {\n        WindowSpecVerdict::ZeroRankLimit",
           "replace": "    } else if matches!(rank_limit, Some(0)) {\n        WindowSpecVerdict::Valid"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_spec_verdict",
           "category": "postcondition not satisfied"
         }
@@ -1665,14 +1665,14 @@
       "defect": "Allows page size 0.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "pub(crate) fn window_page_size_valid(size: usize) -> bool {\n    size > 0\n}",
           "replace": "pub(crate) fn window_page_size_valid(size: usize) -> bool {\n    let _ = size; true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_page_size_valid",
           "category": "postcondition not satisfied"
         }
@@ -1682,14 +1682,14 @@
       "defect": "Ignores row_len == row_arity in cursor validation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    pk_len == pk_arity && ok_len == ok_arity && row_len == row_arity\n}",
           "replace": "    let _ = (row_len, row_arity); pk_len == pk_arity && ok_len == ok_arity\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_cursor_widths_match",
           "category": "postcondition not satisfied"
         }
@@ -1699,14 +1699,14 @@
       "defect": "Releases 0 bytes instead of min(delta, held).",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    let actual = if delta <= held { delta } else { held };\n    (actual, held - actual)\n}",
           "replace": "    let _ = delta; (0, held)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_release_clamped",
           "category": "postcondition not satisfied"
         }
@@ -1716,14 +1716,14 @@
       "defect": "Uses <= instead of == for input row column width.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "pub(crate) fn window_input_row_width_valid(row_len: usize, expected: usize) -> bool {\n    row_len == expected\n}",
           "replace": "pub(crate) fn window_input_row_width_valid(row_len: usize, expected: usize) -> bool {\n    row_len <= expected\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_input_row_width_valid",
           "category": "postcondition not satisfied"
         }
@@ -1733,14 +1733,14 @@
       "defect": "Uses > instead of >= for partition limit check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    partition_count >= max_output_rows\n}",
           "replace": "    partition_count > max_output_rows\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_partition_limit_reached",
           "category": "postcondition not satisfied"
         }
@@ -1750,14 +1750,14 @@
       "defect": "Uses >= instead of > for OverBound check.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    if next > max_output_rows as u64 {\n        RowTotalOutcome::OverBound",
           "replace": "    if next >= max_output_rows as u64 {\n        RowTotalOutcome::OverBound"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_row_total_step",
           "category": "postcondition not satisfied"
         }
@@ -1767,14 +1767,14 @@
       "defect": "Returns current without adding copies.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "pub(crate) fn window_checked_add_copies(current: u64, copies: u64) -> Option<u64> {\n    current.checked_add(copies)\n}",
           "replace": "pub(crate) fn window_checked_add_copies(current: u64, copies: u64) -> Option<u64> {\n    let _ = copies; Some(current)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_checked_add_copies",
           "category": "postcondition not satisfied"
         }
@@ -1784,14 +1784,14 @@
       "defect": "Rejects exact i64::MAX total rows.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "pub(crate) fn window_total_fits_i64(total_rows: u64) -> bool {\n    total_rows <= i64::MAX as u64\n}",
           "replace": "pub(crate) fn window_total_fits_i64(total_rows: u64) -> bool {\n    total_rows < i64::MAX as u64\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_total_fits_i64",
           "category": "postcondition not satisfied"
         }
@@ -1801,14 +1801,14 @@
       "defect": "Returns (0, 0) instead of settling held to final_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    if final_bytes > held {\n        (final_bytes - held, 0)\n    } else {\n        (0, held - final_bytes)\n    }\n}",
           "replace": "    let _ = (held, final_bytes); (0, 0)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_finish_settlement",
           "category": "postcondition not satisfied"
         }
@@ -1818,14 +1818,14 @@
       "defect": "Checks idx == total instead of idx + 1 == total.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "pub(crate) fn window_is_last_partition_entry(idx: usize, total: usize) -> bool {\n    idx < total && idx + 1 == total\n}",
           "replace": "pub(crate) fn window_is_last_partition_entry(idx: usize, total: usize) -> bool {\n    idx == total\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_is_last_partition_entry",
           "category": "postcondition not satisfied"
         }
@@ -1835,14 +1835,14 @@
       "defect": "Uses MaterializedSort even for Deduplicate.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    if is_deduplicate || has_per_partition_limit {\n        WindowFallbackKind::TopKPerPartition",
           "replace": "    let _ = is_deduplicate; if has_per_partition_limit {\n        WindowFallbackKind::TopKPerPartition"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_fallback_kind",
           "category": "postcondition not satisfied"
         }
@@ -1852,14 +1852,14 @@
       "defect": "Allows StreamingIndex even when ordered_seek_allowed is false.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "find": "    if !ordered_seek_allowed {\n        WindowSeekDecision::RejectScope\n    } else if !has_lead_partition || has_any_of {",
           "replace": "    let _ = ordered_seek_allowed; if !has_lead_partition || has_any_of {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/window/window_step.rs",
+          "file": "rust/crates/typed-engine/src/query/window/window_step.rs",
           "function": "window_seek_decision",
           "category": "postcondition not satisfied"
         }

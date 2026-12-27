@@ -22,17 +22,17 @@ pub mod index_key {
     pub use crate::field::{signed_order, signed_spec};
 }
 
-#[path = "../../../rust/crates/typed/src/bound/timeline/span.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/span.rs"]
 mod span;
-#[path = "../../../rust/crates/typed/src/bound/timeline/scan.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/scan.rs"]
 mod scan;
-#[path = "../../../rust/crates/typed/src/bound/timeline/place.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/place.rs"]
 mod place;
-#[path = "../../../rust/crates/typed/src/bound/timeline/tree.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/tree.rs"]
 mod tree;
-#[path = "../../../rust/crates/typed/src/bound/timeline/stored.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/stored.rs"]
 mod stored;
-#[path = "../../../rust/crates/typed/src/bound/timeline/node_bytes.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/timeline/node_bytes.rs"]
 mod node_bytes;
 
 mod laws;

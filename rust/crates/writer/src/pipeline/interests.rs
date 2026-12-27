@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{head::HeadState, persisted::{ReadKey, prefetch, replay_admission}};
 use rtdb_history::row_deadline::{RowAddress, armings::FoldedRow, ended_slot::has_ended};
-use rtdb_typed::submit::interest::InterestRegistry;
+use rtdb_typed_model::submit::interest::InterestRegistry;
 use rtdb_value::{coord::TimedCut, error::Result, id::TableRef};
 
 use super::WriterCore;

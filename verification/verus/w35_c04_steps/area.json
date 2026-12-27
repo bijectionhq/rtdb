@@ -5,7 +5,7 @@
     "rust/crates/maintenance/src/key_tables.rs",
     "rust/crates/tx/src/transact/answer_replay/ranked.rs",
     "rust/crates/writer/src/pipeline/erasure/adoption.rs",
-    "rust/crates/typed/src/erase/binding.rs"
+    "rust/crates/typed-engine/src/erase/binding.rs"
   ],
   "flags": [
     "--edition",
@@ -27,16 +27,16 @@
     "proof::adoption_w35_step::is_binding": "rust/crates/writer/src/pipeline/erasure/adoption/adoption_w35_step.rs",
     "proof::adoption_w35_step::later_retirement": "rust/crates/writer/src/pipeline/erasure/adoption/adoption_w35_step.rs",
     "proof::adoption_w35_step::later_cut": "rust/crates/writer/src/pipeline/erasure/adoption/adoption_w35_step.rs",
-    "proof::verdict::point_write": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::asks_attachment": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::BindingDecision::unit": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::BindingPoint::decide": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::BindingEvidence::decide": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::minted_by": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::is_after": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::reads_attachment": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::opened": "rust/crates/typed/src/erase/binding/verdict.rs",
-    "proof::verdict::BindingEvidence::point": "rust/crates/typed/src/erase/binding/verdict.rs",
+    "proof::verdict::point_write": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::asks_attachment": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::BindingDecision::unit": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::BindingPoint::decide": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::BindingEvidence::decide": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::minted_by": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::is_after": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::reads_attachment": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::opened": "rust/crates/typed-model/src/erase/binding/verdict.rs",
+    "proof::verdict::BindingEvidence::point": "rust/crates/typed-model/src/erase/binding/verdict.rs",
     "proof::laws::a_vacant_point_takes_only_a_proposal": "verification/verus/w35_c04_steps/laws.rs",
     "proof::laws::a_created_unit_is_found_by_the_next_carrier": "verification/verus/w35_c04_steps/laws.rs",
     "proof::laws::a_live_unit_is_never_replaced": "verification/verus/w35_c04_steps/laws.rs",
@@ -254,14 +254,14 @@
       "defect": "Leaves the attachment that a binding replaces.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "PointWrite::Bind { ends_attachment: attached })",
           "replace": "PointWrite::Bind { ends_attachment: false })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "point_write",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "Creates a binding without asking for the attachment that it replaces.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "    intent.attach_only() || (matches!(decision, BindingDecision::Create(_)) && intent.descendant().is_some())",
           "replace": "    intent.attach_only()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "asks_attachment",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Names a unit of another cell than the decision holds.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "            Self::Existing(unit) | Self::Create(unit) => unit,",
           "replace": "            Self::Existing(unit) | Self::Create(unit) => if unit.cell == 0 { BoundUnit { cell: 1, ..unit } } else { unit },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "unit",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "Creates a unit of another cell at a point.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "            _ if proposed.cell != self.cell => Err(BindingRefusal::WrongCell),",
           "replace": "            _ if false => Err(BindingRefusal::WrongCell),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "decide",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "Forgets a unit that the batch bound before.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "            Self::Vacant { point } => point.decide(intent, match issued {\n                Some(unit) => BindingState::Live(unit),",
           "replace": "            Self::Vacant { point } => point.decide(intent, match issued {\n                Some(_) => BindingState::Vacant,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "decide",
           "category": "postcondition not satisfied"
         }
@@ -339,14 +339,14 @@
       "defect": "Refuses a unit that is dated exactly at the skew.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "{ minted <= at as i128 + skew as i128 }",
           "replace": "{ minted < at as i128 + skew as i128 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "minted_by",
           "category": "postcondition not satisfied"
         }
@@ -356,14 +356,14 @@
       "defect": "Proposes a unit that is older than a retired closure.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "    match horizon { Some(first) => first <= minted, None => true }",
           "replace": "    match horizon { Some(_) => true, None => true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "is_after",
           "category": "postcondition not satisfied"
         }
@@ -373,14 +373,14 @@
       "defect": "Puts an attachment where its table is absent.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "AttachmentTable::Absent => if intent.attach_only() { None } else { Some(false) },",
           "replace": "AttachmentTable::Absent => Some(false),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "reads_attachment",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
       "defect": "Lets an existing unit pass another live one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "            BindingIntent::Existing(_) => Opened::Conflict { current },\n            _ => Opened::Open,",
           "replace": "            _ => Opened::Open,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "opened",
           "category": "postcondition not satisfied"
         }
@@ -407,14 +407,14 @@
       "defect": "Loses the point of evidence that carries one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "find": "            Self::Vacant { point } | Self::Live { point, .. } => Some(point),",
           "replace": "            Self::Vacant { .. } | Self::Live { .. } => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/erase/binding/verdict.rs",
+          "file": "rust/crates/typed-model/src/erase/binding/verdict.rs",
           "function": "point",
           "category": "postcondition not satisfied"
         }

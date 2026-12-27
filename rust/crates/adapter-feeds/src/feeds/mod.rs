@@ -37,10 +37,10 @@ mod row_commit;
 mod window_events;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
-    pub use rtdb_typed::changes::events::{Access, EventPosition, Marker, admits_reader};
+    pub use rtdb_typed_engine::changes::events::{Access, EventPosition, Marker, admits_reader};
 }
 
-pub use rtdb_typed::changes::{Coverage, Reach};
+pub use rtdb_typed_engine::changes::{Coverage, Reach};
 pub use feed::{AttachmentProgress, BatchOrder, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, cursor_expired, table_dropped, table_images};
 pub use adapter_read::{AdapterReadEvidence, AdapterRows, ScanPage, plan_join_order_at, read_definition, read_typed};
 pub use definitions::{FeedDefinition, read_feed_definition};

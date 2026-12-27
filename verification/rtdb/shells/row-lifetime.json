@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "the batch view admits only a row live at the commit's time under a permitted label": "fn\\s+live_row\\(\\&self,\\s+column:\\s+Option<\\&str>,\\s+stored:\\s+Option<Row>\\)\\s+\\->\\s+Result<Option<Row>,\\s+Refusal>\\s+\\{\\s+let\\s+row\\s+=\\s+stored\\.filter\\(\\|row\\|\\s+row\\.live_at\\(self\\.time\\)\\);\\s+if\\s+let\\s+Some\\(row\\)\\s+=\\s+\\&row\\s+\\{\\s+self\\.require_label\\(column,\\s+row\\)\\?;\\s+\\}\\s+Ok\\(row\\)\\s+\\}",

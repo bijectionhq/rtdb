@@ -6,7 +6,7 @@
 //! the second only the keys. The masks of the parts before leave out what those named, so each part starts where the last one
 //! ended, also after a restart.
 
-use rtdb_typed::{erase::row_ends::Ending, filter::ValidSelect, model::EXPIRES, submit::{RowEnds, VersionAt}};
+use rtdb_typed_model::{erase::row_ends::Ending, filter::ValidSelect, model::EXPIRES, submit::{RowEnds, VersionAt}};
 use rtdb_value::key_id::{UNITS, KeyId};
 
 use super::{*, carried_step::{Listed, takes}, given_up::{GivenUp, is_over}, later::{Precedence, is_later}};

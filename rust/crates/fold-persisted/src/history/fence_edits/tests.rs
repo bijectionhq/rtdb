@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use rtdb_typed::fence::FenceIssuer;
+use rtdb_typed_model::fence::FenceIssuer;
 use rtdb_value::coord::DatabaseId;
 
 use super::*;

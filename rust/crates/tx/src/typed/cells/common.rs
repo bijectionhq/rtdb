@@ -4,7 +4,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod common_step;
 
-use rtdb_typed::model::{ColumnType, MAX_DECIMAL_PRECISION, Value};
+use rtdb_typed_model::model::{ColumnType, MAX_DECIMAL_PRECISION, Value};
 use rtdb_value::error::{Anomaly, Result};
 
 pub(super) fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {

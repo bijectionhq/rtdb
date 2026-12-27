@@ -23,13 +23,20 @@ use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sect
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
 use rtdb_domain::cell::KeyHashRange;
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed_model::{
+    changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep},
+    interest::IndexedSelection, model::ValidTime,
+};
+use rtdb_typed_engine::{
+    changes::{IntervalErase, IntervalErases, PastRestore},
+    interest::{IndexedChangeWindow, RegistryHistory, RegistrySnapshot, indexed_change_window},
+};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_persisted::persisted::timeseries_store::Displaced;
-use rtdb_typed::instant::Op;
+use rtdb_typed_model::instant::Op;
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use super::adapter_changes_step as step;
 use adapter_changes_w29_step as page_step;
@@ -56,7 +63,7 @@ mod adapter_changes_w40_step;
 /// What a key's touch did at its position.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AdapterChange {
-    InstantSeries(rtdb_typed::instant::Edit),
+    InstantSeries(rtdb_typed_model::instant::Edit),
     /// An edit of a series that an erase leaves without a sample to show. It tells a reader the table alone, on every page.
     ErasedSample,
     /// An erase by unit hid rows at its own version and left their names to later records. It tells a reader the table alone:
@@ -102,9 +109,9 @@ impl AdapterTouch {
     /// The row that `cells` of this touch's key hold over `valid`, read under `defined` with the columns that the caller needs.
     /// `budget` pays for the defaults that the stored version did not carry.
     pub fn row(
-        &self, defined: &rtdb_typed::model::Defined, valid: Interval, cells: &StructFields<Value>, columns: Option<&BTreeSet<String>>,
+        &self, defined: &rtdb_typed_model::model::Defined, valid: Interval, cells: &StructFields<Value>, columns: Option<&BTreeSet<String>>,
         budget: &mut ReadBudget,
-    ) -> Result<rtdb_typed::model::Row> {
+    ) -> Result<rtdb_typed_model::model::Row> {
         rtdb_tx::typed::cells::projected_row(defined, &self.key, valid, cells, columns, |bytes| budget.charge(bytes))
     }
 }
@@ -115,7 +122,7 @@ pub enum PlaceRows {
     /// The rows of these ids.
     Named(BTreeSet<Vec<u8>>),
     /// The rows whose id one of these filters can select. Each filter reads the id.
-    Selected(Vec<rtdb_typed::filter::Filter>),
+    Selected(Vec<rtdb_typed_model::filter::Filter>),
 }
 
 /// One change-feed read: the touches of `ranges` of `table` after `after`, through `through` or the head, as `scope`
@@ -141,7 +148,7 @@ pub struct AdapterChangesRequest {
 
 impl AdapterChangesRequest {
     fn keeps(&self, name: &str) -> bool {
-        use rtdb_typed::model::{EXPIRES, PLACE, UNITS};
+        use rtdb_typed_model::model::{EXPIRES, PLACE, UNITS};
         matches!(name, PLACE | UNITS | EXPIRES)
             || name == rtdb_schema_vocab::SystemColumn::WrittenBasis.name()
             || self.columns.as_ref().is_none_or(|columns| columns.contains(name))
@@ -272,8 +279,8 @@ async fn read_keyed_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     let certified = certified_owner_cursor(&window);
     let candidates = head.fold().meta.index()
         .keyed_row_addresses(&request.table, place, range, request.first_receipt(), certified.version());
-    let limit = rtdb_typed::changes::examined(
-        step::keyed_scan_limit(request.scan_events, rtdb_typed::changes::ChangeLimits::default().event_limit()),
+    let limit = rtdb_typed_model::changes::examined(
+        step::keyed_scan_limit(request.scan_events, rtdb_typed_model::changes::ChangeLimits::default().event_limit()),
         request.after_event.is_some(),
     );
     let mut receipt_memory = budget.projection()?;
@@ -896,7 +903,7 @@ impl Nomination {
         let (meta, first) = (&head.fold().meta, request.start().first());
         let eligible = step::nomination_signed_eligible(
             head.cut().basis == order.cut().basis, meta.placed(),
-            rtdb_typed::model::typed_table(&table.schema, &table.table),
+            rtdb_typed_model::model::typed_table(&table.schema, &table.table),
             meta.instant_series().is_instant_series_table(table),
             crate::read_progress::activity_uncertain(head.fold(), first.saturating_sub(1)),
         );
@@ -1152,7 +1159,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
-    let includes = |position| rtdb_typed::changes::within(position, after, through, request.after_event.is_some());
+    let includes = |position| rtdb_typed_model::changes::within(position, after, through, request.after_event.is_some());
     let includes_time = |time: Timestamp| within_time(time.0, after_time.0, through_time.0, request.after_event.is_some());
     let last = nomination.frontier.map(|end| WriterChangeCursor::event(end.at, end.key));
     let within_frontier = |at, key| last.is_none_or(|last| page_span::reached(last, Version(at), &key));
@@ -1164,14 +1171,14 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let manifest = head.fold().meta.instant_series();
     if manifest.is_instant_series_table(table) {
         if !change_policy::series_interest(cells.is_some(), request.columns.as_ref().map(BTreeSet::len)) {
-            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
+            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Series changes require a Home interest"));
         }
         // No event tells of an erased sample, so the feed of a reader who may hold it ends as an expired one does.
         // The marks name the table alone, so every reader of a part of the table may hold the sample.
         let marks = manifest.erased.get(table);
         if let Some(at) = marks.and_then(|marks| marks.newest_within(after, request.after_event.is_some(), through)) {
             let visibility = crate::scope_filter::scope_column_at_cut(head, table, Basis::new(current.basis.database_id(), at));
-            let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
+            let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, visibility);
             let starts_empty = request.start().is_empty();
             if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                 return Err(cursor_expired());
@@ -1197,7 +1204,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 if edit.table.table_ref() != *table { continue; }
                 let event_key = series_change_key(table, *ordinal);
                 let key = if edit.names_no_series() { Vec::new() } else { edit.row_key() };
-                if !edit.names_no_series() && !(rtdb_typed::changes::admits_series_event(edit, scope, visibility)
+                if !edit.names_no_series() && !(rtdb_typed_model::changes::admits_series_event(edit, scope, visibility)
                     && ranges.iter().any(|(lo, hi)| requested(lo, hi.as_deref()).contains(&key)))
                 { continue; }
                 if !request.retains_event(version.0, event_key) || !within_frontier(version.0, event_key) { continue; }
@@ -1205,7 +1212,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 // whatever part he asked for, and a reader of labels ends: an earlier page of the feed can have given him the sample
                 // that the edit replaced, and nothing else tells him that it went.
                 if edit.names_no_series() {
-                    let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
+                    let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, visibility);
                     let starts_empty = request.start().is_empty();
                     match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
                         EraseNotice::Show => {}
@@ -1213,7 +1220,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                         EraseNotice::End => return Err(cursor_expired()),
                     }
                 }
-                charge_touch(budget, &key, rtdb_typed::changes::series_event_bytes(edit))?;
+                charge_touch(budget, &key, rtdb_typed_model::changes::series_event_bytes(edit))?;
                 let marked = change_policy::series_marked(mark.map(|at| at.0), version.0);
                 let kind = match &edit.op {
                     Op::Put(sample) => SeriesEdit::Put { erased: sample.is_erased(closed) },
@@ -1268,7 +1275,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
     }
     let of_page = if change_policy::named_histories(
-        nomination.rows.is_some(), rtdb_typed::model::typed_table(&table.schema, &table.table), table.is_retention_hold(),
+        nomination.rows.is_some(), rtdb_typed_model::model::typed_table(&table.schema, &table.table), table.is_retention_hold(),
     ) {
         let selects = |key: &[u8]| request.selects(key);
         let rows = PageRows { signed: nomination.rows.as_ref(), asked: &nomination.asked, selects: &selects, erased: &erased };
@@ -1402,7 +1409,7 @@ fn add_closing_touches(
     });
     for at in closings {
         let visibility = scope_column_at_change(head, table, Timestamp::MIN, Some(at));
-        let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(&request.scope, visibility);
+        let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(&request.scope, visibility);
         let starts_empty = starts_empty || request.start().is_empty();
         match erase_notice(ErasedRow { reads, may_read, starts_empty, named: true }) {
             EraseNotice::Show => {}
@@ -1961,7 +1968,7 @@ fn add_series_erase(
     let visibility = crate::scope_filter::scope_column_at_cut(head, table, Basis::new(head.cut().basis.database_id(), cap));
     let marks = order.meta.instant_series().erased.get(table);
     if let Some(at) = marks.and_then(|marks| marks.newest_within(cap, false, mark.at)) {
-        let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility);
+        let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, visibility);
         // A joined span can end above the marker, and one of its erases can lie in the interval.
         erases.push(IntervalErase { at: at.min(mark.at), reads, may_read });
     }
@@ -1973,7 +1980,7 @@ fn add_unnamed_erases(
     mark: rtdb_history::lineage::RestoreMark, table: &TableRef, scope: &ScopeFilter,
 ) {
     for at in boundaries.closings(|at| page_step::undone_at(at, mark.position, mark.at)) {
-        let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, scope_column_at_change(head, table, Timestamp::MIN, Some(at)));
+        let (reads, may_read) = rtdb_typed_model::changes::reads_erased_sample(scope, scope_column_at_change(head, table, Timestamp::MIN, Some(at)));
         erases.push(IntervalErase { at, reads, may_read });
     }
 }
@@ -2146,7 +2153,7 @@ async fn readable_floor(
         let survivor = storage.first_surviving_version_at_or_after(home, floor_time).await?;
         erase_step::surviving_floor(survivor, home.cut().basis.position(), seen, min_floor)
     };
-    let mut at = rtdb_typed::changes::floor_after(start.after, start.inside, kept.max(least));
+    let mut at = rtdb_typed_model::changes::floor_after(start.after, start.inside, kept.max(least));
     while let Some(shown) = follows.shown_after(home, at) { at = shown; }
     Ok(at)
 }
@@ -2329,7 +2336,7 @@ async fn cursor_is_expired(
     floor_time: Timestamp,
 ) -> Result<bool> {
     let dropped = after_time < floor_time && floor_drops_a_version(home, storage, start, seen, floor_time).await?;
-    Ok(rtdb_typed::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped))
+    Ok(rtdb_typed_model::changes::expired(start.after, min_floor, after_time.0, floor_time.0, dropped))
 }
 
 /// Whether the time floor passed a version that a page from `start` can show, up to `seen`. The page of a follower at the
@@ -2871,7 +2878,7 @@ mod tests {
                     (rtdb_schema_vocab::SystemColumn::WrittenBasis.name().into(), Value::Binary(basis.to_bytes().to_vec())),
                     ("old_label".into(), Value::Binary(vec![1])),
                     ("new_label".into(), Value::Binary(vec![2])),
-                    (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(vec![version as u8])])),
+                    (rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(vec![version as u8])])),
                     ("score".into(), Value::I64(7)),
                     ("notes".into(), Value::Binary(vec![0; 128 << 10])),
                 ]), Interval::ALL)?;
@@ -3445,7 +3452,7 @@ mod tests {
     /// complete if it did not name what it leaves out. The ordinary feed reads the rows themselves instead.
     #[tokio::test]
     async fn a_keyed_page_from_before_the_signed_line_names_its_loss_and_the_ordinary_feed_reads_every_row() {
-        use rtdb_typed::changes::{LeftOut, LossReason, LostHistory};
+        use rtdb_typed_model::changes::{LeftOut, LossReason, LostHistory};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -3482,7 +3489,7 @@ mod tests {
 
     fn keyed_feed(range: std::ops::Range<u64>) -> KeyedSelection {
         let range = KeyHashRange::new(u32::try_from(range.start).unwrap(), range.end).unwrap();
-        KeyedSelection::new(rtdb_typed::model::TableName::new("app", "jobs").unwrap(), b"site".to_vec(), range, false).unwrap()
+        KeyedSelection::new(rtdb_typed_model::model::TableName::new("app", "jobs").unwrap(), b"site".to_vec(), range, false).unwrap()
     }
 
     /// The closing names no row, so it has no key to route it, and each range that stands before it is told once. (Unrun.)

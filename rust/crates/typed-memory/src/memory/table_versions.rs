@@ -8,8 +8,8 @@
 mod table_versions_step;
 
 use super::*;
-use rtdb_typed::model::TableDef;
-use rtdb_typed::{client_write::keeps_version, erase::binding};
+use rtdb_typed_model::model::TableDef;
+use rtdb_typed_model::{client_write::keeps_version, erase::binding};
 use rtdb_domain::table_versions::{Entry, ObservedVersions, VersionExpectation, VersionMask, VersionRefusal};
 
 /// The versions that `writes` advance: the catalog when they define or drop a table, erasure when they erase (`erases`), write

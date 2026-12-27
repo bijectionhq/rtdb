@@ -85,7 +85,7 @@ async fn named_erase(storage: &crate::ErasureStorage, database: Uuid, position: 
     Ok(NamedErase {
         position,
         erase_ids: entry.iter().flat_map(|entry| &entry.erase_ordinals)
-            .map(|&ordinal| hex_bytes(&rtdb_typed::submit::erasure_id(Version(position), ordinal))).collect(),
+            .map(|&ordinal| hex_bytes(&rtdb_typed_model::submit::erasure_id(Version(position), ordinal))).collect(),
         rows, units: entry.iter().flat_map(|entry| &entry.units).map(|unit| hex_bytes(unit)).collect(), unread,
     })
 }

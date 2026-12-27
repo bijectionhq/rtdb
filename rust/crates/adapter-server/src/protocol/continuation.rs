@@ -9,7 +9,7 @@
 mod continuation_step;
 
 use rtdb_database::read_progress::ERASED_SINCE_BASIS;
-use rtdb_typed::read::{PageLoss, PageTold, ReadReport, page_told};
+use rtdb_typed_engine::read::{page_told, PageLoss, PageTold, ReadReport};
 use tonic::Status;
 
 use continuation_step::Event;
@@ -109,7 +109,7 @@ mod tests {
     fn a_restart_status_strips_work_and_cause_but_keeps_custody() {
         let mut original = Refusal::for_verb(Verb::Read, Reason::EraseRetired(Empty {}), true);
         original.work.push(Default::default());
-        crate::protocol::status::attach_read_evidence(&mut original, rtdb_typed::read::ReadEvidence {
+        crate::protocol::status::attach_read_evidence(&mut original, rtdb_typed_engine::read::ReadEvidence {
             cover: Some(7),
             placed: false,
             registry_covers: [(0, None), (8, None)].into(),

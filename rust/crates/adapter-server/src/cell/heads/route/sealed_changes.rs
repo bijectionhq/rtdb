@@ -8,8 +8,8 @@ use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_frame_evidence::certificate::Selection;
 use rtdb_index_witness::witness::PlaceCensusHold;
 use rtdb_domain::cell::CellRange;
-use rtdb_typed::interest::RegistryPin;
-use rtdb_typed::model::TableName;
+use rtdb_typed_engine::interest::RegistryPin;
+use rtdb_typed_model::model::TableName;
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
@@ -129,7 +129,7 @@ impl BoundHeads {
                             sealed.head().owner_read_evidence().edep_at(window.through.basis.version()).map_err(|error| refusal(&error))?,
                             edep::Opening::from_placed(sealed.head().state().meta.placed()), window.through.basis.position(),
                         ).map_err(|error| refusal(&error))?,
-                        left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed::changes::LeftOut::Nothing)),
+                        left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed_model::changes::LeftOut::Nothing)),
                         ..Default::default()
                     })
                 } else {
@@ -204,7 +204,7 @@ impl BoundHeads {
     async fn sealed_owner_changes(
         &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, (admitted, pool): (AdmittedDatabase, &str),
         scope: &ScopeFilter, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
-        report: &rtdb_typed::read::ReadReport,
+        report: &rtdb_typed_engine::read::ReadReport,
     ) -> Reply<(Cleared<SealedChangeResponse>, AnswerRelease)> {
         if !range_step::reads_owner(stands_without_epoch(self.writer_epoch), interests.tables().eq(std::iter::once(&owner.table))) {
             return Err(Reason::InvalidRequest(Default::default()));

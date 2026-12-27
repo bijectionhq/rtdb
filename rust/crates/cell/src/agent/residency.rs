@@ -814,7 +814,7 @@ impl NodeServing {
         expiry: &rtdb_domain::typed_tables::IndexStageExpiry,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
-        use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
+        use rtdb_typed_model::submit::{Evidence, Refusal, WindowSide};
         let receipt = seat.writer().expire_index_stage(expiry.clone()).await?;
         let applied_or_validated = matches!(receipt.adapter, Some(Evidence::Applied { .. } | Evidence::Validated { .. }));
         let early_window = matches!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))));

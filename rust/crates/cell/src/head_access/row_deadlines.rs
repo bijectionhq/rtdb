@@ -86,7 +86,7 @@ impl From<PendingWatermark> for PendingResume {
     fn from(watermark: PendingWatermark) -> Self { Self::Watermark(watermark) }
 }
 
-pub use rtdb_typed::pending::PendingScope;
+pub use rtdb_typed_engine::pending::PendingScope;
 
 pub struct PendingRowDues {
     pub writer_epoch: WriterEpoch,
@@ -847,7 +847,7 @@ fn visible_event_stands(
     head: &rtdb_adapter_feeds::read_capture::CapturedHead, row: &RowAddress,
     event: &rtdb_format::event::StoredEvent, check: RowCheck<'_>,
 ) -> bool {
-    use rtdb_typed::model::{COUNT, EXPIRES, PLACE};
+    use rtdb_typed_model::model::{COUNT, EXPIRES, PLACE};
     use rtdb_value::value::Value;
 
     let RowCheck::Typed(scope) = check else { return true };
@@ -968,7 +968,7 @@ mod tests {
                 } else {
                     batch.put_byte_key(table.clone(), StructFields::from([
                         ("_id".into(), Value::Binary(key.clone())),
-                        (rtdb_typed::model::PLACE.into(), Value::Binary(b"queue".to_vec())),
+                        (rtdb_typed_model::model::PLACE.into(), Value::Binary(b"queue".to_vec())),
                     ]), Interval::ALL).unwrap();
                 }
                 newest = Some(batch.last_buffered_event(&table).unwrap());
@@ -1012,7 +1012,7 @@ mod tests {
         let mut batch = TransactionBuffer::new(rows.snapshot(), transaction, MemoryBudget::new(1 << 20)).unwrap();
         batch.put_byte_key(table.clone(), StructFields::from([
             ("_id".into(), Value::Binary(key.clone())),
-            (rtdb_typed::model::PLACE.into(), Value::Binary(b"queue".to_vec())),
+            (rtdb_typed_model::model::PLACE.into(), Value::Binary(b"queue".to_vec())),
         ]), Interval::new(Timestamp(100), Timestamp(200)).unwrap()).unwrap();
         let version = batch.last_buffered_event(&table).unwrap();
         let folded = FoldedRow { table: table.clone(), iid: version.iid };

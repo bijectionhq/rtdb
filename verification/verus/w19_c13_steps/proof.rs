@@ -22,7 +22,7 @@ mod record_spans_step;
 mod syntax_walk_step;
 #[path = "../../../rust/crates/query/src/trace_step.rs"]
 mod trace_step;
-#[path = "../../../rust/crates/typed/src/read/series_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/read/series_step.rs"]
 mod series_step;
 #[path = "../../../rust/crates/erasure/src/storage_step.rs"]
 mod storage_step;

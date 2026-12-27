@@ -6,7 +6,10 @@ mod publication_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_typed::{erase::binding::BindingRef, judge::stage_rights::UnitWrite, fence::FenceIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit}};
+use rtdb_typed_model::{
+    erase::binding::BindingRef, fence::FenceIncarnation, submit::{Guard, HistoryWindow, Mutation, Submit},
+};
+use rtdb_typed_engine::judge::stage_rights::UnitWrite;
 use {rtdb_value::{coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, key_id::{UnitAnchorKey, KeyId}}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_domain::{cell::{CellRange}};
 use rtdb_domain::cell::Cell;
@@ -27,7 +30,7 @@ pub struct PublicationId {
 impl PublicationId {
     /// An inline Submit and a staged Publish share the attempt's receipt and settle the same pins.
     pub fn receipt_key(&self) -> RetryIdentity {
-        rtdb_typed::submit::receipt_key(&self.principal, &self.key)
+        rtdb_typed_model::submit::receipt_key(&self.principal, &self.key)
     }
 }
 
@@ -60,7 +63,7 @@ impl PartCell {
 pub struct Part {
     pub(crate) guards: Vec<Guard>,
     pub(crate) primary: Vec<Mutation>,
-    fence_claims: Vec<rtdb_typed::fence::FenceClaim>,
+    fence_claims: Vec<rtdb_typed_model::fence::FenceClaim>,
     expected_incarnation: Option<FenceIncarnation>,
     stage_lease: Option<StageLease>,
 }
@@ -121,12 +124,12 @@ impl Part {
         Ok(Self { guards, primary, fence_claims: Vec::new(), expected_incarnation: None, stage_lease: None })
     }
 
-    pub fn with_fence_claims(mut self, claims: Vec<rtdb_typed::fence::FenceClaim>) -> Self {
+    pub fn with_fence_claims(mut self, claims: Vec<rtdb_typed_model::fence::FenceClaim>) -> Self {
         self.fence_claims = claims;
         self
     }
 
-    pub fn fence_claims(&self) -> &[rtdb_typed::fence::FenceClaim] {
+    pub fn fence_claims(&self) -> &[rtdb_typed_model::fence::FenceClaim] {
         &self.fence_claims
     }
 
@@ -175,7 +178,7 @@ impl Part {
 
     /// Units carried by rows this part can create and by removals it can make, including the condition's counter creations.
     pub fn new_units(&self) -> BTreeSet<Vec<u8>> {
-        let mut units = rtdb_typed::submit::new_units(self.ops());
+        let mut units = rtdb_typed_model::submit::new_units(self.ops());
         units.extend(self.stage_binding_refs().map(|(_, binding)| binding.intent.unit().bytes()));
         units
     }
@@ -201,7 +204,7 @@ impl Part {
 
     /// Whether the answer to its publication tells the caller about stored rows, as a typed submission's does.
     pub fn reads_rows(&self) -> bool {
-        !self.guards.is_empty() || rtdb_typed::submit::reads_rows(&self.primary)
+        !self.guards.is_empty() || rtdb_typed_model::submit::reads_rows(&self.primary)
     }
 
     pub fn carries_erasure(&self) -> bool {
@@ -209,7 +212,7 @@ impl Part {
     }
 
     pub fn require_interest_admission(&self) -> rtdb_value::error::Result<()> {
-        rtdb_typed::submit::interest::require_admission(self.ops())
+        rtdb_typed_model::submit::interest::require_admission(self.ops())
     }
 
     pub(crate) fn unit_writes(&self) -> impl Iterator<Item = UnitWrite<'_>> {
@@ -228,7 +231,7 @@ impl Part {
         if self.carries_erasure() {
             return Err(PartError::WriterControl);
         }
-        rtdb_typed::submit::validate_unit_ids(self.ops()).map_err(|_| PartError::UnitIdTooShort)?;
+        rtdb_typed_model::submit::validate_unit_ids(self.ops()).map_err(|_| PartError::UnitIdTooShort)?;
         self.validate_cell(snapshot, scope)?;
         let mut units = BTreeSet::new();
         for op in self.ops() {
@@ -265,7 +268,7 @@ impl Part {
             return Err(PartError::CellMismatch);
         }
         let keys = snapshot.lineage_keys();
-        for (table, key) in rtdb_typed::submit::row_addresses(ops) {
+        for (table, key) in rtdb_typed_model::submit::row_addresses(ops) {
             let table = table.table_ref();
             rtdb_value::place::split_key(&key).ok_or(PartError::InvalidEncoding)?;
             let cell = crate::typed::placer::cell_for_key(keys, class(&table), &table, &key);
@@ -377,7 +380,7 @@ fn publication_part_of(wire: proto::PublicationPart) -> Result<Part, PartError> 
     let fence_claims = wire.fence_claims.into_iter().map(fences::claim_of)
         .collect::<Result<_, _>>().map_err(|_| PartError::InvalidEncoding)?;
     let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
-        .map(rtdb_typed::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
+        .map(rtdb_typed_model::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
     Part::new(guards, ops)?
         .with_fence_claims(fence_claims).with_expected_incarnation(incarnation)
 }

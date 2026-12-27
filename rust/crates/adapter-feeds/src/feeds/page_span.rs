@@ -9,7 +9,7 @@
 use std::cmp::Ordering;
 
 use super::page_start::PageStart;
-use rtdb_typed::changes::{WriterChangeCursor, owed};
+use rtdb_typed_model::changes::{owed, WriterChangeCursor};
 use rtdb_value::{coord::Version, lex_native::compare};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::lex::before;

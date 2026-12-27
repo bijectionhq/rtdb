@@ -3,14 +3,11 @@
 
 mod engine_equivalence;
 use engine_equivalence::{self, Followed, Page, Reference};
-use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, Selected},
-    interest::Selection,
-    query::Query,
-    read::AnswerWitness,
-    recorded_answer::AnswerObservation,
-    submit::{Evidence, Guard, Submit},
+use rtdb_typed_model::{
+    changes::{ChangeCursor, ChangeLimits, Changes, Selected}, interest::Selection, query::Query,
+    recorded_answer::AnswerObservation, submit::{Evidence, Guard, Submit},
 };
+use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness, WitnessVerdict};
 use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 
@@ -23,8 +20,8 @@ impl Reference for Embedded {
 
     fn cut(&self) -> TimedCut { self.0.cut() }
 
-    async fn observe(&self, request: rtdb_typed::replication::observation::Request)
-        -> rtdb_typed::replication::observation::Observation {
+    async fn observe(&self, request: rtdb_typed_model::replication::observation::Request)
+        -> rtdb_typed_model::replication::observation::Observation {
         rtdb_typed_memory::durable::transitions::reference_observation(&self.0, request).await.unwrap()
     }
 

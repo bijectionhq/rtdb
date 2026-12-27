@@ -13,8 +13,8 @@ use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSea
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx::transact::GuardedWrite;
-use rtdb_typed::submit::AdapterHandoff;
-use rtdb_typed::submit::{self as adapter, AdapterWriter};
+use rtdb_typed_model::submit::AdapterHandoff;
+use rtdb_typed_model::submit::{self as adapter, AdapterWriter};
 use rtdb_value::{
     error::{ADAPTER_FENCED, Anomaly, ConflictKind, Kind, Result, RouteRefusal},
 };
@@ -149,7 +149,7 @@ impl Writes<'_> {
 
     /// [`Self::adapter_submit`] with the authenticated stable actor that owns the submission's named fence lineage.
     pub async fn adapter_submit_as(
-        &mut self, epoch: u64, principal: [u8; 32], fence_actor: Option<rtdb_typed::fence::FenceActor>, submit: adapter::Submit,
+        &mut self, epoch: u64, principal: [u8; 32], fence_actor: Option<rtdb_typed_model::fence::FenceActor>, submit: adapter::Submit,
         visibility: rtdb_domain::scope::DecisionScope,
     ) -> Result<Receipt> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_fence_actor(fence_actor);

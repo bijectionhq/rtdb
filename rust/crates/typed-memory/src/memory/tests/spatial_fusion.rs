@@ -1,12 +1,11 @@
 use super::*;
-use rtdb_typed::{
-    maintained::{
-        FusedLegSpec, FusedLegSpecKind, MaintainedRankedState, RankedChangeEvent, RankedChangePage, RankedCommitGroup,
-        RankedEntry, RankedProjection, RankedSeedSession, RankedSeedStep, RankedSnapshot, RankedStateSpec, RankedStateStep,
-        SpatialLegSpec, TextLegSpec, VectorLegSpec,
-    },
-    model::{F32, F64, Row, ValidTime},
-    query::{FuseComponent, FuseRank, Nearness, SpatialArea, Staged},
+use rtdb_typed_engine::maintained::{
+    FusedLegSpec, FusedLegSpecKind, MaintainedRankedState, RankedChangeEvent, RankedChangePage, RankedCommitGroup,
+    RankedEntry, RankedProjection, RankedSeedSession, RankedSeedStep, RankedSnapshot, RankedStateSpec, RankedStateStep,
+    SpatialLegSpec, TextLegSpec, VectorLegSpec,
+};
+use rtdb_typed_model::{
+    model::{F32, F64, Row, ValidTime}, query::{FuseComponent, FuseRank, Nearness, SpatialArea, Staged},
     read::AdapterOrigin,
 };
 
@@ -92,7 +91,7 @@ fn text_and_near_page_the_staged_union_and_bind_the_radius_even_when_ranks_do_no
             components[1].rank = near(201.0);
             let refused = complete(db.read(&[changed], None, &ScopeFilter::Unrestricted, 1 << 24, db.cut().system_time, None))
                 .err().unwrap();
-            assert!(refused.reason.is(&rtdb_typed::errors::INVALID_PREDICATE.kind));
+            assert!(refused.reason.is(&rtdb_typed_model::errors::INVALID_PREDICATE.kind));
         }
     }
     assert_eq!(hits, vec![
@@ -219,7 +218,7 @@ fn only_visible_spatial_candidates_take_the_128_ranks_and_lookahead() {
     def.indexes.push(IndexDef {
         name: "geo".into(), kind: IndexKind::Spatial { column: "point".into(), filter_fields: vec![] },
     });
-    let visibility = ScopeTagColumn { column: rtdb_typed::model::PLACE.into() };
+    let visibility = ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() };
     apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility }]);
     let point = |id, place: &[u8]| {
         let Mutation::Put { table, mut row } = put(id, "oak", b"unit/subject") else { unreachable!() };

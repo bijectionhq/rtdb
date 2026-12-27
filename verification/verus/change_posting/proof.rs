@@ -8,7 +8,7 @@ pub mod place;
 
 extern crate self as rtdb_value;
 
-#[path = "../../../rust/crates/typed/src/seek/posting.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/posting.rs"]
 mod posting;
 
 use posting::{RowBatch, Step, posts_row, puts_of, row_posted, rows_of};

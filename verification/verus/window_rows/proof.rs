@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 pub mod lex;
@@ -19,11 +20,15 @@ pub mod index_key {
 pub mod algebra_cut;
 pub mod algebra { pub use crate::algebra_cut as cut; }
 
-#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
 pub mod key_walk;
-#[path = "../../../rust/crates/typed/src/primary_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/primary_order.rs"]
 pub mod primary_order;
-#[path = "../../../rust/crates/typed/src/read/window_rows.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/window_rows.rs"]
 pub mod window_rows;
+
+pub(crate) mod read {
+    pub(crate) use crate::primary_order::primary_cmp;
+}
 
 fn main() {}

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use rtdb_erase_ledger::{failed_read::FailedRead, purge_archive::GaveUp};
 use rtdb_log::{DatabaseLog, DeadlineVerdict};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, DisposalEnd, LostLog};
-use rtdb_typed::purge::MissingLine;
+use rtdb_typed_model::purge::MissingLine;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 

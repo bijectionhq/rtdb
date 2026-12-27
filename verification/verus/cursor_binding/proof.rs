@@ -13,7 +13,7 @@ pub mod coord { pub use crate::{cut::{Cut, DatabaseId}, line::Version}; }
 mod place_key;
 pub mod place { pub use crate::place_key::{row_key_spec, split_key}; }
 
-#[path = "../../../rust/crates/typed/src/query/binding.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/binding.rs"]
 mod binding;
 
 fn main() {}

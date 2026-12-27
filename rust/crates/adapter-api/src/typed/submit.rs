@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
-use rtdb_typed::{
+use rtdb_typed_model::{
     fence::FenceIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
     submit::{EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
-use rtdb_typed::erase::binding::BindingRef;
+use rtdb_typed_model::erase::binding::BindingRef;
 use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::retry_identity::RetryIdentity};
 use rtdb_wire::told::{holds::{Placement, placed}, reach::{Reach, reach}, unit::{Unit, UnitForm, unit_form}};
 use rtdb_wire::status::Status;
@@ -118,7 +118,7 @@ fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {
     proto::GenerationUnit { protection: Bytes::copy_from_slice(protection), generation }
 }
 
-fn hold_to_wire(hold: &rtdb_typed::submit::Hold) -> Result<proto::Hold, Status> {
+fn hold_to_wire(hold: &rtdb_typed_model::submit::Hold) -> Result<proto::Hold, Status> {
     let at = match &hold.at {
         HoldAt::Place(place) => Placement::At(place),
         HoldAt::Source => Placement::Source,
@@ -443,7 +443,7 @@ fn struct_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::submit::PutRow;
+    use rtdb_typed_model::submit::PutRow;
 
     #[test]
     fn one_generation_attachment_uses_the_repeated_put_field() {

@@ -5,7 +5,7 @@
 mod judgment_step;
 
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
-use rtdb_typed::client_write;
+use rtdb_typed_model::client_write;
 use rtdb_value::coord::HOME_OWNER;
 use super::super::decide::author::Author;
 use super::{*, closing_step::{Ahead, Closing, closing, is_leg_live, runs_from}};
@@ -78,7 +78,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
     if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims)? {
-        let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
+        let refusal = Refusal::Fence(rtdb_typed_model::fence::FenceRefusal::FencesUnenrolled { fence });
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
     // The applied publication settles its staged parts in the same decision.
@@ -125,7 +125,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         census_moment.map(|time| time.0), binding_at, view.meta().census_fold().moment_time().0,
     );
     // Retirement sets a lower mint bound for proposals. Every create needs the keeper witness.
-    predecessor.binding_time = rtdb_typed::erase::binding::BindingTime::new(witnessed_lower,
+    predecessor.binding_time = rtdb_typed_model::erase::binding::BindingTime::new(witnessed_lower,
         adapter.binding_retirement.map(|retirement| {
             let commit = Timestamp(judgment_step::mint_clock(binding_commit, retirement.retired_through.map(|time| time.0)));
             (commit, retirement.windows.w_floor, retirement.windows.skew_ceil)
@@ -173,7 +173,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::DescendantBindingUnread { bindings }) => {
-            use rtdb_typed::erase::binding::AdoptionRefusal;
+            use rtdb_typed_model::erase::binding::AdoptionRefusal;
 
             let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or_else(invalid_record)?;
             let evidence = predecessor.binding_adoption().ok_or_else(invalid_record)?;
@@ -280,7 +280,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             decided.metadata.set_globals(writes);
             if let Some(decision) = counter_decision(selected, adapter.fence_actor, witnessed_lower)? {
                 use rtdb_fold_persisted::history::OwnerCounterEdit;
-                use rtdb_typed::owner_counter::Tenure;
+                use rtdb_typed_model::owner_counter::Tenure;
                 let epoch = counter_epoch.filter(|epoch| judgment_step::valid_epoch(epoch.0)).ok_or_else(invalid_record)?;
                 let tenure = Tenure { database: cut.basis.database, owner: HOME_OWNER, epoch: epoch.0 };
                 let edit = OwnerCounterEdit { tenure, decision };
@@ -289,7 +289,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
                 rtdb_fold_persisted::history::DbHead::require_owner_counter_retry_bound(&edit)?;
                 decided.metadata.set_owner_counter_edit(Some(edit));
             }
-            decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
+            decided.metadata.set_generation_floors(rtdb_typed_model::generation_floor::GenerationFloors::of_arm(selected));
             if let Some(edits) = fence_edits {
                 decided.metadata = decided.metadata.with_fence_edits(edits);
             }
@@ -341,7 +341,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
         crate::time_window::erase_stamp(cut.system_time, witnessed_upper)?;
         // The deadline runs from the request where the submit names an earlier one, and may lie before the commit already.
         let requested = match batch.outcome() {
-            BatchOutcome::Writes { .. } => rtdb_typed::submit::erase_requested(&submit.ops),
+            BatchOutcome::Writes { .. } => rtdb_typed_model::submit::erase_requested(&submit.ops),
             BatchOutcome::Refused(_) => None,
         };
         let from = runs_from(requested.map(|asked| asked.0), cut.system_time.0);
@@ -392,7 +392,7 @@ pub(super) fn revoked_action(
 }
 
 pub(super) fn counter_decision(
-    ops: &[adapter::Mutation], actor: Option<rtdb_typed::fence::FenceActor>, witnessed_lo: Option<Timestamp>,
+    ops: &[adapter::Mutation], actor: Option<rtdb_typed_model::fence::FenceActor>, witnessed_lo: Option<Timestamp>,
 ) -> Result<Option<rtdb_fold_persisted::history::CounterDecision>> {
     use rtdb_fold_persisted::history::CounterDecision;
     if let [adapter::Mutation::SettleOwnerCounter(settlement)] = ops {
@@ -410,7 +410,7 @@ pub(super) fn counter_decision(
 /// The refusal that the receipt of a submission records beside its typed `cause`. A cause that no submission records is a
 /// fault of the record.
 pub(in crate::transact) fn recorded_refusal(cause: &Refusal) -> Anomaly {
-    use rtdb_typed::submit::decision::RefusalClass;
+    use rtdb_typed_model::submit::decision::RefusalClass;
     match (RefusalClass::of(cause), cause) {
         (Some(RefusalClass::Fence), Refusal::Fence(cause)) => cause.anomaly(),
         (Some(RefusalClass::Capacity), _) => Anomaly::capacity_exceeded(),

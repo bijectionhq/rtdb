@@ -4,7 +4,7 @@ use rtdb_adapter_api::data::v1::{
     self as wire, answer::{Answer, Rows}, edep_evidence::Observation::{self, Base, NoneThrough}, read_reply::Outcome,
     refusal::{LimitKind, Reason},
 };
-use rtdb_typed::model::Value;
+use rtdb_typed_model::model::Value;
 use rtdb_value::coord::{DatabaseId, Version};
 
 use super::{*, admission::Admitted, refusal::ERASED_SINCE_BASIS};

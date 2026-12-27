@@ -24,13 +24,22 @@ pub(crate) use super::words::window as history_window;
 use rtdb_tx_contract::proto::{LegalHold as StoredHold, legal_hold as stored_hold};
 use rtdb_tx_contract::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
-use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
-use rtdb_typed::submit::{ExpiredEvent, UniqueCondition};
-use rtdb_typed::submit::{AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
-use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
+use rtdb_typed_model::submit::interest::{ChangeInterest, InterestEdit};
+use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
+use rtdb_typed_model::submit::{
+    AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage,
+    Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
+};
+use rtdb_typed_model::filter::{
+    IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
+    PlaceSetSelector, PlaceSetUnion,
+};
 use rtdb_index::lifecycle::StageLease;
 use rtdb_value::place::Selector;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use rtdb_typed_model::{
+    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect},
+    model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value},
+};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
     let table = required(table, "a typed table")?;
@@ -119,7 +128,7 @@ fn total_index_kind_of(total: proto::typed_index_def::Total) -> Result<IndexKind
         keeps_erased: required(keeps_erased, "whether a total keeps what was erased")?,
         bound: limit_of("the bound of a total", bound).map_err(|refused| invalid(refused.to_string()))?.map(|bound| {
             let max = required(bound.max, "the most of a total's bound")?;
-            Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+            Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed_model::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
         }).transpose()?,
         on_expire: known(words::on_expire_said(required(on_expire, "a total's expiry policy")?),
             "A total requires a recognized expiry policy")?,
@@ -223,7 +232,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
         indexes: def.indexes.into_iter().map(index_def_of).collect::<Result<_>>()?,
         valid_mode: required(def.valid_mode, "a definition's valid-time mode")?.try_into().map_err(invalid)?,
         expires: required(def.expires, "a definition's expiry flag")?,
-        place_by: required(def.placed_by_key_place, "whether a definition places by the key")?.then(rtdb_typed::model::PlaceBy::place),
+        place_by: required(def.placed_by_key_place, "whether a definition places by the key")?.then(rtdb_typed_model::model::PlaceBy::place),
     })
 }
 
@@ -260,8 +269,8 @@ fn encode_place_set_selector(selector: &PlaceSetSelector) -> proto::filter::plac
     }
 }
 
-fn spatial_relation(relation: rtdb_typed::query::SpatialRelation) -> proto::filter::spatial::SpatialRelation {
-    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed::query::SpatialRelation};
+fn spatial_relation(relation: rtdb_typed_model::query::SpatialRelation) -> proto::filter::spatial::SpatialRelation {
+    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed_model::query::SpatialRelation};
     match relation {
         SpatialRelation::Intersects => Sent::Intersects, SpatialRelation::Within => Sent::Within,
         SpatialRelation::CoveredBy => Sent::CoveredBy, SpatialRelation::Contains => Sent::Contains,
@@ -271,8 +280,8 @@ fn spatial_relation(relation: rtdb_typed::query::SpatialRelation) -> proto::filt
     }
 }
 
-fn spatial_relation_said(relation: proto::filter::spatial::SpatialRelation) -> rtdb_typed::query::SpatialRelation {
-    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed::query::SpatialRelation};
+fn spatial_relation_said(relation: proto::filter::spatial::SpatialRelation) -> rtdb_typed_model::query::SpatialRelation {
+    use {proto::filter::spatial::SpatialRelation as Sent, rtdb_typed_model::query::SpatialRelation};
     match relation {
         Sent::Intersects => SpatialRelation::Intersects, Sent::Within => SpatialRelation::Within,
         Sent::CoveredBy => SpatialRelation::CoveredBy, Sent::Contains => SpatialRelation::Contains,
@@ -282,9 +291,9 @@ fn spatial_relation_said(relation: proto::filter::spatial::SpatialRelation) -> r
     }
 }
 
-fn spatial_filter(column: &str, area: &rtdb_typed::query::SpatialArea) -> proto::filter::Spatial {
+fn spatial_filter(column: &str, area: &rtdb_typed_model::query::SpatialArea) -> proto::filter::Spatial {
     use proto::filter::spatial::{self as wire, Area};
-    use rtdb_typed::query::SpatialArea;
+    use rtdb_typed_model::query::SpatialArea;
     let area = match area {
         SpatialArea::Within { west, south, east, north } => Area::Within(wire::Within {
             west: Some(west.0), south: Some(south.0), east: Some(east.0), north: Some(north.0),
@@ -306,14 +315,14 @@ fn spatial_filter(column: &str, area: &rtdb_typed::query::SpatialArea) -> proto:
     proto::filter::Spatial { column: Some(column.to_owned()), area: Some(area) }
 }
 
-fn spatial_relation_of(relation: Option<i32>) -> Result<rtdb_typed::query::SpatialRelation> {
+fn spatial_relation_of(relation: Option<i32>) -> Result<rtdb_typed_model::query::SpatialRelation> {
     proto::filter::spatial::SpatialRelation::try_from(relation.unwrap_or_default())
         .map(spatial_relation_said).map_err(|_| malformed("unknown spatial relation"))
 }
 
 fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
     use proto::filter::spatial::Area;
-    use rtdb_typed::query::SpatialArea;
+    use rtdb_typed_model::query::SpatialArea;
     let coordinate = |value| required(value, "a spatial coordinate").map(F64);
     let radius = |value| required(value, "a spatial radius").map(F64);
     let area = match required(spatial.area, "a spatial area")? {
@@ -325,11 +334,11 @@ fn spatial_filter_of(spatial: proto::filter::Spatial) -> Result<Filter> {
         },
         Area::Near(n) => SpatialArea::Near { lon: coordinate(n.lon)?, lat: coordinate(n.lat)?, radius_m: radius(n.radius_m)? },
         Area::NearGeometry(n) => {
-            if n.wkb.len() > rtdb_typed::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial origin WKB")); }
+            if n.wkb.len() > rtdb_typed_model::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial origin WKB")); }
             SpatialArea::NearGeometry { wkb: n.wkb, radius_m: n.radius_m.map(F64) }
         }
         Area::Intersects(i) => {
-            if i.wkb.len() > rtdb_typed::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial region WKB")); }
+            if i.wkb.len() > rtdb_typed_model::query::MAX_WKB_BYTES { return Err(malformed("oversized spatial region WKB")); }
             let relation = spatial_relation_of(i.relation)?;
             let distance_m = i.distance_m.map(F64);
             relation.check_distance(distance_m).map_err(malformed)?;
@@ -577,9 +586,9 @@ pub(crate) fn guard(guard: &Guard) -> proto::TypedGuard {
             Guard::Answer { sealed, .. } => Kind::Answer(sealed.clone()),
             Guard::Global { record, generation } => Kind::Global(proto::ExpectedGlobal {
                 record: Some(match record {
-                    rtdb_typed::submit::GlobalRef::Definition(definition) =>
+                    rtdb_typed_model::submit::GlobalRef::Definition(definition) =>
                         proto::expected_global::Record::Definition(table(definition)),
-                    rtdb_typed::submit::GlobalRef::Named(key) => proto::expected_global::Record::Named(key.clone()),
+                    rtdb_typed_model::submit::GlobalRef::Named(key) => proto::expected_global::Record::Named(key.clone()),
                 }),
                 generation: Some(generation.0),
             }),
@@ -600,9 +609,9 @@ pub(crate) fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
         Kind::Global(wire) => Guard::Global {
             record: match required(wire.record, "a global reference")? {
                 proto::expected_global::Record::Definition(table) =>
-                    rtdb_typed::submit::GlobalRef::Definition(table_name_of(Some(table))?),
+                    rtdb_typed_model::submit::GlobalRef::Definition(table_name_of(Some(table))?),
                 proto::expected_global::Record::Named(key) =>
-                    rtdb_typed::submit::GlobalRef::Named(valid_global_key(key)?),
+                    rtdb_typed_model::submit::GlobalRef::Named(valid_global_key(key)?),
             },
             generation: Version(required(wire.generation, "a global generation")?),
         },
@@ -658,18 +667,18 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
     })
 }
 
-fn binding_ref(binding: &rtdb_typed::erase::binding::BindingRef) -> proto::mutation::BindingRef {
+fn binding_ref(binding: &rtdb_typed_model::erase::binding::BindingRef) -> proto::mutation::BindingRef {
     proto::mutation::BindingRef {
         place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
         proposed_unit: Some(binding.intent.unit().bytes()),
-        must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)).into(),
+        must_exist: matches!(binding.intent, rtdb_typed_model::erase::binding::BindingIntent::Existing(_)).into(),
         descendant: binding.intent.descendant().map(|id| id.0.to_vec()),
         attach_only: Some(binding.intent.attach_only()),
     }
 }
 
-fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>> {
-    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+fn binding_refs_of(bindings: Vec<proto::mutation::BindingRef>) -> Result<Vec<rtdb_typed_model::erase::binding::BindingRef>> {
+    use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
     bindings.into_iter().map(|binding| {
         let BindingFlags { must_exist, attach_only } = kept_fields::binding_flags(&binding);
         let unit = BoundUnit::from_bytes(&required(binding.proposed_unit, "a binding proposal")?)
@@ -735,7 +744,7 @@ fn interest_of(wire: proto::InterestEdit) -> Result<InterestEdit> {
 }
 
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
-    if !typed_step::global_key_len_valid(key.len(), rtdb_typed::model::MAX_KEY_BYTES) {
+    if !typed_step::global_key_len_valid(key.len(), rtdb_typed_model::model::MAX_KEY_BYTES) {
         return Err(invalid("A named global needs a nonempty bounded key"));
     }
     Ok(key)
@@ -921,7 +930,7 @@ fn decode_row_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
         Kind::Retract(retract) => decode_retract_mutation(retract)?,
         Kind::AtomicAdd(d) => {
             let DeltaFields { delta, min, max } = kept_fields::delta(&d);
-            Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
+            Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
                 table: table_name_of(d.table)?, place: required(d.place, "delta place")?, id: required(d.id, "delta id")?,
                 column: required(d.column, "delta column")?, delta: required(delta, "delta amount")?, min, max,
             })
@@ -952,14 +961,14 @@ fn decode_maintenance_mutation(kind: proto::mutation::Kind) -> Result<Mutation> 
         Kind::AddOwnerCounter(add) => Mutation::AddOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_add(add)?),
         Kind::SettleOwnerCounter(settlement) => Mutation::SettleOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_settlement(settlement)?),
         Kind::ReclaimBounds(page) => Mutation::ReclaimBounds(page.rows.into_iter().map(|row| {
-            Ok(rtdb_typed::submit::LedgerRow { table: table_name_of(row.table)?, key: required(row.key, "a bound row's key")? })
+            Ok(rtdb_typed_model::submit::LedgerRow { table: table_name_of(row.table)?, key: required(row.key, "a bound row's key")? })
         }).collect::<Result<_>>()?),
-        Kind::SeedBound(page) => Mutation::SeedBound(rtdb_typed::submit::BoundSeedPage {
+        Kind::SeedBound(page) => Mutation::SeedBound(rtdb_typed_model::submit::BoundSeedPage {
             table: table_name_of(page.table)?, index: required(page.index, "a seeded bound's index")?,
             generation: required(page.generation, "a seeded bound's generation")?, basis: required(page.basis, "a seeding page's basis")?,
             after: page.after, through: page.through, keys: page.keys,
         }),
-        Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| Ok(rtdb_typed::submit::ExpiryEntry {
+        Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| Ok(rtdb_typed_model::submit::ExpiryEntry {
             table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
             expires: required(entry.expires, "an expiry's instant")?,
         })).collect::<Result<_>>()?),
@@ -1071,12 +1080,12 @@ pub(crate) fn row_deadline_cancelled_of(cancelled: proto::RowDeadlineCancelled) 
     row_deadline_cancelled_said(cancelled).map_err(invalid)
 }
 
-pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<rtdb_typed::submit::CancelledDeadline> {
+pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<rtdb_typed_model::submit::CancelledDeadline> {
     let armed = cancelled_schedule_said(cancelled.armed).map_err(invalid)?;
     if !typed_step::cancelled_deadline_valid(armed.event_id.is_nil(), rtdb_history::row_deadline::valid_time(armed.at_micros)) {
         return Err(invalid("A cancelled deadline's schedule is invalid"));
     }
-    Ok(rtdb_typed::submit::CancelledDeadline { address: address_said(cancelled.address).map_err(invalid)?, armed })
+    Ok(rtdb_typed_model::submit::CancelledDeadline { address: address_said(cancelled.address).map_err(invalid)?, armed })
 }
 
 /// The columns of a row, each under its own name.
@@ -1175,7 +1184,7 @@ pub(crate) fn kept_group(group: &rtdb_index::kept_total::KeptGroup) -> proto::fo
 pub(crate) fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) -> Result<rtdb_index::kept_total::KeptGroup> {
     let ordered_group = required(group.ordered_group, "a kept carry's ordered group")?;
     let place_matches = rtdb_value::index_key::split_ordered_place(&ordered_group).is_some_and(|(name, _)| name == place);
-    if !typed_step::kept_group_valid(place_matches, group.sums_i128.len(), rtdb_typed::model::MAX_COLUMNS) {
+    if !typed_step::kept_group_valid(place_matches, group.sums_i128.len(), rtdb_typed_model::model::MAX_COLUMNS) {
         return Err(invalid("A kept carry must match its event's place and have a bounded measure width"));
     }
     let sums = group.sums_i128.into_iter().map(|sum| array(sum, "a kept carry coefficient").map(i128::from_be_bytes))
@@ -1201,7 +1210,7 @@ fn decode_expired_event(
     let key = required(event.key, "an expired event's key")?;
     let (place_matches, id_len) = rtdb_value::place::split_key(&key).map_or((false, 0), |(name, id)| (name == place, id.len()));
     let strictly_ascending = prior_key.is_none_or(|prior| prior < key.as_slice());
-    if !typed_step::folded_expiry_key_valid(place_matches, id_len, rtdb_typed::model::MAX_KEY_BYTES, strictly_ascending) {
+    if !typed_step::folded_expiry_key_valid(place_matches, id_len, rtdb_typed_model::model::MAX_KEY_BYTES, strictly_ascending) {
         return Err(invalid("An expiry fold's keys must be distinct, ordered and at its place"));
     }
     let source = version_at_of(required(event.version, "an expired event's version")?)?;
@@ -1215,7 +1224,7 @@ fn decode_expired_event(
 
 pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], BTreeSet<ExpiredEvent>)> {
     let place = required(fold.place, "an expiry fold's place")?;
-    if !typed_step::folded_expiry_header_valid(place.len(), rtdb_typed::model::MAX_KEY_BYTES, fold.events.is_empty()) {
+    if !typed_step::folded_expiry_header_valid(place.len(), rtdb_typed_model::model::MAX_KEY_BYTES, fold.events.is_empty()) {
         return Err(invalid("An expiry fold needs a place and at least one event"));
     }
     let mut events = BTreeSet::<ExpiredEvent>::new();
@@ -1372,13 +1381,13 @@ mod tests {
     use prost::Message;
     use rtdb_index::total::Overflow;
     use bytes::Bytes;
-    use rtdb_typed::{filter::KeysetSide, model::{F32, FieldType}, submit::{Key, RowDeadlineAddress}};
+    use rtdb_typed_model::{filter::KeysetSide, model::{F32, FieldType}, submit::{Key, RowDeadlineAddress}};
 
     use super::*;
 
     #[test]
     fn spatial_filter_wkb_is_bounded_at_decode() {
-        use rtdb_typed::query::{MAX_WKB_BYTES, SpatialArea, SpatialRelation};
+        use rtdb_typed_model::query::{MAX_WKB_BYTES, SpatialArea, SpatialRelation};
         for len in [MAX_WKB_BYTES, MAX_WKB_BYTES + 1] {
             for area in [
                 SpatialArea::NearGeometry { wkb: vec![0; len], radius_m: None },
@@ -1505,7 +1514,7 @@ mod tests {
                 Filter::IsNull(Column::Expires),
                 Filter::Spatial {
                     column: "point".into(),
-                    area: rtdb_typed::query::SpatialArea::Near { lon: F64(-0.0), lat: F64(0.0), radius_m: F64(25.5) },
+                    area: rtdb_typed_model::query::SpatialArea::Near { lon: F64(-0.0), lat: F64(0.0), radius_m: F64(25.5) },
                 },
             ])))),
         }
@@ -1523,7 +1532,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_tags".into(), kind: IndexKind::Ordered { columns: vec!["tags".into()] } }],
             valid_mode: true.into(),
             expires: false,
-            place_by: Some(rtdb_typed::model::PlaceBy::place()),
+            place_by: Some(rtdb_typed_model::model::PlaceBy::place()),
         };
         Submit {
             fence_lineage: None, blinding: None,
@@ -1556,7 +1565,7 @@ mod tests {
 
     #[test]
     fn the_transaction_family_refuses_an_undated_binding_in_each_intent() {
-        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+        use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
         use rtdb_value::coord::DatabaseId;
 
         let unit = BoundUnit::new_dated(54, 100, [7; 10]).unwrap();
@@ -1594,7 +1603,7 @@ mod tests {
     #[test]
     fn hot_delta_round_trips_present_zero_and_absent_bounds() {
         let mut sent = submit_value();
-        sent.ops = vec![Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
+        sent.ops = vec![Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(),
             delta: -1, min: Some(0), max: None,
         })];
@@ -1645,7 +1654,7 @@ mod tests {
     fn mixed_deadline_minimum_receipt_requires_an_armed_slot_and_a_known_arm() {
         use proto::row_deadline_edited::MinimumArm;
         use rtdb_history::row_deadline::Armed;
-        use rtdb_typed::submit::DeadlineMinimumArm;
+        use rtdb_typed_model::submit::DeadlineMinimumArm;
 
         let receipt = RowDeadlineEdited {
             mutation_ordinal: 0,
@@ -1786,7 +1795,7 @@ mod tests {
 
     #[test]
     fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
-        let sweep = Submit::sweep([3; 32], rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_typed::submit::ExpiryEntry {
+        let sweep = Submit::sweep([3; 32], rtdb_domain::retry_identity::RetryIdentity::bounded(Timestamp(7), [2; 16]).unwrap(), vec![rtdb_typed_model::submit::ExpiryEntry {
             table: notes(), key: rtdb_value::place::row_key(b"place", b"key"), expires: -5,
         }]);
         let bytes = submit(&sweep).encode_to_vec();
@@ -1853,10 +1862,10 @@ mod tests {
 mod definition_round_trip {
     use super::*;
     use prost::Message;
-    use rtdb_typed::model::retention_hold_definition;
+    use rtdb_typed_model::model::retention_hold_definition;
     #[test]
     fn committed_mode_requires_a_known_tag_and_its_physical_schema() {
-        use rtdb_typed::model::ValidMode;
+        use rtdb_typed_model::model::ValidMode;
         let mut def = retention_hold_definition();
         def.columns = ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,

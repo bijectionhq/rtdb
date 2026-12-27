@@ -1,9 +1,9 @@
 {
   "summary": "The order under which the subject pages of the embedded member are merged. Two indexed values have one lawful order, so the positions made of them have one, whatever their lengths and the directions of their keys, and that is the premise under which a merged page leaves no gap (area paging). The comparison that the member runs for such positions answers with that order. That `compare_values` takes an integer, a byte string or an id to that comparison is read, not proved.",
   "caller_sources": [
-    "rust/crates/typed/src/filter.rs",
-    "rust/crates/typed/src/query/tuple_expr.rs",
-    "rust/crates/typed/src/erase/binding.rs"
+    "rust/crates/typed-model/src/filter.rs",
+    "rust/crates/typed-model/src/query/tuple_expr.rs",
+    "rust/crates/typed-engine/src/erase/binding.rs"
   ],
   "flags": [
     "--cfg",

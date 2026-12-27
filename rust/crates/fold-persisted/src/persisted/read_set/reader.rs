@@ -1382,7 +1382,7 @@ impl<'a> Reader<'a> {
         };
         let admitted = |header: EventHeader| self.admits_header(header);
         // Where the live segments alone settle a key for the read's window, the read examines only the window's closure
-        // among them (`rtdb_typed::changes::window_closure`): each live header is in memory, so choosing decodes no row,
+        // among them (`rtdb_typed_model::changes::window_closure`): each live header is in memory, so choosing decodes no row,
         // and only the versions kept are charged. The key's persisted pages are older and not wanted.
         let live_closures = iids.iter().zip(&histories).map(|(&iid, history)| {
             let mut headers = Vec::new();
@@ -1495,7 +1495,7 @@ impl<'a> Reader<'a> {
                 let headers: Vec<EventHeader> = collected.iter().map(|event| event.header()).collect();
                 let index_of = visible::by_valid(&headers);
                 let mut next = None;
-                for edge in rtdb_typed::changes::window_edges(&index_of, from, to) {
+                for edge in rtdb_typed_model::changes::window_edges(&index_of, from, to) {
                     let found = edge.bound(&index_of).map(|position| edge.reach(index_of.span(position)));
                     let than = numbered(&headers, edge.position, miss)?.system_from;
                     let newer = Looks { since: Some(than), ..looks };
@@ -1508,8 +1508,8 @@ impl<'a> Reader<'a> {
                         .min_by_key(|(_, page)| {
                             let (lower, upper) = page.times.span();
                             match edge.side {
-                                rtdb_typed::changes::EdgeSide::After => lower.max(edge.from),
-                                rtdb_typed::changes::EdgeSide::Before => -(upper.min(edge.to).saturating_sub(1)),
+                                rtdb_typed_model::changes::EdgeSide::After => lower.max(edge.from),
+                                rtdb_typed_model::changes::EdgeSide::Before => -(upper.min(edge.to).saturating_sub(1)),
                             }
                         });
                     if let Some((trie, page)) = nearest { next = Some((*trie, page.page)); break; }
@@ -1520,7 +1520,7 @@ impl<'a> Reader<'a> {
             }
             // Keep, charge and hold only the closure, newest first.
             let headers: Vec<EventHeader> = collected.iter().map(|event| event.header()).collect();
-            let kept = rtdb_typed::changes::window_closure(&visible::by_valid(&headers), from, to);
+            let kept = rtdb_typed_model::changes::window_closure(&visible::by_valid(&headers), from, to);
             let mut events = Vec::with_capacity(kept.len());
             for (position, event) in collected.into_iter().enumerate() {
                 if !kept.contains(&position) { continue; }
@@ -1600,7 +1600,7 @@ impl<'a> Reader<'a> {
     ) -> Result<()> {
         let SeekVersions::VisibleWithin(valid) = versions else { return Ok(()); };
         if self.snapshot.cold_archive(table).is_none_or(|archive| archive.is_empty()) { return Ok(()); }
-        let (from, to) = rtdb_typed::changes::HistoryWindow::of(valid).bounds();
+        let (from, to) = rtdb_typed_model::changes::HistoryWindow::of(valid).bounds();
         let undecided = collect_undecided_starts(iids, histories, from, to);
         let cold = self.open_start_cold_tries(table, &undecided).await?;
         if cold.is_empty() { return Ok(()); }
@@ -2058,25 +2058,25 @@ pub(super) enum SeekVersions {
     /// The versions a read at the cut sees ([`VisibleHistory`]).
     Visible,
     /// The versions a read at the cut sees within the valid time it asks for
-    /// ([`rtdb_typed::changes::HistoryWindow`]).
-    VisibleWithin(rtdb_typed::filter::ValidSelect),
+    /// ([`rtdb_typed_model::changes::HistoryWindow`]).
+    VisibleWithin(rtdb_typed_model::filter::ValidSelect),
 }
 
 impl SeekVersions {
     /// The versions that a decision at `at` reads of each key it seeks in `table`. An entry of an index of a typed table or of the
     /// row deadlines is written again with its row, from the commit on, and its newest version tells all that a decision asks.
     pub(super) fn decided_on(table: &TableRef, at: Timestamp) -> Self {
-        match reader_step::seek_versions_mode(rtdb_typed::seek::Index::named(table).is_some(), *table == row_deadlines_table()) {
-            reader_step::SeekVersionsMode::VisibleAt => Self::VisibleWithin(rtdb_typed::filter::ValidSelect::At(at.0)),
+        match reader_step::seek_versions_mode(rtdb_typed_model::seek::Index::named(table).is_some(), *table == row_deadlines_table()) {
+            reader_step::SeekVersionsMode::VisibleAt => Self::VisibleWithin(rtdb_typed_model::filter::ValidSelect::At(at.0)),
             reader_step::SeekVersionsMode::VisibleAll => Self::Visible,
         }
     }
 
     /// The valid time that must be settled.
-    pub(super) fn window(self) -> rtdb_typed::changes::HistoryWindow {
+    pub(super) fn window(self) -> rtdb_typed_model::changes::HistoryWindow {
         match self {
-            Self::VisibleWithin(valid) => rtdb_typed::changes::HistoryWindow::of(valid),
-            Self::Visible => rtdb_typed::changes::HistoryWindow::always(),
+            Self::VisibleWithin(valid) => rtdb_typed_model::changes::HistoryWindow::of(valid),
+            Self::Visible => rtdb_typed_model::changes::HistoryWindow::always(),
         }
     }
 
@@ -2265,7 +2265,7 @@ fn merge_start_events<E: HistoryEvent>(
         .collect();
     merged.sort_by_key(|(event, _)| std::cmp::Reverse(event.header().precedence()));
     let headers: Vec<EventHeader> = merged.iter().map(|(event, _)| event.header()).collect();
-    let kept = rtdb_typed::changes::window_closure(&visible::by_valid(&headers), from, to);
+    let kept = rtdb_typed_model::changes::window_closure(&visible::by_valid(&headers), from, to);
     for (position, (event, held)) in merged.into_iter().enumerate() {
         if !held {
             if !kept.contains(&position) { continue; }

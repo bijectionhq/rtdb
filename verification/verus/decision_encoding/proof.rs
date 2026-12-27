@@ -53,10 +53,10 @@ mod submit {
     pub struct RowDeadlineCancelled { pub mutation_ordinal: u32, pub address: RowDeadlineAddress, pub armed: Armed }
 }
 
-#[path = "../../../rust/crates/typed/src/submit/evidence.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/evidence.rs"]
 mod evidence;
 
-#[path = "../../../rust/crates/typed/src/submit/decision/layout.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/decision/layout.rs"]
 mod layout;
 
 fn main() {}

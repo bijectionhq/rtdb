@@ -5,7 +5,7 @@ set_option autoImplicit false
 
 What a put says of the images that it replaces.
 
-`says` is `replaced` of `rtdb_typed::changes` (area `feed_delivery`), and `given` is what an interest receives of a put:
+`says` is `replaced` of `rtdb_typed_model::changes` (area `feed_delivery`), and `given` is what an interest receives of a put:
 the images that it shows and the statement. Images are the slices of valid time that the put covers.
 
 * `a_restricted_reader_is_given_the_same`: a reader of some rows receives the same whether or not an erase hides an image,

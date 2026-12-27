@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for local writer reconstruction and withdrawn keeper installations.",
   "caller_sources": [
-    "rust/crates/typed/src/suspension/recovery.rs",
+    "rust/crates/typed-engine/src/suspension/recovery.rs",
     "rust/crates/log/src/scoped_head/installed_keepers.rs"
   ],
   "flags": [
@@ -12,13 +12,13 @@
     "silent"
   ],
   "required_functions": {
-    "proof::recovery_step::is_complete": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
-    "proof::recovery_step::is_committed": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
-    "proof::recovery_step::has_reached": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
-    "proof::recovery_step::repeats_lift": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
-    "proof::recovery_step::lifts_fence": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
-    "proof::recovery_step::may_restore": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
-    "proof::recovery_step::restored": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::is_complete": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::is_committed": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::has_reached": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::repeats_lift": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::lifts_fence": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::may_restore": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
+    "proof::recovery_step::restored": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
     "proof::laws::a_rewind_goes_past_the_displaced_head": "verification/verus/w30_c04_steps/laws.rs",
     "proof::laws::an_unchanged_history_has_no_rewind": "verification/verus/w30_c04_steps/laws.rs"
   },
@@ -27,14 +27,14 @@
       "defect": "Accepts an image that lacks a receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "find": "    records == indexed\n",
           "replace": "    records <= indexed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "function": "is_complete",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "Accepts exactly the receipts of another history.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "find": "    same\n",
           "replace": "    !same\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "function": "is_committed",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "Refuses a second decision at one position.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "find": "    through <= at\n",
           "replace": "    through < at\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "function": "has_reached",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "Takes a resume at a later position for a repeat.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "find": "    through == at && stands && lifted\n",
           "replace": "    through <= at && stands && lifted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "function": "repeats_lift",
           "category": "postcondition not satisfied"
         }
@@ -95,14 +95,14 @@
       "defect": "Lets a resume skip an epoch.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "find": "    bound && has_reached(through, at) && successor\n",
           "replace": "    bound && (has_reached(through, at) || successor)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "function": "lifts_fence",
           "category": "postcondition not satisfied"
         }
@@ -112,14 +112,14 @@
       "defect": "Restores over a head that lies before the last decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "find": "    bound && cap <= through && through <= source\n",
           "replace": "    bound && cap <= through && cap <= source\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "function": "may_restore",
           "category": "postcondition not satisfied"
         }
@@ -129,14 +129,14 @@
       "defect": "Rewinds a history to its own head.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "find": "if cap != source && source < u64::MAX &&",
           "replace": "if source < u64::MAX &&"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/suspension/recovery/recovery_step.rs",
+          "file": "rust/crates/typed-engine/src/suspension/recovery/recovery_step.rs",
           "function": "restored",
           "category": "postcondition not satisfied"
         }

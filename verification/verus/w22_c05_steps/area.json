@@ -1,7 +1,7 @@
 {
   "summary": "Bounds of spatial joins and requests, ended uploads, moved bounds, held copies and operator names.",
   "caller_sources": [
-    "rust/crates/typed/src/query/spatial_join.rs",
+    "rust/crates/typed-model/src/query/spatial_join.rs",
     "rust/crates/erasure/src/passes/collection/unrooted_uploads.rs",
     "rust/crates/geometry/src/spatial_read.rs",
     "rust/crates/writer/src/pipeline/erasure/held_copies.rs",
@@ -15,20 +15,20 @@
     "silent"
   ],
   "required_functions": {
-    "proof::admission::join_limit": "rust/crates/typed/src/query/answer_admission.rs",
-    "proof::admission::nearest_cursor_clean": "rust/crates/typed/src/query/answer_admission.rs",
-    "proof::admission::valid_distance": "rust/crates/typed/src/query/answer_admission.rs",
-    "proof::admission::admits_nearest_join_bounds": "rust/crates/typed/src/query/answer_admission.rs",
-    "proof::spatial_join_step::nearest_page": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::admission::join_limit": "rust/crates/typed-model/src/query/answer_admission.rs",
+    "proof::admission::nearest_cursor_clean": "rust/crates/typed-model/src/query/answer_admission.rs",
+    "proof::admission::valid_distance": "rust/crates/typed-model/src/query/answer_admission.rs",
+    "proof::admission::admits_nearest_join_bounds": "rust/crates/typed-model/src/query/answer_admission.rs",
+    "proof::spatial_join_step::nearest_page": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
     "proof::laws::an_admitted_left_rank_is_explicit": "verification/verus/w22_c05_steps/laws.rs",
-    "proof::spatial_join_step::page_fits": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::distance_is_sound": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::names_places": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::cursor_is_on_page": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::is_inside": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::left_page_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::nearest_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
-    "proof::spatial_join_step::join_fault": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::page_fits": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::distance_is_sound": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::names_places": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::cursor_is_on_page": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::is_inside": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::left_page_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::nearest_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
+    "proof::spatial_join_step::join_fault": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
     "proof::unrooted_step::lease_end": "rust/crates/gc/src/unrooted_step.rs",
     "proof::unrooted_step::lease_is_over": "rust/crates/gc/src/unrooted_step.rs",
     "proof::unrooted_step::may_wait": "rust/crates/gc/src/unrooted_step.rs",
@@ -59,14 +59,14 @@
     "proof::operator_step::is_analytical": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::is_process": "rust/crates/identity/src/operator/operator_step.rs",
     "proof::operator_step::may_name_operator": "rust/crates/identity/src/operator/operator_step.rs",
-    "proof::movement::agrees": "rust/crates/typed/src/judge/bounds/movement.rs",
-    "proof::movement::rises": "rust/crates/typed/src/judge/bounds/movement.rs",
-    "proof::movement::lent": "rust/crates/typed/src/judge/bounds/movement.rs",
-    "proof::movement::page_counts": "rust/crates/typed/src/judge/bounds/movement.rs",
-    "proof::movement::counted": "rust/crates/typed/src/judge/bounds/movement.rs",
-    "proof::movement::ends": "rust/crates/typed/src/judge/bounds/movement.rs",
-    "proof::movement::is_abandoned": "rust/crates/typed/src/judge/bounds/movement.rs",
-    "proof::movement::generation": "rust/crates/typed/src/judge/bounds/movement.rs",
+    "proof::movement::agrees": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::rises": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::lent": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::page_counts": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::counted": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::ends": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::is_abandoned": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
+    "proof::movement::generation": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
     "proof::laws::a_sound_nearest_read_has_a_left_page": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::a_wider_ceiling_keeps_a_sound_join": "verification/verus/w22_c05_steps/laws.rs",
     "proof::laws::an_ended_epoch_stays_ended": "verification/verus/w22_c05_steps/laws.rs",
@@ -81,85 +81,85 @@
   "controls": {
     "a_correlated_vector_uses_the_index_default": {
       "defect": "An implicit or approximate vector becomes an exact left page.",
-      "mutate": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "find": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Unsupported,", "replace": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Ranked(limit),"}],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_page", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "find": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Unsupported,", "replace": "LeftRank::ImplicitVector | LeftRank::ApproximateVector => LeftPage::Ranked(limit),"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_page", "category": "postcondition not satisfied"}]
     },
     "an_inner_cursor_replaces_the_join_cursor": {
       "defect": "A rank with its own cursor is accepted as a fresh source.",
-      "mutate": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "find": "if embedded { LeftPage::EmbeddedCursor } else { LeftPage::Ranked(limit) }", "replace": "LeftPage::Ranked(limit)"}],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_page", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "find": "if embedded { LeftPage::EmbeddedCursor } else { LeftPage::Ranked(limit) }", "replace": "LeftPage::Ranked(limit)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_page", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_cursor_is_on_page": {
       "defect": "A cursor resumes after the last possible row of this left page.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "Some(done) => done < rows,\n        None => true,",
         "replace": "Some(done) => done <= rows,\n        None => true,"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "cursor_is_on_page", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "cursor_is_on_page", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_distance_is_sound": {
       "defect": "An unbounded spatial join requires a radius.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "Some(bits) => admission::valid_distance(bits),\n        None => true,",
         "replace": "Some(bits) => admission::valid_distance(bits),\n        None => false,"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "distance_is_sound", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "distance_is_sound", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_is_inside": {
       "defect": "A nearest probe can skip completed rows of the left page.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "!admission::nearest_cursor_clean(skip, right)",
         "replace": "!admission::nearest_cursor_clean(0, right)"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "is_inside", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "is_inside", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_fault": {
       "defect": "An invalid spatial distance is refused as a page limit fault.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "return Some(JoinFault::Distance);",
         "replace": "return Some(JoinFault::Limit);"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "join_fault", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "join_fault", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_left_page_fault": {
       "defect": "An unsupported ranking is reported as an embedded continuation.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "LeftPage::Unsupported => LeftFault::Unsupported,",
         "replace": "LeftPage::Unsupported => LeftFault::EmbeddedCursor,"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "left_page_fault", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "left_page_fault", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_names_places": {
       "defect": "A join may read a membership predicate on the left.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "!(scope.left_membership || scope.right_membership)",
         "replace": "!scope.right_membership"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "names_places", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "names_places", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_nearest_fault": {
       "defect": "A nearest join accepts a section continuation.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "if scope.section_cursor { return Some(NearestFault::Section); }",
         "replace": "if scope.section_cursor { return None; }"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_fault", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "nearest_fault", "category": "postcondition not satisfied"}]
     },
     "w22_c05_join_page_fits": {
       "defect": "A nearest join cannot request the entire left page.",
       "mutate": [{
-        "file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs",
+        "file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs",
         "find": "LeftPage::Ranked(limit) => admission::join_limit(limit, rows),",
         "replace": "LeftPage::Ranked(limit) => admission::join_limit(limit, rows) && limit < rows,"
       }],
-      "expect": [{"file": "rust/crates/typed/src/query/spatial_join/spatial_join_step.rs", "function": "page_fits", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/typed-model/src/query/spatial_join/spatial_join_step.rs", "function": "page_fits", "category": "postcondition not satisfied"}]
     },
     "geometry_missing_radius_defaults_to_zero": {
       "defect": "A distance predicate without a radius silently asks for zero metres.",
@@ -604,14 +604,14 @@
       "defect": "Accepts a block with a credit and spends.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "!(exact && headroom != 0) && (credit == 0 || spent == 0)\n}",
           "replace": "!(exact && headroom != 0)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "agrees",
           "category": "postcondition not satisfied"
         }
@@ -621,14 +621,14 @@
       "defect": "Tells a change of nothing as a rise.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "    let mut height: i128 = 0;",
           "replace": "    if changes.len() == 1 && changes[0].1 == 0 {\n        let mut told = Vec::new();\n        told.push((changes[0].0, None, 0));\n        return Some(told);\n    }\n    let mut height: i128 = 0;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "rises",
           "category": "postcondition not satisfied"
         }
@@ -638,14 +638,14 @@
       "defect": "Leaves a credit lent by a refusal.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "    if exact || !(blocks || credits) {",
           "replace": "    if exact || !blocks {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "lent",
           "category": "postcondition not satisfied"
         }
@@ -655,14 +655,14 @@
       "defect": "Counts a page from another place.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "    head == basis && !whole && at_start\n}",
           "replace": "    head == basis && !whole\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "page_counts",
           "category": "postcondition not satisfied"
         }
@@ -672,14 +672,14 @@
       "defect": "Counts a put that does not cover the commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "        Touch::Put { now: true } => Counted::Put,",
           "replace": "        Touch::Put { .. } => Counted::Put,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "counted",
           "category": "postcondition not satisfied"
         }
@@ -689,14 +689,14 @@
       "defect": "Takes the quantity of a row back at the last instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "if to < i64::MAX { Some((to, -quantity)) } else { None }",
           "replace": "Some((to, -quantity))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "ends",
           "category": "postcondition not satisfied"
         }
@@ -706,14 +706,14 @@
       "defect": "Ends a seed that is still staged.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "    !staged && match declared",
           "replace": "    match declared"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "is_abandoned",
           "category": "postcondition not satisfied"
         }
@@ -723,14 +723,14 @@
       "defect": "Charges a table that is defined anew in its old generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "find": "(None, Some(number), _) => Some(Generation { number, fresh: true }),",
           "replace": "(None, Some(number), _) => Some(Generation { number, fresh: false }),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/bounds/movement.rs",
+          "file": "rust/crates/typed-engine/src/judge/bounds/movement.rs",
           "function": "generation",
           "category": "postcondition not satisfied"
         }

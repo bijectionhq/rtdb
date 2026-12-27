@@ -17,18 +17,18 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     assert_eq!(refused.context.get("fence-position").and_then(|at| at.as_u64()), Some(fence));
     // The binding reads no submit, so it binds; each submit is admitted by its own operations (writer.rs transact_kind).
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let mixed = rtdb_typed::submit::Submit {
+    let mixed = rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([5; 16]).unwrap(),
         guards: vec![],
         ops: vec![
-            rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
+            rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
                 units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
                 requested_at: None,
             }),
-            rtdb_typed::submit::Mutation::Delete {
-                table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
+            rtdb_typed_model::submit::Mutation::Delete {
+                table: rtdb_typed_model::model::TableName { schema: "public".into(), name: "notes".into() },
                 place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
             },
         ],
@@ -48,7 +48,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
 /// with the epoch still checked; a grant without erase rights, a mixed submit and a write stay refused.
 #[tokio::test]
 async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() {
-    use rtdb_typed::submit::{EraseUnits, Mutation, Submit};
+    use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
     let cell = Cell::new();
     let (writer, fence) = suspended_writer(&cell).await;
     let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
@@ -59,7 +59,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     });
     let erase = || Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
     let delete = || Mutation::Delete {
-        table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
+        table: rtdb_typed_model::model::TableName { schema: "public".into(), name: "notes".into() },
         place: b"tenant".to_vec(), id: b"a".to_vec(), units: Default::default(),
     };
     writer.require_granted_scope(&typed(vec![erase()]), epoch.0, true).await
@@ -184,12 +184,12 @@ async fn a_suspended_writer_finds_erasure_past_its_fence_and_names_the_first_rec
     assert_eq!(refused.code.name, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
-    let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_typed::submit::Submit {
+    let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_typed_model::submit::Submit {
         fence_lineage: None, blinding: None,
         database_id,
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
         guards: vec![],
-        ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
+        ops: vec![rtdb_typed_model::submit::Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
             units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None,
             requested_at: None,
         })],

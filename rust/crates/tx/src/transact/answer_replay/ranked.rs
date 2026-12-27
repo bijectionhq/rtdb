@@ -6,7 +6,8 @@ use rtdb_fold_persisted::{head::HeadState, index::{IndexSections, Repair, Sectio
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{SectionKey, front::{RangeFront, Reading}}};
 use rtdb_text_epochs::epochs::{PartitionLimit, PublishedStatistics};
-use rtdb_typed::{model::Defined, read::{self, AdapterOrigin, AdapterRow, RankedPageSource, VectorRouting}};
+use rtdb_typed_model::{model::Defined, read::{self, AdapterOrigin, AdapterRow}};
+use rtdb_typed_engine::read::{RankedPageSource, VectorRouting};
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{coord::{TimedCut, Version}, error::Result, id::{Iid, TableRef}, index_key::{KeyRange, KeyRanges}, timestamp::Timestamp}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
@@ -72,7 +73,7 @@ impl SignedRanks<'_> {
         let (keys, class) = (self.head.snapshot().lineage_keys(), self.head.snapshot().placement(table));
         ranges.into_iter().map(|point| {
             let (id, _) = &point;
-            if !step::names_row(rtdb_value::place::split_key(id).is_some(), rtdb_typed::seek::row_point(id) == point) {
+            if !step::names_row(rtdb_value::place::split_key(id).is_some(), rtdb_typed_model::seek::row_point(id) == point) {
                 return Err(crate::errors::invalid_record());
             }
             Ok((row_iid(keys, class, table, id)?, point.0))

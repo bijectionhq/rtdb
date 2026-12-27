@@ -34,7 +34,7 @@ dst-fast-crypto = ["rtdb-crypto/dst-fast-crypto", "logkeeper-contract/dst-fast-c
 cloudwatch = ["rtdb-telemetry/cloudwatch"]
 # Cell-less serving nodes, which only tests open: every production node is placed in a cell.
 # With `sim` it also adds the interruptions of a seated writer (`handle::physical`).
-test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-typed", "dep:tempfile"]
+test-support = ["memory", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-typed-model", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell. Only tests enable it.
 memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
@@ -87,7 +87,7 @@ verus = [
     "rtdb-trust/verus",
     "rtdb-tx/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed?/verus",
+    "rtdb-typed-model?/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
@@ -158,7 +158,7 @@ rtdb-identity.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-typed = { workspace = true, optional = true }
+rtdb-typed-model = { workspace = true, optional = true }
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-grpc = { workspace = true, optional = true }
@@ -247,7 +247,7 @@ rtdb-plan.workspace = true
 rtdb-sql = { workspace = true, features = ["test-support"] }
 rtdb-store.workspace = true
 rtdb-text.workspace = true
-rtdb-typed.workspace = true
+rtdb-typed-engine.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire.workspace = true

@@ -179,7 +179,7 @@ fn needs_history(
 ) -> bool {
     use deadlines_step::HistoryRead;
     let table = &row.table;
-    let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
+    let typed = rtdb_typed_model::model::typed_table(&table.schema, &table.table);
     match deadlines_step::history_read(typed, removals.removes(row), erased.len()) {
         HistoryRead::Skip => false,
         HistoryRead::ConsultLedger => erase_names_row(view, table, &row.row_key),

@@ -11,9 +11,8 @@ use rtdb_fold_persisted::{
     persisted::ReadKey,
 };
 use rtdb_domain::claim::evidence::Claim;
-use rtdb_typed::{
-    fence::{FenceId, FenceIncarnation, FenceNamespace, LineageStamp},
-    filter::WitnessSelection,
+use rtdb_typed_model::{
+    fence::{FenceId, FenceIncarnation, FenceNamespace, LineageStamp}, filter::WitnessSelection,
     summary_witness::SummaryWitness,
 };
 use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion}, error::{Anomaly, Result}, hash::Digest, id::{EntityId, TableRef}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_domain::scope::ScopeTagColumn};
@@ -234,7 +233,7 @@ impl GuardedWrite {
 
     /// Binds the authenticated stable actor that owns the submission's named lineage and the counters it adds to. A
     /// submission with neither keeps no actor, so its canonical bytes are unchanged.
-    pub fn with_fence_actor(mut self, actor: Option<rtdb_typed::fence::FenceActor>) -> Self {
+    pub fn with_fence_actor(mut self, actor: Option<rtdb_typed_model::fence::FenceActor>) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.fence_actor = actor.filter(|_| model_step::retain_fence_actor(true, adapter.submit.needs_actor()));
         }
@@ -263,14 +262,14 @@ impl GuardedWrite {
         Ok(self.releasing(edit, next, held)?)
     }
 
-    pub fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> {
+    pub fn binding_adoption(&self) -> Option<&rtdb_typed_model::erase::binding::AdoptionEvidence> {
         self.adapter.as_ref()?.binding_adoption.as_deref()
     }
 
     /// The closed units that this write looked up.
     pub fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.adapter.as_ref()?.looked_up.as_ref() }
 
-    pub fn with_hold_family(mut self, versions: Vec<rtdb_typed::submit::FamilyHoldVersion>) -> Self {
+    pub fn with_hold_family(mut self, versions: Vec<rtdb_typed_model::submit::FamilyHoldVersion>) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.hold_family = Some(versions.into());
         }
@@ -285,7 +284,7 @@ impl GuardedWrite {
             if model_step::planned_copies_clear_append(ahead == HeldCopiesAhead::Planned) { adapter.append = Default::default(); }
             if let Some(versions) = &mut adapter.hold_family {
                 for (version, _) in Arc::make_mut(versions).iter_mut().zip(copied).filter(|(_, copied)| model_step::copy_presence_promoted(**copied)) {
-                    version.presence = rtdb_typed::submit::CopyPresence::Present;
+                    version.presence = rtdb_typed_model::submit::CopyPresence::Present;
                 }
             }
         }
@@ -299,14 +298,14 @@ impl GuardedWrite {
         model_step::guards_held_copies_decision(true, guard_reads, answer_reads, witness_reads)
     }
 
-    pub fn hold_family(&self) -> Option<&[rtdb_typed::submit::FamilyHoldVersion]> {
+    pub fn hold_family(&self) -> Option<&[rtdb_typed_model::submit::FamilyHoldVersion]> {
         self.adapter.as_ref()?.hold_family.as_deref()
     }
 
     pub fn hold_units(&self) -> Option<BTreeSet<Vec<u8>>> {
         let (_, submit) = self.adapter_submit()?;
         let mut holds = submit.all_ops().filter_map(|op| match op {
-            rtdb_typed::submit::Mutation::Erase(erase) if erase.hold.is_some() => Some(&erase.units),
+            rtdb_typed_model::submit::Mutation::Erase(erase) if erase.hold.is_some() => Some(&erase.units),
             _ => None,
         }).peekable();
         holds.peek()?;
@@ -320,7 +319,7 @@ impl GuardedWrite {
         }
     }
 
-    /// Whether the caller may make the fence writes of the request ([`rtdb_typed::submit::Submit::admits_fence_writes`]).
+    /// Whether the caller may make the fence writes of the request ([`rtdb_typed_model::submit::Submit::admits_fence_writes`]).
     pub fn admits_fence_writes(&self) -> bool {
         model_step::fence_writes_admitted(
             self.adapter.is_some(),
@@ -334,17 +333,17 @@ impl GuardedWrite {
     }
 
     /// The reservation turn the decision is ordered by, `None` for a request without a typed submission.
-    pub fn turn(&self) -> Option<&rtdb_typed::reservation::Turn> {
+    pub fn turn(&self) -> Option<&rtdb_typed_model::reservation::Turn> {
         self.adapter.as_ref().map(|adapter| &adapter.turn)
     }
 
     /// The ticket held by this submission, when it has a dedicated attempt.
-    pub fn ticket(&self) -> Option<&rtdb_typed::reservation::Ticket> {
+    pub fn ticket(&self) -> Option<&rtdb_typed_model::reservation::Ticket> {
         self.turn()?.attempt.as_ref()
     }
 
     /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.
-    pub fn owner_counter_settlement(&self) -> Option<&rtdb_typed::owner_counter::Settlement> {
+    pub fn owner_counter_settlement(&self) -> Option<&rtdb_typed_model::owner_counter::Settlement> {
         self.adapter_submit()?.1.owner_counter_settlement()
     }
 
@@ -423,7 +422,7 @@ fn witness_reads_retention_hold(opened: &OpenedWitness) -> bool {
 
 fn adapter_reads_retention_hold(adapter: &AdapterSubmission) -> (bool, bool, bool) {
     let guard_reads = adapter.submit.all_guards()
-        .filter_map(rtdb_typed::submit::Guard::predicate)
+        .filter_map(rtdb_typed_model::submit::Guard::predicate)
         .any(|predicate| predicate.table.is_retention_hold());
     let answer_reads = adapter.answers.values().flatten().any(|answer| answer.witness().selection().table.is_retention_hold());
     let witness_reads = adapter.witnesses.values().flatten().any(witness_reads_retention_hold);
@@ -432,7 +431,7 @@ fn adapter_reads_retention_hold(adapter: &AdapterSubmission) -> (bool, bool, boo
 
 fn adapter_needs_reads(adapter: &AdapterSubmission) -> bool {
     let require_unique_op = adapter.submit.all_ops()
-        .any(|op| matches!(op, rtdb_typed::submit::Mutation::RequireUnique(_)));
+        .any(|op| matches!(op, rtdb_typed_model::submit::Mutation::RequireUnique(_)));
     require_unique_op
 }
 

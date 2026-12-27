@@ -82,7 +82,7 @@ use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::delivery::adapter::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
-use rtdb_typed::read::ReadReport;
+use rtdb_typed_engine::read::ReadReport;
 use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use rtdb_domain::cell::Cell;
 use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;
@@ -1058,7 +1058,7 @@ impl DataService {
     async fn place_census_with_report(
         &self, request: Request<proto::PlaceCensusRequest>, report: &ReadReport,
     ) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        use rtdb_typed::place_census::ObservedPage;
+        use rtdb_typed_engine::place_census::ObservedPage;
 
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = self.unary_request(request, UnaryBudget::Read(2))?;
@@ -2008,7 +2008,7 @@ impl DataService {
                 let submitted = session.submit(request, |writer, order| call.submit(writer, order, Box::new(move |place| drop(decided.send(place)))));
                 let submitted = run_until(&admitted, service.0.monotonic.as_ref(), deadline, submitted, relay_effect(Verb::Submit));
                 tokio::pin!(submitted);
-                let progress_reply = |decided: rtdb_typed::submit::Decided| proto::SubmitReply {
+                let progress_reply = |decided: rtdb_typed_model::submit::Decided| proto::SubmitReply {
                     database_id: database_id.clone(), refusal_evidence: None,
                     outcome: Some(proto::submit_reply::Outcome::Decided(proto::Decided {
                         position: decided.position,
@@ -2092,10 +2092,10 @@ impl DataService {
 }
 
 /// Whether `key` is the address of a unit binding under a label that the caller may write. Its place mints the binding.
-fn binds_unit(table: &rtdb_typed::model::TableName, key: &[u8], visibility: &DecisionScope) -> bool {
+fn binds_unit(table: &rtdb_typed_model::model::TableName, key: &[u8], visibility: &DecisionScope) -> bool {
     let Some((place, subject)) = rtdb_value::place::split_key(key) else { return false };
-    *table == rtdb_typed::erase::binding::table()
-        && (1..=rtdb_typed::model::MAX_KEY_BYTES).contains(&place.len())
+    *table == rtdb_typed_model::erase::binding::table()
+        && (1..=rtdb_typed_model::model::MAX_KEY_BYTES).contains(&place.len())
         && subject.len() == 32
         && visibility.admits_write_label(place)
 }
@@ -2116,9 +2116,9 @@ fn unimplemented() -> http::Response<Body> {
 
 fn decode_place_census_args(
     body: &proto::PlaceCensusRequest,
-) -> Result<(rtdb_typed::model::TableName, rtdb_typed::place_census::Start, std::num::NonZeroUsize), Status> {
+) -> Result<(rtdb_typed_model::model::TableName, rtdb_typed_engine::place_census::Start, std::num::NonZeroUsize), Status> {
     use proto::place_census_request;
-    use rtdb_typed::place_census::Start;
+    use rtdb_typed_engine::place_census::Start;
     let limit = std::num::NonZeroUsize::new(body.limit as usize)
         .filter(|limit| page_fits(limit.get(), rtdb_index::occupancy::MAX_PAGE_PLACES))
         .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
@@ -2132,10 +2132,10 @@ fn decode_place_census_args(
 }
 
 fn encode_place_census_next(
-    next: rtdb_typed::place_census::Next,
+    next: rtdb_typed_engine::place_census::Next,
 ) -> (Option<proto::place_census_reply::Next>, Option<bytes::Bytes>) {
     use proto::place_census_reply;
-    use rtdb_typed::place_census::Next;
+    use rtdb_typed_engine::place_census::Next;
     match next {
         Next::Continuation(token) => (Some(place_census_reply::Next::Continuation(token.into())), None),
         Next::Witness(seal) => (Some(place_census_reply::Next::Witness(seal.into())), None),
@@ -2744,8 +2744,8 @@ mod tests {
     fn a_binding_minter_opens_its_exact_address_under_its_write_label() {
         use {rtdb_domain::scope::{ScopeFilter, WriteLabels}, rtdb_value::place::row_key};
 
-        let binding = rtdb_typed::erase::binding::table();
-        let other = rtdb_typed::model::TableName::new("app", "rows").unwrap();
+        let binding = rtdb_typed_model::erase::binding::table();
+        let other = rtdb_typed_model::model::TableName::new("app", "rows").unwrap();
         let write_scope = ScopeFilter::PublicOnly.for_decision()
             .with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
         let read_scope = ScopeFilter::Unrestricted.for_decision()
@@ -2902,10 +2902,7 @@ mod tests {
         use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed::{
-            model::{TableDef, TableName},
-            submit::{Mutation, PutRow, Submit},
-        };
+        use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit}};
         use rtdb_value::{coord::LogId, timestamp::Timestamp};
         use tokio_util::sync::CancellationToken;
         use tonic::body::Body;
@@ -3071,7 +3068,7 @@ mod tests {
             table: grants_table.clone(),
             row: PutRow {
                 id: id.to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8(holder.into())))]),
+                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8(holder.into())))]),
 
             },
         };
@@ -3099,7 +3096,7 @@ mod tests {
         // A definition advances the catalog and the table that it defines once.
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
-            columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
+            columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         });
         match submitted(&mut client, body(&submit(1, vec![definition]))).await {
@@ -3209,10 +3206,8 @@ mod tests {
         use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{CommittedReadOutcome, HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed::{
-            filter::Predicate,
-            model::{TableDef, TableName},
-            query::{Projection, Query, Shape},
+        use rtdb_typed_model::{
+            filter::Predicate, model::{TableDef, TableName}, query::{Projection, Query, Shape},
             submit::{Mutation, PutRow, Submit},
         };
         use rtdb_value::{coord::LogId, timestamp::Timestamp};
@@ -3354,14 +3349,14 @@ mod tests {
 
         let definition = Mutation::Define(TableDef {
             table: grants_table.clone(),
-            columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
+            columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         });
         let put = Mutation::Put {
             table: grants_table.clone(),
             row: PutRow {
                 id: b"g1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("alice".into())))]),
+                columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Utf8("alice".into())))]),
 
             },
         };
@@ -3375,7 +3370,7 @@ mod tests {
                 table: missing_table,
                 places: std::collections::BTreeSet::from([PLACE.to_vec()]),
                 families: Default::default(),
-                valid: rtdb_typed::filter::ValidSelect::All,
+                valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter: None,
             },
             shape: Shape::Count,
@@ -3417,7 +3412,7 @@ mod tests {
                 table: grants_table,
                 places: std::collections::BTreeSet::from([PLACE.to_vec()]),
                 families: Default::default(),
-                valid: rtdb_typed::filter::ValidSelect::All,
+                valid: rtdb_typed_model::filter::ValidSelect::All,
                 filter: None,
             },
             shape: Shape::PrimaryRows { project: Projection::All, limit: 10, after: None, include_system_from: false },
@@ -3425,7 +3420,7 @@ mod tests {
             section_after: None,
         };
         let stale_typed = crate::protocol::table_versions::expectation(Some(&stale_wire)).unwrap().unwrap();
-        let mismatch_report = rtdb_typed::read::ReadReport::from(true);
+        let mismatch_report = rtdb_typed_engine::read::ReadReport::from(true);
         let outcome = direct.adapter_read_columnar_bounded(
             vec![real_query.clone()],
             None,
@@ -3487,11 +3482,9 @@ mod tests {
         use rtdb_attachment::{placement::AttachmentGeneration, access::AttachmentAccess};
         use rtdb_database::{attached::{LocalAttachment, LocalCatalog}, serving::{HostedDatabase, ServingAttachment}};
         use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
-        use rtdb_typed::{
-            filter::{Column, Compare, Filter, Predicate, ValidSelect},
-            model::{TableDef, TableName, Value as TV},
-            query::{Projection, Query, Shape},
-            submit::{Mutation, PutRow, Submit},
+        use rtdb_typed_model::{
+            filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableDef, TableName, Value as TV},
+            query::{Projection, Query, Shape}, submit::{Mutation, PutRow, Submit},
         };
         use rtdb_value::{coord::LogId, timestamp::Timestamp};
         use tokio_util::sync::CancellationToken;
@@ -3618,7 +3611,7 @@ mod tests {
         };
         let definition = Mutation::Define(TableDef {
             table: items_table.clone(),
-            columns: vec![rtdb_typed::model::ColumnDef { name: "holder".into(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None }],
+            columns: vec![rtdb_typed_model::model::ColumnDef { name: "holder".into(), ty: rtdb_typed_model::model::ColumnType::Utf8, nullable: true, backfill: None }],
             indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
         });
         let ops = vec![
@@ -3627,7 +3620,7 @@ mod tests {
                 table: items_table.clone(),
                 row: PutRow {
                     id: b"k1".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(TV::Utf8("alice".into())))]),
+                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("alice".into())))]),
 
                 },
             },
@@ -3635,7 +3628,7 @@ mod tests {
                 table: items_table.clone(),
                 row: PutRow {
                     id: b"k2".to_vec(), place: PLACE.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
-                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed::submit::Term::Value(TV::Utf8("bob".into())))]),
+                    columns: BTreeMap::from([("holder".to_owned(), rtdb_typed_model::submit::Term::Value(TV::Utf8("bob".into())))]),
 
                 },
             },

@@ -6,7 +6,7 @@ mod node_step;
 mod flush_step;
 #[path = "../../../rust/crates/columnar/src/values_funded/values_funded_step.rs"]
 mod values_funded_step;
-#[path = "../../../rust/crates/typed/src/read/series/range/range_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/read/series/range/range_step.rs"]
 mod range_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/acts_step.rs"]
 mod acts_step;

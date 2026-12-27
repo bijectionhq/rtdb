@@ -4,7 +4,7 @@ use rtdb_value::{coord::{DatabaseId, HOME_OWNER}, id::{Iid, PlacementClass}};
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_domain::retry_identity::same_slot;
 use super::*;
-use rtdb_typed::{erase::binding::{self, BindingDecision, BindingIntent, BindingPoint, BindingRef, BoundUnit}};
+use rtdb_typed_model::erase::binding::{self, BindingDecision, BindingIntent, BindingPoint, BindingRef, BoundUnit};
 use super::licence::{Asks, By, Change, Occasion, Ruling, licensed, names, ruling};
 
 use crate::transact::erasure_ids as erasures;
@@ -23,8 +23,8 @@ mod replay_w41_step;
 use replay_w41_step::stands_once;
 use replay_w32_step::Page;
 
-fn owner_of(table: &TableName) -> rtdb_typed::client_write::gate::Owner {
-    rtdb_typed::client_write::owner(&table.schema, &table.name)
+fn owner_of(table: &TableName) -> rtdb_typed_model::client_write::gate::Owner {
+    rtdb_typed_model::client_write::owner(&table.schema, &table.name)
 }
 
 /// The kind under which an incident counts `change`.
@@ -210,7 +210,7 @@ pub(in crate::transact) fn check_record(
             if matches!(writes.as_slice(), [adapter::Write::Define {
                 def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
             }, ends @ ..] if adds.is_empty() && ends.iter().all(|write| matches!(write, adapter::Write::Put { table, .. }
-                if *table == rtdb_typed::bound::bound_ends_table().table)) && adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
+                if *table == rtdb_typed_model::bound::bound_ends_table().table)) && adapter.maintenance().and_then(adapter::Submit::index_stage_expiry).is_some_and(|expiry|
                 expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))))
     ) {
         return Err(invalid_record());
@@ -263,7 +263,7 @@ pub(in crate::transact) fn check_record(
                     erased = erasures::take(erased, applied.cut.through, ordinal).ok_or_else(invalid_record)?;
                 }
                 if let adapter::Mutation::RowDeadline(edit) = op {
-                    let expected = rtdb_typed::judge::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
+                    let expected = rtdb_typed_engine::judge::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
                         .map_err(|_| invalid_record())?;
                     if deadlines.next() != Some(&expected) { return Err(invalid_record()); }
                 }
@@ -369,7 +369,7 @@ pub(in crate::transact) fn check_record(
             if tx.metadata.fence_edits().is_some() {
                 for write in writes {
                     let adapter::Write::Put { table, row } = write else { continue; };
-                    if !rtdb_typed::bound::is_bound_table(table) { continue; }
+                    if !rtdb_typed_model::bound::is_bound_table(table) { continue; }
                     check_bound_put(table, row, cells::cells(row)?, &tx.effects, cut)?;
                 }
             }
@@ -510,7 +510,7 @@ pub(in crate::transact) fn check_record(
             crate::transact::decide::router::check_erased_models(rows, receipt.basis.version(), |id| models.of(id))?;
             // An erase that leaves rows to later records names only those that the batch changes in another way too.
             if tx.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }))
-                && !change_step::may_owe_rows(!closed.is_empty(), rtdb_typed::erase::parts::names_only_changed(writes))
+                && !change_step::may_owe_rows(!closed.is_empty(), rtdb_typed_engine::erase::parts::names_only_changed(writes))
             {
                 return Err(invalid_record());
             }
@@ -614,7 +614,7 @@ fn changed(write: &adapter::Write) -> Option<(&TableName, Change)> {
     Some(match write {
         adapter::Write::SetGlobal { .. } => return None,
         adapter::Write::FoldExpired { table, .. } => (table, Change::Fold),
-        adapter::Write::Define { def: TableDef { table, .. }, .. } | adapter::Write::InstantSeries(rtdb_typed::instant::Edit { table, .. }) => (table, Change::Declare),
+        adapter::Write::Define { def: TableDef { table, .. }, .. } | adapter::Write::InstantSeries(rtdb_typed_model::instant::Edit { table, .. }) => (table, Change::Declare),
         adapter::Write::Put { table, .. } => (table, Change::Put),
         adapter::Write::Drop(table) => (table, Change::Drop),
         adapter::Write::Erase { table, .. } => (table, Change::Erase),
@@ -723,7 +723,7 @@ fn check_atomic_adds(ops: &[adapter::Mutation], writes: &[adapter::Write], time:
 fn check_added_row(add: &adapter::AtomicAdd, row: &typed::Row, time: Timestamp) -> Result<()> {
     let Some(typed::Value::Int64(next)) = row.columns.get(&add.column) else { return Err(invalid_record()); };
     let (min, max) = change_step::add_limits(add.min, add.max);
-    let reachable = rtdb_typed::judge::atomic_add::may_reach(add.delta, *next, min, max);
+    let reachable = rtdb_typed_engine::judge::atomic_add::may_reach(add.delta, *next, min, max);
     if !change_step::add_fits(row.valid.contains(time.0), row.live_at(time.0), reachable) {
         return Err(invalid_record());
     }
@@ -763,7 +763,7 @@ fn lowers_a_write(writes: &[adapter::Write], op: &LoweredOp) -> bool {
 /// The part of the check before an append that reads only `submit` and what the judge decided of it at `time`. A test of the
 /// judge over a predecessor of its own holds no head that a whole record could follow.
 #[cfg(test)]
-pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_typed::judge::PreparedBatch) -> Result<()> {
+pub(crate) fn check_decision(submit: &adapter::Submit, batch: &rtdb_typed_engine::judge::PreparedBatch) -> Result<()> {
     match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => {
             let ops = submit.ops.as_slice();
@@ -825,7 +825,7 @@ fn ended_expiries<'w>(write: &'w adapter::Write, entry: &adapter::ExpiryEntry) -
 /// Whether the judge moved a bound's ledger by this write, as it does for each change of a quantity that the bound counts.
 /// How far a bound's seeding has read is not a part of its ledger.
 fn moves_ledger(write: &adapter::Write) -> bool {
-    use rtdb_typed::bound::{bound_seeds_table, is_bound_table};
+    use rtdb_typed_model::bound::{bound_seeds_table, is_bound_table};
     let (adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. }) = write else { return false };
     change_step::is_ledger(is_bound_table(table), *table == bound_seeds_table().table)
 }
@@ -842,7 +842,7 @@ fn check_bound_reclaim(rows: &[adapter::LedgerRow], writes: &[adapter::Write]) -
 
 /// A seeding page advances its own seed to where it read and otherwise moves only the ledger.
 fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool {
-    use rtdb_typed::bound::{SeedRow, bound_seeds_table};
+    use rtdb_typed_model::bound::{SeedRow, bound_seeds_table};
     let seeds = bound_seeds_table().table;
     let [adapter::Write::Put { table, row }, moved @ ..] = writes else { return false };
     *table == seeds
@@ -851,7 +851,7 @@ fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool 
 }
 
 /// Whether a stored seed is the one of `page`, moved to where the page read.
-fn seed_advances(seed: &rtdb_typed::bound::SeedRow, page: &adapter::BoundSeedPage) -> bool {
+fn seed_advances(seed: &rtdb_typed_model::bound::SeedRow, page: &adapter::BoundSeedPage) -> bool {
     let same_seed = seed.table == page.table && seed.index == page.index && seed.generation == page.generation;
     let reached = page.through.as_ref().or(page.after.as_ref());
     change_step::seed_fits(same_seed, seed.whole, page.through.is_none(), seed.reached.as_ref() == reached)
@@ -888,11 +888,11 @@ mod tests {
     #[test]
     fn replay_needs_a_live_in_bounds_image_for_each_atomic_add() {
         let table = TableName::new("app", "stock").unwrap();
-        let add = Mutation::AtomicAdd(rtdb_typed::submit::AtomicAdd {
+        let add = Mutation::AtomicAdd(rtdb_typed_model::submit::AtomicAdd {
             table: table.clone(), place: vec![1], id: vec![2], column: "count".into(),
             delta: 1, min: Some(0), max: Some(5),
         });
-        let put = Mutation::Put { table: table.clone(), row: rtdb_typed::submit::PutRow {
+        let put = Mutation::Put { table: table.clone(), row: rtdb_typed_model::submit::PutRow {
             place: vec![1], id: vec![2], units: BTreeSet::new(), valid_from: None, valid_to: None,
             expires: None, columns: Default::default(),
         } };
@@ -937,7 +937,7 @@ mod tests {
         let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source, on: [(b"unit".to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }))];
         assert_eq!(Asked::by(&holds).puts(&held, key(b"two")), Asks { copies: true, ..unasked });
 
-        let bounds = rtdb_typed::bound::bounds_table().table;
+        let bounds = rtdb_typed_model::bound::bounds_table().table;
         for change in [Change::Put, Change::Erase, Change::Drop, Change::RemoveFromCommit] {
             let licence = licensed(By::Batch, owner_of(&table), change, false, true);
             assert_eq!(ruling(Occasion::BeforeAppend, licence), Ruling::Refuse);
@@ -947,7 +947,7 @@ mod tests {
             assert_eq!(ruling(Occasion::Recorded, licensed(By::Batch, owner_of(&table), change, false, bare)), Ruling::Refuse);
         }
         assert_eq!(licensed(By::Batch, owner_of(&bounds), Change::Put, false, true), Licence::Given);
-        assert_eq!(licensed(By::Batch, owner_of(&rtdb_typed::erase::binding::table()), Change::Put, false, true), Licence::Given);
+        assert_eq!(licensed(By::Batch, owner_of(&rtdb_typed_model::erase::binding::table()), Change::Put, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true), Licence::Refused);
         for by in [By::Batch, By::Sweep, By::Refusal] {
@@ -980,9 +980,9 @@ mod tests {
         for valid in [adapter::DeleteValidTime::FromCommit, adapter::DeleteValidTime::All] {
             let refund = |table: TableName| adapter::Write::Delete { table, key: key.clone(), valid, units: BTreeSet::new() };
             let swept = |last| check_sweep(&page, &[delete.clone(), end([1, 2].into()), last]);
-            assert!(swept(refund(rtdb_typed::bound::bound_blocks_table().table)).is_ok());
-            assert!(swept(refund(rtdb_typed::bound::bounds_table().table)).is_ok());
-            assert!(swept(refund(rtdb_typed::bound::bound_seeds_table().table)).is_err());
+            assert!(swept(refund(rtdb_typed_model::bound::bound_blocks_table().table)).is_ok());
+            assert!(swept(refund(rtdb_typed_model::bound::bounds_table().table)).is_ok());
+            assert!(swept(refund(rtdb_typed_model::bound::bound_seeds_table().table)).is_err());
             assert!(swept(refund(TableName::new("app", "other").unwrap())).is_err());
         }
     }

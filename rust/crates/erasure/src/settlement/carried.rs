@@ -6,7 +6,7 @@
 //! statement that the storage of each lost region is destroyed, and it says so in `lost_regions`. Until each statement is
 //! on record here the erase stays pending.
 
-use rtdb_typed::purge::{ErasureState, PurgeFacts};
+use rtdb_typed_model::purge::{ErasureState, PurgeFacts};
 use {rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, error::Result, timestamp::Timestamp}, rtdb_history::settle::record_at};
 use uuid::Uuid;
 

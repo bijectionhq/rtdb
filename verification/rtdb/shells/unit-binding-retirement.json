@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/erase/binding.rs"
+        "rust/crates/typed-model/src/erase/binding.rs", "rust/crates/typed-engine/src/erase/binding.rs"
       ],
       "require": {
         "AD1 the bound-unit parser recognizes the dated tag": "const V2: [^\\n]*b\"RTDBIND2\";[\\s\\S]*?read_image\\(bytes\\)\\.ok\\(\\)\\?;\\s*\\(form == Self::V2\\)\\.then_some\\(Self",
@@ -30,11 +30,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/judge.rs"
+        "rust/crates/typed-model/src/judge.rs", "rust/crates/typed-engine/src/judge.rs"
       ],
       "require": {
         "AD1 ordered binding disclosure requires every selected write label": "fn materialize[^\\n]*[\\s\\S]*?if ops\\.iter\\(\\)\\.flat_map\\(Mutation::binding_refs\\)\\s*\\.any\\(\\|binding\\| !judged\\.writes_label\\(Some\\(&binding\\.place\\)\\)\\)\\s*\\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let mut overlay = Overlay::new\\(judged\\);[\\s\\S]*?bind_carrier\\(&overlay,",
-        "AD1 every ordered creation runs the mint admission check": "let\\s*write\\s*=\\s*binding::point_write\\(binding\\.intent,\\s*decision,\\s*attached,\\s*binding_time\\.admits_create\\(unit\\)\\)\\.ok_or_else\\(invalid\\)\\?;",
+        "AD1 every ordered creation runs the mint admission check": "let\\s*write\\s*=\\s*(?:\\w+::)*point_write\\(binding\\.intent,\\s*decision,\\s*attached,\\s*binding_time\\.admits_create\\(unit\\)\\)\\.ok_or_else\\(invalid\\)\\?;",
         "AD1 a stale proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding"
       }
     },
@@ -43,7 +43,7 @@
         "rust/crates/typed-memory/src/memory/submissions.rs"
       ],
       "require": {
-        "AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon": "let binding_time = rtdb_typed::erase::binding::BindingTime::new\\(\\s*self\\.retention\\.witnessed_lower\\(\\),\\s*self\\.binding_proposal_window\\.map\\(\\|\\(window, skew\\)\\| \\(time, window, skew\\)\\),\\s*\\);[\\s\\S]*?let mut view = PredecessorView::new\\([^\\n]*binding_time, principal,\\s*time\\)\\?;"
+        "AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon": "let binding_time = rtdb_typed_engine::erase::binding::BindingTime::new\\(\\s*self\\.retention\\.witnessed_lower\\(\\),\\s*self\\.binding_proposal_window\\.map\\(\\|\\(window, skew\\)\\| \\(time, window, skew\\)\\),\\s*\\);[\\s\\S]*?let mut view = PredecessorView::new\\([^\\n]*binding_time, principal,\\s*time\\)\\?;"
       }
     },
     {
@@ -51,7 +51,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "AD1 hosted creation carries its own witness even with retirement disabled": "predecessor\\.binding_time = rtdb_typed::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = Timestamp\\(judgment_step::mint_clock\\(binding_commit, retirement\\.retired_through\\.map\\(\\|time\\| time\\.0\\)\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)\\s*\\}\\)\\);"
+        "AD1 hosted creation carries its own witness even with retirement disabled": "predecessor\\.binding_time = rtdb_typed_engine::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|retirement\\| \\{\\s*let commit = Timestamp\\(judgment_step::mint_clock\\(binding_commit, retirement\\.retired_through\\.map\\(\\|time\\| time\\.0\\)\\)\\);\\s*\\(commit, retirement\\.windows\\.w_floor, retirement\\.windows\\.skew_ceil\\)\\s*\\}\\)\\);"
       }
     },
     {
@@ -98,7 +98,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/erase/binding.rs"
+        "rust/crates/typed-model/src/erase/binding.rs", "rust/crates/typed-engine/src/erase/binding.rs"
       ],
       "require": {
         "AD1 the birth route requires the witnessed date and all projected frontiers": "birth\\.t_birth_hi\\.is_some_and\\(\\|upper\\| unit\\.minted_after\\(upper\\)\\) && covers_frontiers\\(&birth\\.basis\\)",
@@ -118,7 +118,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/binding.rs"
       ],
       "require": {
-        "AD2 each live answer uses the admitted cut and only its own ledger mark": "receipts::lookup_view\\(reads, head, \\|view\\| \\{[\\s\\S]*?all_read\\(bindings\\.iter\\(\\)\\.map\\(\\|binding\\| \\{[\\s\\S]*?read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)\\s*\\}\\)\\)\\s*\\}\\)\\s*\\}\\)\\.await\\?;\\s*Ok\\(results\\)[\\s\\S]*?let time = view\\.cut\\.system_time;\\s*let rows = entity_rows\\(view, def, key\\)\\?;\\s*let state = unit_binding_state\\(view, &rows, time, Some\\(binding\\.point\\(cell\\)\\)\\)\\?;\\s*probe_at_cut\\(&rows, state, binding, view\\.cut, birth, basis\\)[\\s\\S]*?let answer = rtdb_typed::erase::binding::descendant_probe\\(rows, state, binding, cut\\.system_time, birth, basis\\)\\s*\\.map_err\\(\\|_\\| invalid_record\\(\\)\\)\\?;\\s*if let DescendantBindingProbe::Live \\{ issued, basis, \\.\\. \\} = &answer \\{\\s*let local = basis\\.get\\(&cut\\.basis\\.database\\)\\.map\\(\\|mark\\| mark\\.0\\);\\s*if !predecessor_step::live_probe\\(birth\\.0, issued\\.0, cut\\.basis\\.position\\(\\), local\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(answer\\)",
+        "AD2 each live answer uses the admitted cut and only its own ledger mark": "receipts::lookup_view\\(reads, head, \\|view\\| \\{[\\s\\S]*?all_read\\(bindings\\.iter\\(\\)\\.map\\(\\|binding\\| \\{[\\s\\S]*?read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)\\s*\\}\\)\\)\\s*\\}\\)\\s*\\}\\)\\.await\\?;\\s*Ok\\(results\\)[\\s\\S]*?let time = view\\.cut\\.system_time;\\s*let rows = entity_rows\\(view, def, key\\)\\?;\\s*let state = unit_binding_state\\(view, &rows, time, Some\\(binding\\.point\\(cell\\)\\)\\)\\?;\\s*probe_at_cut\\(&rows, state, binding, view\\.cut, birth, basis\\)[\\s\\S]*?let answer = rtdb_typed_engine::erase::binding::descendant_probe\\(rows, state, binding, cut\\.system_time, birth, basis\\)\\s*\\.map_err\\(\\|_\\| invalid_record\\(\\)\\)\\?;\\s*if let DescendantBindingProbe::Live \\{ issued, basis, \\.\\. \\} = &answer \\{\\s*let local = basis\\.get\\(&cut\\.basis\\.database\\)\\.map\\(\\|mark\\| mark\\.0\\);\\s*if !predecessor_step::live_probe\\(birth\\.0, issued\\.0, cut\\.basis\\.position\\(\\), local\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(answer\\)",
         "AD2 a probe uses the authenticated label before opening the binding point": "pub async fn probe_single_log_descendant_bindings[\\s\\S]*?let member = u128::from_be_bytes\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\)\\);\\s*if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*!predecessor_step::probe_allowed\\(\\s*binding\\.intent\\.descendant\\(\\)\\.map\\(\\|id\\| u128::from_be_bytes\\(id\\.0\\)\\),\\s*member,\\s*visibility\\.admits_write_label\\(&binding\\.place\\),\\s*\\)\\s*\\}\\) \\{\\s*return Err\\(rtdb_domain::scope::ProtectedRowUnreadable\\.into\\(\\)\\);[\\s\\S]*?read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)",
         "AD2 binding closure reads the stored unit and forwards failures before considering vacancy": "let Some\\(unit\\) = stored_unit\\(rows, time\\.0, point\\)\\.map_err\\(\\|_\\| invalid_record\\(\\)\\)\\? else \\{ return Ok\\(BindingState::Vacant\\); \\};\\s*predecessor_step::binding_evidence\\(binding_unit_state\\(view, unit\\), BindingState::Live\\(unit\\), BindingState::Vacant\\)[\\s\\S]*?fn binding_unit_state\\([^\\n]*\\{\\s*predecessor_step::binding_status\\(erased_unit\\(view, &unit\\.bytes\\(\\)\\)\\)\\s*\\}[\\s\\S]*?match unit_binding_state\\(view, &entity_rows\\(view, def, key\\)\\?, time, None\\)\\? \\{\\s*BindingState::Vacant => Ok\\(\\(\\)\\),\\s*BindingState::Freezing \\| BindingState::Closed \\| BindingState::Live\\(_\\) => Err\\(crate::errors::binding_replan\\(\\)\\),",
         "AD2 an absent table answers every point negatively and a present table reads each declared cell": "if let Some\\(count\\) = predecessor_step::missing_probes\\(view\\.meta\\(\\)\\.table\\(&table\\)\\.is_some\\(\\), bindings\\.len\\(\\)\\) \\{\\s*return Ok\\(vec!\\[DescendantBindingProbe::NotLive; count\\]\\);\\s*\\}\\s*all_read\\(bindings\\.iter\\(\\)\\.map\\(\\|binding\\| \\{\\s*let key = binding\\.key\\(\\);\\s*let Cell::At\\(cell\\) = crate::typed::placer::declared_cell\\(head, &table, &key\\) else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*read_binding_probe\\(view, &def, binding, &key, cell, birth, basis\\)"
@@ -170,12 +170,12 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(unsent\\) => \\{\\s*let receipt = unsent\\.answer\\(self\\)\\.await\\?;\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && !self\\.is_suspended\\(\\)\\s*&& let Some\\(ticket\\)"
+        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(unsent\\) => \\{\\s*let receipt = unsent\\.answer\\(self\\)\\.await\\?;\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed_model::submit::Evidence::Unrecorded\\(\\s*rtdb_typed_model::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && !self\\.is_suspended\\(\\)\\s*&& let Some\\(ticket\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/typed/src/client_write.rs"
+        "rust/crates/typed-model/src/client_write.rs", "rust/crates/typed-engine/src/client_write.rs"
       ],
       "require": {
         "AD1 a plain Put refuses a reserved dated binding unit": "if BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\) \\{ return UnitName::Binding; \\}[\\s\\S]*?UnitUse::Erase \\} else \\{ UnitUse::Attach \\}"

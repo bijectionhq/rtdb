@@ -31,7 +31,7 @@ use rtdb_database::serving::HostedDatabase;
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
-use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
+use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
 use rtdb_domain::scope::ScopeGrant;
 use rtdb_wire::v1 as native;
 use tokio::task::JoinHandle;
@@ -500,7 +500,7 @@ fn typed_definition(name: &str, visibility: TypedVisibility) -> TableDef {
 }
 
 fn typed_text_row(id: u8, place: &[u8], label: Option<&[u8]>, body: &str) -> Row {
-    use rtdb_typed::model::Value;
+    use rtdb_typed_model::model::Value;
 
     let mut columns = BTreeMap::from([("body".into(), Value::Utf8(body.into()))]);
     if let Some(label) = label {

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use rtdb_typed::{
+use rtdb_typed_model::{
     filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipRegistry, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
     interest::{ChangeProjection, Selection},
     query::{FuseComponent, FuseRank, JoinRight, Measure, Nearness, Projection, Query, Shape, SpatialArea, SpatialRelation, Staged},
@@ -289,7 +289,7 @@ fn nearness_to_wire(near: Nearness) -> proto::query::vector::Nearness {
     }
 }
 
-pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed::query::JoinCursor) -> proto::query::JoinCursor {
+pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed_model::query::JoinCursor) -> proto::query::JoinCursor {
     proto::query::JoinCursor {
         cut: Some(proto::Cut {
             database_id: Bytes::copy_from_slice(&cursor.cut.database_id()),
@@ -319,7 +319,7 @@ fn staged_to_wire(staged: &Staged) -> Result<Option<proto::query::Staged>, Statu
 }
 
 #[cfg(test)]
-pub(super) fn typed_row_to_wire(row: &rtdb_typed::model::Row) -> proto::query::staged::Row {
+pub(super) fn typed_row_to_wire(row: &rtdb_typed_model::model::Row) -> proto::query::staged::Row {
     proto::query::staged::Row {
         key: Some(proto::query::staged::Key {
             id: Bytes::copy_from_slice(&row.id),
@@ -556,8 +556,8 @@ fn aggregate_shape(shape: &Shape) -> Option<proto::query::Shape> {
         Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } => q::Shape::InstantSeries(q::InstantSeries {
             reduction: reduction.as_ref().map(super::series::encode),
             direction: encode_step::series_direction(match direction {
-                rtdb_typed::query::SeriesDirection::Ascending => false,
-                rtdb_typed::query::SeriesDirection::Descending => true,
+                rtdb_typed_model::query::SeriesDirection::Ascending => false,
+                rtdb_typed_model::query::SeriesDirection::Descending => true,
             }),
             ids: ids.iter().cloned().map(Into::into).collect(),
             prefix: prefix.clone().map(Into::into),

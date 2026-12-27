@@ -1,6 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
@@ -35,7 +36,7 @@ pub mod index_key {
     pub use crate::order::compare_scalars;
 }
 
-/// The declarations of `rtdb_typed::model` that these files read. Their matches name every variant, so they compile against
+/// The declarations of `rtdb_typed_model::model` that these files read. Their matches name every variant, so they compile against
 /// this declaration and the crate's. A float is its bits here, and `order_key` is the function that the crate calls.
 pub mod model {
     use vstd::prelude::*;
@@ -93,7 +94,7 @@ pub mod model {
     pub use crate::index_value;
 }
 
-#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
 pub mod index_value;
 
 pub mod filter {
@@ -104,15 +105,15 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 pub mod seek { pub use crate::term; }
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 pub mod leaf { pub use crate::alike::settled; }
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 #[path = "../typed_value_order/outside.rs"]
@@ -134,37 +135,42 @@ pub mod algebra { pub use crate::{algebra_cut as cut, algebra_heap as heap}; }
 #[path = "../../../rust/crates/value/src/rows.rs"]
 pub mod rows;
 
-#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/selection.rs"]
 pub mod selection;
-#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
-#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/position.rs"]
 pub mod position;
-#[path = "../../../rust/crates/typed/src/ordered_merge/keyset.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/keyset.rs"]
 pub mod keyset;
 pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 pub mod query { pub mod tuple_expr { pub use crate::value_order::{self, compare_values}; } }
 
-#[path = "../../../rust/crates/typed/src/query/equijoin/join_key.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/equijoin/join_key.rs"]
 pub mod join_key;
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
 pub mod comparison;
 #[path = "../../../rust/crates/scalar/src/lookup.rs"]
 pub mod lookup;
-#[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
+#[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
-#[path = "../../../rust/crates/typed/src/maintained/bags.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/bags.rs"]
 pub mod bags;
-#[path = "../../../rust/crates/typed/src/maintained/shown.rs"]
+#[path = "../../../rust/crates/typed-model/src/maintained/shown.rs"]
 pub mod shown;
-#[path = "../../../rust/crates/typed/src/maintained/keyed_bags.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/keyed_bags.rs"]
 pub mod keyed_bags;
 
-#[path = "../../../rust/crates/typed/src/planning/join_runs.rs"]
+#[path = "../../../rust/crates/typed-model/src/planning/join_runs.rs"]
 pub mod join_runs;
 #[path = "../join_runs/laws.rs"]
 pub mod run_laws;
 
 mod laws;
+
+pub(crate) mod maintained {
+    pub(crate) use crate::counts;
+    pub(crate) use crate::counts::Refusal;
+}
 
 fn main() {}

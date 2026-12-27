@@ -8,7 +8,7 @@ use rtdb_store::register::{CasOutcome, Expected, GrantClass, RegisterFamily, Reg
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_domain::lapse::WitnessedLower;
 use rtdb_reclaim::decide_retired_erase;
-use rtdb_typed::purge::{StoreSurface, router_line};
+use rtdb_typed_model::purge::{StoreSurface, router_line};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::UnitStore};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, key_id::PurgedGenerations};
 use serde::{Deserialize, Serialize};
@@ -409,7 +409,9 @@ pub(crate) mod tests {
     use bytes::Bytes;
     use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
     use rtdb_store::ObjectRead;
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine, SurfaceState, destroyed_log_line};
+    use rtdb_typed_model::purge::{
+        DurableSettlement, MemberDischarge, PurgeEvidence, SurfaceLine, SurfaceState, destroyed_log_line,
+    };
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 
     const WINDOWS: RetirementWindows = RetirementWindows {

@@ -16,7 +16,7 @@ use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId, SEARCH_KIND
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_text::spec::SearchSpec;
 use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ordered, Projection, RouterScheme, RowImage, SpatialEncoding, SqlVector, VectorEncoding, VersionId}, router::{CommittedRouter, invalid_record}, section::{IndexDelta, IndexRead, Section, SectionKey}, spatial::SpatialImage};
-use rtdb_typed::read::OwnerSectionSource;
+use rtdb_typed_model::read::OwnerSectionSource;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{Anomaly, Result},

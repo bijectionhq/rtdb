@@ -3,9 +3,9 @@
   "caller_sources": [
     "rust/crates/writer/src/recovery.rs",
     "rust/crates/writer/src/opener.rs",
-    "rust/crates/typed/src/series_buckets.rs",
-    "rust/crates/typed/src/series_frames.rs",
-    "rust/crates/typed/src/series_resample.rs",
+    "rust/crates/typed-model/src/series_buckets.rs",
+    "rust/crates/typed-model/src/series_frames.rs",
+    "rust/crates/typed-model/src/series_resample.rs",
     "rust/crates/log/src/served.rs",
     "rust/crates/log/src/ended_node.rs",
     "rust/crates/telemetry/src/metrics/mod.rs",
@@ -38,20 +38,20 @@
     "proof::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
-    "proof::bucket_step::span_fits": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::window_count": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::decimal_fits": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::follows": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::mixes": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::opens_pane": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::takes_extremum": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::first_bytes": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::pane_charge": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::enters": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::left_behind": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::stacks_charge": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::answer_charge": "rust/crates/typed/src/series_buckets/bucket_step.rs",
-    "proof::bucket_step::answer_release": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::span_fits": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::window_count": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::decimal_fits": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::follows": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::mixes": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::opens_pane": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::takes_extremum": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::first_bytes": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::pane_charge": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::enters": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::left_behind": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::stacks_charge": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::answer_charge": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
+    "proof::bucket_step::answer_release": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
     "proof::served_step::needs_claim": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::standing_lapsed": "rust/crates/log/src/served/served_step.rs",
     "proof::served_step::same_segment": "rust/crates/log/src/served/served_step.rs",
@@ -404,14 +404,14 @@
       "defect": "Admits a window without a pane.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "    span != 0 && span <= most",
           "replace": "    span <= most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "span_fits",
           "category": "postcondition not satisfied"
         }
@@ -421,14 +421,14 @@
       "defect": "Answers windows that reach past the range.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "if span <= ends { ends - span }",
           "replace": "if span <= ends { count }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "window_count",
           "category": "postcondition not satisfied"
         }
@@ -438,14 +438,14 @@
       "defect": "Admits a decimal of 39 digits.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "magnitude < DECIMAL_END",
           "replace": "magnitude <= DECIMAL_END"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "decimal_fits",
           "category": "postcondition not satisfied"
         }
@@ -455,14 +455,14 @@
       "defect": "Takes one instant twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "Some(before) => before < at,",
           "replace": "Some(before) => before <= at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }
@@ -472,14 +472,14 @@
       "defect": "Refuses a field that keeps to one kind of number.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "(Some(before), Some(now)) => before != now,",
           "replace": "(Some(before), Some(now)) => before == now,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "mixes",
           "category": "postcondition not satisfied"
         }
@@ -489,14 +489,14 @@
       "defect": "Folds the sample of an earlier pane into the last one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "Some(open) => open != index,",
           "replace": "Some(open) => open < index,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "opens_pane",
           "category": "postcondition not satisfied"
         }
@@ -506,14 +506,14 @@
       "defect": "Drops the first number of a window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "Some(beyond) => beyond,\n        None => true,",
           "replace": "Some(beyond) => beyond,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "takes_extremum",
           "category": "postcondition not satisfied"
         }
@@ -523,14 +523,14 @@
       "defect": "Charges the state of a sum again for each number.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "    if held == 0 { bytes } else { 0 }",
           "replace": "    bytes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "first_bytes",
           "category": "postcondition not satisfied"
         }
@@ -540,14 +540,14 @@
       "defect": "Leaves the growth of the first sample uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "pane + (terms * term + growth) as u64",
           "replace": "pane + (terms * term) as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "pane_charge",
           "category": "postcondition not satisfied"
         }
@@ -557,14 +557,14 @@
       "defect": "Takes the pane after the window into it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "{ index < start + span }",
           "replace": "{ index <= start + span }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "enters",
           "category": "postcondition not satisfied"
         }
@@ -574,14 +574,14 @@
       "defect": "Drops the first pane of the window.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "Some(index) => index < start,",
           "replace": "Some(index) => index <= start,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "left_behind",
           "category": "postcondition not satisfied"
         }
@@ -591,14 +591,14 @@
       "defect": "Charges the two stacks a byte for each pane.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "{ 2 * panes as u64 * pane }",
           "replace": "{ 2 * panes as u64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "stacks_charge",
           "category": "postcondition not satisfied"
         }
@@ -608,14 +608,14 @@
       "defect": "Leaves the texts of exact sums uncharged.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "(bucket + values * value + texts) as u64",
           "replace": "(bucket + values * value) as u64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "answer_charge",
           "category": "postcondition not satisfied"
         }
@@ -625,14 +625,14 @@
       "defect": "Gives back the charge of texts that the answer keeps.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "find": "held + (bound - written) as u64 }",
           "replace": "held + bound as u64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_buckets/bucket_step.rs",
+          "file": "rust/crates/typed-model/src/series_buckets/bucket_step.rs",
           "function": "answer_release",
           "category": "postcondition not satisfied"
         }

@@ -198,7 +198,7 @@ fn fence_floors_without_a_lineage_tag_keep_the_floor_but_require_readmission() -
 
 #[test]
 fn fence_floors_keep_stamp_and_issuer_independently_at_the_birth() -> Result<()> {
-    use rtdb_typed::fence::FenceWrite;
+    use rtdb_typed_model::fence::FenceWrite;
     let previous = FenceIssuer {
         store_epoch: 0,
         generation: NonZeroU64::new(1).unwrap(),

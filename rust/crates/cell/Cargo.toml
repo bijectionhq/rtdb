@@ -38,7 +38,8 @@ verus = [
     "rtdb-store/verus",
     "rtdb-trust/verus",
     "rtdb-tx-contract/verus",
-    "rtdb-typed/verus",
+    "rtdb-typed-engine/verus",
+    "rtdb-typed-model/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
@@ -67,7 +68,8 @@ rtdb-index.workspace = true
 rtdb-net.workspace = true
 rtdb-database.workspace = true
 rtdb-recovery-proof.workspace = true
-rtdb-typed.workspace = true
+rtdb-typed-engine.workspace = true
+rtdb-typed-model.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers = { workspace = true, features = ["peer-server"] }
 rtdb-trust.workspace = true

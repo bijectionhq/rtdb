@@ -4,7 +4,7 @@
     "rust/crates/auth/src/oidc/jwt.rs",
     "rust/crates/cell/src/logkeeper_logs/settling.rs",
     "rust/crates/maintenance/src/compact/step.rs",
-    "rust/crates/typed/src/submit/global_changes.rs",
+    "rust/crates/typed-engine/src/submit/global_changes.rs",
     "rust/crates/value/src/zone/yearly.rs",
     "rust/crates/frame-evidence/src/frame_header/idle.rs"
   ],
@@ -59,14 +59,14 @@
     "proof::settling::settling_step::posture": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
     "proof::settling::settling_step::a_place_names_one_source": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
     "proof::settling::settling_step::a_retry_only_hides_what_is_owed": "rust/crates/cell/src/logkeeper_logs/settling/settling_step.rs",
-    "proof::page_step::count_valid": "rust/crates/typed/src/submit/global_changes/page_step.rs",
-    "proof::page_step::key_valid": "rust/crates/typed/src/submit/global_changes/page_step.rs",
-    "proof::page_step::selection_valid": "rust/crates/typed/src/submit/global_changes/page_step.rs",
-    "proof::page_step::versions_read": "rust/crates/typed/src/submit/global_changes/page_step.rs",
-    "proof::page_step::refusal": "rust/crates/typed/src/submit/global_changes/page_step.rs",
-    "proof::page_step::tells_positions": "rust/crates/typed/src/submit/global_changes/page_step.rs",
-    "proof::page_step::judged": "rust/crates/typed/src/submit/global_changes/page_step.rs",
-    "proof::page_step::plan": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+    "proof::page_step::count_valid": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
+    "proof::page_step::key_valid": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
+    "proof::page_step::selection_valid": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
+    "proof::page_step::versions_read": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
+    "proof::page_step::refusal": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
+    "proof::page_step::tells_positions": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
+    "proof::page_step::judged": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
+    "proof::page_step::plan": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
     "proof::laws::an_erase_hides_every_later_row": "verification/verus/w27_c02_steps/laws.rs",
     "proof::laws::only_a_first_erase_is_marked": "verification/verus/w27_c02_steps/laws.rs",
     "proof::laws::a_named_day_lies_in_its_month": "verification/verus/w27_c02_steps/laws.rs",
@@ -778,14 +778,14 @@
       "defect": "Admits a selection without a key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "    1 <= count && count <= most",
           "replace": "    count <= most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "count_valid",
           "category": "postcondition not satisfied"
         }
@@ -795,14 +795,14 @@
       "defect": "Admits an empty key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "    length != 0 && length <= most",
           "replace": "    length <= most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "key_valid",
           "category": "postcondition not satisfied"
         }
@@ -812,14 +812,14 @@
       "defect": "Overlooks a key that is not valid.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "    count_valid(count, most) && every_key",
           "replace": "    count_valid(count, most)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "selection_valid",
           "category": "postcondition not satisfied"
         }
@@ -829,14 +829,14 @@
       "defect": "Cannot tell a full page from the last one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "    per_page + 1\n",
           "replace": "    per_page\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "versions_read",
           "category": "postcondition not satisfied"
         }
@@ -846,14 +846,14 @@
       "defect": "Reads on below the retained floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "        Resume::Retired => Some(Refusal::Retired),\n        Resume::Ahead => Some(Refusal::Ahead),\n    }\n}",
           "replace": "        Resume::Retired => None,\n        Resume::Ahead => Some(Refusal::Ahead),\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "refusal",
           "category": "postcondition not satisfied"
         }
@@ -863,14 +863,14 @@
       "defect": "Keeps the floor from a cursor below it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "        Refusal::Retired => true,",
           "replace": "        Refusal::Retired => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "tells_positions",
           "category": "postcondition not satisfied"
         }
@@ -880,14 +880,14 @@
       "defect": "Reads on in another incarnation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "refusal(resume(same_incarnation, after, floor, head))",
           "replace": "refusal(resume(true, after, floor, head))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "judged",
           "category": "postcondition not satisfied"
         }
@@ -897,14 +897,14 @@
       "defect": "Reads a new subscription from the floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "find": "    match cursor {\n        None => Plan::Head,\n        Some((same_incarnation, after)) => match judged(",
           "replace": "    match cursor {\n        None => Plan::Read(floor),\n        Some((same_incarnation, after)) => match judged("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/global_changes/page_step.rs",
+          "file": "rust/crates/typed-engine/src/submit/global_changes/page_step.rs",
           "function": "plan",
           "category": "postcondition not satisfied"
         }

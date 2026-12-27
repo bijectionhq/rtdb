@@ -51,8 +51,8 @@ VOCABULARY = {
         'the refusals of a history that evidence from a log fails to extend'),
     'rtdb-identity': (('rtdb-identity-aws',),
         'the port that the native issuer implements'),
-    'rtdb-index': (('rtdb-text-epochs', 'rtdb-typed'),
-        'the sections that text statistics and typed reads decode'),
+    'rtdb-index': (('rtdb-text-epochs',),
+        'the sections that text statistics decode'),
     'rtdb-ipc': (('rtdb-format',),
         'the IPC reader that classifies malformed batches and failed reads of stored pages'),
     'rtdb-keys': (('rtdb-dr-recovery',),
@@ -71,7 +71,9 @@ VOCABULARY = {
         'the names of principals that authentication admits'),
     'rtdb-tx': (('rtdb-writer',),
         'the refusals of the decision that the writer runs'),
-    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal', 'rtdb-typed'),
+    'rtdb-typed-model': (('rtdb-client-api',),
+        'the refusals of a typed request'),
+    'rtdb-value': (('rtdb-columnar', 'rtdb-domain', 'rtdb-index', 'rtdb-ipc', 'rtdb-seal'),
         'the values, names and encodings that every crate above holds'),
 }
 

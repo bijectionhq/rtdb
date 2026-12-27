@@ -530,10 +530,10 @@ async fn published_table_bodies_reload_through_the_shared_page_cache() {
 #[tokio::test]
 async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<()> {
     use crate::history::InstantSeriesDelta;
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         filter::{Predicate, ValidSelect}, instant::{Edit, Op, Sample}, model::{TableName, ValidTime},
         query::{Query, SeriesDirection, Shape}, read::series::Purpose, series_buckets::SeriesMeasure,
-        series_query::{Input, Operator, Reduction, encode_fields_with_attachment}, workspace::Workspace,
+        series_query::{encode_fields_with_attachment, Input, Operator, Reduction}, workspace::Workspace,
     };
     use rtdb_budget::admission::Admission;
     use {rtdb_value::coord::{Cut, TimedCut}, rtdb_domain::scope::RowAccess};
@@ -666,7 +666,7 @@ async fn opening_and_reading_the_tail_do_not_fetch_the_first_sample() -> Result<
     };
     for (version, live_at) in [(2, 7), (3, 7), (3, 8)] {
         let mut q = query(SeriesDirection::Descending);
-        q.predicate = q.predicate.and(rtdb_typed::filter::Filter::live_at(live_at));
+        q.predicate = q.predicate.and(rtdb_typed_model::filter::Filter::live_at(live_at));
         let expected = raw.select_samples(&q, Version(version), Timestamp(3), RowAccess::All, None,
             |_| false, &mut Workspace::unlimited(), Purpose::Record)?;
         let actual = mixed.read_samples(&q, Version(version), Timestamp(3), RowAccess::All, None,
@@ -2113,7 +2113,7 @@ fn a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_form
         sequence: 12,
         event: ReservationEvent::Reserved {
             principal: [b'1'; 32], lapse: 90,
-            footprint: rtdb_typed::reservation::Footprint::encode_all(&[]).unwrap(),
+            footprint: rtdb_typed_model::reservation::Footprint::encode_all(&[]).unwrap(),
         },
     }).unwrap();
     let snapshots = reserved.snapshots().unwrap();
@@ -2706,7 +2706,7 @@ fn an_owned_table_install_would_refuse_is_never_registered() {
 #[tokio::test]
 async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         filter::{Predicate, ValidSelect}, instant::{Edit, Op, Sample}, model::TableName,
         query::{Query, SeriesDirection, Shape}, read::series::{Purpose, Values}, workspace::Workspace,
     };
@@ -2808,7 +2808,7 @@ async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> 
 #[tokio::test]
 async fn retiring_feed_and_erasing_shared_slots_releases_only_the_last_reference() -> Result<()> {
     use crate::history::{InstantSeriesDelta, InstantSeriesManifest};
-    use rtdb_typed::{instant::{Edit, Op, Sample}, model::TableName};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::TableName};
     use rtdb_value::{coord::{Cut, TimedCut}, key_id::KeyId};
 
     let media = rtdb_unit_store::memory::MemoryUnits::new();

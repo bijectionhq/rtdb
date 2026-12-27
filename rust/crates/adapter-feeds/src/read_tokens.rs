@@ -1,5 +1,5 @@
-use rtdb_typed::summary_witness::SummaryWitness;
-use rtdb_typed::filter::{Filter, WitnessSelection};
+use rtdb_typed_model::summary_witness::SummaryWitness;
+use rtdb_typed_model::filter::{Filter, WitnessSelection};
 use std::sync::Arc;
 
 use {
@@ -9,13 +9,14 @@ use {
 };
 use rtdb_index_witness::witness::WitnessEvidence;
 use rtdb_tx::transact::AnswerHolds as _;
-use rtdb_typed::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer}};
+use rtdb_typed_model::{query::SectionCursor, recorded_answer::{AnswerErasure, AnswerObservation}};
+use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 use rtdb_token_issuer::{self as tokens, TokenIssuer};
 use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 use {rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use uuid::Uuid;
-use rtdb_typed::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
+use rtdb_typed_engine::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
 
 mod custody;
 use custody::AnswerCustody;
@@ -39,11 +40,11 @@ pub const PENDING_DUES_TOKEN_OVERHEAD: usize =
 impl TokenPayload for PendingDuesToken {
     const PURPOSE: &'static str = "rtdb.read/pending-row-dues/v1";
     const MAX_BYTES: usize = read_tokens_step::dues_handle_bytes(
-        rtdb_history::row_deadline::MAX_ROW_DEADLINE_KEY_BYTES, rtdb_typed::model::MAX_NAME_BYTES,
+        rtdb_history::row_deadline::MAX_ROW_DEADLINE_KEY_BYTES, rtdb_typed_model::model::MAX_NAME_BYTES,
     );
 
     fn invalid() -> rtdb_value::error::Anomaly {
-        rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Invalid pending row dues handle")
+        rtdb_value::error::Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "Invalid pending row dues handle")
     }
 }
 
@@ -127,7 +128,7 @@ impl ReadTokens {
     }
 
     pub(crate) async fn open_count_answer(
-        &self, request: &rtdb_typed::count_contributors::Request, budget: &mut impl rtdb_budget::admission::Admission,
+        &self, request: &rtdb_typed_model::count_contributors::Request, budget: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<RecordedAnswer> {
         let address = tokens::open_read_token::<AnswerReadToken>(self.database_id, self.keys.as_ref(), GuardToken::open(&request.handle)?).await?;
         let handle = AnswerHandle::from_bytes(&address)?;

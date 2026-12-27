@@ -137,12 +137,24 @@ class Architecture(unittest.TestCase):
     def test_a_contract_is_above_foundation_and_the_query_engine_never_takes_the_write_path(self):
         for name in ideal.BANDS['Data models and wire contracts'].split():
             self.assertFalse(ideal.permits('rtdb-value', f'rtdb-{name}', 'normal'), name)
-            self.assertTrue(ideal.permits('rtdb-session', f'rtdb-{name}', 'normal'), name)
+            self.assertEqual(ideal.permits('rtdb-session', f'rtdb-{name}', 'normal'), name not in ideal.EXCLUSIVE, name)
         for src in ideal.BANDS['Query engine'].split():
             for dst in ideal.BANDS['Write path'].split():
                 self.assertFalse(ideal.permits(f'rtdb-{src}', f'rtdb-{dst}', 'normal'), f'{src} -> {dst}')
         self.assertTrue(ideal.permits('rtdb-resolve', 'rtdb-tx', 'normal'))
         self.assertFalse(ideal.permits('rtdb-resolve', 'rtdb-writer', 'normal'))
+
+    def test_a_contract_and_an_index_take_the_typed_model_and_never_the_typed_engine(self):
+        self.assertEqual(ideal.MAP['rtdb-typed-model'], 'Data models and wire contracts')
+        self.assertEqual(ideal.MAP['rtdb-typed-engine'], 'Query engine')
+        self.assertFalse(ideal.permits('rtdb-typed-model', 'rtdb-typed-engine', 'normal'))
+        for name in ('client-api', 'derivation', 'erase-ledger', 'fold-persisted', 'row-deadlines', 'erasure', 'cell-records', 'adapter-api', 'client'):
+            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
+            self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
+        for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-server'):
+            self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
+        for name in ('sql', 'query', 'query-operators', 'session', 'resolve'):
+            self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
 
     def test_postgresql_value_codec_is_a_contract(self):
         self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Data models and wire contracts')
@@ -175,7 +187,7 @@ class Architecture(unittest.TestCase):
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
-            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('typed', None), ('typed-memory', None), ('value', None),
+            ('effects', 'dev'), ('frame-evidence', None), ('history', None), ('journal', None), ('local-log', None), ('typed-engine', None), ('typed-model', None), ('typed-memory', None), ('value', None),
             ('log', None),
             ('typed-memory', 'dev'),
         ])
@@ -214,9 +226,9 @@ class Architecture(unittest.TestCase):
         })
 
     def test_the_simulation_facade_links_the_embedded_database_and_no_server(self):
-        for name in ('client-api', 'effects', 'embedded', 'typed', 'value'):
+        for name in ('client-api', 'effects', 'embedded', 'typed-model', 'value'):
             self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
-        for name in ('host', 'cell', 'tx', 'log', 'keys', 'blob', 'adapter-server', 'history'):
+        for name in ('host', 'cell', 'tx', 'typed-engine', 'log', 'keys', 'blob', 'adapter-server', 'history'):
             self.assertFalse(ideal.permits('rtdb-sim', f'rtdb-{name}', 'normal'), name)
             self.assertTrue(ideal.permits('rtdb-sim', f'rtdb-{name}', 'dev'), name)
         for kind in ('normal', 'dev'):
@@ -228,7 +240,7 @@ class Architecture(unittest.TestCase):
     def test_another_repository_reaches_the_storage_model_through_the_facade(self):
         target = '## Internal crates\n**Internal to RTDB.** ' + ', '.join(f'`{name}`' for name in sorted(ideal.INTERNAL)) + '.'
         rows = [f'{name}\t{repo}\tpinned' for name, repo in sorted(ideal.INTERNAL_DEBT)]
-        self.assertEqual(ideal.check_internal(target, '\n'.join(['# comment', *rows, 'rtdb-typed\tanother\tpinned'])), [])
+        self.assertEqual(ideal.check_internal(target, '\n'.join(['# comment', *rows, 'rtdb-typed-model\tanother\tpinned'])), [])
         self.assertEqual(len(ideal.check_internal(target, '\n'.join([*rows, 'rtdb-history\tanother\tpinned']))), 1)
         self.assertEqual(len(ideal.check_internal(target, '\n'.join(rows[1:]))), 1)
         self.assertEqual(len(ideal.check_internal('', '\n'.join(rows))), len(ideal.INTERNAL))
@@ -314,13 +326,13 @@ class Architecture(unittest.TestCase):
 
     def test_upward_edges_require_an_exception_even_when_named_in_uses(self):
         packages = {name: package() for name in ideal.MAP}
-        packages['rtdb-tx'] = package([('eval', None), ('eval', 'build'), ('eval', 'dev')])
-        allowed = {('normal', 'rtdb-tx', 'rtdb-eval'): ('cut-query', 'Move evaluation.')}
-        with patch.dict(ideal.USES, tx={'eval'}):
+        packages['rtdb-eval'] = package([('tx', None), ('tx', 'build'), ('tx', 'dev')])
+        allowed = {('normal', 'rtdb-eval', 'rtdb-tx'): ('cut-query', 'Move evaluation.')}
+        with patch.dict(ideal.USES, eval={'tx'}):
             found = ideal.inversions(packages)
         self.assertEqual(ideal.check(packages, found, allowed), [
-            'forbidden build rtdb-tx -> rtdb-eval',
-            'forbidden dev rtdb-tx -> rtdb-eval',
+            'forbidden build rtdb-eval -> rtdb-tx',
+            'forbidden dev rtdb-eval -> rtdb-tx',
         ])
         self.assertFalse(ideal.permits('rtdb-eval', 'rtdb-session', 'dev'))
         self.assertFalse(ideal.permits('rtdb-eval', 'rtdb-session', 'normal'))
@@ -395,7 +407,8 @@ class Architecture(unittest.TestCase):
             ('rtdb-cell-records', 'rtdb-lineage'),
             ('rtdb-cell-records', 'rtdb-reclaim-ledger'),
             ('rtdb-cell-records', 'rtdb-tx'),
-            ('rtdb-cell-records', 'rtdb-typed'),
+            ('rtdb-cell-records', 'rtdb-typed-engine'),
+            ('rtdb-cell-records', 'rtdb-typed-model'),
             ('rtdb-cell-records', 'rtdb-unit-store'),
             ('rtdb-cell-records', 'rtdb-writer'),
             ('rtdb-cell-records', 'rustls'),
@@ -542,7 +555,7 @@ class Architecture(unittest.TestCase):
 
     def test_the_document_names_every_quarantined_crate(self):
         text = ideal.TARGET.read_text()
-        self.assertEqual(ideal.check_doc(text.replace('`rtdb-tx`, `rtdb-typed-memory`', '`rtdb-typed-memory`'), {}), [
+        self.assertEqual(ideal.check_doc(text.replace('`rtdb-tx`, `rtdb-typed-engine`', '`rtdb-typed-engine`'), {}), [
             'the Logkeeper quarantine of rtdb-tx differs between README.md and ideal.py',
         ])
 

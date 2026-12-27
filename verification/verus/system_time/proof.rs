@@ -4,11 +4,12 @@
 mod production;
 
 extern crate self as rtdb_value;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_engine;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 pub mod big_endian;
-#[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/erasure.rs"]
 mod erasure;
 mod submit { pub use crate::erasure::erasure_at; }
 #[path = "../../../rust/crates/tx/src/transact/erasure_ids.rs"]

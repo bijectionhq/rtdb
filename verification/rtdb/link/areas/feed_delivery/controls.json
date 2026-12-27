@@ -1,14 +1,14 @@
 [
   {
     "name": "a_group_rewinds_after_the_cursor",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "out == (after_cursor && !backwards)",
     "replace": "out == after_cursor",
     "theorem": "link_receipt_admitted"
   },
   {
     "name": "partial_group_releases_its_own_invalidation",
-    "file": "rust/crates/typed/src/interest/scan.rs",
+    "file": "rust/crates/typed-model/src/interest/scan.rs",
     "find": "commit < position || (commit == position && !inside)",
     "replace": "commit <= position",
     "theorem": "link_has_told",
@@ -65,63 +65,63 @@
   },
   {
     "name": "a_longer_source_extends_the_intersection",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "if offered < current { offered } else { current }",
     "replace": "if offered > current { offered } else { current }",
     "theorem": "link_common_bound"
   },
   {
     "name": "an_omission_at_the_bound_is_covered",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "Some(stop) => if stop <= through { last } else { through }",
     "replace": "Some(stop) => if stop < through { last } else { through }",
     "theorem": "link_closed_prefix"
   },
   {
     "name": "split_at_inclusive_bound_is_complete",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "out == (inside && through <= upper)",
     "replace": "out == (inside && through < upper)",
     "theorem": "link_needs_drain"
   },
   {
     "name": "later_source_extends_shared_cut",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "Some(known) => known > offered,",
     "replace": "Some(known) => known < offered,",
     "theorem": "link_shorter_source"
   },
   {
     "name": "extra_group_does_not_truncate",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "out == (kept >= limit)",
     "replace": "out == (kept > limit)",
     "theorem": "link_would_truncate"
   },
   {
     "name": "first_delivery_waives_the_hard_ceiling",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "(used == 0 || bytes <= ceiling) && bytes <= hard",
     "replace": "(used == 0 || (bytes <= ceiling && bytes <= hard))",
     "theorem": "link_native_fits"
   },
   {
     "name": "native_charge_ignores_the_group_cap",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "used < limit && groups <= cap && (used == 0 || bytes <= ceiling)",
     "replace": "used < limit && (used == 0 || bytes <= ceiling)",
     "theorem": "link_native_fits"
   },
   {
     "name": "two_oversized_deliveries_fit",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "out == (deliveries <= most && (deliveries == 1 || bytes <= most_bytes))",
     "replace": "out == (deliveries <= most && (deliveries <= 2 || bytes <= most_bytes))",
     "theorem": "link_within_limits"
   },
   {
     "name": "an_unchanged_receipt_advances",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "out == (through != after || (began_within && !same_event))",
     "replace": "out == (through != after || began_within)",
     "theorem": "link_moves_on"
@@ -156,63 +156,63 @@
   },
   {
     "name": "a_fresh_delivery_fits_at_capacity",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "    } else if used < limit {",
     "replace": "    } else if used <= limit {",
     "theorem": "link_charged"
   },
   {
     "name": "a_complete_selection_omits_an_image",
-    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "file": "rust/crates/typed-model/src/changes/replaced.rs",
     "find": "live == selected && selected < held",
     "replace": "live == selected && selected <= held",
     "theorem": "link_selection_omitted"
   },
   {
     "name": "the_cursor_is_owed_again",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "at > after || (at == after && past == Some(true))",
     "replace": "at >= after || (at == after && past == Some(true))",
     "theorem": "link_is_owed"
   },
   {
     "name": "a_page_runs_past_the_cap",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "after < cap ==> through <= cap",
     "replace": "after < cap ==> through <= marker",
     "theorem": "link_stays_clear"
   },
   {
     "name": "the_scan_passes_the_end",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "(at > after || (resumes && at == after)) && at <= through",
     "replace": "(at > after || (resumes && at == after)) && at < through",
     "theorem": "link_is_within"
   },
   {
     "name": "the_first_cursor_passes_every_floor",
-    "file": "rust/crates/typed/src/changes/delivery.rs",
+    "file": "rust/crates/typed-model/src/changes/delivery.rs",
     "find": "after < floor || (after_time < floor_time && dropped)",
     "replace": "after < floor || (after > 0 && after_time < floor_time && dropped)",
     "theorem": "link_is_expired"
   },
   {
     "name": "a_live_selection_is_expired",
-    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "file": "rust/crates/typed-model/src/changes/replaced.rs",
     "find": "    live < selected\n}",
     "replace": "    live <= selected\n}",
     "theorem": "link_selection_expired"
   },
   {
     "name": "a_single_replacement_is_empty",
-    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "file": "rust/crates/typed-model/src/changes/replaced.rs",
     "find": "    held == 0\n}",
     "replace": "    held == 1\n}",
     "theorem": "link_replacement_empty"
   },
   {
     "name": "an_empty_history_is_shown",
-    "file": "rust/crates/typed/src/changes/replaced.rs",
+    "file": "rust/crates/typed-model/src/changes/replaced.rs",
     "find": "    held > 0 && live == held\n}",
     "replace": "    live == held\n}",
     "theorem": "link_replacement_complete"

@@ -3,17 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_typed::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
-use rtdb_typed::{
-    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}},
-    judge::{BatchOutcome, Resolution},
+use rtdb_typed_model::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
+use rtdb_typed_model::{
+    bound::{self, BoundKey, LedgerKey, timeline::{Node, Place}}, judge::BatchOutcome,
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
-    submit::{
-        DeleteValidTime, Instant, BoundContributors, BoundCrossing, AtomicAdd, Capacity, CapacityDisclosure,
-        Mutation, PutRow, Refusal, Submit,
-        Term, UnitVersion, Write,
-    },
+    submit::{DeleteValidTime, Instant, BoundContributors, BoundCrossing, AtomicAdd, Capacity, CapacityDisclosure, Mutation, PutRow, Refusal, Submit, Term, UnitVersion, Write},
 };
+use rtdb_typed_engine::judge::Resolution;
 
 use rtdb_domain::scope::DecisionScope;
 
@@ -180,7 +176,7 @@ fn a_zero_maximum_survives_the_ordered_definition_and_catalog() {
 /// A full bound names a scope of the arm it denies, to the caller and in the log, so a binding of that arm is judged first.
 #[test]
 fn a_full_bound_denies_no_arm_before_its_bindings_are_judged() {
-    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
+    use rtdb_typed_model::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
     use {rtdb_domain::scope::WriteLabels, rtdb_value::timestamp::Timestamp};
 
     let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32],
@@ -534,7 +530,7 @@ fn a_zero_member_keeps_its_position_and_only_an_earlier_credit_can_fund_the_debi
     let frame = crate::adapter::SubmitFrame::decode(&bytes).unwrap();
     let cause = capacity(false, &[1], (1, 5));
     assert_eq!(frame.outcome(), &BatchOutcome::Refused(cause.clone()));
-    assert_eq!(frame.evidence([0; 32]), rtdb_typed::submit::Evidence::Refused(cause));
+    assert_eq!(frame.evidence([0; 32]), rtdb_typed_model::submit::Evidence::Refused(cause));
     let accepted = writes(&empty, vec![zero, credit, debit]);
     assert_eq!(moved(&accepted).1[&0].spent, 5);
 }
@@ -638,9 +634,9 @@ fn a_put_after_an_erase_at_one_key_is_charged_beside_the_row_the_count_keeps() {
 /// The rows a resolution reads outside a submit.
 struct Stored<'v>(&'v View);
 
-impl rtdb_typed::judge::StoredRows for Stored<'_> {
+impl rtdb_typed_engine::judge::StoredRows for Stored<'_> {
     fn versions(&self, table: &TableName, key: &[u8]) -> Result<std::borrow::Cow<'_, [Row]>, Refusal> {
-        rtdb_typed::submit::Predecessor::versions(self.0, table, key)
+        rtdb_typed_model::submit::Predecessor::versions(self.0, table, key)
     }
     fn time(&self) -> i64 { NOW }
 }
@@ -651,13 +647,13 @@ fn an_erase_no_submit_makes_settles_as_an_erase_by_unit_does() {
     let kept = kept_count(5);
     let row = Row { units: [b"unit/subject".to_vec()].into(), ..seat(b"a", 1) };
     let def = &kept.definitions[&seats()];
-    assert_eq!(rtdb_typed::judge::settle_erased(&Stored(&kept), [(def, &row, &BTreeSet::new())]), Ok(Vec::new()));
+    assert_eq!(rtdb_typed_engine::judge::settle_erased(&Stored(&kept), [(def, &row, &BTreeSet::new())]), Ok(Vec::new()));
 
     let view = two_owners_for("amount");
     let def = &view.definitions[&seats()];
     let ended = [seat(b"x", 3), seat(b"y", 1)];
     let whole = BTreeSet::new();
-    let writes = rtdb_typed::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row, &whole))).unwrap();
+    let writes = rtdb_typed_engine::judge::settle_erased(&Stored(&view), ended.iter().map(|row| (def, row, &whole))).unwrap();
     assert_eq!(moved(&writes).1[&0].spent, 0, "both rows' amounts leave the 4 spent at home");
 }
 
@@ -669,10 +665,10 @@ fn an_erased_row_without_its_amount_leaves_the_bound_charged() {
     let def = &view.definitions[&seats()];
     let (x, y) = (seat(b"x", 0), seat(b"y", 1));
     let (lost, whole) = (BTreeSet::from(["amount".to_owned()]), BTreeSet::from(["note".to_owned()]));
-    let writes = rtdb_typed::judge::settle_erased(&Stored(&view), [(def, &x, &lost), (def, &y, &whole)]).unwrap();
+    let writes = rtdb_typed_engine::judge::settle_erased(&Stored(&view), [(def, &x, &lost), (def, &y, &whole)]).unwrap();
     assert_eq!(moved(&writes).1[&0].spent, 3, "the 3 of the first row stay charged");
-    assert_eq!(rtdb_typed::judge::stays_charged(def, &lost).len(), 1);
-    assert!(rtdb_typed::judge::stays_charged(def, &whole).is_empty());
+    assert_eq!(rtdb_typed_engine::judge::stays_charged(def, &lost).len(), 1);
+    assert!(rtdb_typed_engine::judge::stays_charged(def, &whole).is_empty());
 }
 
 /// The erase of a submit goes over a row that does not tell its amount or its group. No amount is guessed: the bound stays
@@ -693,7 +689,7 @@ fn an_erase_by_unit_goes_over_a_row_that_does_not_tell_its_amount() {
     assert_eq!(spent(Some("note")), Some(1));
     assert_eq!(spent(Some("amount")), None);
     assert_eq!(spent(Some("label")), None);
-    assert_eq!(spent(Some(rtdb_typed::model::WRITTEN_BASIS)), None, "an earlier table of the name can have charged it");
+    assert_eq!(spent(Some(rtdb_typed_model::model::WRITTEN_BASIS)), None, "an earlier table of the name can have charged it");
 }
 
 /// `seats` before its bound: the same total without one.
@@ -707,7 +703,7 @@ fn unbounded(max: u64, sum: &str) -> TableDef {
 fn seeded(max: u64, rows: &[Row], reached: Option<&[u8]>, whole: bool) -> View {
     let mut held = view(max, "amount", rows);
     held.definitions.insert(seats(), Defined {
-        staged: vec![rtdb_typed::model::StagedIndex {
+        staged: vec![rtdb_typed_model::model::StagedIndex {
             index: bounded(max, "amount").indexes.remove(0), added_columns: Vec::new(), target_expires: false,
             owner: b"builder".to_vec(), expires_at_micros: 200, seed: Some(3),
         }],
@@ -731,14 +727,14 @@ fn seeds(writes: &[Write]) -> Vec<bound::SeedRow> {
 
 fn seed_page(basis: u64, after: Option<&[u8]>, through: Option<&[u8]>, ids: &[&[u8]]) -> Submit {
     let at = |id: &[u8]| seat(id, 0).key();
-    Submit::seed_bound(super::DATABASE_ID.bytes(), super::page_key(), rtdb_typed::submit::BoundSeedPage {
+    Submit::seed_bound(super::DATABASE_ID.bytes(), super::page_key(), rtdb_typed_model::submit::BoundSeedPage {
         table: seats(), index: "charges".into(), generation: 3, basis, after: after.map(at), through: through.map(at),
         keys: ids.iter().map(|id| at(id)).collect(),
     })
 }
 
 fn seeding(view: &View, page: &Submit) -> Result<Resolution, Refusal> {
-    super::decide_with_principal(view, rtdb_typed::submit::SWEEP_PRINCIPAL, page)
+    super::decide_with_principal(view, rtdb_typed_model::submit::SWEEP_PRINCIPAL, page)
 }
 
 #[test]
@@ -752,7 +748,7 @@ fn a_stage_begins_a_bound_on_a_table_with_rows_and_counts_none_of_them() {
 
     let renewed = writes(&seeded(5, &[], Some(b"b"), false), vec![Mutation::PrepareIndex { def: bounded(8, "amount"), lease: lease(b"builder") }]);
     assert!(seeds(&renewed).is_empty() && ended(&renewed).is_empty());
-    assert!(renewed.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { staged, .. }, .. }
+    assert!(renewed.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { staged, .. }, .. }
         if staged[0].seed == Some(3))), "a renewal keeps what is counted");
 }
 
@@ -813,7 +809,7 @@ fn a_definition_begins_a_bound_on_existing_rows_only_once_they_are_all_counted()
     with_block(&mut whole, &ledger, 0, &BlockRow { spent: 5, headroom: 0, lease_until: ALIVE, lent_under: 5 });
     let activated = writes(&whole, vec![define()]);
     assert!(ended(&activated).is_empty() && activated.iter().any(|write| matches!(write,
-        Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { staged, bounds, .. }, .. }
+        Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { staged, bounds, .. }, .. }
             if staged.is_empty() && *bounds == std::collections::BTreeMap::from([("charges".to_owned(), 3)]))), "the declared bound keeps the seeded generation");
     let refusal = denied(decide(&whole, &submit(vec![define(), put_seat(b"b", 1)])));
     assert!(matches!(refusal, Refusal::CapacityExceeded(_)), "the define's own batch is held to what was counted");
@@ -894,7 +890,7 @@ fn a_definition_that_ends_a_bound_records_its_generation_and_deletes_no_ledger_r
     let lowered = writes(&two_owners(), vec![Mutation::Define(bounded(4, ""))]);
     assert!(ledger_puts(&lowered).is_empty() && deleted(&lowered).is_empty(),
         "a moved maximum binds at the bound's next movement: no row is rewritten");
-    assert!(lowered.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { bounds, .. }, .. }
+    assert!(lowered.iter().any(|write| matches!(write, Write::Define { lineage: rtdb_typed_model::submit::Lineage::Evolves { bounds, .. }, .. }
         if *bounds == BTreeMap::from([("charges".to_owned(), 0)]))), "the bound keeps its generation");
 }
 
@@ -918,7 +914,7 @@ fn a_bound_declared_again_reads_nothing_an_earlier_declaration_left() {
 
 #[test]
 fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_the_writer() {
-    use rtdb_typed::submit::LedgerRow;
+    use rtdb_typed_model::submit::LedgerRow;
 
     let mut held = two_owners();
     let current = key(10, "").bound.begun(9);
@@ -933,7 +929,7 @@ fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_th
         nominated(bound::bound_ends_table().table, end.key()),
     ];
     let submit = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), super::page_key(), page);
-    let decided = |view: &View| super::decide_with_principal(view, rtdb_typed::submit::SWEEP_PRINCIPAL, &submit);
+    let decided = |view: &View| super::decide_with_principal(view, rtdb_typed_model::submit::SWEEP_PRINCIPAL, &submit);
     assert!(matches!(decided(&held), Ok(Resolution::Validated { .. })), "no generation has ended");
     held.rows.insert((bound::bound_ends_table().table, end.key()), vec![end.clone()]);
     let BatchOutcome::Writes { writes, .. } = outcome_at(decided(&held)) else { panic!("a reclaimed page") };
@@ -944,7 +940,7 @@ fn a_reclamation_deletes_only_stored_rows_of_an_ended_generation_and_only_for_th
     assert!(writes.iter().all(|write| matches!(write, Write::Delete { valid: DeleteValidTime::All, .. })));
     assert!(matches!(decide(&held, &submit), Err(Refusal::InvalidMutation { mutation: 0 })), "only the writer reclaims");
     let foreign = Submit::reclaim_bounds(super::DATABASE_ID.bytes(), super::page_key(), vec![nominated(seats(), seat(b"a", 1).key())]);
-    assert!(matches!(super::decide_with_principal(&held, rtdb_typed::submit::SWEEP_PRINCIPAL, &foreign), Err(Refusal::InvalidMutation { mutation: 0 })));
+    assert!(matches!(super::decide_with_principal(&held, rtdb_typed_model::submit::SWEEP_PRINCIPAL, &foreign), Err(Refusal::InvalidMutation { mutation: 0 })));
 }
 
 #[test]
@@ -1322,7 +1318,7 @@ fn an_erase_ends_the_charge_of_every_slice_it_reaches() {
     let held = committed_over(period(10), vec![during(b"a", 7, 200, 300), during(b"b", 3, 250, 400)]);
     let row = |id: &[u8], amount, from, to| Row { valid: ValidTime { from, to: Some(to) }, ..seat(id, amount) };
     let whole = BTreeSet::new();
-    let writes = rtdb_typed::judge::settle_erased(&Stored(&held), [(&def, &row(b"a", 7, 200, 260), &whole), (&def, &row(b"a", 7, 260, 300), &whole)]).unwrap();
+    let writes = rtdb_typed_engine::judge::settle_erased(&Stored(&held), [(&def, &row(b"a", 7, 200, 260), &whole), (&def, &row(b"a", 7, 260, 300), &whole)]).unwrap();
     let mut next = View { rows: held.rows.clone(), definitions: held.definitions.clone(), ..View::default() };
     next.rows.remove(&(seats(), seat(b"a", 0).key()));
     assert_eq!(timeline(&after(next, &writes)), [(250, 3), (400, 0)]);

@@ -196,7 +196,7 @@ impl<'a> FeedReader<'a> {
             return Err(missing_source());
         }
 
-        use rtdb_typed::model::{EXPIRES, PLACE, UNITS};
+        use rtdb_typed_model::model::{EXPIRES, PLACE, UNITS};
         let identity_names = || std::iter::once("_id")
             .chain(unit_mask_columns(snapshot.lineage_erasures(), table).iter().copied());
         let names = || identity_names()
@@ -597,7 +597,7 @@ pub fn feed_put_key(events: &[StoredEvent]) -> Result<Option<&[u8]>> {
 /// Without either bound, the ledger IID alone cannot rule any key out of the range.
 pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std::ops::RangeInclusive<Iid> {
     let table = row_iids.table_iids().table();
-    if !step::ids_follow_keys(rtdb_typed::model::typed_table(&table.schema, &table.table), table.is_retention_hold()) {
+    if !step::ids_follow_keys(rtdb_typed_model::model::typed_table(&table.schema, &table.table), table.is_retention_hold()) {
         return Iid::MIN..=Iid::MAX;
     }
     let hi = hi.unwrap_or_default();
@@ -1347,7 +1347,7 @@ mod tests {
         for head in [hot(&[&older, &newer]), archived] {
             let mut admission = Admission::typed_read(&memory).unwrap();
             let (histories, _) = seek_iids_projected_with_zone_map(
-                &head, &pool, &table, cut, rtdb_typed::filter::ValidSelect::At(200), Timestamp(200), &[iid], None,
+                &head, &pool, &table, cut, rtdb_typed_model::filter::ValidSelect::At(200), Timestamp(200), &[iid], None,
                 &mut admission, None, None, |_| Ok(Some(())), |_| 0,
             ).await.unwrap();
             let mut timeline = rtdb_index::derive::Timeline::new();

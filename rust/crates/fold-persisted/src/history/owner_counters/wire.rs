@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_typed::{fence::FenceActor, owner_counter::Key};
+use rtdb_typed_model::{fence::FenceActor, owner_counter::Key};
 use rtdb_value::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;
@@ -244,7 +244,7 @@ impl Schema for OwnerCounterSnapshot {
                     Some(State::Retired(mark)) => Some(step::Stored::Retired(mark)),
                     None => None,
                 };
-                let image = step::read_image(&wire.amount, state, close_at_micros, rtdb_typed::model::MAX_KEY_BYTES)
+                let image = step::read_image(&wire.amount, state, close_at_micros, rtdb_typed_model::model::MAX_KEY_BYTES)
                     .map_err(|fault| match fault {
                         step::ImageFault::State => invalid("Invalid owner counter snapshot state"),
                         step::ImageFault::Total => invalid("Invalid owner counter total"),

@@ -10,7 +10,7 @@ use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EXTENSION_NAME_KEY};
 use rtdb_format::event::EventRef;
 use rtdb_schema_vocab::SystemColumn;
-use rtdb_typed::model::{ColumnType, F32, F64, FieldType, TableName, UNITS, Value};
+use rtdb_typed_model::model::{ColumnType, F32, F64, FieldType, TableName, UNITS, Value};
 use rtdb_value::{coord::Cut as Basis, error::Result, logical::ListKind};
 
 use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE};

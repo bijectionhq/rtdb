@@ -33,19 +33,20 @@ use read_step::{each_tested, takes_every_row};
 use witnesses::{Witnesses, premise};
 pub use witnesses::{Recheck, WatchedWitness};
 
-use rtdb_typed::summary_witness::SummaryWitness;
+use rtdb_typed_model::summary_witness::SummaryWitness;
 use rtdb_adapter_feeds::feeds::PlaceRows;
-use rtdb_typed::filter::{Filter, NamedPlaces, ValidSelect, WitnessSelection};
+use rtdb_typed_model::filter::{Filter, NamedPlaces, ValidSelect, WitnessSelection};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
-use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection};
-use rtdb_typed::changes::KeyedSelection;
+use rtdb_typed_model::interest::{IndexedSelection, Selection};
+use rtdb_typed_engine::interest::PlaceFamilyRows;
+use rtdb_typed_model::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
 use logkeeper_effects::WallTime;
-use rtdb_typed::model::TableName;
+use rtdb_typed_model::model::TableName;
 use rtdb_domain::scope::ScopeFilter;
 use tonic::Status;
 
@@ -565,7 +566,7 @@ impl<A> InterestIndex<A> {
     }
 
     /// The interests of `table` that no page under `def` can answer, each with its refusal.
-    pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed::model::TableDef) -> Vec<(InterestId, proto::refusal::Reason)> {
+    pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed_model::model::TableDef) -> Vec<(InterestId, proto::refusal::Reason)> {
         self.of_table(table).filter_map(|(id, target, selection)| {
             let kind = match target {
                 Target::Keyed(_) => interests_step::TargetDefKind::Keyed,
@@ -589,7 +590,7 @@ impl<A> InterestIndex<A> {
 
     /// Storage shares a scan only among interests on the same table under the same reader scope.
     pub fn scan_columns(
-        &self, table: &TableName, scope: &ScopeFilter, def: &rtdb_typed::model::TableDef,
+        &self, table: &TableName, scope: &ScopeFilter, def: &rtdb_typed_model::model::TableDef,
     ) -> Outcome<Option<BTreeSet<String>>> {
         let internal = || proto::refusal::Reason::Internal(proto::Empty {});
         let (_, ids) = self.tables.get(table)
@@ -609,7 +610,7 @@ impl<A> InterestIndex<A> {
         self.ranged.iter().copied()
             .flat_map(move |interest| {
                 let selection = self.get(interest).expect("a range posting owns a row selection");
-                rtdb_typed::changes::range_completeness(selection, rtdb_value::coord::Version(through), partial)
+                rtdb_typed_model::changes::range_completeness(selection, rtdb_value::coord::Version(through), partial)
                     .map(move |bound| proto::ChangeRangeCompleteness {
                         interest,
                         range: Some(proto::ByteRange { start: bound.start.into(), end: bound.end.map(Into::into) }),
@@ -668,12 +669,12 @@ impl<A> InterestIndex<A> {
     /// For an erase or delete, consider all place subscribers: a visible address can be delivered without an image.
     pub fn reading<'a>(
         &'a self, table: &TableName, place: &[u8],
-        put: Option<(&[u8], &[Arc<rtdb_typed::model::Row>], &Arc<rtdb_typed::model::Row>)>,
+        put: Option<(&[u8], &[Arc<rtdb_typed_model::model::Row>], &Arc<rtdb_typed_model::model::Row>)>,
     ) -> impl Iterator<Item = (InterestId, &'a Selection, &'a ScopeFilter)> + use<'a, A> {
         let mut ids = BTreeSet::new();
         if let Some(interests) = self.tables.get(table) {
             let touched = put.map(|(id, before, after)| {
-                (Arc::<[u8]>::from(id), before.iter().chain([after]).map(Arc::as_ref).collect::<Vec<&rtdb_typed::model::Row>>())
+                (Arc::<[u8]>::from(id), before.iter().chain([after]).map(Arc::as_ref).collect::<Vec<&rtdb_typed_model::model::Row>>())
             });
             let mut found = Found { ids: Vec::new(), sets: Vec::new() };
             concerned(
@@ -719,7 +720,7 @@ mod tests {
             places: places.iter().map(|place| place.to_vec()).collect(),
             families: families.iter().map(|family| family.to_vec()).collect(),
             filter: None,
-            projection: rtdb_typed::interest::ChangeProjection::Full,
+            projection: rtdb_typed_model::interest::ChangeProjection::Full,
         }
     }
 
@@ -744,7 +745,7 @@ mod tests {
 
     #[test]
     fn membership_posts_absent_ids_once_and_unregisters_each_posting() {
-        use rtdb_typed::{filter::{Column, Filter}, model::{Row, ValidTime, Value}};
+        use rtdb_typed_model::{filter::{Column, Filter}, model::{Row, ValidTime, Value}};
 
         let mut index = InterestIndex::with_scope(ScopeFilter::Unrestricted);
         for (interest, ids) in [(1, vec![1, 2, 1]), (2, vec![2, 3]), (3, vec![3; 5])] {
@@ -801,10 +802,9 @@ mod tests {
 
     #[test]
     fn shaped_candidates_preserve_the_linear_projection_for_generated_puts() {
-        use rtdb_typed::{
+        use rtdb_typed_model::{
             changes::{ChangeAction, PutOrigin, RowChange},
-            filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey},
-            model::{Row, ValidTime, Value},
+            filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}, model::{Row, ValidTime, Value},
         };
 
         let row = |id, score, name: &str| Arc::new(Row {
@@ -861,9 +861,8 @@ mod tests {
 
     #[test]
     fn before_images_probe_intervals_and_residuals_still_decide_delivery() {
-        use rtdb_typed::{
-            changes::{ChangeAction, PutOrigin, RowChange},
-            filter::{Column, Filter, Keyset, KeysetSide, OrderKey},
+        use rtdb_typed_model::{
+            changes::{ChangeAction, PutOrigin, RowChange}, filter::{Column, Filter, Keyset, KeysetSide, OrderKey},
             model::{Row, ValidTime, Value},
         };
         let row = |score| Arc::new(Row {
@@ -961,7 +960,9 @@ mod tests {
 
     #[test]
     fn a_row_reaches_every_interest_whose_number_it_equals_or_follows() {
-        use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}, model::{Row, ValidTime, Value}};
+        use rtdb_typed_model::{
+            filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey}, model::{Row, ValidTime, Value},
+        };
 
         let field = || Column::Field("n".into());
         let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
@@ -994,7 +995,7 @@ mod tests {
 
     #[test]
     fn a_place_pins_its_rows_only_while_every_interest_of_it_pins_one() {
-        use rtdb_typed::{filter::{Column, Compare, Filter}, model::Value};
+        use rtdb_typed_model::{filter::{Column, Compare, Filter}, model::Value};
 
         let id = |id: &[u8]| Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()) };
         let body = Filter::Compare { column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("y".into()) };
@@ -1174,7 +1175,10 @@ mod tests {
 
     #[test]
     fn only_the_interests_that_a_new_definition_cannot_answer_are_named() {
-        use rtdb_typed::{filter::{Column, Compare, Filter}, interest::ChangeProjection, model::{ColumnDef, ColumnType, TableDef, Value}};
+        use rtdb_typed_model::{
+            filter::{Column, Compare, Filter}, interest::ChangeProjection,
+            model::{ColumnDef, ColumnType, TableDef, Value},
+        };
 
         let mut index = InterestIndex::default();
         let columns = |name: &str| Selection { projection: ChangeProjection::Columns([name.to_owned()].into()), ..selection("items", &[b"home"], &[]) };

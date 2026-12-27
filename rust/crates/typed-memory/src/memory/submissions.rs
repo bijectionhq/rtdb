@@ -6,7 +6,7 @@ use super::submissions_step;
 #[path = "submissions_w29_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submissions_w29_step;
-use rtdb_typed::{generation_floor::GenerationLease, submit::PreparedSubmission};
+use rtdb_typed_model::{generation_floor::GenerationLease, submit::PreparedSubmission};
 
 /// The stamp orders writes and tests commit windows. Only the witnessed
 /// lower bound closes a bounded retry key. With no witness the caller is
@@ -97,7 +97,7 @@ impl MemoryDatabase {
         &self, principal: Digest, key: &rtdb_domain::retry_identity::RetryIdentity, witnessed: Option<Timestamp>,
     ) -> RetryRoute {
         let expired = key.expired(self.retention.witnessed_lower().max(witnessed));
-        retry_route(expired, !expired && self.receipts.contains_key(&rtdb_typed::submit::receipt_key(&principal, key)))
+        retry_route(expired, !expired && self.receipts.contains_key(&rtdb_typed_model::submit::receipt_key(&principal, key)))
     }
 
     pub fn with_reservation_limits(mut self, limits: reservation::Limits) -> Self {
@@ -131,7 +131,7 @@ impl MemoryDatabase {
         use reservation::{Footprint, Refusal::InvalidFootprint};
         let invalid = |_| InvalidFootprint;
         if !submissions_step::guard_count_within_envelope(
-            submit.all_guards().count(), rtdb_typed::submit::SUBMIT_BATCH.max_guards as usize,
+            submit.all_guards().count(), rtdb_typed_model::submit::SUBMIT_BATCH.max_guards as usize,
         ) {
             return Err(InvalidFootprint);
         }
@@ -295,7 +295,7 @@ impl MemoryDatabase {
         &self, principal: &Digest, key: &rtdb_domain::retry_identity::RetryIdentity,
         family: &purge::Family, erased: &BTreeSet<KeyId>,
     ) -> Option<RetainedReceipt<&Recorded>> {
-        self.receipts.get(&rtdb_typed::submit::receipt_key(principal, key)).map(|receipt| {
+        self.receipts.get(&rtdb_typed_model::submit::receipt_key(principal, key)).map(|receipt| {
             receipt.read(erased, |folded, since| family.reached_since(DatabaseId(self.id), folded, since))
         })
     }
@@ -315,7 +315,7 @@ impl MemoryDatabase {
             let normalized = Self::normalized_submit(request);
             fingerprint(normalized.as_ref().unwrap_or(request), cover)
         }).map(|selected| selected.cloned()) {
-            Ok(Some(rtdb_typed::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },
+            Ok(Some(rtdb_typed_model::submit::Recorded::Refused { head, cause })) => SubmitOrder::RecordedRefusal { head, cause },
             Ok(Some(recorded)) => SubmitOrder::Settled(recorded.into()),
             Ok(None) => SubmitOrder::Refused(Refusal::EvidenceUnavailable),
             Err(reason) => SubmitOrder::Refused(reason),
@@ -436,12 +436,12 @@ impl MemoryDatabase {
         (family, erased, reflected): (&purge::Family, &BTreeSet<KeyId>, &CarryBook),
     ) -> Result<Verdict, Refusal> {
         let time = at.stamp;
-        let binding_time = rtdb_typed::erase::binding::BindingTime::new(
+        let binding_time = rtdb_typed_model::erase::binding::BindingTime::new(
             self.retention.witnessed_lower(),
             self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),
         );
         let mut view = PredecessorView::new(self, reflected, request, erased, family, visibility, binding_time, principal, time)?;
-        let admitted = rtdb_typed::client_write::admit(principal, request)?;
+        let admitted = rtdb_typed_engine::client_write::admit(principal, request)?;
         // The judge takes the fingerprint before it decides, and the record keeps what it was taken over.
         let identity = std::cell::OnceCell::new();
         let resolution = loop {

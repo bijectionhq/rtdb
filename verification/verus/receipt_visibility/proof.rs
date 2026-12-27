@@ -6,7 +6,7 @@ extern crate self as rtdb_value;
 pub mod sequence;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_tx_contract;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_domain;
 
 #[path = "../../../rust/crates/domain/src/retry_identity/slot.rs"]
@@ -90,7 +90,7 @@ mod judge {
     pub use crate::judge_step;
 }
 
-#[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/judge/judge_step.rs"]
 pub mod judge_step;
 
 #[path = "../../../rust/crates/tx/src/transact/receipts/query.rs"]

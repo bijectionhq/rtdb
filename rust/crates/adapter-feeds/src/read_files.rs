@@ -364,7 +364,7 @@ mod tests {
         batch.put(table.clone(), StructFields::from([
             ("_id".into(), Value::I64(1)),
             ("label".into(), Value::Binary(vec![1])),
-            (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(b"closed".to_vec())])),
+            (rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(b"closed".to_vec())])),
         ]), valid)?;
         let iid = batch.last_buffered_event(&table).unwrap().iid;
         rows.apply(&batch.stage()?)?;

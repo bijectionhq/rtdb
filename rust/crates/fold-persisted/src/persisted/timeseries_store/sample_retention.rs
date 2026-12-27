@@ -6,7 +6,7 @@ mod sample_retention_step;
 
 use super::{AdmittedCut, InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
-use rtdb_typed::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op, Sample}};
+use rtdb_typed_model::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op, Sample}};
 use rtdb_value::{coord::Version, error::Result, key_id::KeyId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,12 +34,12 @@ impl<'a> Cursor<'a> {
     }
 }
 
-impl rtdb_typed::read::series::Seek for Cursor<'_> {
-    fn index(&self) -> Option<&rtdb_typed::read::series::range::Index> {
+impl rtdb_typed_model::read::series::Seek for Cursor<'_> {
+    fn index(&self) -> Option<&rtdb_typed_model::read::series::range::Index> {
         self.store.evidence.as_ref().filter(|view| sample_retention_step::index_available(self.cut.version().0, view.since.0)).map(|view| &view.index)
     }
 
-    fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed::instant::Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
+    fn seek<'a>(&'a mut self, overlay: &'a rtdb_typed_model::instant::Reduction<&Sample>, lo: i64, hi: i64, reverse: bool,
         scratch: &mut u64, budget: &mut impl rtdb_budget::admission::Admission)
         -> Result<Option<(Version, &'a Sample)>>
     {
@@ -103,7 +103,7 @@ impl DisplacedSamples<'_> {
     /// What `edit` of the commit `at` displaced, or can have displaced. `closed` is absent where no unit is closed, and then no block
     /// is decoded.
     pub fn of(
-        &mut self, at: Version, edit: &rtdb_typed::instant::Edit, closed: Option<impl Fn(&KeyId) -> bool>,
+        &mut self, at: Version, edit: &rtdb_typed_model::instant::Edit, closed: Option<impl Fn(&KeyId) -> bool>,
         admission: &mut impl rtdb_budget::admission::Admission,
     ) -> Result<Displaced> {
         let Some((first, last)) = edit.op.extent() else { return Ok(Displaced::Nothing) };
@@ -489,7 +489,7 @@ mod tests {
 
     use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, KeyId, Version};
     use crate::{history::DbHead, persisted::timeseries_store::InstantSeriesDelta};
-    use rtdb_typed::{instant::{Edit, Op}, model::TableName};
+    use rtdb_typed_model::{instant::{Edit, Op}, model::TableName};
     use rtdb_value::{coord::{Cut, TimedCut}, error::Result, schema::Schema, timestamp::Timestamp};
 
     fn put(at: i64, byte: u8) -> Edit {
@@ -507,7 +507,7 @@ mod tests {
 
     #[test]
     fn primary_instant_winners_agree_on_memory_and_reopened_blocks() -> Result<()> {
-        use rtdb_typed::{
+        use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, instant::Reduction, query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
         };
@@ -534,7 +534,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: old.table.clone(), places: [old.place.clone()].into(),
                 families: Default::default(), valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [old.series_id.clone()].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut staged = old.clone();
@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn held_series_history_unifies_blocks_with_events_and_keeps_each_distinct_put() -> Result<()> {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_typed::{judge::held_copy, submit::{HeldUnit, Hold, HoldAt}};
+        use rtdb_typed_model::{judge::held_copy, submit::{HeldUnit, Hold, HoldAt}};
         use rtdb_value::coord::DatabaseId;
 
         let first = put(1, 1);
@@ -607,9 +607,9 @@ mod tests {
     #[test]
     fn repeated_run_splits_keep_capture_order_and_guard_dependencies() -> Result<()> {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_typed::{
-            filter::{Predicate, ValidSelect}, judge::held_copy, query::{Query, Shape},
-            read::series::Purpose, submit::{Hold, HoldAt}, workspace::Workspace,
+        use rtdb_typed_model::{
+            filter::{Predicate, ValidSelect}, judge::held_copy, query::{Query, Shape}, read::series::Purpose,
+            submit::{Hold, HoldAt}, workspace::Workspace,
         };
         use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::RowAccess};
 
@@ -645,7 +645,7 @@ mod tests {
         let query = Query {
             predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let read = |image: &InstantSeriesManifest, at, purpose| image.select_samples(
@@ -702,7 +702,7 @@ mod tests {
     #[test]
     fn checkpoint_index_skips_masked_slots_without_losing_hold_occurrences() -> Result<()> {
         use rtdb_budget::memory::MemoryBudget;
-        use rtdb_typed::{
+        use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
         };
         use rtdb_domain::scope::RowAccess;
@@ -740,7 +740,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: old.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let branch = image.through(Version(2))?;
@@ -791,7 +791,7 @@ mod tests {
         assert!(settled.events.contains_key(&Version(2)));
         let displaced = |manifest: &InstantSeriesManifest, edit: &Edit, unit: Option<u8>| manifest.displaced_samples().of(
             Version(2), edit, unit.map(|unit| move |closed: &KeyId| *closed == KeyId::of(&[unit; 8])),
-            &mut rtdb_typed::workspace::Workspace::unlimited());
+            &mut rtdb_typed_model::workspace::Workspace::unlimited());
         for (unit, known, folded) in [
             (None, super::Displaced::Standing, super::Displaced::Folded), (Some(3), super::Displaced::Standing, super::Displaced::Folded),
             (Some(1), super::Displaced::Erased, super::Displaced::Erased),
@@ -833,7 +833,7 @@ mod tests {
         let replacement = put(2, 4);
         let displaced = |manifest: &InstantSeriesManifest, unit: Option<u8>| manifest.displaced_samples().of(
             Version(2), &replacement, unit.map(|unit| move |closed: &KeyId| *closed == KeyId::of(&[unit; 8])),
-            &mut rtdb_typed::workspace::Workspace::unlimited());
+            &mut rtdb_typed_model::workspace::Workspace::unlimited());
         assert_eq!(displaced(&replica, None)?, super::Displaced::Standing);
         assert_eq!(displaced(&replica, Some(3))?, super::Displaced::Standing, "the closed unit is of another sample");
         assert_eq!(displaced(&replica, Some(2))?, super::Displaced::Erased);
@@ -1022,7 +1022,7 @@ mod tests {
 
     #[test]
     fn native_seek_matches_retained_scan_across_replacement_rewind_and_slot_remap() -> Result<()> {
-        use rtdb_typed::{read::series::Seek, workspace::Workspace};
+        use rtdb_typed_model::{read::series::Seek, workspace::Workspace};
         let edit = put(5, 1);
         let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
         let history = InstantSeriesManifest::replay(&[
@@ -1038,14 +1038,14 @@ mod tests {
                 let live = manifest.live_samples(&key, cut, |_| false)?;
                 let zones = rtdb_format::zone_map::ZoneMapQuery::unrestricted();
                 let mut cursor = super::Cursor::new(&manifest.series[&key], manifest.check_retained_version(cut)?, &zones);
-                let mut expected = rtdb_typed::read::series::range::Index::default();
+                let mut expected = rtdb_typed_model::read::series::range::Index::default();
                 for (version, row) in live.values() { expected.put(*version, row); }
                 if cut >= since {
                     assert_eq!(cursor.index(), Some(&expected));
                 } else {
                     assert!(cursor.index().is_none());
                 }
-                let overlay = rtdb_typed::instant::Reduction::default();
+                let overlay = rtdb_typed_model::instant::Reduction::default();
                 let mut scratch = 0;
                 let mut budget = Workspace::default();
                 for probe in [i64::MIN, 4, 5, 10, 15, 19, 20, i64::MAX] {
@@ -1070,7 +1070,7 @@ mod tests {
 
     #[test]
     fn raised_floor_reopens_like_memory_and_refuses_retired_anchors() -> Result<()> {
-        use rtdb_typed::{
+        use rtdb_typed_model::{
             filter::{Keyset, Predicate, ValidSelect}, instant::Reduction, model::Value, query::{Query, Shape},
             read::series::{self, IndexedTimeline, Purpose}, workspace::Workspace,
         };
@@ -1080,7 +1080,7 @@ mod tests {
         let mut query = Query {
             predicate: Predicate { table: edit.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut source = InstantSeriesManifest::new();
@@ -1158,14 +1158,16 @@ mod tests {
     #[test]
     fn restored_line_rejects_an_undone_origin_inside_a_later_packed_block() -> Result<()> {
         use crate::history::RestoreRecord;
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
+        use rtdb_typed_model::{
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+        };
         use rtdb_domain::scope::RowAccess;
         let first = put(-10, 1);
         let key = InstantSeriesKey::new(first.table.table_ref(), first.place.clone(), first.series_id.clone());
         let query = Query {
             predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let tx = |v, mut edits: Vec<Edit>| {
@@ -1381,14 +1383,16 @@ mod tests {
 
     #[test]
     fn packed_page_requires_its_own_peak_but_covered_replay_needs_no_block() -> Result<()> {
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
+        use rtdb_typed_model::{
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+        };
         use rtdb_domain::scope::RowAccess;
         let mut large = put(100, 3);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {
             predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let source = InstantSeriesManifest::replay(&[
@@ -1458,14 +1462,16 @@ mod tests {
 
     #[test]
     fn native_page_skips_large_unrelated_blocks_and_refuses_a_required_block() -> Result<()> {
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace};
+        use rtdb_typed_model::{
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
+        };
         use rtdb_domain::scope::RowAccess;
         let mut large = put(100, 1);
         if let Op::Put(row) = &mut large.op { row.value = vec![8; 65536]; }
         let query = Query {
             predicate: Predicate { table: large.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![2]].into(), prefix: None, limit: 1, after: None },
             staged: Default::default(), section_after: None,
         };
         let mut history = InstantSeriesManifest::default();

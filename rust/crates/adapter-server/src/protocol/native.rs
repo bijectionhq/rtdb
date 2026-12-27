@@ -15,7 +15,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
+use rtdb_typed_model::{generation_floor::GenerationLease, model::TableName, submit::{self as tx, HistoryWindow}};
 use rtdb_budget::memory::MemoryBudget;
 use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::{error::Anomaly, id::TableRef, timestamp::Timestamp}};
 use tonic::Status;
@@ -179,7 +179,7 @@ fn deadline_edited(edit: tx::RowDeadlineEdited) -> proto::RowDeadlineEdited {
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
 pub fn receipt_submit(
     database: DatabaseId,
-    receipt: &rtdb_typed::submit::AdapterReceipt,
+    receipt: &rtdb_typed_model::submit::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
     use rtdb_value::coord::LogCut;
 
@@ -361,7 +361,7 @@ fn decode_transaction(
 }
 
 /// The incarnation that the write is for, or none if the request says that any is right. Silence is refused.
-fn expected_incarnation(request: &proto::SubmitRequest) -> Result<Option<rtdb_typed::fence::FenceIncarnation>, Status> {
+fn expected_incarnation(request: &proto::SubmitRequest) -> Result<Option<rtdb_typed_model::fence::FenceIncarnation>, Status> {
     proto::submit_request::Incarnation::told(request.incarnation.as_ref()).map_err(field_refused)?
         .map(|bytes| typed_wire::incarnation(bytes)).transpose()
 }
@@ -418,7 +418,7 @@ fn generation_unit(unit: &proto::GenerationUnit) -> Result<Vec<u8>, Status> {
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
 fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Result<(TableName, tx::PutRow), Status> {
-    use rtdb_typed::model::MAX_ROW_UNITS;
+    use rtdb_typed_model::model::MAX_ROW_UNITS;
 
     let table = typed_wire::table(put.table.as_ref())?;
     let batch = rows.get(&table)
@@ -439,7 +439,7 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, SubmitBatch>) -> Resul
 
 fn apply_term(put_row: &mut tx::PutRow, term: &proto::CommitTerm) -> Result<(), Status> {
     use proto::commit_term::Term;
-    use rtdb_typed::model::{EXPIRES, VALID_FROM, VALID_TO};
+    use rtdb_typed_model::model::{EXPIRES, VALID_FROM, VALID_TO};
     use native_step::CommitTarget;
     let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
         Term::CommitTimePlusMicros(plus) => Some(*plus),
@@ -667,7 +667,7 @@ mod tests {
 
     #[test]
     fn change_interest_edits_round_trip_through_submit_admission() {
-        use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
+        use rtdb_typed_model::submit::interest::{ChangeInterest, InterestEdit};
         use rtdb_value::place::{Selector, row_key};
 
         let database = DatabaseId([7; 16]);
@@ -770,7 +770,7 @@ mod tests {
     fn typed_submit_round_trips_atomic_add_and_puts_across_tables() {
         use prost::Message;
         use rtdb_index::lifecycle::StageLease;
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{TableDef, Value}};
+        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::{TableDef, Value}};
         use rtdb_value::coord::{LogId, WriterEpoch};
 
         let database = DatabaseId([7; 16]);

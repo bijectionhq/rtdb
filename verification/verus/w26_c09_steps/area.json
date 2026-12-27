@@ -6,7 +6,7 @@
     "rust/crates/log/src/segment_log/sealed.rs",
     "rust/crates/text/src/score/weights.rs",
     "rust/crates/text-epochs/src/epochs/sources.rs",
-    "rust/crates/typed/src/submit/decision.rs"
+    "rust/crates/typed-model/src/submit/decision.rs"
   ],
   "flags": [
     "--edition",
@@ -42,10 +42,10 @@
     "proof::sources_step::is_due": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::covers": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::may_stand": "rust/crates/text-epochs/src/epochs/sources_step.rs",
-    "proof::decision_step::joined": "rust/crates/typed/src/submit/decision_step.rs",
-    "proof::decision_step::half_from": "rust/crates/typed/src/submit/decision_step.rs",
-    "proof::decision_step::salt_of": "rust/crates/typed/src/submit/decision_step.rs",
-    "proof::decision_step::request_of": "rust/crates/typed/src/submit/decision_step.rs"
+    "proof::decision_step::joined": "rust/crates/typed-model/src/submit/decision_step.rs",
+    "proof::decision_step::half_from": "rust/crates/typed-model/src/submit/decision_step.rs",
+    "proof::decision_step::salt_of": "rust/crates/typed-model/src/submit/decision_step.rs",
+    "proof::decision_step::request_of": "rust/crates/typed-model/src/submit/decision_step.rs"
   },
   "controls": {
     "w26_c09_errors_read_failure": {
@@ -373,14 +373,14 @@
       "defect": "Keeps neither the salt nor the request.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "find": "    bytes\n}",
           "replace": "    [0u8; 64]\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
       "defect": "Reads the first half whatever half is asked for.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "find": "if start <= 32 { start } else { 32 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "function": "half_from",
           "category": "postcondition not satisfied"
         }
@@ -407,14 +407,14 @@
       "defect": "Gives the request for the salt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "find": "half_from(bytes, 0)",
           "replace": "half_from(bytes, 32)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "function": "salt_of",
           "category": "postcondition not satisfied"
         }
@@ -424,14 +424,14 @@
       "defect": "Gives the salt for the request.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "find": "half_from(bytes, 32)",
           "replace": "half_from(bytes, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
+          "file": "rust/crates/typed-model/src/submit/decision_step.rs",
           "function": "request_of",
           "category": "postcondition not satisfied"
         }

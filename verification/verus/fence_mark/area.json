@@ -1,23 +1,23 @@
 {
   "summary": "How the mark of one fence moves. FenceRegister::raise, the seal of a span and the join of two registers ask these steps. A raise that changes a fence passes its old holder, a sealed fence stays sealed, a retry keeps the first receipt, and registers join to the same marks in any order. The spans of a ledger after one more seal are in order and apart, hold every lineage that was sealed or that the new seal takes, and hold no other.",
   "caller_sources": [
-    "rust/crates/typed/src/fence.rs"
+    "rust/crates/typed-model/src/fence.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::mark::below": "rust/crates/typed/src/fence/mark.rs",
-    "proof::mark::latest": "rust/crates/typed/src/fence/mark.rs",
-    "proof::mark::raised": "rust/crates/typed/src/fence/mark.rs",
-    "proof::mark::joined": "rust/crates/typed/src/fence/mark.rs",
-    "proof::mark::sealed_at": "rust/crates/typed/src/fence/mark.rs",
+    "proof::mark::below": "rust/crates/typed-model/src/fence/mark.rs",
+    "proof::mark::latest": "rust/crates/typed-model/src/fence/mark.rs",
+    "proof::mark::raised": "rust/crates/typed-model/src/fence/mark.rs",
+    "proof::mark::joined": "rust/crates/typed-model/src/fence/mark.rs",
+    "proof::mark::sealed_at": "rust/crates/typed-model/src/fence/mark.rs",
     "proof::laws::a_raise_passes_the_old_holder": "verification/verus/fence_mark/laws.rs",
     "proof::laws::a_sealed_fence_stays_sealed": "verification/verus/fence_mark/laws.rs",
     "proof::laws::a_retry_keeps_the_receipt": "verification/verus/fence_mark/laws.rs",
     "proof::laws::registers_meet_in_any_order": "verification/verus/fence_mark/laws.rs",
     "proof::laws::a_join_loses_no_raise": "verification/verus/fence_mark/laws.rs",
-    "proof::spans::sealed_runs": "rust/crates/typed/src/fence/spans.rs",
+    "proof::spans::sealed_runs": "rust/crates/typed-model/src/fence/spans.rs",
     "proof::laws::a_seal_loses_none_and_adds_its_span": "verification/verus/fence_mark/laws.rs",
     "proof::laws::a_seal_moves_no_old_receipt": "verification/verus/fence_mark/laws.rs"
   },
@@ -26,14 +26,14 @@
       "defect": "A sealed fence is below a value, and a raise opens it again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "find": "        (Held::Sealed, _) => false,",
           "replace": "        (Held::Sealed, _) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "function": "below",
           "category": "postcondition not satisfied"
         }
@@ -43,14 +43,14 @@
       "defect": "A retry of a raise gets a new receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "find": "(Held::At(one), Held::At(other)) => one < other,",
           "replace": "(Held::At(one), Held::At(other)) => one <= other,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "function": "below",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "The join of two registers takes the earlier receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "find": "fn latest(one: u64, other: u64) -> u64 { if one < other { other } else { one } }",
           "replace": "fn latest(one: u64, other: u64) -> u64 { if one < other { one } else { other } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "function": "latest",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "The join of two registers lowers a fence.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "find": "    (below(one.held, other.held), latest(one.raised_at, other.raised_at))",
           "replace": "    (below(other.held, one.held), latest(one.raised_at, other.raised_at))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "function": "joined",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "A repeated seal gets a new receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "find": "        Some(old) => if join { latest(old, at) } else { old },",
           "replace": "        Some(old) => latest(old, at),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "function": "sealed_at",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "A seal forgets a lineage that was sealed outside its span, and a fenced writer comes in again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/spans.rs",
+          "file": "rust/crates/typed-model/src/fence/spans.rs",
           "find": "} else { stretch.old };\n        if let Some(held) = held {",
           "replace": "} else { None };\n        if let Some(held) = held {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/spans.rs",
+          "file": "rust/crates/typed-model/src/fence/spans.rs",
           "function": "sealed_runs",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -128,14 +128,14 @@
       "defect": "Two spans under one receipt become one across a gap, and a lineage that nobody sealed is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/spans.rs",
+          "file": "rust/crates/typed-model/src/fence/spans.rs",
           "find": "if last.to == next && last.at == held {",
           "replace": "if last.at == held {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/spans.rs",
+          "file": "rust/crates/typed-model/src/fence/spans.rs",
           "function": "sealed_runs",
           "category": "assertion failed"
         }
@@ -145,14 +145,14 @@
       "defect": "`raised` answers `Some(at)` where it must answer `if below(mark.held, held) { Some(latest(mark.raised_at, at)) } else { None }` for `Some(mark)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "find": "Some(mark) => if below(mark.held, held) { Some(latest(mark.raised_at, at)) } else { None },",
           "replace": "Some(mark) => Some(at),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/mark.rs",
+          "file": "rust/crates/typed-model/src/fence/mark.rs",
           "function": "raised",
           "category": "postcondition not satisfied"
         }

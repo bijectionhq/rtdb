@@ -5,7 +5,8 @@ extern crate self as rtdb_erase_ledger;
 extern crate self as rtdb_fold_persisted;
 extern crate self as rtdb_format;
 extern crate self as rtdb_tx_contract;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_engine;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 extern crate self as rtdb_domain;
 

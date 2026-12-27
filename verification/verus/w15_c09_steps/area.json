@@ -5,7 +5,7 @@
     "rust/crates/tx/src/typed/routers.rs",
     "rust/crates/fold-persisted/src/router_rows.rs",
     "rust/crates/tx/src/request.rs",
-    "rust/crates/typed/src/query/vector.rs",
+    "rust/crates/typed-engine/src/query/vector.rs",
     "rust/crates/value/src/error.rs",
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/adapter-server/src/cell/row_due.rs",
@@ -56,18 +56,18 @@
     "proof::router_rows_step::offers_router": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
     "proof::router_rows_step::units_framed": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
     "proof::router_rows_step::change_counts": "rust/crates/fold-persisted/src/router_rows/router_rows_step.rs",
-    "proof::vector_step::inspected_total": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::covered_count": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::source_kept": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::code_bytes": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::id_start": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::entry_named": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::covered_end": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::population_full": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::past_limit": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::flat_place_limit": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::may_certify": "rust/crates/typed/src/query/vector/vector_step.rs",
-    "proof::vector_step::finish": "rust/crates/typed/src/query/vector/vector_step.rs",
+    "proof::vector_step::inspected_total": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::covered_count": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::source_kept": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::code_bytes": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::id_start": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::entry_named": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::covered_end": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::population_full": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::past_limit": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::flat_place_limit": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::may_certify": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
+    "proof::vector_step::finish": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
     "proof::carriage_step::carries_doubt": "rust/crates/value/src/error/carriage_step.rs",
     "proof::carriage_step::diagnostic_fields": "rust/crates/value/src/error/carriage_step.rs",
     "proof::carriage_step::context_as_text": "rust/crates/value/src/error/carriage_step.rs",
@@ -641,14 +641,14 @@
       "defect": "Leaves the entries of one part out of the work of a read.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "{ None } else { Some(held + local) }",
           "replace": "{ None } else { Some(held) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "inspected_total",
           "category": "postcondition not satisfied"
         }
@@ -658,14 +658,14 @@
       "defect": "Counts an entry that is not covered.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "{ 1 } else { 0 }",
           "replace": "{ 1 } else { 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "covered_count",
           "category": "postcondition not satisfied"
         }
@@ -675,14 +675,14 @@
       "defect": "Skips a place with one candidate.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "covered != 0",
           "replace": "covered > 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "source_kept",
           "category": "postcondition not satisfied"
         }
@@ -692,14 +692,14 @@
       "defect": "Leaves the last dimensions out of a code.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "{ whole } else { whole + 1 }",
           "replace": "{ whole } else { whole }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "code_bytes",
           "category": "postcondition not satisfied"
         }
@@ -709,14 +709,14 @@
       "defect": "Reads the id from the byte before it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "9 + 4 * (depth as usize)",
           "replace": "8 + 4 * (depth as usize)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "id_start",
           "category": "postcondition not satisfied"
         }
@@ -726,14 +726,14 @@
       "defect": "Reads an entry with bytes after its id.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "id != 0 && trailing == 0",
           "replace": "id != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "entry_named",
           "category": "postcondition not satisfied"
         }
@@ -743,14 +743,14 @@
       "defect": "Reads the code of a vector as covered fields.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "{ None } else { Some(payload - 8 - code) }",
           "replace": "{ None } else { Some(payload - 8) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "covered_end",
           "category": "postcondition not satisfied"
         }
@@ -760,14 +760,14 @@
       "defect": "Stops a ranking that has a router at the flat limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "pub(super) fn population_full(flat: bool, examined: u64, limit: u64) -> bool {\n    flat && examined == limit",
           "replace": "pub(super) fn population_full(flat: bool, examined: u64, limit: u64) -> bool {\n    examined == limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "population_full",
           "category": "postcondition not satisfied"
         }
@@ -777,14 +777,14 @@
       "defect": "Refuses the last row that a limit admits.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "examined > limit\n}",
           "replace": "examined >= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "past_limit",
           "category": "postcondition not satisfied"
         }
@@ -794,14 +794,14 @@
       "defect": "Gives a flat place no room beside the rows already scored.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "{ u64::MAX } else { examined + place }",
           "replace": "{ u64::MAX } else { examined }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "flat_place_limit",
           "category": "postcondition not satisfied"
         }
@@ -811,14 +811,14 @@
       "defect": "Certifies a page without a calibration.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "calibrated && bounded",
           "replace": "bounded"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "may_certify",
           "category": "postcondition not satisfied"
         }
@@ -828,14 +828,14 @@
       "defect": "Serves a page that does not keep its recall.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "find": "{ Finish::Approximate } else { Finish::Uncertified }",
           "replace": "{ Finish::Approximate } else { Finish::Approximate }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/vector/vector_step.rs",
+          "file": "rust/crates/typed-engine/src/query/vector/vector_step.rs",
           "function": "finish",
           "category": "postcondition not satisfied"
         }

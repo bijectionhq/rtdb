@@ -36,7 +36,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, fixture_decisions};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, cut_views, register_database, sealed_changes_reader, seal_with_hold}};
-use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
+use rtdb_typed_model::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -796,7 +796,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     use rtdb_attachment::read_bound::ReadConsistency;
     use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
     use rtdb_session::serving::Attachment;
-    use rtdb_typed::query::Answer;
+    use rtdb_typed_model::query::Answer;
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -937,7 +937,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let parent = DatabaseHandle::open(Arc::new(parent));
     let head = parent.applied_head().await.unwrap();
     assert!(matches!(parent.erase_status(erased, &head).await.unwrap(),
-        rtdb_typed::purge::ErasureState::Pending { family_masked: true, .. }));
+        rtdb_typed_model::purge::ErasureState::Pending { family_masked: true, .. }));
     let after_erase = sealed_changes(&authorized, sealed_request(child_db, fork_at, None, 1)).await.unwrap();
     assert!(events(&after_erase).iter().all(|(_, _, kind)| *kind != "put"));
     assert_eq!(counted(&sealed_read(&authorized, count_at(child_db, kept_pos)).await.unwrap()), 0);
@@ -946,7 +946,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 #[tokio::test]
 async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_child_write() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_typed::query::Answer;
+    use rtdb_typed_model::query::Answer;
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use tokio_util::sync::CancellationToken;
 
@@ -1269,7 +1269,7 @@ fn counted(page: &proto::ReadPage) -> u64 {
 #[tokio::test]
 async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_future_puts() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_typed::place_census::{Next, Request, Start};
+    use rtdb_typed_engine::place_census::{Next, Request, Start};
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use std::num::NonZeroUsize;
     use tokio_util::sync::CancellationToken;
@@ -1318,14 +1318,14 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
     let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory))
         .with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
     let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
-    let report = rtdb_typed::read::ReadReport::default();
+    let report = rtdb_typed_engine::read::ReadReport::default();
     let (answer, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
     assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec()], "root {at}, receipt {:?} at {:?}", receipt.basis, receipt.system_time);
     let epoch = child.adapter_writer().await.unwrap().epoch;
     let (own, _) = child.adapter_submit(epoch, [4; 32], batch(child_id, 2, vec![temporal(b"own", 201, 300)]),
         None, DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(own.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}, parent {:?} at {:?}, root {at}", own.adapter, receipt.basis, receipt.system_time);
-    let report = rtdb_typed::read::ReadReport::default();
+    let report = rtdb_typed_engine::read::ReadReport::default();
     let (answer, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
     assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec(), b"own".to_vec()]);
     assert!(matches!(answer.page.next, Next::Witness(_)));
@@ -1334,7 +1334,7 @@ async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_futu
 #[tokio::test]
 async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
     use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_typed::place_census::{Next, Request, Start};
+    use rtdb_typed_engine::place_census::{Next, Request, Start};
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
     use std::num::NonZeroUsize;
     use tokio_util::sync::CancellationToken;
@@ -1379,7 +1379,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
-    let report = rtdb_typed::read::ReadReport::default();
+    let report = rtdb_typed_engine::read::ReadReport::default();
     let (before, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &cancellation, &report).await.unwrap();
     assert_eq!(before.page.places, [b"home".to_vec(), b"own".to_vec()]);
     assert!(matches!(before.page.next, Next::Witness(_)));
@@ -1388,17 +1388,16 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"unit-old")]),
         None, DecisionScope::unrestricted()).await.unwrap();
-    let report = rtdb_typed::read::ReadReport::default();
+    let report = rtdb_typed_engine::read::ReadReport::default();
     let (after, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &cancellation, &report).await.unwrap();
     assert_eq!(after.page.places, [b"own".to_vec()]);
 }
 
 #[tokio::test]
 async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_its_pin() {
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion},
-        interest::Selection,
-        model::{IndexDef, IndexKind},
+        interest::Selection, model::{IndexDef, IndexKind},
     };
     use proto::changes_reply::Outcome;
 
@@ -1464,7 +1463,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         selector: MembershipSelector::Range { lower: None, upper: None },
     };
     let selection = Selection {
-        table: table(), places: Default::default(), families: Default::default(), projection: rtdb_typed::interest::ChangeProjection::Ids,
+        table: table(), places: Default::default(), families: Default::default(), projection: rtdb_typed_model::interest::ChangeProjection::Ids,
         filter: Some(Filter::PlaceSetUnion {
             union: PlaceSetUnion::new([
                 PlaceSetSelector::Indexed { family: b"team".to_vec(), membership: membership.clone() },
@@ -1525,7 +1524,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
 async fn a_parked_child_answers_a_binding_probe_until_the_root_erases_the_unit() {
     use rtdb_cell::pool_reads::{FamilyMember, PoolReads, PoolReadsParts};
     use rtdb_database::serving::{FamilyPointGrant, MemberRead};
-    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe};
+    use rtdb_typed_model::erase::binding::{self, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe};
     use rtdb_attachment::access::AttachmentAccess;
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::{ProtectedRowUnreadable, ScopeTagColumn}};
     use rtdb_domain::cell::Cell as RowCell;

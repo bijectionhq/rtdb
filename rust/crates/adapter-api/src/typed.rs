@@ -1,17 +1,24 @@
 //! The shared codec between `rtdb.data.v1` and the portable typed data plane.
 
-use rtdb_typed::interest::{ChangeProjection, Selection};
-use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
+use rtdb_typed_model::interest::{ChangeProjection, Selection};
+use rtdb_typed_model::filter::{
+    IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector,
+    PlaceSetSelector, PlaceSetUnion,
+};
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use rtdb_typed::read::{CursorCut, CursorCuts, Described, DescribedStage, Read, StageFailure};
-use rtdb_typed::submit::Mutation;
+use rtdb_typed_model::read::{CursorCut, CursorCuts, Described, DescribedStage, Read, StageFailure};
+use rtdb_typed_model::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
+use rtdb_typed_model::{
+    filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
+    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value},
+    query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, SpatialRelation, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed},
+};
 use {rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid}, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_wire::status::Status;
 
@@ -447,10 +454,10 @@ fn check_index_options(index: &proto::IndexDef, kind: &proto::index_def::Kind) -
     }
 }
 
-fn decode_total_policies(on_expire: Option<i32>, overflow: Option<i32>) -> Result<(rtdb_typed::model::OnExpire, Overflow), Status> {
+fn decode_total_policies(on_expire: Option<i32>, overflow: Option<i32>) -> Result<(rtdb_typed_model::model::OnExpire, Overflow), Status> {
     let on_expire = match proto::index_def::total::OnExpire::try_from(present("total.on_expire", on_expire).map_err(field_refused)?) {
-        Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
-        Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
+        Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed_model::model::OnExpire::Drop,
+        Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed_model::model::OnExpire::Fold,
         Err(_unknown) => return Err(invalid("a total requires a recognized expiry policy")),
     };
     let overflow = match proto::Overflow::try_from(present("total.overflow", overflow).map_err(field_refused)?) {
@@ -469,7 +476,7 @@ fn decode_total_index_kind(total: &proto::index_def::Total) -> Result<IndexKind,
         keeps_erased: present("total.keeps_erased", keeps_erased).map_err(field_refused)?,
         bound: limit_of("total.limit", bound).map_err(field_refused)?.map(|bound| {
             let max = present("total.bound.max", bound.max).map_err(field_refused)?;
-            Ok::<_, Status>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+            Ok::<_, Status>(rtdb_typed_model::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
         }).transpose()?,
         on_expire, overflow,
     })
@@ -532,7 +539,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
 
 fn encode_total_index_kind(
     group_by: &[String], sums: &[String], keeps_erased: bool, overflow: Overflow,
-    on_expire: rtdb_typed::model::OnExpire, bound: Option<&rtdb_typed::model::TotalBound>,
+    on_expire: rtdb_typed_model::model::OnExpire, bound: Option<&rtdb_typed_model::model::TotalBound>,
 ) -> proto::index_def::Kind {
     use proto::index_def::{total::Limit, Kind, Total};
     Kind::Total(Total {
@@ -544,8 +551,8 @@ fn encode_total_index_kind(
             }),
         }),
         on_expire: Some(match on_expire {
-            rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
-            rtdb_typed::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
+            rtdb_typed_model::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,
+            rtdb_typed_model::model::OnExpire::Fold => proto::index_def::total::OnExpire::Fold,
         } as i32),
         overflow: Some(match overflow {
             Overflow::Refuse => proto::Overflow::Refuse,
@@ -804,7 +811,7 @@ fn invalid_membership_intervals() -> Status {
     use crate::data::v1::{Refusal, RefusalEffect, refusal::{InvalidPredicateDetail, Reason}};
     use prost::Message;
     let detail = "Membership intervals must be nonempty, ordered and disjoint";
-    let cause = InvalidPredicateDetail { code: rtdb_typed::errors::INVALID_PREDICATE.name.into(), detail: detail.into() };
+    let cause = InvalidPredicateDetail { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.into(), detail: detail.into() };
     let refusal = Refusal::new(Reason::InvalidPredicate(cause), RefusalEffect::NotApplied);
     Status::with_details(rtdb_wire::status::Code::InvalidArgument, detail, refusal.encode_to_vec().into())
 }
@@ -948,7 +955,7 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
         Nearness::Approximate { recall } => (Mode::Approximate, recall.0),
     };
     use proto::vector_served::Route;
-    use rtdb_typed::{query::VectorRoute, read::ExactFallback};
+    use rtdb_typed_model::{query::VectorRoute, read::ExactFallback};
     let route = match served.route {
         VectorRoute::Unknown => Route::Unknown,
         VectorRoute::Flat => Route::Flat,
@@ -1139,8 +1146,8 @@ fn decode_shape_scan_or_count(wire: &proto::query::Shape) -> Result<Shape, Statu
         Wire::InstantSeries(rows) => Ok(Shape::InstantSeries {
             reduction: rows.reduction.as_ref().map(series::decode).transpose()?,
             direction: match rows.direction {
-                1 => rtdb_typed::query::SeriesDirection::Ascending,
-                2 => rtdb_typed::query::SeriesDirection::Descending,
+                1 => rtdb_typed_model::query::SeriesDirection::Ascending,
+                2 => rtdb_typed_model::query::SeriesDirection::Descending,
                 _ => return Err(invalid("a series read requires ascending or descending order")),
             },
             ids: rows.ids.iter().map(|id| id.to_vec()).collect(),
@@ -1175,7 +1182,7 @@ fn decode_strict_scan_shape(scan: &proto::query::StrictScan) -> Result<Shape, St
 fn decode_shape_meta_or_agg(wire: &proto::query::Shape) -> Result<Shape, Status> {
     use proto::query::Shape as Wire;
     Ok(match wire {
-        Wire::CountContributors(r) => Shape::CountContributors(rtdb_typed::count_contributors::Request { handle: r.handle.to_vec(), answer_recipe: r.answer_recipe.to_vec(), columns: r.columns.iter().cloned().collect(), after: r.after.as_ref().map(answer::contributor_position_from_wire).transpose()? }),
+        Wire::CountContributors(r) => Shape::CountContributors(rtdb_typed_model::count_contributors::Request { handle: r.handle.to_vec(), answer_recipe: r.answer_recipe.to_vec(), columns: r.columns.iter().cloned().collect(), after: r.after.as_ref().map(answer::contributor_position_from_wire).transpose()? }),
         Wire::Aggregate(a) => Shape::Aggregate { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
         Wire::CompleteGroups(a) => Shape::CompleteGroups { group_by: a.group_by.clone(), measures: a.measures.iter().map(decode_aggregate_measure).collect::<Result<_, _>>()? },
         Wire::Total(total) => decode_total_shape(total)?,
@@ -1413,10 +1420,10 @@ fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, St
     })
 }
 
-pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_typed::query::JoinCursor, Status> {
+pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_typed_model::query::JoinCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a join cursor must name its cut"))?;
     let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a join cursor: {refused}")))?;
-    Ok(rtdb_typed::query::JoinCursor {
+    Ok(rtdb_typed_model::query::JoinCursor {
         cut: Cut::new(cut.database, cut.position),
         generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a join cursor generation must hold 32 bytes"))?,
         left: cursor.left.as_ref().map(ranked_cursor).transpose()?,
@@ -1554,7 +1561,7 @@ mod tests {
         use arrow_array::{ArrayRef, BinaryArray, BooleanArray, ListArray, RecordBatch, StringArray};
         use rtdb_arrow_ipc::{CompressionType, MetadataVersion, writer::{IpcWriteOptions, StreamWriter}};
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_typed::model::{ID, PLACE, UNITS};
+        use rtdb_typed_model::model::{ID, PLACE, UNITS};
         use std::sync::Arc;
 
         let batch = |more: Vec<(Field, ArrayRef)>| {
@@ -1815,7 +1822,7 @@ pub fn group_to_wire(group: &Group) -> proto::Group {
 
 pub enum ChangeSelection {
     Rows(Selection),
-    Indexed(rtdb_typed::interest::IndexedSelection),
+    Indexed(rtdb_typed_model::interest::IndexedSelection),
 }
 
 /// Decode a selection for consumers that project literal row destinations.
@@ -1829,7 +1836,7 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 pub fn change_projection(selection: &proto::Selection) -> Result<ChangeProjection, Status> {
     let valid_cols = selection.columns.as_ref().is_some_and(|cols| {
         cols.names.is_sorted_by(|before, after| before < after)
-            && cols.names.iter().all(|name| rtdb_typed::model::declared_identifier(name))
+            && cols.names.iter().all(|name| rtdb_typed_model::model::declared_identifier(name))
     });
     match step::change_projection_kind(selection.ids_only, selection.columns.is_some(), valid_cols) {
         step::ChangeProjectionKind::Full => Ok(ChangeProjection::Full),
@@ -1856,7 +1863,7 @@ pub fn change_selection(selection: &proto::Selection) -> Result<ChangeSelection,
     };
     if selection.filter.as_ref().is_some_and(Filter::contains_place_set) {
         if let Some(rows) = selection.literal_union() { return Ok(ChangeSelection::Rows(rows)); }
-        return rtdb_typed::interest::IndexedSelection::new(selection).map(ChangeSelection::Indexed)
+        return rtdb_typed_model::interest::IndexedSelection::new(selection).map(ChangeSelection::Indexed)
             .ok_or_else(|| invalid("a change interest names its place set as the top-level filter"));
     }
     Ok(ChangeSelection::Rows(selection))
@@ -1876,19 +1883,19 @@ pub fn submit_rows_columnar(
         .collect()
 }
 
-pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
+pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed_model::submit::Guard, Status> {
     use proto::guard::Guard;
     if !step::guard_recipe_consistent(wire.answer_recipe.is_empty(), matches!(&wire.guard, Some(Guard::Answer(_)))) {
         return Err(invalid("a replay recipe accompanies an answer guard"));
     }
     match &wire.guard {
-        Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed::submit::Guard::Unchanged {
+        Some(Guard::Unchanged(unchanged)) => Ok(rtdb_typed_model::submit::Guard::Unchanged {
             predicate: predicate(unchanged.predicate.as_ref())?,
             since: unchanged.since,
         }),
-        Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
-        Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
-        Some(Guard::Answer(sealed)) => Ok(rtdb_typed::submit::Guard::Answer {
+        Some(Guard::Absent(selection)) => Ok(rtdb_typed_model::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
+        Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed_model::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
+        Some(Guard::Answer(sealed)) => Ok(rtdb_typed_model::submit::Guard::Answer {
             sealed: sealed.to_vec(), recipe: wire.answer_recipe.to_vec(),
         }),
         None => Err(invalid("missing adapter guard")),
@@ -1901,9 +1908,9 @@ mod round_trip;
 mod submit_refusal;
 pub use submit_refusal::{recorded_refusal_class, submit_cut_to_wire, submit_refusal_from_wire, submit_refusal_to_wire};
 
-pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed::instant::Edit, Status> {
+pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed_model::instant::Edit, Status> {
     use proto::instant_series_edit::Op as Wire;
-    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed_model::instant::{Edit, Op, Sample};
     let op = match wire.op.as_ref().ok_or_else(|| invalid("missing series operation"))? {
         Wire::Put(row) => {
             let units = row.units.iter().map(|unit| unit.to_vec()).collect::<std::collections::BTreeSet<_>>();
@@ -1928,9 +1935,9 @@ pub fn instant_edit(wire: &proto::InstantSeriesEdit) -> Result<rtdb_typed::insta
     Ok(edit)
 }
 
-pub fn instant_edit_to_wire(edit: &rtdb_typed::instant::Edit) -> proto::InstantSeriesEdit {
+pub fn instant_edit_to_wire(edit: &rtdb_typed_model::instant::Edit) -> proto::InstantSeriesEdit {
     use proto::instant_series_edit::{Op as Wire, Sample};
-    use rtdb_typed::instant::Op;
+    use rtdb_typed_model::instant::Op;
     proto::InstantSeriesEdit {
         table: Some(table_to_wire(&edit.table)), place: edit.place.clone().into(), series_id: edit.series_id.clone().into(),
         key_payload: edit.key_payload.clone().into(), label: edit.label.clone().into(),

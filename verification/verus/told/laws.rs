@@ -1,5 +1,5 @@
 // What a message says after it has crossed the wire, where a slip destroys something. The code that holds the generated
-// structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed alone say what they mean.
+// structs carries the fields by name, and the tables of rtdb-wire and rtdb-typed-model alone say what they mean.
 use crate::carried::{
     self, bound_message, bound_says, entry_ids, erase_hold, fork, id_range, restored, restored_message, retract, series_span, span_message, total, window, window_message,
     RestoredForm,

@@ -13,7 +13,7 @@ use rtdb_log::{DatabaseLog, KeeperTime, SegmentKeyState, log_error};
 use rtdb_maintenance::jobs::{PlanningTurns, ReceiptWork};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_domain::typed_tables::IndexStageExpiry;
-use rtdb_typed::{submit::{Evidence, Refusal, WindowSide}};
+use rtdb_typed_model::submit::{Evidence, Refusal, WindowSide};
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Iid, timestamp::Timestamp};

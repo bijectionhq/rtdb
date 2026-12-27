@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/purge_w31_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/purge_w31_step.rs"]
 mod purge_w31_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/swap/swap_w31_step.rs"]
 mod swap_w31_step;

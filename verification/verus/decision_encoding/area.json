@@ -12,11 +12,11 @@
     "60"
   ],
   "caller_sources": [
-    "rust/crates/typed/src/submit/decision.rs",
-    "rust/crates/typed/src/submit/decision/leaf.rs",
-    "rust/crates/typed/src/submit.rs",
-    "rust/crates/typed/src/fence.rs",
-    "rust/crates/typed/src/model.rs",
+    "rust/crates/typed-model/src/submit/decision.rs",
+    "rust/crates/typed-model/src/submit/decision/leaf.rs",
+    "rust/crates/typed-model/src/submit.rs",
+    "rust/crates/typed-model/src/fence.rs",
+    "rust/crates/typed-model/src/model.rs",
     "rust/crates/history/src/row_deadline.rs"
   ],
   "required_functions": {
@@ -37,22 +37,22 @@
     "proof::framing::Framing::into_bytes": "rust/crates/value/src/framing.rs",
     "proof::framing::joined_push": "rust/crates/value/src/framing.rs",
     "proof::framing::each_push": "rust/crates/value/src/framing.rs",
-    "proof::layout::RefusalClass::code": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_adds": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_address": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_armed": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_edited": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_deadlines": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_cancelled": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_erasures": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::put_fences": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::encoding": "rust/crates/typed/src/submit/decision/layout.rs",
+    "proof::layout::RefusalClass::code": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_adds": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_address": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_armed": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_edited": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_deadlines": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_cancelled": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_erasures": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::put_fences": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::encoding": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
-    "proof::layout::fence_key_binds": "rust/crates/typed/src/submit/decision/layout.rs",
-    "proof::layout::commitment": "rust/crates/typed/src/submit/decision/layout.rs",
+    "proof::layout::fence_key_binds": "rust/crates/typed-model/src/submit/decision/layout.rs",
+    "proof::layout::commitment": "rust/crates/typed-model/src/submit/decision/layout.rs",
     "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
   },
@@ -129,14 +129,14 @@
       "defect": "Two bytes more follow the erasures of a decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "many_layout(all(items@, erasure_bytes()))); }\n",
           "replace": "many_layout(all(items@, erasure_bytes()))); }\n    to.half(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_erasures",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Two bytes more follow the deadlines of a decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "many_layout(all(items@, edited_bytes()))); }\n",
           "replace": "many_layout(all(items@, edited_bytes()))); }\n    to.half(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_deadlines",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "Two bytes more follow the cancelled deadlines of a decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "many_layout(all(items@, cancelled_bytes()))); }\n",
           "replace": "many_layout(all(items@, cancelled_bytes()))); }\n    to.half(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_cancelled",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "Two bytes more follow the adds of a decision.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "many_layout(all(items@, add_bytes()))); }\n",
           "replace": "many_layout(all(items@, add_bytes()))); }\n    to.half(0);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_adds",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "The request digest is written before the salt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "    to.fixed(salt);\n    to.fixed(request);",
           "replace": "    to.fixed(request);\n    to.fixed(salt);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "encoding",
           "category": "assertion failed"
         }
@@ -214,14 +214,14 @@
       "defect": "The write admission is committed as absent.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "                        to.bytes(admission);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "encoding",
           "category": "assertion failed"
         }
@@ -231,14 +231,14 @@
       "defect": "An edited deadline is committed without the deadline it armed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "            to.tag(1);\n            put_armed(to, armed);",
           "replace": "            to.tag(1);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_edited",
           "category": "assertion failed"
         }
@@ -282,14 +282,14 @@
       "defect": "A fence is committed without its slot, so two fences of one lineage share a commitment.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "        to.half(*slot);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_fences",
           "category": "assertion failed"
         }
@@ -299,14 +299,14 @@
       "defect": "The commitment hashes the receipt key in place of the statement.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "Some(Hashing::new(bytes.as_slice()).finish())",
           "replace": "Some(Hashing::new(key).finish())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "commitment",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "`code` answers `2` where it must answer `1` for `Self::OutsideEarly`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "Self::OutsideEarly => 1,",
           "replace": "Self::OutsideEarly => 2,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "code",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "The address of a row deadline is written without its schema.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "    to.bytes(leaf::text(schema));\n    to.bytes(leaf::text(table));\n    to.bytes(leaf::row_key(bytes));\n",
           "replace": "    to.bytes(leaf::text(table));\n    to.bytes(leaf::row_key(bytes));\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_address",
           "category": "assertion failed"
         }
@@ -367,14 +367,14 @@
       "defect": "An armed deadline is written without its instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "find": "    to.word(*at_micros as u64);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/decision/layout.rs",
+          "file": "rust/crates/typed-model/src/submit/decision/layout.rs",
           "function": "put_armed",
           "category": "assertion failed"
         }

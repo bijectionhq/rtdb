@@ -4,7 +4,7 @@
 mod objects_step;
 #[path = "../../../rust/crates/wire/src/basis_step.rs"]
 mod basis_step;
-#[path = "../../../rust/crates/typed/src/procedure_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/procedure_step.rs"]
 mod procedure_step;
 #[path = "../../../rust/crates/value/src/calendar/calendar_step.rs"]
 pub(crate) mod calendar_step;

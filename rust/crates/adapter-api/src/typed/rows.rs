@@ -13,29 +13,31 @@ use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
-use rtdb_typed::read::arrow_rows;
-use rtdb_typed::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
+use rtdb_typed_model::model::{
+    self as typed, ColumnType, EXPIRES, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value,
+};
+use rtdb_typed_model::read::arrow_rows;
+use rtdb_typed_model::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use rtdb_wire::status::Status;
 
-pub use rtdb_typed::submit::ColumnarSubmitBatch as SubmitBatch;
+pub use rtdb_typed_model::submit::ColumnarSubmitBatch as SubmitBatch;
 
 use super::{append::AppendEnvelopeError, reply_bytes::ReplyBytes};
 use rtdb_columnar::ipc::FundedIpcAllocator;
 use crate::status::invalid_request_status;
 
-pub use rtdb_typed::read::{
-    ARROW_ORIGIN as ORIGIN, ARROW_ORIGIN_DATABASE as ORIGIN_DATABASE, ARROW_SYSTEM_FROM as SYSTEM_FROM,
-    ARROW_TYPED_KEY as TYPED_KEY, arrow_answer::SCORE,
+pub use rtdb_typed_model::read::{
+    arrow_answer::SCORE, ARROW_ORIGIN as ORIGIN, ARROW_ORIGIN_DATABASE as ORIGIN_DATABASE,
+    ARROW_SYSTEM_FROM as SYSTEM_FROM, ARROW_TYPED_KEY as TYPED_KEY,
 };
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
 }
 
-pub(super) use rtdb_typed::read::arrow_field as field;
-pub use rtdb_typed::read::arrow_rows::{ReadExtra, ReadExtras};
-pub(super) use rtdb_typed::read::arrow_rows::timestamps;
+pub(super) use rtdb_typed_model::read::arrow_field as field;
+pub use rtdb_typed_model::read::arrow_rows::{ReadExtra, ReadExtras};
+pub(super) use rtdb_typed_model::read::arrow_rows::timestamps;
 
 /// One column of a declared type, for the streams that this crate lays out itself.
 pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> { arrow_rows::build(ty, values).map_err(invalid) }
@@ -85,7 +87,7 @@ fn write_batch(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Resul
 }
 
 pub(super) fn value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, Status> {
-    rtdb_typed::submit::columnar::arrow_value_at(ty, array, index).map_err(invalid)
+    rtdb_typed_model::submit::columnar::arrow_value_at(ty, array, index).map_err(invalid)
 }
 
 fn micros(batch: &RecordBatch, name: &str, index: usize) -> Result<Option<i64>, Status> {
@@ -228,9 +230,9 @@ fn check_schema(def: &TableDef, schema: &Schema, layout: Option<ReadLayout>) -> 
 
 fn check_read_fields(def: &TableDef, schema: &Schema, layout: ReadLayout, has_system_from: bool) -> Result<(), Status> {
     let native = if has_system_from {
-        rtdb_typed::read::arrow_read_schema_with_system_from(def)
+        rtdb_typed_model::read::arrow_read_schema_with_system_from(def)
     } else {
-        rtdb_typed::read::arrow_read_schema(def)
+        rtdb_typed_model::read::arrow_read_schema(def)
     };
     let score = matches!(layout, ReadLayout::Ranked).then(|| Field::new(SCORE, DataType::Float64, true));
     if !schema.fields().iter().map(AsRef::as_ref).eq(native.fields().iter().map(AsRef::as_ref).chain(score.iter())) {
@@ -276,7 +278,7 @@ fn decode_row(
     Ok(Row {
         id: ids.value(index).to_vec(),
         place: places.value(index).to_vec(),
-        units: rtdb_typed::submit::columnar::row_units(units, index).map_err(invalid)?,
+        units: rtdb_typed_model::submit::columnar::row_units(units, index).map_err(invalid)?,
         valid,
         expires,
         columns,
@@ -382,7 +384,7 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
 }
 
 pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
-    rtdb_typed::submit::columnar::column_type_from_field(field).map_err(invalid)
+    rtdb_typed_model::submit::columnar::column_type_from_field(field).map_err(invalid)
 }
 
 #[cfg(test)]

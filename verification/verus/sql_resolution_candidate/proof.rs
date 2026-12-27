@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/judge/atomic_add.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/atomic_add.rs"]
 mod atomic_add;
 use vstd::prelude::*;
 

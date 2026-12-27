@@ -8,7 +8,7 @@ use family_member_step as step;
 use std::sync::Arc;
 
 use rtdb_log::DatabaseLog;
-use rtdb_typed::erase::binding::{self, BindingRef, DescendantBindingProbe};
+use rtdb_typed_model::erase::binding::{self, BindingRef, DescendantBindingProbe};
 use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}}, rtdb_domain::scope::{DecisionScope, ProtectedRowUnreadable}};
 use tokio_util::sync::CancellationToken;
 
@@ -68,7 +68,7 @@ fn check_probe_table(head: &rtdb_adapter_feeds::read_capture::CapturedHead) -> R
     let table = binding::table().table_ref();
     let place_label = head.state().meta.table(&table).map(|_| {
         scope_column_at_cut(head, &table, head.cut().basis)
-            .is_some_and(|column| column.column == rtdb_typed::model::PLACE)
+            .is_some_and(|column| column.column == rtdb_typed_model::model::PLACE)
     });
     if !step::table_allowed(place_label) {
         return Err(ProtectedRowUnreadable.into());

@@ -8,7 +8,7 @@ use rtdb_auth::AnswerRelease;
 use logkeeper_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
-use rtdb_typed::read::ReadReport;
+use rtdb_typed_engine::read::ReadReport;
 
 use super::{
     Verb,
@@ -199,10 +199,10 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// A renewal must preserve the scope and admission constraints of the registered handle.
     fn same_authority(&self, previous: &Self::Authority, next: &Self::Authority) -> bool;
 
-    async fn admit(&self, admission: &Admission<Self::Authority>, selection: &rtdb_typed::interest::Selection) -> Outcome<()>;
+    async fn admit(&self, admission: &Admission<Self::Authority>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()>;
 
     async fn admit_keyed(
-        &self, _admission: &Admission<Self::Authority>, _keyed: &rtdb_typed::changes::KeyedSelection,
+        &self, _admission: &Admission<Self::Authority>, _keyed: &rtdb_typed_model::changes::KeyedSelection,
     ) -> Outcome<()> {
         Err(proto::refusal::Reason::Unindexed(proto::Empty {}))
     }
@@ -212,7 +212,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     ) -> Outcome<WatchedWitness>;
 
     async fn admit_indexed_selection(
-        &self, admission: &Admission<Self::Authority>, selection: rtdb_typed::interest::IndexedSelection,
+        &self, admission: &Admission<Self::Authority>, selection: rtdb_typed_model::interest::IndexedSelection,
         basis: u64, positioned: bool, charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
     ) -> Outcome<WatchedWitness>;
 

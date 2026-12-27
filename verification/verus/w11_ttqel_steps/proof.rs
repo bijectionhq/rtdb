@@ -8,9 +8,9 @@ mod batches_step;
 mod string_step;
 #[path = "../../../rust/crates/lang/src/temporal_step.rs"]
 mod temporal_step;
-#[path = "../../../rust/crates/typed/src/changes/changes_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/changes_step.rs"]
 mod changes_step;
-#[path = "../../../rust/crates/typed/src/query/ranked/ranked_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/ranked/ranked_step.rs"]
 mod ranked_step;
 #[path = "../../../rust/crates/eval/src/run/column/column_step.rs"]
 mod column_step;

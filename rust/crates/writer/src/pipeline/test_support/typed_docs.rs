@@ -2,7 +2,7 @@
 
 use rtdb_tx::transact::GuardedWrite;
 use rtdb_tx_contract::receipt::Receipt;
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value},
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };

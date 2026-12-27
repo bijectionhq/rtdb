@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/read/series.rs"],
+      "paths": ["rust/crates/typed-model/src/read/series.rs"],
       "require": {
         "series address selection consults the id list only on an admitted place without a prefix": "let admitted = predicate\\.admits_place\\(place\\);\\s*let listed = series_step::asks_ids\\(admitted, prefix\\.is_some\\(\\)\\) && ids\\.contains\\(id\\);\\s*series_step::selected_id\\(admitted, prefix\\.map\\(\\|p\\| id\\.starts_with\\(p\\)\\), listed\\)",
         "series replay checks the same address and entire extent before using a staged mask": "if !series_step::edit_address\\(edit\\.table == query\\.predicate\\.table, selects\\(query, &edit\\.place, &edit\\.series_id\\)\\) \\{ return false; \\}\\s*let Some\\(\\(first, last\\)\\) = edit\\.op\\.extent\\(\\) else \\{ return false; \\};\\s*if !series_step::check_extent\\(matches!\\(&edit\\.op, Op::Span \\{ \\.\\. \\}\\), agrees\\) \\{ return false; \\}\\s*let relevant = self\\.touches\\(query, edit, \\(first, last\\)\\);\\s*let masked = relevant && series_step::probe_mask\\(first, last\\)\\s*&& crate::instant::Edit::deciding\\(&query\\.staged\\.instant_series, &edit\\.table, &edit\\.place, &edit\\.series_id, first\\)\\.is_some\\(\\);\\s*series_step::disturbs\\(relevant, first, last, masked\\)"
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read/primary.rs"
+        "rust/crates/typed-model/src/read/primary.rs", "rust/crates/typed-engine/src/read/primary.rs"
       ],
       "require": {
         "primary Rows seek a bounded window after the storage key": "if\\s*let\\s*Some\\(\\(key,\\s*valid_start\\)\\)\\s*=\\s*after\\s*\\{\\s*ranges\\s*=\\s*owed_ranges\\(&ranges,\\s*key,\\s*valid_start\\.is_some\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s*physical_after\\s*=\\s*after\\.filter\\(\\|_\\|\\s*id_order\\.is_none\\(\\)\\)\\.and_then\\(\\|after\\|\\s*primary_cursor\\(after,\\s*temporal\\)\\);[\\s\\S]*?let\\s*mut\\s*takes\\s*=\\s*ranges\\(query,\\s*source\\.reads_point_cells\\(&defined\\.def\\.table\\.table_ref\\(\\)\\),\\s*destinations,\\s*physical_after,\\s*reverse\\);[\\s\\S]*?let\\s*mut\\s*walk\\s*=\\s*PrimaryWalk::new\\(&takes,\\s*rows\\)\\?;\\s*let\\s*read\\s*=\\s*source\\.primary_rows\\(defined,\\s*&mut\\s*walk,\\s*query\\.predicate\\.valid,\\s*live_at,\\s*budget\\)\\.await;[\\s\\S]*?let\\s*more_keys\\s*=\\s*if\\s*too_large\\.is_some\\(\\)\\s*\\{\\s*true\\s*\\}\\s*else\\s*\\{\\s*walk\\.unresolved\\(\\)\\?\\s*\\};[\\s\\S]*?let tests = crate::filter::SpatialTests::new\\(&query\\.predicate\\)\\.map_err\\(super::invalid_predicate\\)\\?;[\\s\\S]*?match\\s*version\\s*\\{\\s*Some\\(version\\)\\s*=>\\s*erasure\\.add_version\\(&table,\\s*version,\\s*&row\\.units,\\s*budget\\)\\?,\\s*None\\s*=>\\s*erasure\\.add_units\\(&row,\\s*budget\\)\\?,\\s*\\}\\s*if\\s*!tests\\.check\\(&row\\)\\?\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*page\\.len\\(\\)\\s*==\\s*limit\\s*\\{\\s*let\\s*\\(answer,\\s*erasure\\)\\s*=\\s*PrimaryProgress::at_last_row\\(last\\)\\?\\.project\\(page,\\s*erasure\\);\\s*return\\s*Ok\\(\\(answer,\\s*expiry,\\s*erasure\\)\\);[\\s\\S]*?match\\s*after_window\\(more_keys,\\s*restricted\\)\\s*\\{\\s*AfterWindow::GoesOn\\s*=>\\s*\\{[\\s\\S]*?takes\\s*=\\s*owed_ranges\\(&takes,\\s*&frontier,\\s*false\\);\\s*\\}\\s*AfterWindow::Exhausted\\s*\\|\\s*AfterWindow::EndsEarly\\s*=>\\s*break\\s*\\(more_keys,\\s*frontier\\),[\\s\\S]*?let\\s*progress\\s*=\\s*PrimaryProgress::end_of_window\\(more_keys,\\s*last\\)\\?;\\s*let\\s*\\(answer,\\s*erasure\\)\\s*=\\s*progress\\.project\\(page,\\s*erasure\\);\\s*Ok\\(\\(answer,\\s*expiry,\\s*erasure\\)\\)[\\s\\S]*?match\\s*\\(key_walk::window_end\\(more_keys,\\s*last\\.is_some\\(\\)\\),\\s*last\\)\\s*\\{\\s*\\(WindowEnd::Exhausted,\\s*_\\)\\s*=>\\s*Ok\\(Self::Exhausted\\),\\s*\\(WindowEnd::Partial,\\s*Some\\(last\\)\\)\\s*=>\\s*Ok\\(Self::Partial\\(last\\)\\),\\s*_\\s*=>\\s*Err\\(unbounded\\([\\s\\S]*?Self::Exhausted\\s*=>\\s*\\(None,\\s*false\\),\\s*Self::Successor\\(cursor\\)\\s*=>\\s*\\(Some\\(cursor\\),\\s*false\\),\\s*Self::Partial\\(cursor\\)\\s*=>\\s*\\(Some\\(cursor\\),\\s*true\\),",
@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
         "ordinary Rows selects a bounded row plan before the scalar read ranges": "(?s)PageOperator::select\\(query, def, visibility, access, units\\.get\\(&number\\)\\).*?if matches!\\(operators\\[number\\], PageOperator::PrimaryRows\\) \\{.*?primary::answer\\(.*?continue;\\s*\\}.*?let selected = selected\\.into_iter\\(\\)\\.filter\\(\\|\\(number, _\\)\\| \\{\\s*matches!\\(operators\\[\\*number\\], PageOperator::Scalar\\).*?let seek = captured\\.rows.*?Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\} => Self::PrimaryRows,"
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/recorded_answer.rs"
+        "rust/crates/typed-model/src/recorded_answer.rs", "rust/crates/typed-engine/src/recorded_answer.rs"
       ],
       "require": {
         "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::InstantSeries\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{\\s*let Some\\(evidence\\) = answer\\.row_erasure\\.clone\\(\\) else \\{ return Ok\\(None\\); \\};\\s*evidence\\.erasure\\s*\\} else \\{\\s*AnswerErasure::default\\(\\)\\s*\\};\\s*Ok\\(Some\\(Self \\{ witness, query, digest, spans_places, erasure, aggregate_page, live_summary \\}\\)\\).*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::InstantSeries\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Shape::Rows \\{ \\.\\. \\} \\| Shape::PrimaryRows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
@@ -70,11 +70,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read.rs"
+        "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
-        "a unit page reads the entries of its selected places alone, in the order of their keys": "async fn unit_ranges<[\\s\\S]*?\\(Some\\(places\\), _\\) => places,\\s*\\(None, NamedPlaces::Every\\) => return Ok\\(vec!\\[unit\\.entries\\(\\)\\]\\),\\s*\\(None, NamedPlaces::Listed\\(places\\)\\) => places\\.all\\(\\),\\s*\\(None, NamedPlaces::Families \\{ listed, families \\}\\) => \\{\\s*let members = families\\.all\\(\\)\\.iter\\(\\)\\.map\\(\\|family\\| index::family_entries\\(family\\)\\)\\.collect\\(\\);\\s*let entries = source\\.keys\\(KeyIndex::Places, &predicate\\.table, members, None, budget\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|place\\| predicate\\.admits_place\\(place\\)\\);\\s*found = listed\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(members\\)\\.collect\\(\\);\\s*&found\\s*\\}[\\s\\S]*?unit\\.entries_at\\(places\\)\\.ok_or_else",
-        "a unit page seeks after the last entry it read and ends only at a window that came short": "let mut ranges = unit_ranges\\(source, &query\\.predicate, unit, destinations, budget\\)\\.await\\?;\\s*if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\(crate::query::unit_page_key\\) \\{\\s*let cursor = unit\\.entry\\(after\\);\\s*for range in &mut ranges \\{ \\*range = key_walk::after\\(false, std::mem::take\\(range\\), &cursor, false\\); \\}\\s*ranges\\.retain\\(\\|range\\| key_walk::open\\(&range\\.0, &range\\.1\\)\\);\\s*\\}[\\s\\S]*?for mut unread in ranges \\{\\s*loop \\{\\s*let\\ entries\\ =\\ source\\.keys\\(KeyIndex::Units,\\ \\&query\\.predicate\\.table,\\ vec!\\[unread\\.clone\\(\\)\\],\\ Some\\(wanted\\),\\ budget\\)\\.await\\?;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\ index::unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let\\ exhausted\\ =\\ keys\\.len\\(\\)\\ <\\ wanted;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let\\ Some\\(next\\)\\ =\\ keys\\.last\\(\\)\\ else\\ \\{\\ break;\\ \\};\\s*unread\\ =\\ key_walk::after\\(false,\\ unread,\\ \\&unit\\.entry\\(next\\),\\ false\\);[\\s\\S]*?if\\ exhausted\\ \\{\\ break;\\ \\}\\s*\\}\\s*\\}\\s*Ok\\(Answer::Rows\\ \\{\\ rows:\\ page,\\ resume:\\ None\\ \\}\\)"
+        "a unit page reads the entries of its selected places alone, in the order of their keys": "async fn unit_ranges<[\\s\\S]*?\\(Some\\(places\\), _\\) => places,\\s*\\(None, NamedPlaces::Every\\) => return Ok\\(vec!\\[unit\\.entries\\(\\)\\]\\),\\s*\\(None, NamedPlaces::Listed\\(places\\)\\) => places\\.all\\(\\),\\s*\\(None, NamedPlaces::Families \\{ listed, families \\}\\) => \\{\\s*let members = families\\.all\\(\\)\\.iter\\(\\)\\.map\\(\\|family\\| (?:\\w+::)*family_entries\\(family\\)\\)\\.collect\\(\\);\\s*let entries = source\\.keys\\(KeyIndex::Places, &predicate\\.table, members, None, budget\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|place\\| predicate\\.admits_place\\(place\\)\\);\\s*found = listed\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(members\\)\\.collect\\(\\);\\s*&found\\s*\\}[\\s\\S]*?unit\\.entries_at\\(places\\)\\.ok_or_else",
+        "a unit page seeks after the last entry it read and ends only at a window that came short": "let mut ranges = unit_ranges\\(source, &query\\.predicate, unit, destinations, budget\\)\\.await\\?;\\s*if let Some\\(after\\) = after\\.as_ref\\(\\)\\.and_then\\((?:\\w+::)*unit_page_key\\) \\{\\s*let cursor = unit\\.entry\\(after\\);\\s*for range in &mut ranges \\{ \\*range = (?:\\w+::)*after\\(false, (?:\\w+::)*take\\(range\\), &cursor, false\\); \\}\\s*ranges\\.retain\\(\\|range\\| (?:\\w+::)*open\\(&range\\.0, &range\\.1\\)\\);\\s*\\}[\\s\\S]*?for mut unread in ranges \\{\\s*loop \\{\\s*let\\ entries\\ =\\ source\\.keys\\(KeyIndex::Units,\\ \\&query\\.predicate\\.table,\\ vec!\\[unread\\.clone\\(\\)\\],\\ Some\\(wanted\\),\\ budget\\)\\.await\\?;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ entries\\.iter\\(\\)\\.filter_map\\(\\|entry\\|\\ (?:\\w+::)*unit_row\\(entry\\)\\)\\.collect\\(\\);\\s*let\\ exhausted\\ =\\ keys\\.len\\(\\)\\ <\\ wanted;\\s*let\\ keys:\\ BTreeSet<_>\\ =\\ keys\\.into_iter\\(\\)\\.take\\(wanted\\)\\.collect\\(\\);\\s*let\\ Some\\(next\\)\\ =\\ keys\\.last\\(\\)\\ else\\ \\{\\ break;\\ \\};\\s*unread\\ =\\ (?:\\w+::)*after\\(false,\\ unread,\\ \\&unit\\.entry\\(next\\),\\ false\\);[\\s\\S]*?if\\ exhausted\\ \\{\\ break;\\ \\}\\s*\\}\\s*\\}\\s*Ok\\(Answer::Rows\\ \\{\\ rows:\\ page,\\ resume:\\ None\\ \\}\\)"
       }
     },
     {
@@ -95,7 +95,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read/series.rs"
+        "rust/crates/typed-model/src/read/series.rs"
       ],
       "require": {
         "a series probe seeks the gap before the staged start": "let\\ gap\\ =\\ step::gap\\(staged\\.map\\(\\|\\(_,\\ row\\)\\|\\ row\\.at_micros\\),\\ lo,\\ hi,\\ reverse\\);\\s*if\\ let\\ \\(Some\\(source\\),\\ Some\\(\\(start,\\ end\\)\\)\\)\\ =\\ \\(source,\\ gap\\)\\ \\{\\s*return\\ Ok\\(source\\.seek\\(overlay,\\ start,\\ end,\\ reverse,\\ scratch,\\ budget\\)\\?\\.or\\(staged\\)\\);",

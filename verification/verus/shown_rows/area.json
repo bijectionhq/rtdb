@@ -1,22 +1,22 @@
 {
   "summary": "The rows and tuples of a live join, each held under the bytes that its columns show. The order of the bytes is proved lawful, so the contracts of the bags (`adjust`, `foreseen`, `consolidate_entry`) speak of the rows that ship, and two rows are one entry exactly where they show the same bytes. That two rows show the same bytes exactly where they are alike is proved in the area `value_bytes` (`equal_bytes_are_equal_rows`). Each kept tuple holds its columns once more as bytes, which are charged to `max_bytes`, so a view near its bound refuses earlier than one without them.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained.rs",
-    "rust/crates/typed/src/maintained/relational.rs",
-    "rust/crates/typed/src/count_contributors/row.rs"
+    "rust/crates/typed-engine/src/maintained.rs",
+    "rust/crates/typed-engine/src/maintained/relational.rs",
+    "rust/crates/typed-model/src/count_contributors/row.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::shown::shown_are_ordered": "rust/crates/typed/src/maintained/shown.rs",
-    "proof::shown::Shown::new": "rust/crates/typed/src/maintained/shown.rs",
-    "proof::shown::Shown::held": "rust/crates/typed/src/maintained/shown.rs",
-    "proof::shown::Shown::bytes": "rust/crates/typed/src/maintained/shown.rs",
-    "proof::shown::Shown::into_parts": "rust/crates/typed/src/maintained/shown.rs",
-    "proof::shown::Shown::eq": "rust/crates/typed/src/maintained/shown.rs",
-    "proof::shown::Shown::partial_cmp": "rust/crates/typed/src/maintained/shown.rs",
-    "proof::shown::Shown::cmp": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::shown_are_ordered": "rust/crates/typed-model/src/maintained/shown.rs",
+    "proof::shown::Shown::new": "rust/crates/typed-model/src/maintained/shown.rs",
+    "proof::shown::Shown::held": "rust/crates/typed-model/src/maintained/shown.rs",
+    "proof::shown::Shown::bytes": "rust/crates/typed-model/src/maintained/shown.rs",
+    "proof::shown::Shown::into_parts": "rust/crates/typed-model/src/maintained/shown.rs",
+    "proof::shown::Shown::eq": "rust/crates/typed-model/src/maintained/shown.rs",
+    "proof::shown::Shown::partial_cmp": "rust/crates/typed-model/src/maintained/shown.rs",
+    "proof::shown::Shown::cmp": "rust/crates/typed-model/src/maintained/shown.rs",
     "proof::laws::a_bag_counts_rows_by_their_bytes": "verification/verus/shown_rows/laws.rs",
     "proof::laws::a_row_comes_back_with_its_bytes": "verification/verus/shown_rows/laws.rs",
     "proof::laws::shown_rows_are_ordered": "verification/verus/shown_rows/laws.rs"
@@ -26,14 +26,14 @@
       "defect": "All rows of a join are one entry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "self.bytes.cmp(&other.bytes)",
           "replace": "Ordering::Equal"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -43,14 +43,14 @@
       "defect": "Two rows are equal where their bytes differ.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "matches!(self.cmp(other), Ordering::Equal)",
           "replace": "!matches!(self.cmp(other), Ordering::Equal)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Two rows answer that they have no order.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "Some(self.cmp(other))",
           "replace": "None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -77,14 +77,14 @@
       "defect": "A row is held under no bytes, so every row is one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "{ Self { held, bytes } }",
           "replace": "{ let _ = bytes; Self { held, bytes: Vec::new() } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -94,14 +94,14 @@
       "defect": "The bytes that a tuple goes on with are empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "{ self.bytes.as_slice() }",
           "replace": "{ &[] }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "function": "bytes",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "A tuple begins with a row and not with its bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "{ (self.held, self.bytes) }",
           "replace": "{ (self.held, Vec::new()) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "function": "into_parts",
           "category": "postcondition not satisfied"
         }
@@ -128,7 +128,7 @@
       "defect": "The rule does not say that rows that tie show the same bytes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "        forall|a: Shown<T>, b: Shown<T>| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a.name() == b.name(),\n{",
           "replace": "{"
         }
@@ -145,7 +145,7 @@
       "defect": "What a row holds is not promised to a reader.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "ensures *out == self.thing()",
           "replace": "ensures true"
         }
@@ -162,14 +162,14 @@
       "defect": "The contract promises a different row from the one held.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "find": "*out == self.thing()",
           "replace": "*out != self.thing()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "file": "rust/crates/typed-model/src/maintained/shown.rs",
           "function": "held",
           "category": "postcondition not satisfied"
         }

@@ -2,10 +2,10 @@
 
 #[path = "../../../rust/crates/lang/src/scalar_id.rs"]
 mod scalar_id;
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/kind.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/kind.rs"]
 mod kind;
 
-// The classifier inspects only the variants of rtdb_typed::model::Value.
+// The classifier inspects only the variants of rtdb_typed_model::model::Value.
 // Float bits and the opaque struct payload stand in for fields it never reads.
 mod model {
     use vstd::prelude::*;
@@ -32,9 +32,9 @@ mod model {
 
 #[path = "../../../rust/crates/lang/src/functions/spatial/spatial_w43_step.rs"]
 mod spatial_w43_step;
-#[path = "../../../rust/crates/typed/src/query/query_w43_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/query_w43_step.rs"]
 mod query_w43_step;
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/tuple_expr_w43_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs"]
 mod tuple_expr_w43_step;
 
 mod laws;

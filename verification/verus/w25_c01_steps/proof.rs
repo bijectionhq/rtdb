@@ -20,7 +20,7 @@ mod turn_step;
 mod clock_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/control_step.rs"]
 mod control_step;
-#[path = "../../../rust/crates/typed/src/judge/removals.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/removals.rs"]
 mod removals;
 
 mod laws;

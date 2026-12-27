@@ -19,7 +19,7 @@ verus = [
     "rtdb-net/verus",
     "rtdb-outbound/verus",
     "rtdb-trust/verus",
-    "rtdb-typed/verus",
+    "rtdb-typed-model/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
@@ -45,7 +45,7 @@ rtdb-identity.workspace = true
 rtdb-net.workspace = true
 rtdb-outbound = { workspace = true, features = ["grpc"] }
 rtdb-trust.workspace = true
-rtdb-typed.workspace = true
+rtdb-typed-model.workspace = true
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
 tokio.workspace = true

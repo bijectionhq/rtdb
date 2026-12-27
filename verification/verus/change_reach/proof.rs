@@ -39,13 +39,13 @@ pub mod index_key {
 #[path = "../../../rust/crates/value/src/place/key.rs"]
 pub mod place;
 
-#[path = "../../../rust/crates/typed/src/seek/posting.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/posting.rs"]
 pub mod posting;
 
-#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+#[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
 pub mod key_walk;
 
-#[path = "../../../rust/crates/typed/src/seek/row_postings.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/row_postings.rs"]
 pub mod row_postings;
 
 /// The operators `term.rs` matches. Its exhaustive matches compile against this declaration and the crate's.
@@ -58,10 +58,10 @@ pub mod filter {
     }
 }
 
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 
-#[path = "../../../rust/crates/typed/src/seek/reach.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/reach.rs"]
 pub mod reach;
 
 mod laws;

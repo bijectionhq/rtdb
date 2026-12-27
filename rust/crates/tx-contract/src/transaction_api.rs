@@ -17,7 +17,7 @@ pub struct NativeReceipt {
     pub outcome: NativeOutcome,
     pub replayed: bool,
     pub unreadable_by: Option<Timestamp>,
-    pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
+    pub cancelled_deadlines: Vec<rtdb_typed_model::submit::CancelledDeadline>,
     /// The admission evidence committed with this write's events: present only on the reply of the write that
     /// committed them.
     pub admission: Option<rtdb_schema_vocab::event::EventAdmission>,

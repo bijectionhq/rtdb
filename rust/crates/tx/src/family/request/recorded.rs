@@ -10,9 +10,9 @@
 //! same position.
 
 use prost::Message as _;
-use rtdb_typed::fence::{FenceActor, FenceLineageName};
-use rtdb_typed::judge::BatchOutcome;
-use rtdb_typed::submit::{Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
+use rtdb_typed_model::fence::{FenceActor, FenceLineageName};
+use rtdb_typed_model::judge::BatchOutcome;
+use rtdb_typed_model::submit::{Commitments, Mutation, PartBlinding, SWEEP_PRINCIPAL, Submit};
 use {rtdb_value::{error::Result, hash::Digest, id::Place}, rtdb_domain::retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
@@ -120,13 +120,13 @@ impl RecordedSubmission {
     /// Whether the submission writes a fence. It names its lineage exactly then.
     pub(crate) fn writes_fence(&self) -> bool { self.submit.fence_lineage.is_some() }
 
-    pub(crate) fn fence_namespace(&self) -> Option<rtdb_typed::fence::FenceNamespace> {
+    pub(crate) fn fence_namespace(&self) -> Option<rtdb_typed_model::fence::FenceNamespace> {
         self.submit.fence_namespace(self.fence_actor?)
     }
 
-    /// Whether everything the submission applied is erasure ([`rtdb_typed::submit::erases_only`]).
+    /// Whether everything the submission applied is erasure ([`rtdb_typed_engine::submit::erases_only`]).
     pub(crate) fn erased_only(&self) -> bool {
-        self.answered == Answered::Applied && rtdb_typed::submit::erases_only(&self.submit.ops)
+        self.answered == Answered::Applied && rtdb_typed_engine::submit::erases_only(&self.submit.ops)
     }
 
     fn arm(&self) -> proto::RequestArm {
@@ -261,7 +261,7 @@ impl Recorded {
                     answered,
                     premises: commitments.premises,
                     primary: (!kept).then_some(commitments.primary),
-                    blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_typed::submit::Part::Primary)),
+                    blinding: submit.blinding.filter(|_| kept).map(|value| value.of_part(rtdb_typed_model::submit::Part::Primary)),
                     names_binding: submit.binding_points().next().is_some(),
                     submit: Submit {
                         fence_lineage: submit.fence_lineage.clone(),
@@ -368,7 +368,7 @@ impl RecordedRequest {
 mod tests {
     use super::*;
     use crate::model::Effects;
-    use rtdb_typed::{model::TableName, submit::{Guard, GlobalRef}};
+    use rtdb_typed_model::{model::TableName, submit::{Guard, GlobalRef}};
     use rtdb_value::coord::Version;
 
     fn holds(bytes: &[u8], content: &str) -> bool { bytes.windows(content.len()).any(|window| window == content.as_bytes()) }
@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn a_record_of_a_blinded_submission_holds_its_kept_arm_s_blinding_alone() {
-        use rtdb_typed::submit::{Blinding, Part};
+        use rtdb_typed_model::submit::{Blinding, Part};
 
         let blinding = Blinding::new([0xB7; 32]);
         let mut request = guarded_delete();
@@ -443,8 +443,8 @@ mod tests {
 
     #[test]
     fn a_record_says_that_a_withheld_arm_names_a_binding() {
-        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
-        use rtdb_typed::submit::PutRow;
+        use rtdb_typed_model::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+        use rtdb_typed_model::submit::PutRow;
 
         let unit = BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
         let binding = BindingRef { place: b"home".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(unit) };
@@ -480,7 +480,7 @@ mod tests {
         let request = guarded_delete();
         let refused = RecordedRequest::refused(&request).unwrap();
         let edits: [fn(&mut Submit); 3] = [
-            |submit| submit.blinding = Some(rtdb_typed::submit::Blinding::new([0; 32])),
+            |submit| submit.blinding = Some(rtdb_typed_model::submit::Blinding::new([0; 32])),
             |submit| submit.guards.clear(),
             |submit| submit.ops.push(delete("more")),
         ];

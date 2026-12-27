@@ -1,4 +1,4 @@
-//! Cross-step invariants over the pure decision modules carved from `rtdb-typed`
+//! Cross-step invariants over the pure decision modules carved from `rtdb-typed-model`
 //! (`model`, `bound`, `fence`, `workspace`, `changes/lanes`) and
 //! `rtdb-typed-memory` (`retention`, `ended_rows`, `place_census`, `source`,
 //! `submissions`, `decided`).

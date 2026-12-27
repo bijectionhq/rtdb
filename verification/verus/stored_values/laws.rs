@@ -5,7 +5,7 @@
 use rtdb_tx_contract::proto::{typed_value::Kind, TypedValue};
 use crate::signed_bytes::one_number;
 use crate::stored_values::*;
-use rtdb_typed::model::Value;
+use rtdb_typed_model::model::Value;
 use vstd::prelude::*;
 
 verus! {

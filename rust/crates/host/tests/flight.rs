@@ -246,7 +246,9 @@ async fn ticket_basis_is_immutable_and_update_ticket_redemption_is_effect_free()
 /// committed while the row was alive. The count that follows reads at the copy's commit.
 #[tokio::test]
 async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
-    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Instant, Mutation, PutRow, Submit, Term}};
+    use rtdb_typed_model::{
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Instant, Mutation, PutRow, Submit, Term},
+    };
 
     let running = Running::start(None, FlightTransport { parallel_slices: 4, ..Default::default() }).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -291,7 +293,9 @@ async fn flight_sql_counts_and_copies_no_row_whose_lifetime_ended() {
 
 #[tokio::test]
 async fn sql_and_xtql_show_the_backfill_of_a_typed_column_from_its_definition_on() {
-    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Submit, Term}};
+    use rtdb_typed_model::{
+        model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Mutation, PutRow, Submit, Term},
+    };
 
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;

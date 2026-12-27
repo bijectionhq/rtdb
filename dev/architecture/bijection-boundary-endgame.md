@@ -124,7 +124,7 @@ The six private directory calls no longer need a client-supplied pool target.
 
 ## One Submit for every batch
 
-`Submit` admits every batch up to `rtdb_typed::submit::SUBMIT_BATCH`, and the embedded database admits the same.
+`Submit` admits every batch up to `rtdb_typed_model::submit::SUBMIT_BATCH`, and the embedded database admits the same.
 The caller sends the batch once, repeats the same request after a lost answer, and gets one receipt.
 It holds no part, manifest, lease or cleanup.
 An erase retains its submitted slot on both hosts, including on a retained comparison.
@@ -198,7 +198,7 @@ Three things keep it in this repository.
 - `rtdb-client-api::archive` is the facade over it, and moves with it.
 - Bijection still pins the crate, and has to own it in the commit that moves the pin.
 
-What stays is what an archive reads: the sealed rows, the cuts and the erasure observations of `rtdb-typed`, and the ordered index of `rtdb_history::archive`.
+What stays is what an archive reads: the sealed rows, the cuts and the erasure observations of `rtdb-typed-model`, and the ordered index of `rtdb_history::archive`.
 
 ## The order of the cut
 

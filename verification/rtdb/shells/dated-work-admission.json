@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/erase/dated_work.rs"],
+      "paths": ["rust/crates/typed-engine/src/erase/dated_work.rs"],
       "require": {
         "the separate fixed expiry is bound to the exact authenticated request and issuance policy": "if expiry\\.identity != request \\|\\| expiry\\.founder != founder \\|\\| founder\\.0 == \\[0; 16\\]\\s*\\|\\| request\\.database\\.0 == \\[0; 16\\] \\|\\| request\\.database\\.0 != decision\\.basis\\.database_id\\(\\)\\s*\\|\\| decision\\.basis\\.position\\(\\) == 0\\s*\\|\\| !request_window\\(\\s*decision\\.system_time\\.0, expiry\\.issued_at\\.0, expiry\\.expires_at\\.0, expiry\\.lifetime_at_issuance_micros\\.get\\(\\),\\s*\\)",
         "every selected unit needs affirmative evidence for its exact predecessor or original mint": "units\\.keys\\(\\)\\.any\\(\\|unit\\| !written\\.contains\\(unit\\)\\)[\\s\\S]*UnitEvidence::FirstMint \\{ predecessor: witnessed \\} => \\*witnessed == predecessor[\\s\\S]*admission\\.unit == \\*unit && admission\\.founder == founder[\\s\\S]*if units\\.len\\(\\) != written\\.len\\(\\)",

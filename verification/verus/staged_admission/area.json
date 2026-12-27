@@ -1,63 +1,63 @@
 {
   "summary": "A staged overlay counts edits before key coalescing, bounds both parts of each address, and admits only the table's storage and lifetime.",
-  "caller_sources": ["rust/crates/typed/src/query/staged.rs"],
+  "caller_sources": ["rust/crates/typed-model/src/query/staged.rs"],
   "flags": ["--no-external-by-default"],
   "required_functions": {
-    "proof::admission::accepts_edit": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::empty": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::edits_fit": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::charge_bytes": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::edit_issue": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::replacement_fits": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::valid_address": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::storage_fits": "rust/crates/typed/src/query/staged/admission.rs",
-    "proof::admission::sample_fits": "rust/crates/typed/src/query/staged/admission.rs"
+    "proof::admission::accepts_edit": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::empty": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::edits_fit": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::charge_bytes": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::edit_issue": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::replacement_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::valid_address": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::storage_fits": "rust/crates/typed-model/src/query/staged/admission.rs",
+    "proof::admission::sample_fits": "rust/crates/typed-model/src/query/staged/admission.rs"
   },
   "controls": {
     "bad_edit_loses_priority": {
       "defect": "An invalid address can return the payload refusal.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "if !(address && selected)", "replace": "if !selected"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "if !(address && selected)", "replace": "if !selected"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "edit_issue", "category": "postcondition not satisfied"}]
     },
     "replacement_at_another_id": {
       "defect": "A replacement under the right place takes another row's id.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "valid_span && same_id && same_place", "replace": "valid_span && same_place"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "replacement_fits", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "valid_span && same_id && same_place", "replace": "valid_span && same_place"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "replacement_fits", "category": "postcondition not satisfied"}]
     },
     "lost_byte_refusal": {
       "defect": "A later field starts a fresh budget after an earlier field exhausted it.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "let Some(used) = prior else { return None }", "replace": "let Some(used) = prior else { return Some(0) }"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "charge_bytes", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "let Some(used) = prior else { return None }", "replace": "let Some(used) = prior else { return Some(0) }"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "charge_bytes", "category": "postcondition not satisfied"}]
     },
     "a_later_addition_overwrites_an_earlier_one": {
       "defect": "The constructor admits two additions at one key.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "!was_addition && adding", "replace": "adding"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "!was_addition && adding", "replace": "adding"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "accepts_edit", "category": "postcondition not satisfied"}]
     },
     "series_edits_are_invisible": {
       "defect": "An instant overlay with pending samples appears empty.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "    rows == 0 && series == 0\n", "replace": "    rows == 0\n"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "empty", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "    rows == 0 && series == 0\n", "replace": "    rows == 0\n"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "empty", "category": "postcondition not satisfied"}]
     },
     "independent_edit_budgets": {
       "defect": "Retractions can spend the whole budget after additions already spent it.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "removed <= limit - added", "replace": "removed <= limit"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "edits_fit", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "removed <= limit - added", "replace": "removed <= limit"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "edits_fit", "category": "postcondition not satisfied"}]
     },
     "unbounded_id": {
       "defect": "A short place admits an arbitrarily long id.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "place <= most && id <= most", "replace": "place <= most"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "place <= most && id <= most", "replace": "place <= most"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "valid_address", "category": "postcondition not satisfied"}]
     },
     "mixed_storage": {
       "defect": "Row replacements are admitted alongside instant edits.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit }", "replace": "if instant { series <= limit }"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "if instant { rows == 0 && series <= limit }", "replace": "if instant { series <= limit }"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "storage_fits", "category": "postcondition not satisfied"}]
     },
     "accepted_time_injected": {
       "defect": "A caller stages a sample with an assigned acceptance time.",
-      "mutate": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "find": "!(accepted || !expires && (absolute || relative))", "replace": "!(!expires && (absolute || relative))"}],
-      "expect": [{"file": "rust/crates/typed/src/query/staged/admission.rs", "function": "sample_fits", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "find": "!(accepted || !expires && (absolute || relative))", "replace": "!(!expires && (absolute || relative))"}],
+      "expect": [{"file": "rust/crates/typed-model/src/query/staged/admission.rs", "function": "sample_fits", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed::changes::{RemovalSeen, names_series};
+use rtdb_typed_model::changes::{names_series, RemovalSeen};
 use rtdb_value::key_bounds::KeyBounds;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::key_bounds::below;

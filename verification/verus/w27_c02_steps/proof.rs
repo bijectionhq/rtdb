@@ -33,11 +33,11 @@ mod rounds_step;
 #[path = "../../../rust/crates/cell/src/logkeeper_logs/settling.rs"]
 mod settling;
 
-#[path = "../../../rust/crates/typed/src/submit/global_changes/page_cut.rs"]
+#[path = "../../../rust/crates/typed-engine/src/submit/global_changes/page_cut.rs"]
 mod page_cut;
-#[path = "../../../rust/crates/typed/src/submit/global_changes/resume.rs"]
+#[path = "../../../rust/crates/typed-engine/src/submit/global_changes/resume.rs"]
 mod resume;
-#[path = "../../../rust/crates/typed/src/submit/global_changes/page_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/submit/global_changes/page_step.rs"]
 mod page_step;
 
 mod laws;

@@ -10,7 +10,9 @@
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::{Armed, Edit};
-use rtdb_typed::submit::{CancelledDeadline, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited};
+use rtdb_typed_model::submit::{
+    CancelledDeadline, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited,
+};
 use rtdb_value::{id::TableRef, record_field::fixed};
 use uuid::Uuid;
 #[cfg(all(verus_keep_ghost, stored_words_model))]
@@ -344,7 +346,7 @@ pub(super) fn row_deadline_cancelled_said(message: proto::RowDeadlineCancelled) 
 
 #[cfg(test)]
 mod tests {
-    use rtdb_typed::submit::DeadlineMinimumArm;
+    use rtdb_typed_model::submit::DeadlineMinimumArm;
 
     use super::*;
 

@@ -1,7 +1,7 @@
 //! Wire codecs between the versions of `rtdb_domain::table_versions` and their `rtdb.data.v1` messages.
 
 use bytes::Bytes;
-use rtdb_typed::client_write::keeps_version;
+use rtdb_typed_model::client_write::keeps_version;
 use {rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, TableExpectation, VersionExpectation, VersionMismatch}};
 use rtdb_wire::status::Status;
 

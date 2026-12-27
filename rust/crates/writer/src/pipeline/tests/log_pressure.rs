@@ -153,7 +153,7 @@ async fn full_evidence_holds_back_a_new_write_until_a_measure_finds_room() {
 /// stored row. An erase that selects nothing carries no other write through. Erases stop at their reserve.
 #[tokio::test]
 async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
-    use rtdb_typed::submit::{EraseUnits, Mutation, Submit};
+    use rtdb_typed_model::submit::{EraseUnits, Mutation, Submit};
     let cell = small(QUOTA);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -163,20 +163,20 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap(),
         ops: [Mutation::Erase(EraseUnits { units: [vec![key; 8]].into(), permit: [7; 32], hold: None, requested_at: None })].into_iter().chain(more).collect(),
     });
-    let table = rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() };
-    let def = rtdb_typed::model::TableDef {
+    let table = rtdb_typed_model::model::TableName { schema: "public".into(), name: "notes".into() };
+    let def = rtdb_typed_model::model::TableDef {
         table: table.clone(),
-        columns: vec![rtdb_typed::model::ColumnDef {
-            name: "value".into(), ty: rtdb_typed::model::ColumnType::Binary, nullable: true, backfill: None,
+        columns: vec![rtdb_typed_model::model::ColumnDef {
+            name: "value".into(), ty: rtdb_typed_model::model::ColumnType::Binary, nullable: true, backfill: None,
         }],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
     };
     let row = |id: &[u8], unit: u8| Mutation::Put {
         table: table.clone(),
-        row: rtdb_typed::submit::PutRow {
+        row: rtdb_typed_model::submit::PutRow {
             id: id.to_vec(), place: b"tenant".to_vec(), units: [vec![unit; 8]].into(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("value".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Binary(vec![unit])))].into(),
+            columns: [("value".to_owned(), rtdb_typed_model::submit::Term::Value(rtdb_typed_model::model::Value::Binary(vec![unit])))].into(),
         },
     };
     writer.apply_transaction(&rtdb_tx::transact::GuardedWrite::adapter([4; 32], Submit {

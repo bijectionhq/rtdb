@@ -5,8 +5,8 @@ use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use crate::recovery::Won;
-use rtdb_typed::model::COUNT;
-use rtdb_typed::submit::{self as adapter, AddResult, Evidence, Guard, Key, Refusal};
+use rtdb_typed_model::model::COUNT;
+use rtdb_typed_model::submit::{self as adapter, AddResult, Evidence, Guard, Key, Refusal};
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx_contract::transaction_api::settlement::Outcome;
 use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
@@ -30,7 +30,7 @@ fn unit_of(id: &[u8]) -> Vec<u8> { [b"unit/", id].concat() }
 
 #[tokio::test]
 async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
-    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_typed_model::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
     use rtdb_domain::scope::{ScopeFilter, ScopeTagColumn, WriteLabels};
 
     let cell = Cell::new();
@@ -125,7 +125,7 @@ fn expiring_put(place: &[u8], id: &[u8], expires: i64) -> adapter::Mutation {
 }
 
 struct FencePort {
-    current: rtdb_typed::fence::LineageStamp,
+    current: rtdb_typed_model::fence::LineageStamp,
     calls: std::sync::Mutex<Vec<&'static str>>,
     unavailable: std::sync::atomic::AtomicBool,
 }
@@ -133,16 +133,16 @@ struct FencePort {
 #[async_trait::async_trait]
 impl crate::FenceRegisters for FencePort {
     async fn enroll(
-        &self, _: &rtdb_store::register::Cell, _: rtdb_typed::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
+        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
     ) -> rtdb_value::error::Result<()> {
         self.calls.lock().unwrap().push("enroll");
         Ok(())
     }
 
-    async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: rtdb_typed::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed::fence::LineageStamp> {
+    async fn current_lineage(&self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed_model::fence::LineageStamp> {
         self.calls.lock().unwrap().push("read");
         if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE,
                 "The fixture's fence registers are unavailable"));
         }
         Ok(self.current.clone())
@@ -151,29 +151,32 @@ impl crate::FenceRegisters for FencePort {
 
 /// A Cell register with one independent lineage per namespace, recording the namespace of every read.
 struct LineagesByNamespace {
-    lineages: std::collections::BTreeMap<rtdb_typed::fence::FenceNamespace, rtdb_typed::fence::LineageStamp>,
-    reads: std::sync::Mutex<Vec<rtdb_typed::fence::FenceNamespace>>,
+    lineages: std::collections::BTreeMap<rtdb_typed_model::fence::FenceNamespace, rtdb_typed_model::fence::LineageStamp>,
+    reads: std::sync::Mutex<Vec<rtdb_typed_model::fence::FenceNamespace>>,
 }
 
 #[async_trait::async_trait]
 impl crate::FenceRegisters for LineagesByNamespace {
     async fn enroll(
-        &self, _: &rtdb_store::register::Cell, _: rtdb_typed::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
+        &self, _: &rtdb_store::register::Cell, _: rtdb_typed_model::fence::FenceNamespace, _: rtdb_value::coord::DatabaseId, _: rtdb_value::coord::DatabaseId,
     ) -> rtdb_value::error::Result<()> {
         Ok(())
     }
 
-    async fn current_lineage(&self, _: &rtdb_store::register::Cell, namespace: rtdb_typed::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed::fence::LineageStamp> {
+    async fn current_lineage(&self, _: &rtdb_store::register::Cell, namespace: rtdb_typed_model::fence::FenceNamespace) -> rtdb_value::error::Result<rtdb_typed_model::fence::LineageStamp> {
         self.reads.lock().unwrap().push(namespace);
         self.lineages.get(&namespace).cloned().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
-            rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The fixture holds no such lineage"))
+            rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE, "The fixture holds no such lineage"))
     }
 }
 
 #[tokio::test]
 async fn one_principal_fences_under_independent_named_lineages() {
     use std::{collections::BTreeSet, num::NonZeroU64};
-    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed_model::fence::{
+        FenceId, FenceIssuer, FenceKey, FenceLineage, FenceLineageName, FenceNamespace, FenceValue, FenceWrite,
+        LineageStamp,
+    };
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -222,7 +225,9 @@ async fn one_principal_fences_under_independent_named_lineages() {
 #[tokio::test]
 async fn a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_receipt_principal() {
     use std::{collections::BTreeSet, num::NonZeroU64};
-    use rtdb_typed::fence::{FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed_model::fence::{
+        FenceActor, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp,
+    };
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -266,8 +271,8 @@ async fn a_fence_write_acts_in_its_bound_stable_actors_lineage_whatever_its_rece
 #[tokio::test]
 async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
-    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
-    use rtdb_typed::generation_floor::GenerationFloor;
+    use rtdb_typed_model::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed_model::generation_floor::GenerationFloor;
     use rtdb_value::{coord::DatabaseId, key_id::GenerationUnit};
 
     let cell = Cell::new();
@@ -307,7 +312,7 @@ async fn a_follower_replays_home_transaction_metadata_with_its_batch() {
 
 #[tokio::test]
 async fn an_owner_counter_add_replays_with_its_batch() {
-    use rtdb_typed::owner_counter::{Add, Key, Tenure};
+    use rtdb_typed_model::owner_counter::{Add, Key, Tenure};
     use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 
     let cell = Cell::new();
@@ -334,7 +339,7 @@ async fn an_owner_counter_add_replays_with_its_batch() {
 #[tokio::test]
 async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_none() {
     use rtdb_fold_persisted::{durable_roots::put_unflushed_loss_successor, history::DbHead};
-    use rtdb_typed::owner_counter::{Add, Key, Outcome as Settled, Settlement, Tenure};
+    use rtdb_typed_model::owner_counter::{Add, Key, Outcome as Settled, Settlement, Tenure};
     use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
 
     let cell = Cell::new();
@@ -399,7 +404,9 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
 #[tokio::test]
 async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store() {
     use std::{collections::BTreeSet, num::NonZeroU64, sync::Mutex};
-    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed_model::fence::{
+        FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp,
+    };
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -498,7 +505,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     let unavailable = poll.next(&writer).await;
     writer.order_fence_enrollment(unavailable).await.unwrap();
     assert_eq!(writer.writes().adapter_writer().await.unwrap().epoch, epoch);
-    assert_eq!(writer.apply_transaction(&write).await.unwrap_err().code, rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE);
+    assert_eq!(writer.apply_transaction(&write).await.unwrap_err().code, rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE);
     assert_eq!(writer.state().head, through);
     port.unavailable.store(false, std::sync::atomic::Ordering::SeqCst);
 
@@ -545,7 +552,7 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
 #[tokio::test]
 async fn a_fence_write_needs_write_over_every_label() {
     use std::{num::NonZeroU64, sync::Mutex};
-    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage, FenceSpan, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed_model::fence::{FenceIssuer, FenceKey, FenceLineage, FenceSpan, FenceValue, FenceWrite, LineageStamp};
     use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
 
     let cell = Cell::new();
@@ -591,7 +598,7 @@ async fn a_fence_write_needs_write_over_every_label() {
 
 #[tokio::test]
 async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label() {
-    use rtdb_typed::owner_counter::{Address, Key, Outcome, Settlement, Tenure};
+    use rtdb_typed_model::owner_counter::{Address, Key, Outcome, Settlement, Tenure};
     use {rtdb_value::coord::{DatabaseId, Version}, rtdb_domain::scope::{ScopeFilter, WriteLabels}};
 
     let cell = Cell::new();
@@ -636,7 +643,9 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     use std::{num::NonZeroU64, sync::Mutex};
     use crate::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_typed_model::fence::{
+        FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp,
+    };
     use rtdb_value::coord::DatabaseId;
 
     let cell = Cell::new();
@@ -695,7 +704,7 @@ async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
 #[tokio::test]
 async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_total() {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire};
     use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
@@ -736,7 +745,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_tot
     let [ended] = evidence.rows.as_slice() else { panic!("expected one ending, got {evidence:?}"); };
     assert_eq!((ended.row, ended.version, ended.deadline), (iid.0, row.version, Some(2_000)));
     let generation = head.meta.table(&table).unwrap().generation;
-    let identity = |name| rtdb_typed::index_projection::section_key(&target, name, generation).unwrap().identity;
+    let identity = |name| rtdb_typed_model::index_projection::section_key(&target, name, generation).unwrap().identity;
     assert_eq!(ended.projections, [identity("events"), identity("building")]);
     let late = head.row_lookup(&writer.buffers(), &table, iid, Timestamp(2_000), &rtdb_tx::typed::cells::StoredGroups).await.unwrap();
     let rtdb_fold_persisted::head::RowEvidence::Held(late) = late else { panic!("expected the row, got {late:?}") };
@@ -748,7 +757,7 @@ async fn an_inherited_exact_mask_captures_the_source_deadline_and_every_kept_tot
 #[tokio::test(start_paused = true)]
 async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire};
     use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
@@ -783,7 +792,7 @@ async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
         let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
         let through = (head.cut().system_time, head.cut().basis.position());
         ["kept", "folded", "both"].map(|name| {
-            let key = rtdb_typed::index_projection::section_key(&definition, name, generation).unwrap();
+            let key = rtdb_typed_model::index_projection::section_key(&definition, name, generation).unwrap();
             head.meta.kept_erased_total(&key, ADAPTER_PLACE, through, Timestamp::MAX).unwrap().count
         })
     };
@@ -802,8 +811,8 @@ async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
 
 /// The rows `b"live"` and `b"expired"` of the unit that the erase names, the second one over at 1 800, with one total that keeps
 /// erased rows, one that folds expired rows and one that does both.
-async fn kept_total_rows(cell: &Cell, parent: &mut WriterCore, epoch: u64) -> rtdb_typed::model::TableDef {
-    use rtdb_typed::model::{IndexDef, IndexKind, OnExpire};
+async fn kept_total_rows(cell: &Cell, parent: &mut WriterCore, epoch: u64) -> rtdb_typed_model::model::TableDef {
+    use rtdb_typed_model::model::{IndexDef, IndexKind, OnExpire};
 
     let mut definition = adapter_definition();
     definition.expires = true;
@@ -823,11 +832,11 @@ async fn kept_total_rows(cell: &Cell, parent: &mut WriterCore, epoch: u64) -> rt
 }
 
 /// What the totals of [`kept_total_rows`] keep of ended rows.
-fn kept_totals(head: &rtdb_fold_persisted::head::HeadState, definition: &rtdb_typed::model::TableDef) -> [i64; 3] {
+fn kept_totals(head: &rtdb_fold_persisted::head::HeadState, definition: &rtdb_typed_model::model::TableDef) -> [i64; 3] {
     let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
     let through = (head.cut().system_time, head.cut().basis.position());
     ["kept", "folded", "both"].map(|name| {
-        let key = rtdb_typed::index_projection::section_key(definition, name, generation).unwrap();
+        let key = rtdb_typed_model::index_projection::section_key(definition, name, generation).unwrap();
         head.meta.kept_erased_total(&key, ADAPTER_PLACE, through, rtdb_value::timestamp::Timestamp::MAX).unwrap().count as i64
     })
 }
@@ -1169,7 +1178,7 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
 #[tokio::test(start_paused = true)]
 async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     const TERMS: usize = 30_000;
     let cell = Cell::new();
@@ -1208,7 +1217,7 @@ async fn a_table_is_told_of_once_before_a_fork_of_it_refuses_writes() {
 #[tokio::test(start_paused = true)]
 async fn an_expired_row_whose_removal_fits_no_record_holds_up_no_other() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value as CellValue};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableName, Value as CellValue};
 
     const TERMS: usize = 30_000;
     let cell = Cell::new();
@@ -1254,7 +1263,7 @@ async fn an_expired_row_whose_removal_fits_no_record_holds_up_no_other() {
 #[tokio::test(start_paused = true)]
 async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_row_cut() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1283,7 +1292,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
     assert_eq!(stored_rows(&child).await.len(), 3);
     let before = child.head();
     let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
+    let key = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
     let documents = |head: &rtdb_fold_persisted::head::HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE).unwrap()
         .statistics(head.cut().basis.version(), &[]).unwrap().1.documents;
     assert_eq!(documents(&before), 2);
@@ -1312,7 +1321,7 @@ async fn inherited_text_erase_replays_at_the_mask_entry_without_advancing_the_ro
 #[tokio::test(start_paused = true)]
 async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_rows() {
     use rtdb_fold_persisted::{head::HeadState, persisted::history::ForkFrom};
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let mut definition = adapter_definition();
     definition.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
@@ -1327,7 +1336,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
     };
     let counted = |head: &HeadState| {
         let generation = head.meta.table(&definition.table.table_ref()).unwrap().generation;
-        let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
+        let key = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
         (key.clone(), move |head: &HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
             .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents))
     };
@@ -1372,7 +1381,7 @@ async fn a_lineage_mask_of_a_build_with_another_analyzer_replays_to_the_same_row
 
 #[tokio::test]
 async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1398,7 +1407,7 @@ async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
     assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
     let before = writer.head();
     let generation = before.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let key = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
+    let key = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
     let at = before.cut().basis.version();
     let epochs = before.meta.text_epochs(&key, ADAPTER_PLACE).unwrap();
     let pinned = epochs.select(at, 1_000, Some([None]), &[], 1).unwrap().unwrap();
@@ -1501,7 +1510,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_index::lifecycle::StageLease;
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
     use rtdb_domain::scope::ScopeTagColumn;
 
     let cell = Cell::new();
@@ -1542,8 +1551,8 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     assert!(matches!(submit(&mut writer, epoch, stage).await.adapter, Some(Evidence::Applied { .. })));
     let held = writer.head();
     let generation = held.meta.table(&definition.table.table_ref()).unwrap().generation;
-    let old = rtdb_typed::index_projection::section_key(&definition, "text", generation).unwrap();
-    let staged = rtdb_typed::index_projection::section_key(&replacement, "text", generation).unwrap();
+    let old = rtdb_typed_model::index_projection::section_key(&definition, "text", generation).unwrap();
+    let staged = rtdb_typed_model::index_projection::section_key(&replacement, "text", generation).unwrap();
     assert_ne!(old, staged);
     assert!(held.meta.text_epochs(&old, ADAPTER_PLACE).is_some());
     assert!(held.meta.text_epochs(&staged, ADAPTER_PLACE).is_none());
@@ -1608,7 +1617,7 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
 async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
     use rtdb_index::section::{Section, SectionKey};
-    use rtdb_typed::{model::{IndexDef, IndexKind, Value as CellValue}, seek::ordered_prefix};
+    use rtdb_typed_model::{model::{IndexDef, IndexKind, Value as CellValue}, seek::ordered_prefix};
 
     struct Stored;
 
@@ -1646,7 +1655,7 @@ async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     let table = definition.table.table_ref();
     crate::pipeline::flush::publication_tests::archive_aged_runs_of(&cell, &mut writer, &table).await;
     let generation = writer.head().meta.table(&table).unwrap().generation;
-    let key = rtdb_typed::index_projection::section_key(&definition, "by_value", generation).unwrap();
+    let key = rtdb_typed_model::index_projection::section_key(&definition, "by_value", generation).unwrap();
     let archive = writer.head().cold_archive(&table).cloned().expect("the ended version is archived");
     assert!(archive.manifests.iter().all(|manifest| manifest.sections.contains(&(key.identity, key.generation))), "each manifest records its runs' sections");
 
@@ -1675,7 +1684,10 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
     use rtdb_fold_core::temporal::time_map::batches_table;
     use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
     use rtdb_index::section::{Section, SectionKey};
-    use rtdb_typed::{index_projection::{section_key, total_group_range}, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue}};
+    use rtdb_typed_model::{
+        index_projection::{section_key, total_group_range},
+        model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue},
+    };
 
     struct Stored;
 
@@ -1768,7 +1780,7 @@ async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
 #[tokio::test]
 async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not() {
     use rtdb_index::lifecycle::StageLease;
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let mut indexed = adapter_definition();
     indexed.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
@@ -1807,7 +1819,7 @@ async fn a_text_index_maintained_again_counts_the_rows_written_while_it_was_not(
             if let Some(starts) = &starts { apply(&mut writer, 2_000, vec![starts.clone()]).await; }
             apply(&mut writer, 3_000, vec![document(b"kept", "fox"), document(b"changed", "fox")]).await;
             let generation = writer.head().meta.table(&indexed.table.table_ref()).unwrap().generation;
-            let key = rtdb_typed::index_projection::section_key(&indexed, "text", generation).unwrap();
+            let key = rtdb_typed_model::index_projection::section_key(&indexed, "text", generation).unwrap();
             let documents = |head: &rtdb_fold_persisted::head::HeadState| head.meta.text_epochs(&key, ADAPTER_PLACE)
                 .map(|epochs| epochs.statistics(head.cut().basis.version(), &[]).unwrap().1.documents);
             assert_eq!(documents(&writer.head()), Some(2));
@@ -2280,7 +2292,7 @@ async fn a_log_whose_mask_signs_the_census_of_an_earlier_build_opens_and_counts_
 
 fn zero_counter(id: &[u8]) -> adapter::Mutation {
     let adapter::Mutation::Put { table, mut row } = put_value(id, b"") else { unreachable!() };
-    row.columns.insert(rtdb_typed::model::COUNT.to_owned(), adapter::Term::Value(rtdb_typed::model::Value::Int64(0)));
+    row.columns.insert(rtdb_typed_model::model::COUNT.to_owned(), adapter::Term::Value(rtdb_typed_model::model::Value::Int64(0)));
     adapter::Mutation::Put { table, row }
 }
 
@@ -2597,13 +2609,13 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 }
 
 /// The entries that `database`'s head reads in the index tables of the adapter table.
-async fn index_entries(database: &WriterCore, index: rtdb_typed::seek::Index) -> Vec<(Vec<u8>, StructFields<Value>)> {
+async fn index_entries(database: &WriterCore, index: rtdb_typed_model::seek::Index) -> Vec<(Vec<u8>, StructFields<Value>)> {
     stored_table_rows_at(database, index.of(&adapter_table()), database.head().cut()).await
 }
 
 async fn all_index_entries(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
     let mut entries = Vec::new();
-    for index in rtdb_typed::seek::Index::ALL { entries.extend(index_entries(database, index).await); }
+    for index in rtdb_typed_model::seek::Index::ALL { entries.extend(index_entries(database, index).await); }
     entries
 }
 
@@ -2698,7 +2710,7 @@ async fn each_child_of_a_split_scans_counts_exports_and_erases_only_its_own_rows
 /// same, and no entry names a row that it lacks.
 #[tokio::test]
 async fn a_filtered_child_sweeps_erases_and_finds_by_family_the_rows_it_inherits() {
-    use rtdb_typed::seek::{Index, ROW_CELL};
+    use rtdb_typed_model::seek::{Index, ROW_CELL};
     use rtdb_value::coord::TimedCut;
 
     let expiring = |name: &[u8], units: &[&[u8]], expires| {
@@ -2731,9 +2743,9 @@ async fn a_filtered_child_sweeps_erases_and_finds_by_family_the_rows_it_inherits
     }
 
     let epoch = child.writes().adapter_writer().await.unwrap().epoch;
-    let absent = |name: &[u8]| Guard::Absent { predicate: rtdb_typed::filter::Predicate {
+    let absent = |name: &[u8]| Guard::Absent { predicate: rtdb_typed_model::filter::Predicate {
         table: adapter_table(), places: Default::default(), families: [name.to_vec()].into(),
-        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
     } };
     let guarded = submission(&cell, &child, 1, vec![absent(b"left")], vec![put_in_family(b"other/a", b"row", &[])]);
     assert!(matches!(submit(&mut child, epoch, guarded).await.adapter, Some(Evidence::Refused(_))), "the family has inherited rows");
@@ -2755,7 +2767,7 @@ async fn a_filtered_child_sweeps_erases_and_finds_by_family_the_rows_it_inherits
 /// place, under the name of the row it has.
 #[tokio::test]
 async fn a_filtered_child_of_part_of_a_place_names_no_row_it_lacks() {
-    use rtdb_typed::seek::{Index, ROW_CELL};
+    use rtdb_typed_model::seek::{Index, ROW_CELL};
     use rtdb_value::coord::TimedCut;
 
     let cell = Cell::new();
@@ -2876,7 +2888,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     cell.at(1_000);
     let both = submission(&cell, &parent, 1, vec![], vec![
         adapter::Mutation::DefineGoverned {
-            def: adapter_definition(), visibility: ScopeTagColumn { column: rtdb_typed::model::PLACE.into() },
+            def: adapter_definition(), visibility: ScopeTagColumn { column: rtdb_typed_model::model::PLACE.into() },
         },
         put_in_family(b"left/a", b"kept", &[]), put_in_family(b"right/a", b"excluded", &[]),
     ]);
@@ -3158,7 +3170,7 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
 
 #[tokio::test]
 async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_receipt() {
-    use rtdb_typed::submit::{HistoryWindow, WindowSide};
+    use rtdb_typed_model::submit::{HistoryWindow, WindowSide};
     use rtdb_value::timestamp::Timestamp;
 
     let cell = Cell::new();
@@ -3208,7 +3220,7 @@ async fn a_closing_request_settles_an_unrecorded_refusal_and_never_displaces_a_r
 
 #[tokio::test]
 async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
-    use rtdb_typed::model::{IndexDef, IndexKind, Value as CellValue};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, Value as CellValue};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3479,7 +3491,7 @@ async fn a_serial_submit_replays_an_applied_receipt_after_its_basis_ends() {
 #[tokio::test]
 async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
+    use rtdb_typed_model::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
     use rtdb_tx::transact::GuardedWrite;
 
     let cell = Cell::new();
@@ -3562,8 +3574,8 @@ async fn a_table_drop_yields_to_the_turn_of_another_caller() {
 }
 
 /// A conflict of [`PRINCIPAL`] at the head of `writer` over the adapter row `id`.
-fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed::reservation::AfterConflict {
-    use rtdb_typed::reservation::{AfterConflict, DecidingConflict, Footprint};
+fn conflict_over(writer: &WriterCore, id: &[u8]) -> rtdb_typed_model::reservation::AfterConflict {
+    use rtdb_typed_model::reservation::{AfterConflict, DecidingConflict, Footprint};
 
     let head = writer.head();
     let basis = head.cut().basis;
@@ -3583,7 +3595,7 @@ fn turns_of(lease_micros: u64) -> crate::ReservationPolicy { stock_of(4, lease_m
 /// At most `turns` turns at once, each for `lease_micros` at most.
 fn stock_of(turns: u32, lease_micros: u64) -> crate::ReservationPolicy {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed::reservation::{ChargingLimits, StockLimit};
+    use rtdb_typed_model::reservation::{ChargingLimits, StockLimit};
 
     crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(lease_micros).unwrap(),
@@ -3663,7 +3675,7 @@ async fn a_grant_waits_until_the_end_of_every_turn_is_recorded() {
 /// that root: a late commit is refused, and a repeated redemption answers the original grant.
 #[tokio::test]
 async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_and_replays() {
-    use rtdb_typed::reservation::Turn;
+    use rtdb_typed_model::reservation::Turn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3807,7 +3819,7 @@ async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its
 /// erase, and the turn stays until it lapses.
 #[tokio::test]
 async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn_to_lapse() {
-    use rtdb_typed::reservation::Turn;
+    use rtdb_typed_model::reservation::Turn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3890,7 +3902,7 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
 #[tokio::test]
 async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() {
     use rtdb_erasure::ImageStanding;
-    use rtdb_typed::reservation::Turn;
+    use rtdb_typed_model::reservation::Turn;
     use rtdb_tx::transact::GuardedWrite;
 
     let cell = Cell::new();
@@ -3944,7 +3956,7 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
 async fn a_conflict_from_before_an_inherited_erase_redeems_for_a_turn_that_names_no_key() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_tx::transact::GuardedWrite;
-    use rtdb_typed::reservation::Turn;
+    use rtdb_typed_model::reservation::Turn;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4076,7 +4088,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
 #[tokio::test]
 async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
+    use rtdb_typed_model::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
@@ -4137,7 +4149,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
 async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
     use crate::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::generation_floor::GenerationLease;
+    use rtdb_typed_model::generation_floor::GenerationLease;
     use rtdb_value::key_id::GenerationUnit;
 
     let cell = Cell::new();
@@ -4185,7 +4197,7 @@ async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
     assert!(writer.head().meta.staging_root().charged_bytes() > 0);
 
     let erase = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![erase_unit(UNIT)]))
-        .with_decision(Some(rtdb_typed::submit::decision::Binding { salt: [7; 32], request: [9; 32] }));
+        .with_decision(Some(rtdb_typed_model::submit::decision::Binding { salt: [7; 32], request: [9; 32] }));
     let erased = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(matches!(&erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
@@ -4203,7 +4215,7 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     use std::num::NonZeroU64;
     use crate::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn},
         submit::SubmitGrant,
     };
@@ -4280,17 +4292,17 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
 #[tokio::test(start_paused = true)]
 async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::reservation::{AfterConflict, DecidingConflict, Ticket, Turn};
+    use rtdb_typed_model::reservation::{AfterConflict, DecidingConflict, Ticket, Turn};
     use rtdb_value::error::OutcomeEffect;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut root, _) = writer_with_history(&cell).await;
     let (mut writer, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let stock = rtdb_typed::reservation::StockLimit {
+    let stock = rtdb_typed_model::reservation::StockLimit {
         count: std::num::NonZeroU32::MIN, lease_micros: std::num::NonZeroU64::MIN,
     };
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed::reservation::ChargingLimits {
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(rtdb_typed_model::reservation::ChargingLimits {
         attempt_lease_micros: stock.lease_micros, stock,
     }));
     let (parent, before) = (*DATABASE.as_bytes(), writer.head().cut());
@@ -4320,7 +4332,7 @@ async fn a_fork_refuses_the_ticket_and_the_conflict_of_its_parent_by_name() {
 async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::Mutex};
     use rtdb_store::register::{Cell as CellName, Db};
-    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit};
+    use rtdb_typed_model::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit};
 
     struct Policy(Mutex<Option<ChargingLimits>>);
 
@@ -4408,7 +4420,7 @@ async fn a_retry_returns_the_frame_its_submit_returned() {
 #[tokio::test]
 async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
     use rtdb_tx_contract::adapter::AdapterSubmitOptions;
-    use rtdb_typed::submit::{HistoryWindow, WindowSide};
+    use rtdb_typed_model::submit::{HistoryWindow, WindowSide};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4844,7 +4856,7 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
     let pipeline = crate::WriterHandle::new(writer);
 
     let enqueue = |request| {
-        let work = rtdb_typed::submit::SubmitWork::default();
+        let work = rtdb_typed_engine::submit::SubmitWork::default();
         let ((write, origin), reply) = queued_submit(epoch, request);
         ((write.with_submit_work(Some(work.clone())), origin), reply, work)
     };
@@ -4904,7 +4916,7 @@ async fn a_submit_whose_record_no_append_carries_is_refused_alone_and_its_neighb
 
 #[tokio::test]
 async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays() {
-    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -4939,7 +4951,7 @@ async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays()
 
 #[tokio::test]
 async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk() {
-    use rtdb_typed::{bound, model::{IndexDef, IndexKind, TotalBound}};
+    use rtdb_typed_model::{bound, model::{IndexDef, IndexKind, TotalBound}};
 
     async fn ledger(writer: &WriterCore) -> Vec<usize> {
         let mut held = Vec::new();
@@ -4991,7 +5003,7 @@ async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk(
 
 #[tokio::test]
 async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_finishes_the_walk() {
-    use rtdb_typed::{bound, model::{IndexDef, IndexKind, TotalBound}};
+    use rtdb_typed_model::{bound, model::{IndexDef, IndexKind, TotalBound}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -5053,7 +5065,7 @@ async fn a_bound_begun_on_a_table_with_rows_is_seeded_in_pages_and_a_successor_f
 
 #[tokio::test]
 async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_scope() {
-    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -5076,7 +5088,7 @@ async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_
     let Some(Evidence::Refused(cause)) = &denial.adapter else { panic!("a recorded bound denial") };
     let disclosure = cause.bound_denial().unwrap();
     assert_eq!(disclosure.contributors.mutations, std::collections::BTreeSet::from([0]));
-    assert_eq!(disclosure.first_crossing, Some(rtdb_typed::submit::BoundCrossing { mutation_index: 0, headroom: 0 }));
+    assert_eq!(disclosure.first_crossing, Some(rtdb_typed_model::submit::BoundCrossing { mutation_index: 0, headroom: 0 }));
     assert_eq!(denial.basis.position(), setup.basis.position() + 1);
     assert_eq!(stored_rows(&writer).await.len(), 1);
     let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
@@ -5688,7 +5700,7 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
 #[tokio::test]
 async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
     use rtdb_index::section::Sign;
-    use rtdb_typed::{index_projection::section_key, model::{IndexDef, IndexKind}};
+    use rtdb_typed_model::{index_projection::section_key, model::{IndexDef, IndexKind}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -6015,7 +6027,7 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     use rtdb_history::row_deadline::{Edit, RowAddress, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_store::register::Db;
-    use rtdb_typed::submit::DeadlineMinimumArm;
+    use rtdb_typed_model::submit::DeadlineMinimumArm;
 
     use rtdb_dues::{DueReporter, RowDeadlineDue};
     use rtdb_attachment::due::{DueSet, ReportPosition};
@@ -7327,7 +7339,7 @@ async fn a_fork_of_each_kind_dates_the_census_by_its_own_time() {
 async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retained_history() {
     use rtdb_catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{KeySeek, ReadKey, seek_ranges};
-    use {rtdb_tx::typed::cells, rtdb_typed::model::Defined};
+    use {rtdb_tx::typed::cells, rtdb_typed_model::model::Defined};
     use rtdb_value::id::TypedRange;
 
     let cell = Cell::new();
@@ -7403,7 +7415,7 @@ async fn under_publication(
     writer: &mut WriterCore, request: adapter::Submit, until: i64,
     allowed: impl IntoIterator<Item = rtdb_value::key_id::GenerationUnit>,
 ) -> Receipt {
-    let lease = rtdb_typed::generation_floor::GenerationLease::new([1; 16], 4, Timestamp(until), allowed).unwrap();
+    let lease = rtdb_typed_model::generation_floor::GenerationLease::new([1; 16], 4, Timestamp(until), allowed).unwrap();
     let request = GuardedWrite::adapter(PRINCIPAL, request).with_generation_lease(Some(lease));
     writer.apply_transaction(&request).await.unwrap()
 }
@@ -7428,7 +7440,7 @@ async fn sealed_attempts_require_a_live_publication_but_replay_does_not() {
 
 #[tokio::test]
 async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purge() {
-    use rtdb_typed::generation_floor::GenerationFloor;
+    use rtdb_typed_model::generation_floor::GenerationFloor;
     use rtdb_value::key_id::GenerationUnit;
 
     let cell = Cell::new();
@@ -7495,9 +7507,9 @@ async fn a_plain_put_names_no_unit() {
     let (mut writer, _) = writer_with_history(&cell).await;
     let mut request = put(20, 20, "carried");
     let RowEffect::Put { rows, .. } = &mut request.then.rows[0] else { unreachable!() };
-    rows[0].cells.insert(rtdb_typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::list(vec![Value::Binary(UNIT.to_vec())])));
+    rows[0].cells.insert(rtdb_typed_model::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::list(vec![Value::Binary(UNIT.to_vec())])));
     let refused = writer.apply_transaction(&request).await.unwrap_err();
-    let reserved = rtdb_value::key_id::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
+    let reserved = rtdb_value::key_id::require_application_column(rtdb_typed_model::model::UNITS).unwrap_err();
     assert_eq!(refused.code, reserved.code);
 }
 
@@ -7618,7 +7630,7 @@ async fn a_fork_taken_before_or_after_a_root_erase_refuses_its_later_writes_of_t
 #[tokio::test]
 async fn generation_purge_raises_an_already_born_forks_floor() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::generation_floor::GenerationFloor;
+    use rtdb_typed_model::generation_floor::GenerationFloor;
     use rtdb_value::key_id::GenerationUnit;
 
     let cell = Cell::new();
@@ -8306,7 +8318,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
     use rtdb_erasure::footprint::{may_end, may_hold};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_typed_model::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -8462,7 +8474,7 @@ async fn an_inherited_mask_is_recorded_only_after_the_family_erase_is_resolved()
 #[tokio::test(start_paused = true)]
 async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_typed_model::model::{IndexDef, IndexKind, TotalBound};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -9136,7 +9148,7 @@ async fn a_retention_hold_captures_a_retained_version_after_its_table_is_dropped
 /// The stored versions that carry `unit` in the adapter table, its unit postings or the untyped docs table, read from every page of the files that
 /// `writer`'s catalog names, each as it is stored and as its patches leave it. A punctured page opens for nobody.
 async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usize {
-    stored_in(cell, writer, &[adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table())], unit).await
+    stored_in(cell, writer, &[adapter_table().table_ref(), rtdb_typed_model::seek::Index::Units.of(&adapter_table())], unit).await
 }
 
 /// [`stored_with_unit`] over `tables`.
@@ -9201,8 +9213,8 @@ async fn purges_the_key_of_a_row_that_is_gone(cell: &Cell, root: &mut WriterCore
     assert!(!versions_named_by_sections(cell, root).await.contains(&version), "the retraction's key holds the erased value");
 }
 
-fn indexed_by_value() -> rtdb_typed::model::TableDef {
-    use rtdb_typed::model::{IndexDef, IndexKind};
+fn indexed_by_value() -> rtdb_typed_model::model::TableDef {
+    use rtdb_typed_model::model::{IndexDef, IndexKind};
 
     let mut definition = adapter_definition();
     definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
@@ -9426,7 +9438,7 @@ async fn a_visibility_that_the_catalog_refuses_is_a_typed_refusal_and_a_deletion
     let governed = |column: &str| adapter::Mutation::DefineGoverned {
         def: adapter_definition(), visibility: ScopeTagColumn { column: column.into() },
     };
-    let place = rtdb_typed::model::PLACE;
+    let place = rtdb_typed_model::model::PLACE;
     let refused = |mutation| Some(Evidence::Unrecorded(Refusal::IncompatibleDefinition { mutation, table: adapter_table() }));
     let steps = [
         (vec![put_value(b"k", b"one"), governed(place)], refused(1)),
@@ -9737,7 +9749,7 @@ async fn flush_with_units(writer: &mut WriterCore, target: &TableRef, column: &s
         for event in &mut events {
             let StoredOperation::Put(cells) = &mut event.operation else { continue };
             let Some((_, unit)) = units.iter().find(|(value, _)| cells.get(column) == Some(value)) else { continue };
-            cells.insert(rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())]));
+            cells.insert(rtdb_typed_model::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())]));
         }
         let written = IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
         rows = rows.append(&TableWrite::new(StructFields::new(), Some(written)), events[0].system_from).unwrap();
@@ -9910,7 +9922,7 @@ async fn section_entries(cell: &Cell, writer: &WriterCore) -> Vec<rtdb_index::se
 /// and the restore leaves no entry that names the version.
 #[tokio::test]
 async fn a_purge_takes_the_retraction_of_an_undone_version_out_of_another_file_s_section() {
-    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_typed_model::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -9944,7 +9956,7 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
     use crate::flush_cut::write_sections;
     use rtdb_erasure::{EraseAudit, ErasureAudit};
     use rtdb_index::section::{Section, SectionKey};
-    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_typed_model::model::{IndexDef, IndexKind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -10107,7 +10119,7 @@ async fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
     cell.at(4_000_000);
     let release = submission(&cell, &root, 3, vec![], vec![erase_unit(&rtdb_domain::typed_tables::hold_unit(b"retention-hold"))]);
     assert!(matches!(submit(&mut root, epoch, release).await.adapter, Some(Evidence::Applied { .. })));
-    let table = rtdb_typed::model::retention_hold_definition().table.table_ref();
+    let table = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
     assert!(stored_table_rows_at(&root, table.clone(), root.head().cut()).await.is_empty());
     cell.at(5_000_000);
     root.forks().restore_to(kept.system_time).await.unwrap();
@@ -10155,7 +10167,7 @@ async fn retention_hold_sources(root: &WriterCore) -> Vec<Value> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;
 
-    let table = rtdb_typed::model::retention_hold_definition().table.table_ref();
+    let table = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
     let head = root.head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let read = read_with_limit(&head, &root.buffers, &[range].into_iter().collect(), head.cut(), 1 << 20).await.unwrap();
@@ -10299,7 +10311,7 @@ fn hold_unit_erase() -> adapter::Mutation {
 
 /// What readers find in `rtdb.held`.
 async fn held_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
-    stored_table_rows_at(database, rtdb_typed::model::retention_hold_definition().table.table_ref(), database.head().cut()).await
+    stored_table_rows_at(database, rtdb_typed_model::model::retention_hold_definition().table.table_ref(), database.head().cut()).await
 }
 
 /// This many rows of one person have copies that one record does not carry.
@@ -10326,8 +10338,8 @@ async fn write_unfinished_copies(writer: &mut WriterCore, preparation: [u8; 32],
         for copy in 0..2u8 {
             let id = [b"copied-".to_vec(), vec![part as u8, copy]].concat();
             let adapter::Mutation::Put { table, row: put } = put_unit(&id, b"value", UNIT) else { unreachable!("a put") };
-            let row = rtdb_typed::model::Row {
-                id: put.id, place: put.place, units: put.units, valid: rtdb_typed::model::ValidTime::ALWAYS, expires: None,
+            let row = rtdb_typed_model::model::Row {
+                id: put.id, place: put.place, units: put.units, valid: rtdb_typed_model::model::ValidTime::ALWAYS, expires: None,
                 columns: put.columns.into_iter().map(|(name, term)| match term {
                     adapter::Term::Value(value) => (name, value),
                     other => unreachable!("a constant, not {other:?}"),
@@ -10338,7 +10350,7 @@ async fn write_unfinished_copies(writer: &mut WriterCore, preparation: [u8; 32],
                 units: row.units.clone(), row: None, origin: 1,
             };
             let closing = std::collections::BTreeSet::from([UNIT.to_vec()]);
-            let mut copy = rtdb_typed::judge::held_copy(&hold, &source, &row, &closing, Some(rtdb_value::coord::DatabaseId::from_uuid(DATABASE)));
+            let mut copy = rtdb_typed_model::judge::held_copy(&hold, &source, &row, &closing, Some(rtdb_value::coord::DatabaseId::from_uuid(DATABASE)));
             copy.units.insert(mark.clone());
             copies.push(copy);
         }
@@ -10357,7 +10369,7 @@ async fn copy_positions(writer: &WriterCore) -> Vec<u64> {
     use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
     use rtdb_format::event::StoredOperation;
 
-    let table = rtdb_typed::model::retention_hold_definition().table.table_ref();
+    let table = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
     let head = writer.durable_transactions().unwrap().head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let read = read_with_limit(head, &writer.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
@@ -10467,7 +10479,7 @@ async fn a_held_erase_that_guards_the_held_table_sends_no_copy_ahead() {
     put_held_rows(&cell, &mut writer, epoch).await;
     let head = writer.head().cut();
     let mut predicate = ids_between(b"", &[0xff]);
-    predicate.table = rtdb_typed::model::retention_hold_definition().table;
+    predicate.table = rtdb_typed_model::model::retention_hold_definition().table;
     let guard = Guard::Unchanged { predicate, since: head.basis.position() };
     let erase = submission(&cell, &writer, 20, vec![guard], vec![hold_unit_erase()]);
     let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionScope::unrestricted()).await.unwrap_err();
@@ -10490,7 +10502,7 @@ async fn a_guard_from_between_two_parts_of_copies_conflicts_with_the_record_that
     for (retry, since, holds) in [(21, between, false), (22, shown, true)] {
         // No copy has an id below this one, so nothing but the record that showed them can conflict.
         let mut predicate = ids_between(b"", &[0]);
-        predicate.table = rtdb_typed::model::retention_hold_definition().table;
+        predicate.table = rtdb_typed_model::model::retention_hold_definition().table;
         let guarded = submission(&cell, &writer, retry, vec![Guard::Unchanged { predicate, since }], vec![put_unit(&[retry], b"row", OTHER_UNIT)]);
         let receipt = submit(&mut writer, epoch, guarded).await;
         assert_eq!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), holds, "{receipt:?}");
@@ -10730,7 +10742,7 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
 /// counts would name two snapshots. (Unrun.)
 #[tokio::test]
 async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
-    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}};
+    use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode}};
 
     let samples = TableName::new("app", "samples").unwrap();
     let define = adapter::Mutation::Define(TableDef {
@@ -10764,7 +10776,10 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
 async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     use std::{collections::BTreeMap, time::Duration};
     use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement, Windows}};
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState, destroyed_log_line};
+    use rtdb_typed_model::purge::{
+        DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState,
+        destroyed_log_line,
+    };
     use rtdb_value::coord::{Cut, DatabaseId, TimedCut};
 
     let (entry, subjects) = erase_ledger::subjects(&cell.store, domain, DATABASE, position).await.unwrap();
@@ -10979,7 +10994,7 @@ async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
 async fn a_stage_judges_the_right_to_a_row_before_its_units() {
     use crate::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-    use rtdb_typed::{model::{PLACE, TableDef, TableName}, submit::PutRow};
+    use rtdb_typed_model::{model::{PLACE, TableDef, TableName}, submit::PutRow};
     use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
 
     let cell = Cell::new();

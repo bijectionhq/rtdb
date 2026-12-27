@@ -1,8 +1,6 @@
 //! Pages of whole commits.
-use rtdb_typed::{
-    changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange},
-    interest::Selection,
-    model::TableName,
+use rtdb_typed_model::{
+    changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange}, interest::Selection, model::TableName,
 };
 use rtdb_value::coord::{TimedCut, Version};
 

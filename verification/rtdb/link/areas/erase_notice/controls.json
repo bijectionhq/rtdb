@@ -1,28 +1,28 @@
 [
   {
     "name": "genesis_reader_holds_a_row",
-    "file": "rust/crates/typed/src/changes/erase_notice.rs",
+    "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
     "find": "    (reads || may_read) && !starts_empty\n}",
     "replace": "    reads || may_read\n}",
     "theorem": "link_may_hold"
   },
   {
     "name": "unproven_reader_holds_nothing",
-    "file": "rust/crates/typed/src/changes/erase_notice.rs",
+    "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
     "find": "    (reads || may_read) && !starts_empty\n}",
     "replace": "    reads && !starts_empty\n}",
     "theorem": "link_may_hold"
   },
   {
     "name": "unnamed_row_is_shown",
-    "file": "rust/crates/typed/src/changes/erase_notice.rs",
+    "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
     "find": "-> bool { reads && named }",
     "replace": "-> bool { reads }",
     "theorem": "link_shows"
   },
   {
     "name": "unnamed_rows_reach_no_table",
-    "file": "rust/crates/typed/src/changes/erase_notice.rs",
+    "file": "rust/crates/typed-model/src/changes/erase_notice.rs",
     "find": "pub open spec fn may_reach(resolved: bool, names: bool) -> bool { !resolved || names }",
     "replace": "pub open spec fn may_reach(resolved: bool, names: bool) -> bool { names }",
     "theorem": "link_may_reach"

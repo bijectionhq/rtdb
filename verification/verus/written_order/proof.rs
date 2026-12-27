@@ -35,7 +35,7 @@ pub mod index_key {
 #[path = "../typed_value_order/model.rs"]
 pub mod model;
 
-#[path = "../../../rust/crates/typed/src/model/index_value.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/index_value.rs"]
 pub mod index_value;
 
 pub mod filter {
@@ -46,15 +46,15 @@ pub mod filter {
     pub enum Compare { Eq, Ne, Lt, Le, Gt, Ge }
     }
 }
-#[path = "../../../rust/crates/typed/src/seek/term.rs"]
+#[path = "../../../rust/crates/typed-model/src/seek/term.rs"]
 pub mod term;
 pub mod seek { pub use crate::term; }
 
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/alike.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/alike.rs"]
 pub mod alike;
 use alike::alike;
 pub mod leaf { pub use crate::alike::settled; }
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;
 
 #[path = "../typed_value_order/outside.rs"]
@@ -70,7 +70,7 @@ pub mod value_laws;
 
 #[path = "../../../rust/crates/scalar/src/extremum.rs"]
 pub mod extremum;
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/written_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/written_order.rs"]
 pub mod written_order;
 
 mod laws;

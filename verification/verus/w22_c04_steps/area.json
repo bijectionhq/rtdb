@@ -15,14 +15,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::charge::plus": "rust/crates/typed/src/model/charge.rs",
-    "proof::charge::row": "rust/crates/typed/src/model/charge.rs",
-    "proof::charge::named": "rust/crates/typed/src/model/charge.rs",
-    "proof::charge::vector": "rust/crates/typed/src/model/charge.rs",
-    "proof::charge::distinct": "rust/crates/typed/src/model/charge.rs",
-    "proof::charge::same_bytes": "rust/crates/typed/src/model/charge.rs",
-    "proof::charge::compared": "rust/crates/typed/src/model/charge.rs",
-    "proof::charge::ordered": "rust/crates/typed/src/model/charge.rs",
+    "proof::charge::plus": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::row": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::named": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::vector": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::distinct": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::same_bytes": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::compared": "rust/crates/typed-model/src/model/charge.rs",
+    "proof::charge::ordered": "rust/crates/typed-model/src/model/charge.rs",
     "proof::local_step::may_answer": "rust/crates/typed-memory/src/durable/local_step.rs",
     "proof::schema_step::is_key_type": "rust/crates/fold-persisted/src/history/schema_step.rs",
     "proof::schema_step::widens_to_key": "rust/crates/fold-persisted/src/history/schema_step.rs",
@@ -489,14 +489,14 @@
       "defect": "A charge past the greatest sum starts again at zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "        None => usize::MAX,\n    }\n}\n\n/// A row with",
           "replace": "        None => 0,\n    }\n}\n\n/// A row with"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "plus",
           "category": "postcondition not satisfied"
         }
@@ -506,14 +506,14 @@
       "defect": "A row that expires is not charged for its third time.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "if expires { 24 } else { 16 }",
           "replace": "if expires { 16 } else { 16 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "row",
           "category": "postcondition not satisfied"
         }
@@ -523,14 +523,14 @@
       "defect": "A column is not charged for its name.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "plus(plus(sum, name), value)",
           "replace": "plus(plus(sum, 0), value)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "named",
           "category": "postcondition not satisfied"
         }
@@ -540,14 +540,14 @@
       "defect": "The charge of a very long vector is zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "        None => usize::MAX,\n    }\n}\n\n/// How many units",
           "replace": "        None => 0,\n    }\n}\n\n/// How many units"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "vector",
           "category": "postcondition not satisfied"
         }
@@ -557,14 +557,14 @@
       "defect": "The units of a short list are not charged.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "{ compared(units) } else",
           "replace": "{ 0 } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "distinct",
           "category": "postcondition not satisfied"
         }
@@ -574,14 +574,14 @@
       "defect": "Two units of one length are taken for one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "matches!(a.cmp(b), Ordering::Equal)",
           "replace": "a.len() == b.len()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "same_bytes",
           "category": "postcondition not satisfied"
         }
@@ -591,14 +591,14 @@
       "defect": "A unit that stands twice is charged twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "fn compared(units: &[&[u8]]) -> usize {",
           "replace": "fn compared(units: &[&[u8]]) -> usize {\n    if units.len() == 2 && same_bytes(units[0], units[1]) { return plus(units[0].len(), units[1].len()); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "compared",
           "category": "postcondition not satisfied"
         }
@@ -608,14 +608,14 @@
       "defect": "The units of a long list are not charged.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "find": "fn ordered(units: &[&[u8]]) -> usize {",
           "replace": "fn ordered(units: &[&[u8]]) -> usize {\n    if units.len() > 0 { return 0; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/charge.rs",
+          "file": "rust/crates/typed-model/src/model/charge.rs",
           "function": "ordered",
           "category": "postcondition not satisfied"
         }
@@ -625,14 +625,14 @@
       "defect": "`holds` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/seen.rs",
+          "file": "rust/crates/typed-model/src/seen.rs",
           "find": "found\n    }",
           "replace": "true\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/seen.rs",
+          "file": "rust/crates/typed-model/src/seen.rs",
           "function": "holds",
           "category": "postcondition not satisfied"
         }
@@ -642,14 +642,14 @@
       "defect": "Resets the set after entering a key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/seen.rs",
+          "file": "rust/crates/typed-model/src/seen.rs",
           "find": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }",
           "replace": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }\n        self.0 = BTreeSet::new();"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/seen.rs",
+          "file": "rust/crates/typed-model/src/seen.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
         }
@@ -659,14 +659,14 @@
       "defect": "Promises that every key has already been encountered.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/seen.rs",
+          "file": "rust/crates/typed-model/src/seen.rs",
           "find": "forall|key: K| !#[trigger] out.has(key)",
           "replace": "forall|key: K| #[trigger] out.has(key)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/seen.rs",
+          "file": "rust/crates/typed-model/src/seen.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }

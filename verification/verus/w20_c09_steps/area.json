@@ -4,7 +4,7 @@
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
     "rust/crates/value/src/exact_sum.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
-    "rust/crates/typed/src/query/resumable/equality.rs",
+    "rust/crates/typed-engine/src/query/resumable/equality.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/encounters/geodesic.rs",
     "rust/crates/query-operators/src/sort/top_k.rs"
@@ -60,19 +60,19 @@
     "proof::believed_step::open_mode": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::leaves_older": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
     "proof::believed_step::page_rank": "rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs",
-    "proof::equality_step::is_anchored": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::is_resuming": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::opens": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::run_limit": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::may_batch": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::window_slot": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::refuses_run": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::run_reply": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::gives_up": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::still_skipped": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::offered_pairs": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::accepted_end": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
-    "proof::equality_step::is_settled": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::is_anchored": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::is_resuming": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::opens": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::run_limit": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::may_batch": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::window_slot": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::refuses_run": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::run_reply": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::gives_up": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::still_skipped": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::offered_pairs": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::accepted_end": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
+    "proof::equality_step::is_settled": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
     "proof::encounter_step::admits_radius": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::admits_metric": "rust/crates/geometry/src/encounters/encounter_step.rs",
     "proof::encounter_step::is_one_place": "rust/crates/geometry/src/encounters/encounter_step.rs",
@@ -895,14 +895,14 @@
       "defect": "Resumes a replay without evidence of what it replays.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "        && (skip != 0 || chains.1)\n",
           "replace": "        && (skip != 0 || chains.0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "is_anchored",
           "category": "postcondition not satisfied"
         }
@@ -912,14 +912,14 @@
       "defect": "A cursor alone does not count as a resumed run.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    has_run || emitted != 0\n",
           "replace": "    emitted != 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "is_resuming",
           "category": "postcondition not satisfied"
         }
@@ -929,14 +929,14 @@
       "defect": "Resumes a slot that has no key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "(!resuming || keyed) && ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "opens",
           "category": "postcondition not satisfied"
         }
@@ -946,14 +946,14 @@
       "defect": "Reads a whole page to find one witness.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "else if existence { 1 } else { room }\n}\n\n/// Whether a batch may",
           "replace": "else { room }\n}\n\n/// Whether a batch may"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "run_limit",
           "category": "postcondition not satisfied"
         }
@@ -963,14 +963,14 @@
       "defect": "Batches a slot that already emitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    first || (emitted == 0 && admitted)\n",
           "replace": "    first || admitted\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "may_batch",
           "category": "postcondition not satisfied"
         }
@@ -980,14 +980,14 @@
       "defect": "Puts every batch in the place of the first.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    if first { 0 } else { 1 }\n",
           "replace": "    if first { 0 } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "window_slot",
           "category": "postcondition not satisfied"
         }
@@ -997,14 +997,14 @@
       "defect": "Takes a cursor that did not move.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    count > limit || stands_still\n",
           "replace": "    count > limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "refuses_run",
           "category": "postcondition not satisfied"
         }
@@ -1014,14 +1014,14 @@
       "defect": "Offers an empty reply of a run that goes on.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    if count == 0 && goes_on { RunReply::Empty } else if",
           "replace": "    if"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "run_reply",
           "category": "postcondition not satisfied"
         }
@@ -1031,14 +1031,14 @@
       "defect": "Asks once more than it may.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    empty >= most\n",
           "replace": "    empty > most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "gives_up",
           "category": "postcondition not satisfied"
         }
@@ -1048,14 +1048,14 @@
       "defect": "Replays the same rows again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    skip - count\n",
           "replace": "    skip\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "still_skipped",
           "category": "postcondition not satisfied"
         }
@@ -1065,14 +1065,14 @@
       "defect": "Counts the end of a slot that emitted as a miss.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    if count == 0 && emitted > 0 { 0 } else { shown }\n",
           "replace": "    shown\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "offered_pairs",
           "category": "postcondition not satisfied"
         }
@@ -1082,14 +1082,14 @@
       "defect": "Leaves a slot whose run goes on.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "if stays { start } else { start + 1 },\n",
           "replace": "start + 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "accepted_end",
           "category": "postcondition not satisfied"
         }
@@ -1099,14 +1099,14 @@
       "defect": "Proves existence without a witness.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "find": "    done || (existence && rows != 0)\n",
           "replace": "    done || existence\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/resumable/equality/equality_step.rs",
+          "file": "rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs",
           "function": "is_settled",
           "category": "postcondition not satisfied"
         }

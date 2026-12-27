@@ -14,9 +14,9 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::TableName,
-    submit::{Mutation, VersionAt, Write, interest::{DeclaredInterest, InterestDecision, InterestRegistry, Rearm}},
+    submit::{interest::{DeclaredInterest, InterestDecision, InterestRegistry, Rearm}, Mutation, VersionAt, Write},
 };
 
 use super::{ErasedAddresses, MemoryDatabase, Result, State, deadlines_step, version_at};

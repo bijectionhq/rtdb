@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read/work.rs"
+        "rust/crates/typed-model/src/read/work.rs", "rust/crates/typed-engine/src/read/work.rs"
       ],
       "require": {
         "CO-EDEP refusal exposes both the joined cover and each registry contribution": "(?s)ReadRefusal\\s+\\{\\s+reason,\\s+cover,\\s+placed,\\s*registry_covers,\\s*work\\s*\\}"

@@ -16,8 +16,8 @@ use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, MAX_FIRED_PA
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
-use rtdb_typed::changes::ChangeLimits;
-use rtdb_typed::read::AnswerWitness;
+use rtdb_typed_model::changes::ChangeLimits;
+use rtdb_typed_engine::read::AnswerWitness;
 use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
@@ -110,7 +110,7 @@ fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf, memory: &DecodeMemory) -
 /// decodes, and `memory` for as long as the call needs it.
 fn charge_walked(walked: Walked, memory: &DecodeMemory) -> std::result::Result<Arc<MemoryReservation>, Status> {
     if walked.too_many {
-        let most = rtdb_typed::model::MAX_QUERIES as u64;
+        let most = rtdb_typed_model::model::MAX_QUERIES as u64;
         return Err(limit_exceeded_status(proto::refusal::LimitKind::BatchSize, Some(most), "a read names at most 64 queries"));
     }
     memory.charge(walked.memory).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
@@ -249,7 +249,7 @@ pub struct DecodedSealedRead {
     pub database: DatabaseId,
     pub at: u64,
     pub queries: Vec<DecodedQuery>,
-    pub work: rtdb_typed::read::ReadReport,
+    pub work: rtdb_typed_engine::read::ReadReport,
     pub max_page_bytes: Option<u64>,
 }
 
@@ -328,7 +328,7 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
 
     fn try_from(request: &proto::EraseStatusRequest) -> std::result::Result<Self, Status> {
         let database = database(&request.database_id)?;
-        let erasure = rtdb_typed::submit::erasure_bytes(&request.erasure)
+        let erasure = rtdb_typed_model::submit::erasure_bytes(&request.erasure)
             .ok_or_else(|| invalid_request_status("an erasure id is 16 bytes"))?;
         use proto::erase_status_request::Bound;
         let told = request.bound.as_ref().map(|bound| match bound {
@@ -336,7 +336,7 @@ impl TryFrom<&proto::EraseStatusRequest> for DecodedEraseStatus {
             Bound::AnyEpoch(_) => Reach::Everything,
         });
         let writer_epoch = limit_of("erase_status.bound", told).map_err(field_refused)?;
-        Ok(Self { database, writer_epoch, operation: rtdb_typed::submit::erasure_of(erasure) })
+        Ok(Self { database, writer_epoch, operation: rtdb_typed_model::submit::erasure_of(erasure) })
     }
 }
 
@@ -395,7 +395,7 @@ pub struct DecodedChangesOpen {
     pub through: Option<u64>,
     pub pin_id: Option<u64>,
     /// What the feed's reads observed, for the refusal that ends it.
-    pub work: rtdb_typed::read::ReadReport,
+    pub work: rtdb_typed_engine::read::ReadReport,
 }
 
 fn feed_fault_status(fault: FeedFault) -> Status {
@@ -463,12 +463,12 @@ pub struct DecodedRead {
     /// The writer's signature over the cut, asked with the segment whose genesis the caller holds.
     pub signed_cut: Option<HeldSegment>,
     pub wait: Duration,
-    pub work: rtdb_typed::read::ReadReport,
+    pub work: rtdb_typed_engine::read::ReadReport,
     pub query_count: usize,
     pub query_digest: [u8; 32],
     pub queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
     /// The join that a read asks for in place of queries.
-    pub join: std::result::Result<Option<rtdb_typed::query::join_read::JoinQuery>, proto::refusal::Reason>,
+    pub join: std::result::Result<Option<rtdb_typed_model::query::join_read::JoinQuery>, proto::refusal::Reason>,
     /// The versions the read requires at the cut it answers at.
     pub versions: Option<rtdb_domain::table_versions::VersionExpectation>,
     /// Optional caller byte ceiling on each materialized output page.
@@ -634,7 +634,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         };
         require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
         let query_count = request.queries.len();
-        require_at_most(query_count, rtdb_typed::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
+        require_at_most(query_count, rtdb_typed_model::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
         let describes = validate_read_query_tables(&request.queries)?;
         check_read_redemption(request, at)?;
         check_read_join(request, at)?;
@@ -746,7 +746,7 @@ pub struct SealedChangeRange {
 
 #[derive(Clone, Debug)]
 pub struct DecodedOwnerScope {
-    pub table: rtdb_typed::model::TableName,
+    pub table: rtdb_typed_model::model::TableName,
     pub cells: rtdb_domain::cell::CellRange,
     pub hint: Option<u32>,
 }
@@ -755,7 +755,7 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
     type Error = Status;
 
     fn try_from(scope: &proto::OwnerScope) -> std::result::Result<Self, Status> {
-        let table = scope.table.as_ref().and_then(|table| rtdb_typed::model::TableName::new(&table.schema, &table.name))
+        let table = scope.table.as_ref().and_then(|table| rtdb_typed_model::model::TableName::new(&table.schema, &table.name))
             .ok_or_else(|| invalid_request_status("an owner scope names one typed table"))?;
         let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
         let cells = rtdb_domain::cell::CellRange::new(present("owner_scope.cells.start", cells.start).map_err(field_refused)?, cells.end)
@@ -771,7 +771,7 @@ pub struct DecodedSealedChanges {
     pub expected_registry_digest: Option<[u8; 32]>,
     pub writer_epoch: Option<u64>,
     /// What the read observed, for its refusal.
-    pub work: rtdb_typed::read::ReadReport,
+    pub work: rtdb_typed_engine::read::ReadReport,
 }
 
 impl DecodedSealedChanges {
@@ -939,7 +939,7 @@ pub struct DecodedPendingRowDues {
 // Size the two protobuf envelopes with the longest input to the fired-key codec. Zero bytes
 // exercise its longest escaping. Both components of a typed table name fit MAX_NAME_BYTES.
 static PENDING_DUE_RESUME_BYTES: LazyLock<(usize, usize)> = LazyLock::new(|| {
-    let name = "\0".repeat(rtdb_typed::model::MAX_NAME_BYTES);
+    let name = "\0".repeat(rtdb_typed_model::model::MAX_NAME_BYTES);
     let row = RowAddress {
         table: TableRef::new(&name, &name),
         row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],
@@ -1179,7 +1179,7 @@ mod tests {
 
     #[test]
     fn erase_status_decodes_the_position_and_preserves_receipt_identity() {
-        let erasure = rtdb_typed::submit::erasure_id(Version(12), 7);
+        let erasure = rtdb_typed_model::submit::erasure_id(Version(12), 7);
         let mut request = proto::EraseStatusRequest {
             database_id: Bytes::from_static(&[6; 16]), erasure: Bytes::copy_from_slice(&erasure),
             ..Default::default()
@@ -1331,7 +1331,10 @@ mod tests {
 
     #[test]
     fn a_join_is_the_one_question_of_a_committed_unwitnessed_read() {
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}}};
+        use rtdb_typed_model::{
+            filter::{Predicate, ValidSelect}, model::TableName,
+            query::{equijoin::Mode, join_chain::TupleColumn, join_read::{Join, JoinOn, JoinOutput, JoinQuery}},
+        };
         let all = |name: &str| Predicate {
             table: TableName::new("app", name).unwrap(), places: Default::default(), families: Default::default(), valid: ValidSelect::All, filter: None,
         };
@@ -1363,7 +1366,7 @@ mod tests {
 
     #[test]
     fn live_read_exact_cut_mismatch_returns_a_definite_ranked_continuation_refusal() {
-        use rtdb_typed::{model::F64, query::{RankedCursor, RankedPosition}};
+        use rtdb_typed_model::{model::F64, query::{RankedCursor, RankedPosition}};
         use rtdb_value::{coord::Cut, error::{ConflictKind, Kind}};
 
         let cursor = typed_wire::ranked_cursor_to_wire(&RankedCursor {
@@ -1612,7 +1615,7 @@ mod tests {
     #[test]
     fn a_read_admits_an_issued_section_cursor_above_the_query_budget() {
         use rtdb_read_token::TokenSealer;
-        use rtdb_typed::query::{SectionCursor, SectionPosition};
+        use rtdb_typed_model::query::{SectionCursor, SectionPosition};
         use rtdb_value::coord::Cut;
 
         let database = [2; 16];
@@ -1766,8 +1769,8 @@ mod tests {
         let mut read = DecodedRead::try_from(&transactional_req).unwrap();
         assert_eq!(read.witness, AnswerWitness::Recorded);
         assert!(!read.records_all_place_series());
-        read.queries.as_mut().unwrap()[0].query.shape = rtdb_typed::query::Shape::InstantSeries {
-            reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
+        read.queries.as_mut().unwrap()[0].query.shape = rtdb_typed_model::query::Shape::InstantSeries {
+            reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [vec![1]].into(), prefix: None, limit: 1, after: None,
         };
         assert!(read.records_all_place_series());
         read.witness = AnswerWitness::Inline;

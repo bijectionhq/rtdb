@@ -15,7 +15,7 @@ pub mod index_key {
     pub use crate::span::*;
 }
 
-#[path = "../../../rust/crates/typed/src/read/held_windows.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/held_windows.rs"]
 mod held_windows;
 
 fn main() {}

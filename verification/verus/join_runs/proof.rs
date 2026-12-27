@@ -9,7 +9,7 @@ pub mod algebra { pub use crate::algebra_cut as cut; }
 #[path = "../../../rust/crates/value/src/rows.rs"]
 pub mod rows;
 
-#[path = "../../../rust/crates/typed/src/planning/join_runs.rs"]
+#[path = "../../../rust/crates/typed-model/src/planning/join_runs.rs"]
 mod join_runs;
 
 mod laws;

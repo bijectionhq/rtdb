@@ -1,36 +1,36 @@
 {
   "summary": "The sum of a maintained group's decimals of any scale. It tells the exact number at the finest scale that a row in it has, so what a group shows depends on its rows and not on the order in which they came, and a row that leaves leaves nothing behind. The bytes that a row can add are admitted before it is taken.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained.rs",
-    "rust/crates/typed/src/query.rs"
+    "rust/crates/typed-engine/src/maintained.rs",
+    "rust/crates/typed-model/src/query.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::decimal_sum::one_changes": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::nothing_together_is_nothing_apart": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::nothing_above": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::one_scale_holds_all": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::the_table_holds_the_rows": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::the_table_after_a_change": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::the_new_rows_stand": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::nobody_is_left": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::nothing_changes": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::brought_up_twice": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::the_term_is_added": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::the_rows_decide_the_answer": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::new": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::contributors": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::scale": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::total": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::extra_bytes": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::growth": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::rows_of": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::finest_beside": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::by_scale": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::change": "rust/crates/typed/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::DecimalAccumulator::change_widening": "rust/crates/typed/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::one_changes": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::nothing_together_is_nothing_apart": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::nothing_above": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::one_scale_holds_all": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::the_table_holds_the_rows": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::the_table_after_a_change": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::the_new_rows_stand": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::nobody_is_left": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::nothing_changes": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::brought_up_twice": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::the_term_is_added": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::the_rows_decide_the_answer": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::new": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::contributors": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::scale": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::total": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::extra_bytes": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::growth": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::rows_of": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::finest_beside": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::by_scale": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::change": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
+    "proof::decimal_sum::DecimalAccumulator::change_widening": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
     "proof::laws::two_changes_in_either_order": "verification/verus/decimal_sum/laws.rs",
     "proof::laws::a_row_that_leaves_leaves_nothing": "verification/verus/decimal_sum/laws.rs",
     "proof::laws::taken_back": "verification/verus/decimal_sum/laws.rs"
@@ -40,14 +40,14 @@
       "defect": "A new sum counts a row that nobody brought, and shows zero where it has to show null.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "contributors: 0, total",
           "replace": "contributors: 1, total"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "A group with rows shows null.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "        self.contributors\n    }\n",
           "replace": "        0\n    }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "contributors",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "The number is shown with its places cut off, so 1.5 reads as 15.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "fn scale(&self) -> u8 { self.scale }",
           "replace": "fn scale(&self) -> u8 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "scale",
           "category": "postcondition not satisfied"
         }
@@ -91,14 +91,14 @@
       "defect": "The total that a mean is taken of is zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "fn total(&self) -> Signed384 { self.total }",
           "replace": "fn total(&self) -> Signed384 { Signed384::zero() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "total",
           "category": "postcondition not satisfied"
         }
@@ -108,14 +108,14 @@
       "defect": "The bytes of the rows by scale are not counted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "self.rows.len() as u64 * 8",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "extra_bytes",
           "category": "postcondition not satisfied"
         }
@@ -125,14 +125,14 @@
       "defect": "A row of a finer scale is admitted without the bytes that it adds.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "(scale - self.scale) as u64 * 8",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "growth",
           "category": "postcondition not satisfied"
         }
@@ -142,14 +142,14 @@
       "defect": "No scale is said to have rows once a sum has several.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "self.rows[scale as usize]",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "rows_of",
           "category": "postcondition not satisfied"
         }
@@ -159,14 +159,14 @@
       "defect": "The scale goes back by one place, whether or not a row has it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "if top != scale && self.rows_of(top) > 0 {",
           "replace": "if top != scale {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "finest_beside",
           "category": "postcondition not satisfied"
         }
@@ -176,14 +176,14 @@
       "defect": "The rows by scale stay as they were before the change.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "let held = if at == scale { next } else { self.rows_of(at) };",
           "replace": "let held = self.rows_of(at);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "by_scale",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -193,14 +193,14 @@
       "defect": "A row that leaves a sum of a fixed scale stays in it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "        if delta == 0 {\n            return Ok(());\n        }\n        if scale > self.scale ||",
           "replace": "        if delta <= 0 {\n            return Ok(());\n        }\n        if scale > self.scale ||"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "change",
           "category": "postcondition not satisfied"
         }
@@ -210,14 +210,14 @@
       "defect": "A row that leaves a sum stays in it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "find": "        if delta == 0 {\n            return Ok(());\n        }\n        if scale > MAX",
           "replace": "        if delta <= 0 {\n            return Ok(());\n        }\n        if scale > MAX"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/decimal_sum.rs",
+          "file": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
           "function": "change_widening",
           "category": "postcondition not satisfied"
         }

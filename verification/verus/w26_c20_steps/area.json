@@ -5,7 +5,7 @@
     "rust/crates/columnar/src/documents/stored.rs",
     "rust/crates/telemetry/src/metrics/incidents.rs",
     "rust/crates/host/src/meters/keeper_premises.rs",
-    "rust/crates/typed/src/erase/dated_work.rs"
+    "rust/crates/typed-engine/src/erase/dated_work.rs"
   ],
   "flags": [
     "--edition",
@@ -41,11 +41,11 @@
     "proof::keeper_premises_step::direction": "rust/crates/host/src/meters/keeper_premises_step.rs",
     "proof::keeper_premises_step::gauge": "rust/crates/host/src/meters/keeper_premises_step.rs",
     "proof::keeper_premises_step::wall_gauges": "rust/crates/host/src/meters/keeper_premises_step.rs",
-    "proof::earliest_end::finite": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::fixed_expiry": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::request_window": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::committed_origin": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
-    "proof::earliest_end::earliest_end": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::finite": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::fixed_expiry": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::request_window": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::committed_origin": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
+    "proof::earliest_end::earliest_end": "rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs",
     "proof::laws::a_published_identity_is_reused": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::copy_charges_do_not_depend_on_row_order": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::the_fallback_follows_every_registered_key": "verification/verus/w26_c20_steps/laws.rs",

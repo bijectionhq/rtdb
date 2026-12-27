@@ -2,6 +2,7 @@
 
 extern crate self as rtdb_index;
 extern crate self as rtdb_value;
+extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 pub mod timestamp;
@@ -15,12 +16,12 @@ pub mod section {
     }
 }
 
-#[path = "../../../rust/crates/typed/src/filter/instants.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/instants.rs"]
 pub mod instants;
 
 pub mod filter { pub use crate::instants; }
 
-#[path = "../../../rust/crates/typed/src/model/valid_time.rs"]
+#[path = "../../../rust/crates/typed-model/src/model/valid_time.rs"]
 pub mod valid_time;
 
 pub mod model {
@@ -28,16 +29,16 @@ pub mod model {
     pub use crate::valid_time::ValidTime;
 }
 
-#[path = "../../../rust/crates/typed/src/filter/valid.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/valid.rs"]
 pub mod valid;
 
-#[path = "../../../rust/crates/typed/src/submit/instant.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/instant.rs"]
 pub mod instant;
 
-#[path = "../../../rust/crates/typed/src/submit/edit_time.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/edit_time.rs"]
 mod edit_time;
 
-#[path = "../../../rust/crates/typed/src/judge/replaced.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/replaced.rs"]
 mod replaced;
 
 mod laws;

@@ -6,7 +6,7 @@ mod support;
 mod tag_step;
 #[path = "../../../rust/crates/domain/src/scope/reach.rs"]
 mod reach;
-#[path = "../../../rust/crates/typed/src/filter/places.rs"]
+#[path = "../../../rust/crates/typed-model/src/filter/places.rs"]
 mod places;
 mod laws;
 

@@ -6,7 +6,7 @@
 mod outcome_step;
 
 use rtdb_history::row_deadline::Armed;
-use rtdb_typed::submit::{
+use rtdb_typed_model::submit::{
     AddResult, DeadlineMinimumArm, Evidence, Head, Key, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdited,
     erasure_bytes,
 };

@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/history/src/merkle.rs",
     "rust/crates/host/src/driver.rs",
-    "rust/crates/typed/src/witness_expiry.rs",
+    "rust/crates/typed-engine/src/witness_expiry.rs",
     "rust/crates/writer/src/pipeline/fork/projection.rs",
     "rust/crates/writer/src/speculation/candidate.rs"
   ],

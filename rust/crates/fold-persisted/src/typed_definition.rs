@@ -1,6 +1,6 @@
 //! The stored typed table registry entry shared by the writer and retained reads.
 
-use rtdb_typed::model::{Defined, TableName};
+use rtdb_typed_model::model::{Defined, TableName};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, ordered::StructFields, value::Value};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -52,7 +52,7 @@ mod tests {
 
     #[test]
     fn the_typed_registry_opens_only_the_current_definition_encoding() {
-        let definition = Defined::fresh(rtdb_typed::model::retention_hold_definition());
+        let definition = Defined::fresh(rtdb_typed_model::model::retention_hold_definition());
         let row = |cell| StructFields::from([(DEFINITION_CELL.to_owned(), cell)]);
         let encoded = encode_definition(&definition).unwrap();
         let json = serde_json::to_vec(&definition).unwrap();

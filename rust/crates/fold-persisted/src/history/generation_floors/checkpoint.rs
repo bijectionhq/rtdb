@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_typed::generation_floor::GenerationFloor;
+use rtdb_typed_model::generation_floor::GenerationFloor;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

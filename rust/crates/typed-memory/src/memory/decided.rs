@@ -6,7 +6,7 @@
 //! live decision installs the same record, so both leave one state.
 
 use super::{*, ancestry::{Ancestry, Step}, decided_step};
-use rtdb_typed::submit::{ArmEffects, Commitments, HistoryWindow, Part, WindowSide};
+use rtdb_typed_model::submit::{ArmEffects, Commitments, HistoryWindow, Part, WindowSide};
 use rtdb_domain::{retry_identity::RetryIdentity, table_versions::VersionMask};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -24,7 +24,7 @@ pub(super) struct Identity {
     database_id: [u8; 32],
     pub(super) retry_key: RetryIdentity,
     pub(super) within: Option<HistoryWindow>,
-    fence_lineage: Option<rtdb_typed::fence::FenceLineageName>,
+    fence_lineage: Option<rtdb_typed_model::fence::FenceLineageName>,
     parts: Commitments,
 }
 
@@ -138,7 +138,7 @@ impl DecidedSubmit {
         })
     }
 
-    fn receipt_key(&self) -> RetryIdentity { rtdb_typed::submit::receipt_key(&self.principal, &self.request.retry_key) }
+    fn receipt_key(&self) -> RetryIdentity { rtdb_typed_model::submit::receipt_key(&self.principal, &self.request.retry_key) }
 
     /// The digests of the units it closed, those no stored row carried included.
     pub fn closed_units(&self) -> &BTreeSet<KeyId> { &self.arm.closed }
@@ -402,7 +402,7 @@ fn written_units(write: &Write) -> Option<Vec<KeyId>> {
         Write::Put { row, .. } => Some(row.units.iter().map(|unit| KeyId::of(unit)).collect()),
         Write::Delete { units, .. } => Some(units.iter().map(|unit| KeyId::of(unit)).collect()),
         Write::InstantSeries(edit) => match &edit.op {
-            rtdb_typed::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| KeyId::of(unit)).collect()),
+            rtdb_typed_model::instant::Op::Put(sample) => Some(sample.units.iter().map(|unit| KeyId::of(unit)).collect()),
             _ => None,
         },
         _ => None,
@@ -413,7 +413,7 @@ fn written_units(write: &Write) -> Option<Vec<KeyId>> {
 fn add_fed_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, closed: &BTreeSet<KeyId>) {
     for event in entry.feed.iter() {
         if let ChangeAction::InstantSeries(edit) = &event.change.action
-            && let rtdb_typed::instant::Op::Put(sample) = &edit.op
+            && let rtdb_typed_model::instant::Op::Put(sample) = &edit.op
             && sample.is_erased(|unit| closed.contains(unit))
         {
             reached.insert(edit.table.clone());

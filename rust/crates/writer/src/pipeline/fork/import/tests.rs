@@ -444,8 +444,8 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
     use rtdb_attachment::due::{DueSet, ReportPosition};
     use crate::pipeline::writer::{Planned, TransactionOrder};
     use rtdb_fold_persisted::sections::{CatalogPublish, FlushCut, RootPublish};
-    use rtdb_typed::model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName};
-    use rtdb_typed::submit::{self as adapter, Mutation, Submit};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName};
+    use rtdb_typed_model::submit::{self as adapter, Mutation, Submit};
     use rtdb_value::coord::{DatabaseId, LogId};
 
     #[derive(Default)]
@@ -506,7 +506,7 @@ async fn imported_boundary_orders_six_files_and_keeps_the_covered_cut() {
         row: adapter::PutRow {
             id: id.to_vec(), place: b"public".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("value".into(), adapter::Term::Value(rtdb_typed::model::Value::Binary(id.to_vec())))].into(),
+            columns: [("value".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Binary(id.to_vec())))].into(),
         },
     };
     let authorization = typed(REPLACEMENT, 3, vec![
@@ -1105,7 +1105,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
         erase_seal::{SealPoint, activation_for_test},
         recovery::{RegionalFamilyRead, check_recovery_image_for_test, family_state::{FamilyHeads, RegionalMedium}, witness::{RecoveryWitness, WitnessTime, memory::MemoryWitnessTable}},
     };
-    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
+    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Submit};
     use rtdb_value::{coord::{DatabaseId, LogId, WriterEpoch}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
@@ -1220,7 +1220,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 /// root that covers the erase changes nothing, because the image names it as open.
 #[tokio::test]
 async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_replacement() {
-    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
+    use rtdb_typed_model::submit::{EraseUnits, Evidence, Mutation, Submit};
     use rtdb_value::{coord::{DatabaseId, LogId}, key_id::KeyId};
 
     let (source_cell, _, _) = source().await;
@@ -1280,7 +1280,9 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
 /// hold both.
 #[tokio::test]
 async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
-    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{self as adapter, Mutation, Submit}};
+    use rtdb_typed_model::{
+        model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{self as adapter, Mutation, Submit},
+    };
     use rtdb_value::coord::{DatabaseId, LogId};
 
     let raw = b"unit/unpurged".to_vec();
@@ -1300,7 +1302,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
         row: adapter::PutRow {
             id: vec![key], place: b"notes".to_vec(), units: [unit.to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
-            columns: [("text".into(), adapter::Term::Value(rtdb_typed::model::Value::Utf8("secret".into())))].into(),
+            columns: [("text".into(), adapter::Term::Value(rtdb_typed_model::model::Value::Utf8("secret".into())))].into(),
         },
     });
     for erased in [true, false] {

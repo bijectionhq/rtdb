@@ -111,9 +111,9 @@
     "proof::unit::one_unit": "rust/crates/wire/src/told/unit.rs",
     "proof::unit::unit_form": "rust/crates/wire/src/told/unit.rs",
     "proof::unit::unit_of": "rust/crates/wire/src/told/unit.rs",
-    "proof::issued::one_issued": "rust/crates/typed/src/fence/issued.rs",
-    "proof::issued::issued_form": "rust/crates/typed/src/fence/issued.rs",
-    "proof::issued::issued_of": "rust/crates/typed/src/fence/issued.rs",
+    "proof::issued::one_issued": "rust/crates/typed-model/src/fence/issued.rs",
+    "proof::issued::issued_form": "rust/crates/typed-model/src/fence/issued.rs",
+    "proof::issued::issued_of": "rust/crates/typed-model/src/fence/issued.rs",
     "proof::reach::one_limit": "rust/crates/wire/src/told/reach.rs",
     "proof::reach::reach": "rust/crates/wire/src/told/reach.rs",
     "proof::reach::limit_of": "rust/crates/wire/src/told/reach.rs",
@@ -877,14 +877,14 @@
       "defect": "An issuer without its epoch is taken for one from before the register was rebuilt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "find": "    let store_epoch = present(\"issuer.store_epoch\", form.store_epoch)?;\n",
           "replace": "    let store_epoch = match form.store_epoch { Some(epoch) => epoch, None => 0 };\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "function": "issued_of",
           "category": "postcondition not satisfied"
         }
@@ -894,14 +894,14 @@
       "defect": "The epoch of an issuer is read from the field of its generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "find": "present(\"issuer.store_epoch\", form.store_epoch)?",
           "replace": "present(\"issuer.store_epoch\", form.generation)?"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "function": "issued_of",
           "category": "postcondition not satisfied"
         }
@@ -911,14 +911,14 @@
       "defect": "The writer of an issuer leaves out its epoch.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "find": "store_epoch: Some(issued.store_epoch), generation",
           "replace": "store_epoch: None, generation"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "function": "issued_form",
           "category": "postcondition not satisfied"
         }
@@ -928,7 +928,7 @@
       "defect": "The reader of an issuer does not say when it refuses.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "find": "    out is Err ==> forall|issued: Issued| !#[trigger] form.says(issued),\n",
           "replace": ""
         }
@@ -945,7 +945,7 @@
       "defect": "The reader of an issuer does not say that it reads what was written.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/fence/issued.rs",
+          "file": "rust/crates/typed-model/src/fence/issued.rs",
           "find": "    out matches Ok(issued) ==> form.says(issued),\n",
           "replace": ""
         }

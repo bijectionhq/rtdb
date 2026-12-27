@@ -333,8 +333,8 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
     use rtdb_store::register::Cell;
     use crate::test_support::hosted_cell::HostedCell;
-    use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
-    use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
+    use rtdb_typed_model::submit::{Mutation, PutRow, Submit, Term};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_value::timestamp::Timestamp;
 
     use crate::{PoolLogs, databases::WriterDatabases, head_access::HeadAccess, residency::Residency};
@@ -730,9 +730,12 @@ async fn an_erase_ends_the_armed_interest_of_its_row_and_settles() {
     use crate::test_support::hosted_cell::HostedCell;
     use rtdb_cell_due::due_runner::CellDueReporter;
     use rtdb_erasure::{Collector, ImageStanding, Reclamation};
-    use rtdb_typed::{
+    use rtdb_typed_model::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-        submit::{EraseUnits, Evidence, Key, Mutation, PutRow, RowDeadlineAddress, Submit, Term, interest::{ChangeInterest, InterestEdit}},
+        submit::{
+            interest::{ChangeInterest, InterestEdit}, EraseUnits, Evidence, Key, Mutation, PutRow, RowDeadlineAddress,
+            Submit, Term,
+        },
     };
     use rtdb_history::row_deadline::Slot;
     use rtdb_value::timestamp::Timestamp;
@@ -830,8 +833,8 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
     use rtdb_cell_registers::standing::{Service, Standing, SuspensionCut, SuspensionId};
     use crate::test_support::hosted_cell::HostedCell;
-    use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
-    use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
+    use rtdb_typed_model::submit::{Mutation, PutRow, Submit, Term};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_value::timestamp::Timestamp;
 
     use crate::{
@@ -1035,8 +1038,8 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     };
     use rtdb_history::row_deadline::{Armed, Slot, restored_deadline_event_id};
     use crate::test_support::hosted_cell::HostedCell;
-    use rtdb_typed::submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
-    use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
+    use rtdb_typed_model::submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
+    use rtdb_typed_model::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_value::timestamp::Timestamp;
 
     use crate::{PoolLogs, head_access::{HeadAccess, PendingRowDuesError}};

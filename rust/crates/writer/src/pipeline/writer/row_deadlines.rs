@@ -24,7 +24,7 @@ use rtdb_store::register::Db;
 use rtdb_dues::{DueReporter, RowDeadlineDue};
 use rtdb_attachment::timer::DueTarget;
 use {
-    rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited}},
+    rtdb_typed_model::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::EntryBatch},
 };
 use rtdb_value::{coord::Version, error::{Anomaly, BusyKind, Kind, Result}, id::TableRef};
@@ -129,7 +129,7 @@ impl DeadlineEdits {
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {
         let removals = tx.row_removals();
         let row_deadlines = match tx.receipt().adapter.as_ref() {
-            Some(rtdb_typed::submit::Evidence::Applied { row_deadlines, .. }) if !row_deadlines.is_empty() => {
+            Some(rtdb_typed_model::submit::Evidence::Applied { row_deadlines, .. }) if !row_deadlines.is_empty() => {
                 Some(row_deadlines.clone())
             }
             _ => None,
@@ -174,7 +174,7 @@ impl AutomaticExpiryEdits {
         Ok(next)
     }
 
-    fn sweep_entries_of(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Vec<rtdb_typed::submit::ExpiryEntry>>> {
+    fn sweep_entries_of(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Vec<rtdb_typed_model::submit::ExpiryEntry>>> {
         let Some(request) = tx.recorded_request() else { return Ok(None) };
         let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()? else { return Ok(None) };
         if !matches!(frame.outcome(), BatchOutcome::Writes { .. }) { return Ok(None); }
@@ -919,7 +919,10 @@ mod tests {
 
     use rtdb_fold_persisted::head::ErasedRow;
     use rtdb_history::row_deadline::Edit;
-    use rtdb_typed::{model::TableName, submit::{Key, RowDeadlineAddress, interest::{ChangeInterest, InterestEdit, InterestRegistry}}};
+    use rtdb_typed_model::{
+        model::TableName,
+        submit::{Key, RowDeadlineAddress, interest::{ChangeInterest, InterestEdit, InterestRegistry}},
+    };
     use rtdb_value::place::{Selector, row_key};
 
     fn deadline(name: &[u8]) -> RowDeadlineAddress {

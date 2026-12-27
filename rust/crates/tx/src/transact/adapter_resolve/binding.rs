@@ -1,12 +1,12 @@
 //! Predecessor binding state and the binding create premise.
 
 use super::*;
-use rtdb_typed::erase::binding::{BindingRef, BindingState, DescendantBindingProbe};
+use rtdb_typed_model::erase::binding::{BindingRef, BindingState, DescendantBindingProbe};
 
-pub(super) fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Timestamp, point: Option<rtdb_typed::erase::binding::BindingPoint>)
+pub(super) fn unit_binding_state(view: &View<'_>, rows: &[typed::Row], time: Timestamp, point: Option<rtdb_typed_model::erase::binding::BindingPoint>)
     -> Result<BindingState>
 {
-    use rtdb_typed::erase::binding::stored_unit;
+    use rtdb_typed_model::erase::binding::stored_unit;
     let Some(unit) = stored_unit(rows, time.0, point).map_err(|_| invalid_record())? else { return Ok(BindingState::Vacant); };
     predecessor_step::binding_evidence(binding_unit_state(view, unit), BindingState::Live(unit), BindingState::Vacant)
 }
@@ -19,7 +19,7 @@ pub async fn probe_single_log_descendant_bindings(
     admission: &mut rtdb_catalog::Admission, visibility: &DecisionScope,
     bindings: &[BindingRef], birth: Version, basis: &ProbeBasis,
 ) -> Result<Vec<DescendantBindingProbe>> {
-    use rtdb_typed::erase::binding;
+    use rtdb_typed_model::erase::binding;
     use rtdb_domain::cell::Cell;
 
     let member = u128::from_be_bytes(head.cut().basis.database_id());
@@ -33,7 +33,7 @@ pub async fn probe_single_log_descendant_bindings(
         return Err(rtdb_domain::scope::ProtectedRowUnreadable.into());
     }
     let table = binding::table().table_ref();
-    let def = Defined::fresh(binding::definition());
+    let def = Defined::fresh(rtdb_typed_model::erase::binding::definition());
     let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
         super::super::receipts::lookup_view(reads, head, |view| {
             if let Some(count) = predecessor_step::missing_probes(view.meta().table(&table).is_some(), bindings.len()) {
@@ -62,7 +62,7 @@ fn read_binding_probe(
 fn probe_at_cut(
     rows: &[typed::Row], state: BindingState, binding: &BindingRef, cut: Cut, birth: Version, basis: &ProbeBasis,
 ) -> Result<DescendantBindingProbe> {
-    let answer = rtdb_typed::erase::binding::descendant_probe(rows, state, binding, cut.system_time, birth, basis)
+    let answer = rtdb_typed_model::erase::binding::descendant_probe(rows, state, binding, cut.system_time, birth, basis)
         .map_err(|_| invalid_record())?;
     if let DescendantBindingProbe::Live { issued, basis, .. } = &answer {
         let local = basis.get(&cut.basis.database).map(|mark| mark.0);
@@ -73,7 +73,7 @@ fn probe_at_cut(
     Ok(answer)
 }
 
-pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {
+pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed_model::erase::binding::BoundUnit) -> Result<BindingUnitStatus> {
     predecessor_step::binding_status(erased_unit(view, &unit.bytes()))
 }
 
@@ -89,7 +89,7 @@ pub(in crate::transact) fn require_vacant_unit_binding(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::erase::binding::{BindingIntent, BoundUnit};
+    use rtdb_typed_model::erase::binding::{BindingIntent, BoundUnit};
     use rtdb_value::coord::{Cut as Basis, DatabaseId};
 
     #[test]

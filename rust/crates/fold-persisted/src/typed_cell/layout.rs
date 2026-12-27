@@ -29,7 +29,7 @@ pub(super) fn keep_struct_field(is_null: bool) -> bool { !is_null }
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
-    use rtdb_typed::model::MAX_DECIMAL_PRECISION;
+    use rtdb_typed_model::model::MAX_DECIMAL_PRECISION;
 
     #[test]
     fn decimal_shape_uses_max_128_bit_precision_and_keeps_non_null_fields() {

@@ -1,11 +1,11 @@
 {
   "summary": "Which part of the change order one page of a feed answers. `owed` decides whether a delivery lies after a cursor, for the scan, the page builder and the check of each reply. Over any chain of cursors some page gives each delivery, no two pages give one, and pages are in order (RTDB Read.WholeAnswer `Reads`). `examined` lets a page that resumes inside a commit reach a new receipt. `restore_step` ends a page at the next restore, so a page holds no version a restore undid, and a cursor on one reads the marker instead of a page. `expired` refuses a cursor after which the histories have lost a version, for every feed and from every start (RTDB Read.Changes `admitWindow`). The times that rule compares do not fall along the version line, because a batch joins it only by `TransactionKey::advances` (`a_later_batch_is_no_older`). `Interval` and its `Coverage` decide whether a change page gives all that was asked, so a page that a restore holds back never says so, and a descending one is refused. `scoped_number` numbers the cuts of a label scope so that no restore gives a number again. `signed_line` keeps the first version from which every commit of a line signed the addresses of its rows, through an admission, a fork, a replacement, a restore and a raised floor. A page that lists changes by address alone starts no lower (`a_covered_window_misses_no_commit`), and looks for the records that sign none by their kind (`a_whole_window_misses_no_change`). `keep` chooses the receipts of a page that reads several places: they are the least of all it has seen, and it ends before the first one it leaves (`a_page_keeps_the_least`, `a_full_page_leaves_nothing_before_its_end`). `PageStart` gives the first version that a page can hold an event of and how far it may read, so the scan of an index names the versions that `within` admits (`the_scan_starts_where_the_page_does`), and a page with a version in reach goes past its cursor (`a_page_with_a_version_in_reach_advances`). `holds_until` keeps the versions of a page on one side of a drop. `floor_after` names a floor after the cursor that a feed refuses. `told_of_put` and `told_of_end` say what a selection is told of a change, so a follower that applies it holds the row exactly if the selection shows it (RTDB System.Compose.FeedCopy `told_row`). `names_series` tells the series of a removal beside an erase only where a sample that stands has the same key. `RowCommit` says whether a commit or the marker of an erase ends an image that the erase hides, and lets a put state what it replaced only where no erase can have taken the trace of an image. `LinePoint` orders an event and the cut of an erase, also where one of them records no version: the slices that an erase puts again leave none out, and a reader of some rows is told of an erase by an earlier image alone. `is_clear` lets a change be told as a transition only where the entry before it is whole, of an earlier commit and read by the reader (`a_transition_hides_no_image`). `first_stop` and `page_end` end a page where an erase or a drop stops the feed: the page before it says that there is more, and only a page with nothing to give is refused (`a_stopped_feed_is_never_whole`). `edit_keeps` says what an edit of a series keeps after an erase, for the persisted history and for the embedded one: its series only for a sample that stands, its key only where no erased sample had it, and nothing less than a feed named of it before. Where a hosted lane stands in the receipts of the writer (`writer_cursor`).",
   "caller_sources": [
-    "rust/crates/typed/src/changes.rs",
+    "rust/crates/typed-model/src/changes.rs",
     "rust/crates/adapter-server/src/protocol/pages.rs",
-    "rust/crates/typed/src/changes/page.rs",
-    "rust/crates/typed/src/changes/assembly.rs",
-    "rust/crates/typed/src/changes/whole.rs",
+    "rust/crates/typed-model/src/changes/page.rs",
+    "rust/crates/typed-engine/src/changes/assembly.rs",
+    "rust/crates/typed-engine/src/changes/whole.rs",
     "rust/crates/adapter-api/src/typed/changes.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
@@ -42,34 +42,34 @@
     "proof::page_end::await_progress": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::laws::an_admitted_page_reads_to_the_interval_end": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::page_bound": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
-    "proof::delivery::group_advances": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::partly_shown": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::stops_within": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::may_name_events": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::moves_on": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::within_limits": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::page_window": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::charge": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::shortens": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::intersect_source": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::ceiling": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::coverage_end": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::needs_drain": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::would_truncate": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::native_charge": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::group_advances": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::partly_shown": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::stops_within": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::may_name_events": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::moves_on": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::within_limits": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::page_window": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::charge": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::shortens": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::intersect_source": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::ceiling": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::coverage_end": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::needs_drain": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::would_truncate": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::native_charge": "rust/crates/typed-model/src/changes/delivery.rs",
     "proof::laws::funded_delivery_fits_both_counts": "verification/verus/feed_delivery/laws.rs",
-    "proof::delivery::owed": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::within": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::expired": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::examined": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::floor_after": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::restore_step": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::owed": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::within": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::expired": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::examined": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::floor_after": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::restore_step": "rust/crates/typed-model/src/changes/delivery.rs",
     "proof::position::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
-    "proof::coverage::Interval::new": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::coverage::Interval::page": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::coverage::Coverage::through": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::coverage::Coverage::reach": "rust/crates/typed/src/changes/coverage.rs",
-    "proof::scoped_number::scoped_number": "rust/crates/typed/src/changes/scoped_number.rs",
+    "proof::coverage::Interval::new": "rust/crates/typed-engine/src/changes/coverage.rs",
+    "proof::coverage::Interval::page": "rust/crates/typed-engine/src/changes/coverage.rs",
+    "proof::coverage::Coverage::through": "rust/crates/typed-engine/src/changes/coverage.rs",
+    "proof::coverage::Coverage::reach": "rust/crates/typed-engine/src/changes/coverage.rs",
+    "proof::scoped_number::scoped_number": "rust/crates/typed-model/src/changes/scoped_number.rs",
     "proof::signers::on_line": "rust/crates/fold-persisted/src/history/signers.rs",
     "proof::signers::signer": "rust/crates/fold-persisted/src/history/signers.rs",
     "proof::signers::takes_turn": "rust/crates/fold-persisted/src/history/signers.rs",
@@ -82,9 +82,9 @@
     "proof::signed_line::covers": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::signed_line::coverage": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "proof::signed_line::possible": "rust/crates/fold-persisted/src/history/signed_line.rs",
-    "proof::delivery::keep": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::replaced::replaced": "rust/crates/typed/src/changes/replaced.rs",
-    "proof::replaced::PutOrigin::masked": "rust/crates/typed/src/changes/replaced.rs",
+    "proof::delivery::keep": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::replaced::replaced": "rust/crates/typed-model/src/changes/replaced.rs",
+    "proof::replaced::PutOrigin::masked": "rust/crates/typed-model/src/changes/replaced.rs",
     "proof::laws::the_mask_explains_a_missing_image": "verification/verus/feed_delivery/laws.rs",
     "proof::page_start::PageStart::of": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
     "proof::page_start::PageStart::first": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
@@ -92,9 +92,9 @@
     "proof::page_start::PageStart::finishes": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
     "proof::page_start::PageStart::holds_until": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
     "proof::page_start::PageStart::reach": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
-    "proof::told::told_of_put": "rust/crates/typed/src/changes/told.rs",
-    "proof::told::told_of_end": "rust/crates/typed/src/changes/told.rs",
-    "proof::told::names_series": "rust/crates/typed/src/changes/told.rs",
+    "proof::told::told_of_put": "rust/crates/typed-model/src/changes/told.rs",
+    "proof::told::told_of_end": "rust/crates/typed-model/src/changes/told.rs",
+    "proof::told::names_series": "rust/crates/typed-model/src/changes/told.rs",
     "proof::row_commit::RowCommit::replaced_hidden": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
     "proof::row_commit::RowCommit::is_settled": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
     "proof::row_commit::RowCommit::origin": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
@@ -109,14 +109,14 @@
     "proof::laws::only_a_visible_successor_continues_the_page": "verification/verus/feed_delivery/laws.rs",
     "proof::page_end::first_stop": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::page_end::page_end": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
-    "proof::told::edit_keeps": "rust/crates/typed/src/changes/told.rs",
-    "proof::writer_cursor::WriterChangeCursor::commit": "rust/crates/typed/src/changes/writer_cursor.rs",
-    "proof::writer_cursor::WriterChangeCursor::event": "rust/crates/typed/src/changes/writer_cursor.rs",
-    "proof::writer_cursor::WriterChangeCursor::after": "rust/crates/typed/src/changes/writer_cursor.rs",
-    "proof::writer_cursor::WriterChangeCursor::version": "rust/crates/typed/src/changes/writer_cursor.rs",
-    "proof::writer_cursor::WriterChangeCursor::receipt": "rust/crates/typed/src/changes/writer_cursor.rs",
-    "proof::writer_cursor::WriterChangeCursor::first_version": "rust/crates/typed/src/changes/writer_cursor.rs",
-    "proof::writer_cursor::WriterChangeCursor::last_receipt": "rust/crates/typed/src/changes/writer_cursor.rs",
+    "proof::told::edit_keeps": "rust/crates/typed-model/src/changes/told.rs",
+    "proof::writer_cursor::WriterChangeCursor::commit": "rust/crates/typed-model/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::event": "rust/crates/typed-model/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::after": "rust/crates/typed-model/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::version": "rust/crates/typed-model/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::receipt": "rust/crates/typed-model/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::first_version": "rust/crates/typed-model/src/changes/writer_cursor.rs",
+    "proof::writer_cursor::WriterChangeCursor::last_receipt": "rust/crates/typed-model/src/changes/writer_cursor.rs",
     "proof::laws::some_page_gives_each_delivery": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::no_two_pages_give_a_delivery": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::pages_are_in_order": "verification/verus/feed_delivery/laws.rs",
@@ -163,8 +163,8 @@
     "proof::laws::a_rewrite_takes_no_series_that_the_feed_named": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_erased_sample_leaves_no_series_and_no_key": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_cursor_leaves_the_rest_of_its_commit": "verification/verus/feed_delivery/laws.rs",
-    "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs",
-    "proof::delivery::receipt_admitted": "rust/crates/typed/src/changes/delivery.rs"
+    "proof::delivery::expired_by_version": "rust/crates/typed-model/src/changes/delivery.rs",
+    "proof::delivery::receipt_admitted": "rust/crates/typed-model/src/changes/delivery.rs"
   },
   "controls": {
     "range_changes_end": {
@@ -194,61 +194,61 @@
     },
     "a_late_source_reopens_the_window": {
       "defect": "The later source raises the shared bound.",
-      "mutate": [{"file":"rust/crates/typed/src/changes/delivery.rs","find":"if current <= offered { current } else { offered }","replace":"if current >= offered { current } else { offered }"}],
-      "expect": [{"file":"rust/crates/typed/src/changes/delivery.rs","function":"intersect_source","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/typed-model/src/changes/delivery.rs","find":"if current <= offered { current } else { offered }","replace":"if current >= offered { current } else { offered }"}],
+      "expect": [{"file":"rust/crates/typed-model/src/changes/delivery.rs","function":"intersect_source","category":"postcondition not satisfied"}]
     },
     "an_empty_source_window_is_lost": {
       "defect": "Equal opening and closing positions are refused.",
-      "mutate": [{"file":"rust/crates/typed/src/changes/delivery.rs","find":"if after <= stop { Some(stop) } else { None }","replace":"if after < stop { Some(stop) } else { None }"}],
-      "expect": [{"file":"rust/crates/typed/src/changes/delivery.rs","function":"ceiling","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/typed-model/src/changes/delivery.rs","find":"if after <= stop { Some(stop) } else { None }","replace":"if after < stop { Some(stop) } else { None }"}],
+      "expect": [{"file":"rust/crates/typed-model/src/changes/delivery.rs","function":"ceiling","category":"postcondition not satisfied"}]
     },
     "a_truncated_group_at_the_bound_is_acknowledged": {
       "defect": "An omitted group at the inclusive upper bound is counted as covered.",
-      "mutate": [{"file":"rust/crates/typed/src/changes/delivery.rs","find":"if stop <= through { return last; }","replace":"if stop < through { return last; }"}],
-      "expect": [{"file":"rust/crates/typed/src/changes/delivery.rs","function":"coverage_end","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/typed-model/src/changes/delivery.rs","find":"if stop <= through { return last; }","replace":"if stop < through { return last; }"}],
+      "expect": [{"file":"rust/crates/typed-model/src/changes/delivery.rs","function":"coverage_end","category":"postcondition not satisfied"}]
     },
     "broken_shortens": {
       "defect": "A later source extends a shorter read.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "Some(known) => offered < known,", "replace": "Some(known) => offered > known,"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "shortens", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "Some(known) => offered < known,", "replace": "Some(known) => offered > known,"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "shortens", "category": "postcondition not satisfied"}]
     },
     "broken_needs_drain": {
       "defect": "A partial commit is returned at the inclusive bound.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "through <= upper && inside", "replace": "through < upper && inside"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "needs_drain", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "through <= upper && inside", "replace": "through < upper && inside"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "needs_drain", "category": "postcondition not satisfied"}]
     },
     "broken_would_truncate": {
       "defect": "One extra group enters a full prefix.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "    limit <= kept", "replace": "    limit < kept"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "would_truncate", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "    limit <= kept", "replace": "    limit < kept"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "would_truncate", "category": "postcondition not satisfied"}]
     },
     "native_charge_waives_the_first_hard_limit": {
       "defect": "The first indivisible delivery can exceed the native representation's hard limit.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if bytes > hard { return None; }", "replace": "if used != 0 && bytes > hard { return None; }"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "if bytes > hard { return None; }", "replace": "if used != 0 && bytes > hard { return None; }"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
     },
     "native_charge_waives_the_second_byte_limit": {
       "defect": "The producer grants a second delivery beyond the byte target.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if within_limits(next, limit, bytes, ceiling)", "replace": "if next == 2 || within_limits(next, limit, bytes, ceiling)"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "if within_limits(next, limit, bytes, ceiling)", "replace": "if next == 2 || within_limits(next, limit, bytes, ceiling)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
     },
     "native_delivery_spends_no_slot": {
       "defect": "The producer treats a fresh delivery as another fragment of the last one.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "charge(used, limit, false)", "replace": "charge(used, limit, true)"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "charge(used, limit, false)", "replace": "charge(used, limit, true)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "native_charge", "category": "postcondition not satisfied"}]
     },
     "w15_c08_fields_group_advances": {
       "defect": "Admits a commit past the end of its page.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    later && at <= through && events > 0\n",
           "replace": "    later && events > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "group_advances",
           "category": "postcondition not satisfied"
         }
@@ -258,14 +258,14 @@
       "defect": "Takes a commit that the page stops within for a whole one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    (resumes && at == after) || (stops && at == through)\n",
           "replace": "    (resumes && at == after)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "partly_shown",
           "category": "postcondition not satisfied"
         }
@@ -275,14 +275,14 @@
       "defect": "Admits a stop that is not at the last event.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    by_event && reached && last_named\n",
           "replace": "    by_event && reached\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "stops_within",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "A whole-commit page can end inside a commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "enabled || !(after || through)",
           "replace": "enabled || !after"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "may_name_events",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "A page that ends where it began, at a whole commit, is delivered again and again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    through != after || (began_within && !same_event)\n",
           "replace": "    through != after || !same_event\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "moves_on",
           "category": "postcondition not satisfied"
         }
@@ -326,14 +326,14 @@
       "defect": "A page of more than one delivery is longer than its reader takes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    deliveries <= most && (deliveries == 1 || bytes <= most_bytes)\n",
           "replace": "    deliveries <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "within_limits",
           "category": "postcondition not satisfied"
         }
@@ -341,18 +341,18 @@
     },
     "feed_charge_extra_fragment": {
       "defect": "A second fragment of the last delivery consumes another slot.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "if fragment { Some(used) } else if used < limit", "replace": "if false { Some(used) } else if used < limit"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "if fragment { Some(used) } else if used < limit", "replace": "if false { Some(used) } else if used < limit"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "charge", "category": "postcondition not satisfied"}]
     },
     "feed_unmetered_receipt": {
       "defect": "A fresh receipt consumes no slot.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "else if used < limit { Some(used + 1) }", "replace": "else if used < limit { Some(used) }"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "charge", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "else if used < limit { Some(used + 1) }", "replace": "else if used < limit { Some(used) }"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "charge", "category": "postcondition not satisfied"}]
     },
     "feed_window_ignores_limit": {
       "defect": "A change page can leave the requested interval.",
-      "mutate": [{"file": "rust/crates/typed/src/changes/delivery.rs", "find": "asked == after && after <= through && fits", "replace": "asked == after && after <= through"}],
-      "expect": [{"file": "rust/crates/typed/src/changes/delivery.rs", "function": "page_window", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "find": "asked == after && after <= through && fits", "replace": "asked == after && after <= through"}],
+      "expect": [{"file": "rust/crates/typed-model/src/changes/delivery.rs", "function": "page_window", "category": "postcondition not satisfied"}]
     },
     "a_previous_turn_loses_its_records": {
       "defect": "A receipt inside an earlier turn is assigned to the current database.",
@@ -740,14 +740,14 @@
       "defect": "Projection treats every written put as masked.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "find": "matches!(self, Self::Written { masked: true })",
           "replace": "matches!(self, Self::Written { .. })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "function": "masked",
           "category": "postcondition not satisfied"
         }
@@ -757,14 +757,14 @@
       "defect": "The reader hears that it saw every image even when its selection hid one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "find": "else if selected < held { Replaced::Unselected }",
           "replace": "else if selected < held { Replaced::Shown }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "function": "replaced",
           "category": "postcondition not satisfied"
         }
@@ -774,14 +774,14 @@
       "defect": "A put that an erase repeats says that it replaced nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "find": "PutOrigin::Again => Replaced::PutAgain,",
           "replace": "PutOrigin::Again => Replaced::Nothing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "function": "replaced",
           "category": "postcondition not satisfied"
         }
@@ -791,14 +791,14 @@
       "defect": "A put over an erased image says that it replaced nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "find": "PutOrigin::Written { masked: true } => Replaced::Masked,",
           "replace": "PutOrigin::Written { masked: true } => Replaced::Nothing,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "function": "replaced",
           "category": "postcondition not satisfied"
         }
@@ -808,14 +808,14 @@
       "defect": "A reader of some rows is told of each put that replaced nothing, so silence tells of a hidden image.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "find": "PutOrigin::Unstated => Replaced::NotStated,",
           "replace": "PutOrigin::Unstated => if held == 0 { Replaced::Nothing } else { Replaced::NotStated },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/replaced.rs",
+          "file": "rust/crates/typed-model/src/changes/replaced.rs",
           "function": "replaced",
           "category": "postcondition not satisfied"
         }
@@ -825,14 +825,14 @@
       "defect": "A scan that resumes inside a commit skips the commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "if resumes { after <= at } else { after < at }",
           "replace": "if resumes { after < at } else { after < at }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "within",
           "category": "postcondition not satisfied"
         }
@@ -842,14 +842,14 @@
       "defect": "A page that resumes after a whole commit gives the commit again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "        _ => at > after,",
           "replace": "        _ => at >= after,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "owed",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "A page that resumes inside a commit skips the deliveries left in it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "        Some(true) => at >= after,",
           "replace": "        Some(true) => at > after,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "owed",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "A page of one receipt that resumes inside a commit reads only the receipt it has given, so the feed never advances.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "if resumes && limit < usize::MAX { limit + 1 } else { limit }",
           "replace": "limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "examined",
           "category": "postcondition not satisfied"
         }
@@ -893,14 +893,14 @@
       "defect": "A page reads past a restore's cap and gives versions the restore undid.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "        RestoreStep::Through(cap)",
           "replace": "        RestoreStep::Through(through)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "restore_step",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "A cursor at a restore's cap reads a page of undone versions instead of the marker.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "cap == after && after < marker {",
           "replace": "false {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "restore_step",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "A feed from position 0 is served below an inherited time floor, without the versions its source pruned.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    dropped && after_time < floor_time",
           "replace": "    after != 0 && dropped && after_time < floor_time"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "expired",
           "category": "postcondition not satisfied"
         }
@@ -971,14 +971,14 @@
       "defect": "A page that ends at a restore says that it is whole.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "find": "last.is_some() || self.read < self.end",
           "replace": "last.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "function": "page",
           "category": "postcondition not satisfied"
         }
@@ -988,14 +988,14 @@
       "defect": "A descending page over a restore starts at its cap.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "find": "        if descending && read < end { return None; }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1005,14 +1005,14 @@
       "defect": "A page is whole although its interval ends above the head.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "find": "Some(until) => (head, until == head),",
           "replace": "Some(_) => (head, true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -1022,14 +1022,14 @@
       "defect": "The number of a cut is a count that a restore lowers.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/scoped_number.rs",
+          "file": "rust/crates/typed-model/src/changes/scoped_number.rs",
           "find": "{ restored.saturating_add(seen) }",
           "replace": "{ let _ = restored; seen }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/scoped_number.rs",
+          "file": "rust/crates/typed-model/src/changes/scoped_number.rs",
           "function": "scoped_number",
           "category": "postcondition not satisfied"
         }
@@ -1158,14 +1158,14 @@
       "defect": "A full page stops at a receipt that lies before the last one it holds.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "if later { Keep::Stop }",
           "replace": "if true { Keep::Stop }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "keep",
           "category": "postcondition not satisfied"
         }
@@ -1175,14 +1175,14 @@
       "defect": "A page with room left gives up its last receipt for the next one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "if !full { return Keep::Add; }",
           "replace": "if !full { return Keep::Replace; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "keep",
           "category": "postcondition not satisfied"
         }
@@ -1260,14 +1260,14 @@
       "defect": "An ended feed names the version after its cursor, also where the floor lies higher, so the same feed ends there again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    if floor < next { next } else { floor }",
           "replace": "    next"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "floor_after",
           "category": "postcondition not satisfied"
         }
@@ -1277,14 +1277,14 @@
       "defect": "The floor of an ended feed is the cursor that it refuses, so a follower ends there again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "let next = if inside || after == u64::MAX { after } else { after + 1 };",
           "replace": "let next = after;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "floor_after",
           "category": "postcondition not satisfied"
         }
@@ -1294,14 +1294,14 @@
       "defect": "A put that leaves the selection says nothing, so a follower keeps the old row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "find": "else if seen.ended { PutTold::Delete }",
           "replace": "else if seen.ended { PutTold::Nothing }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "function": "told_of_put",
           "category": "postcondition not satisfied"
         }
@@ -1311,14 +1311,14 @@
       "defect": "A removal beside an erase names the series of an erased sample.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "find": "pub fn names_series(seen: RemovalSeen) -> bool { !seen.altered && (seen.stands || !seen.erased) }",
           "replace": "pub fn names_series(seen: RemovalSeen) -> bool { !seen.altered && true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "function": "names_series",
           "category": "postcondition not satisfied"
         }
@@ -1328,14 +1328,14 @@
       "defect": "An edit that lost its key is told as a removal, which its reader cannot decode.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "find": "pub fn names_series(seen: RemovalSeen) -> bool { !seen.altered && (seen.stands || !seen.erased) }",
           "replace": "pub fn names_series(seen: RemovalSeen) -> bool { (seen.stands || !seen.erased) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "function": "names_series",
           "category": "postcondition not satisfied"
         }
@@ -1345,14 +1345,14 @@
       "defect": "A reader is told of the end of a row that it may not see.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "find": "pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }",
           "replace": "pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || whole }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "function": "told_of_end",
           "category": "postcondition not satisfied"
         }
@@ -1532,14 +1532,14 @@
       "defect": "An edit that removed an erased sample beside one that stands keeps the key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "find": "if seen.reached { EditKeeps::Series } else { EditKeeps::All }",
           "replace": "{ EditKeeps::All }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "function": "edit_keeps",
           "category": "postcondition not satisfied"
         }
@@ -1549,14 +1549,14 @@
       "defect": "An edit of a marked place keeps a series that no standing sample has.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "find": "else if seen.reached || seen.unseen { EditKeeps::Commit }",
           "replace": "else if seen.reached { EditKeeps::Commit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/told.rs",
+          "file": "rust/crates/typed-model/src/changes/told.rs",
           "function": "edit_keeps",
           "category": "postcondition not satisfied"
         }
@@ -1617,14 +1617,14 @@
       "defect": "`through` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "find": "pub fn through(self) -> u64 { self.through }",
           "replace": "pub fn through(self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "function": "through",
           "category": "postcondition not satisfied"
         }
@@ -1634,14 +1634,14 @@
       "defect": "A lane that took a commit whole reads it again.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "=> Version(self.version.0 + 1),",
           "replace": "=> self.version,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "function": "first_version",
           "category": "postcondition not satisfied"
         }
@@ -1651,14 +1651,14 @@
       "defect": "A lane that stands within a commit loses the rest of it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "Some(receipt) => Self::event(version, receipt),",
           "replace": "Some(_) => Self::commit(version),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "function": "after",
           "category": "postcondition not satisfied"
         }
@@ -1668,14 +1668,14 @@
       "defect": "A history that drops versions by number admits a cursor below its floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "{ expired(after, floor, 0, 0, false) }",
           "replace": "{ expired(after, 0, 0, 0, false) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "expired_by_version",
           "category": "postcondition not satisfied"
         }
@@ -1685,14 +1685,14 @@
       "defect": "`receipt` answers `None` where it must answer `Some(receipt)` for `WriterCommitEnd::Receipt(receipt)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(receipt) => Some(receipt),",
           "replace": "pub fn receipt(self) -> Option<[u8; 32]> {\n        match self.end {\n            WriterCommitEnd::Receipt(receipt) => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "function": "receipt",
           "category": "postcondition not satisfied"
         }
@@ -1702,14 +1702,14 @@
       "defect": "The last receipt of a cursor is the first one there is.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "            WriterCommitEnd::Receipt(receipt) => receipt,\n",
           "replace": "            WriterCommitEnd::Receipt(receipt) => [0; 32],\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "function": "last_receipt",
           "category": "postcondition not satisfied"
         }
@@ -1736,14 +1736,14 @@
       "defect": "Admits a decreasing key within one commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "    after_cursor && !backwards\n}",
           "replace": "    after_cursor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "receipt_admitted",
           "category": "postcondition not satisfied"
         }
@@ -1770,14 +1770,14 @@
       "defect": "A coverage reaches elsewhere.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "find": "out == self.reach_spec()",
           "replace": "out != self.reach_spec()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/coverage.rs",
+          "file": "rust/crates/typed-engine/src/changes/coverage.rs",
           "function": "reach",
           "category": "postcondition not satisfied"
         }
@@ -1787,14 +1787,14 @@
       "defect": "A commit cursor stands at the start.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "    pub fn commit(version: Version) -> Self { Self { version, end",
           "replace": "    pub fn commit(version: Version) -> Self { Self { version: { let _ = version; Version(0) }, end"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "function": "commit",
           "category": "postcondition not satisfied"
         }
@@ -1804,14 +1804,14 @@
       "defect": "An event cursor forgets its receipt.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "end: WriterCommitEnd::Receipt(receipt)",
           "replace": "end: { let _ = receipt; WriterCommitEnd::Complete }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "function": "event",
           "category": "postcondition not satisfied"
         }
@@ -1821,14 +1821,14 @@
       "defect": "A cursor tells the first version.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "find": "    pub fn version(self) -> Version { self.version }",
           "replace": "    pub fn version(self) -> Version { Version(0) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/writer_cursor.rs",
+          "file": "rust/crates/typed-model/src/changes/writer_cursor.rs",
           "function": "version",
           "category": "postcondition not satisfied"
         }

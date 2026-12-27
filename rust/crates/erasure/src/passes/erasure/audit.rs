@@ -621,7 +621,7 @@ impl<'a> ErasureAudit<'a> {
         let mut missed = BTreeSet::new();
         for entry in catalog.table_catalog().entries() {
             let table = &entry.table;
-            let posted = rtdb_typed::client_write::posts_units(table);
+            let posted = rtdb_typed_model::client_write::posts_units(table);
             let attached = super::plan::searched_by_attachment(table);
             if !unnamed_step::is_read(posted, attached, true) { continue; }
             for file in catalog.erasure_tries(table).await?.files() {

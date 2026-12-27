@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_store::register::{Cell, Db};
-use rtdb_typed::reservation::ChargingLimits;
+use rtdb_typed_model::reservation::ChargingLimits;
 use rtdb_value::error::Result;
 
 /// Narrow port for reading a database's monotone keeper-witnessed census read fence

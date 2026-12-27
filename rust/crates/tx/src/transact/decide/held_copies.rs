@@ -7,7 +7,8 @@
 mod held_copies_step;
 
 use rtdb_fold_persisted::history::held_copies_step::{HeldCopies as Preparation, HeldCopiesStep};
-use rtdb_typed::{erase::ErasedUnits as _, model::{Row, retention_hold_definition}, submit::Write};
+use rtdb_typed_engine::erase::ErasedUnits as _;
+use rtdb_typed_model::{model::{retention_hold_definition, Row}, submit::Write};
 use {rtdb_domain::retry_identity::same_slot, rtdb_value::key_id::{KeyId, is_held_unit}};
 
 use crate::{record_effect::held_tables, request::{HeldCopies, HeldCopiesWork, held_copies_admission, retry_held_copies}};
@@ -87,7 +88,7 @@ fn count_puts(effects: &[Effect], unit: [u8; 32]) -> Result<u64> {
     for effect in effects {
         let input = match effect {
             Effect::Put { table, cells, .. } if *table == held => {
-                let units = crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
+                let units = crate::erased_units::row_units(cells.get(rtdb_typed_model::model::UNITS));
                 let marked = units.iter().any(|carried| KeyId::of(carried).0 == unit);
                 admission::CopyEffect::Held { marked }
             }
@@ -240,7 +241,7 @@ mod tests {
 
     fn put(table: TableRef, unit: &[u8]) -> Effect {
         let units = Value::list(vec![Value::Binary(unit.to_vec())]);
-        let cells = StructFields::from([("_id".to_owned(), Value::Binary(b"copy".to_vec())), (rtdb_typed::model::UNITS.to_owned(), units)]);
+        let cells = StructFields::from([("_id".to_owned(), Value::Binary(b"copy".to_vec())), (rtdb_typed_model::model::UNITS.to_owned(), units)]);
         Effect::Put { table, valid: Interval::ALL, cells }
     }
 

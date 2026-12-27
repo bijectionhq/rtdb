@@ -38,7 +38,7 @@ impl TransactState {
                 if let Ok(changes) = place_changes(view, def, predicate, Version(*since), view.cut.system_time)?
                     && staged_step::review_changes(changes.wholesale.is_some(), changes.expiring.len(), changes.redacted.is_some())
                     && staged_step::all_clear(&changes.images, |(at, row)| {
-                        rtdb_typed::judge::judge_step::image_in_window(*since, through, at.0)
+                        rtdb_typed_model::judge::judge_step::image_in_window(*since, through, at.0)
                             .is_some_and(|in_window| !in_window || !predicate.matches(row))
                     })
                 {

@@ -1,10 +1,7 @@
 use super::{MemoryDatabase, Value, apply, complete, definition, put, table};
 use crate::memory::relations::{Equality, Plan, Scan, Source};
-use rtdb_typed::{
-    filter::{Column, Compare, Filter},
-    query::{Measure, MeasureFragment, join_chain::TupleColumn},
-    workspace::Account,
-};
+use rtdb_typed_model::{filter::{Column, Compare, Filter}, query::{join_chain::TupleColumn, Measure, MeasureFragment}};
+use rtdb_typed_engine::workspace::Account;
 
 fn notes() -> MemoryDatabase {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -82,7 +79,7 @@ fn inner_pairs_fold_with_multiplicity_and_share_one_fallible_workspace() {
 #[test]
 fn residual_is_applied_to_the_last_partner_before_grouping() {
     use crate::memory::relations::Expression;
-    use rtdb_typed::{model::ColumnType, query::tuple_expr::{ScalarExpr, ScalarOp}};
+    use rtdb_typed_model::{model::ColumnType, query::tuple_expr::{ScalarExpr, ScalarOp}};
 
     let db = notes();
     let account = Account::default();

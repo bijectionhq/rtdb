@@ -6,7 +6,7 @@
     "rust/crates/geometry/src/exact.rs",
     "rust/crates/lineage/src/lineage/split_history.rs",
     "rust/crates/tx/src/text_room.rs",
-    "rust/crates/typed/src/read/answer_charge.rs"
+    "rust/crates/typed-model/src/read/answer_charge.rs"
   ],
   "flags": [
     "--edition",
@@ -62,14 +62,14 @@
     "proof::text_room_step::available": "rust/crates/tx/src/text_room_step.rs",
     "proof::text_room_step::outgrown": "rust/crates/tx/src/text_room_step.rs",
     "proof::text_room_step::largest": "rust/crates/tx/src/text_room_step.rs",
-    "proof::answer_charge_step::section_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::field_total": "rust/crates/typed/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::held_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::measure_heap": "rust/crates/typed/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::measure_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::sum_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::count_bytes": "rust/crates/typed/src/read/answer_charge_step.rs",
-    "proof::answer_charge_step::refused": "rust/crates/typed/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::section_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::field_total": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::held_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::measure_heap": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::measure_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::sum_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::count_bytes": "rust/crates/typed-model/src/read/answer_charge_step.rs",
+    "proof::answer_charge_step::refused": "rust/crates/typed-model/src/read/answer_charge_step.rs",
     "proof::laws::subnormal_scale_agrees": "verification/verus/w26_c12_steps/laws.rs",
     "proof::laws::normal_boundary_preserves_shift": "verification/verus/w26_c12_steps/laws.rs",
     "proof::laws::another_epoch_cannot_reuse_a_position": "verification/verus/w26_c12_steps/laws.rs",
@@ -842,14 +842,14 @@
       "defect": "Makes a section continuation free.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    if resume { Some(256) } else { None }\n",
           "replace": "    if resume { Some(0) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "section_bytes",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "Wraps an oversized row back to zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    if fields > usize::MAX - next { usize::MAX } else { fields + next }\n",
           "replace": "    if fields > usize::MAX - next { 0 } else { fields + next }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "field_total",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "Rejects a representable retained size.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    Some(bytes as u64)\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "held_bytes",
           "category": "postcondition not satisfied"
         }
@@ -893,14 +893,14 @@
       "defect": "Does not charge heap-backed values.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "        Some(heap) => heap,\n",
           "replace": "        Some(heap) => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "measure_heap",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "Accepts an overflowing measure.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    if inline > usize::MAX - heap { None } else { held_bytes(inline + heap) }\n",
           "replace": "    if inline > usize::MAX - heap { Some(0) } else { held_bytes(inline + heap) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "measure_bytes",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "Charges only half of each i128 sum.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    if count > usize::MAX / 16 { None } else { held_bytes(count * 16) }\n",
           "replace": "    if count > usize::MAX / 16 { None } else { held_bytes(count * 8) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "sum_bytes",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "Makes an inline u64 count free.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    Some(8)\n",
           "replace": "    Some(0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "count_bytes",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "Refuses precisely the answers within their bound.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "find": "    if fits { None } else { Some(limit) }\n",
           "replace": "    if !fits { None } else { Some(limit) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/answer_charge_step.rs",
+          "file": "rust/crates/typed-model/src/read/answer_charge_step.rs",
           "function": "refused",
           "category": "postcondition not satisfied"
         }

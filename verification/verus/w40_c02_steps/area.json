@@ -2,8 +2,8 @@
   "summary": "Pure decisions for the reads of a hosted database, the readings, ranges and pages of a series, the writers of a table and the admission of a reply.",
   "caller_sources": [
     "rust/crates/client/src/database.rs",
-    "rust/crates/typed/src/series_query.rs",
-    "rust/crates/typed/src/read/series/range.rs",
+    "rust/crates/typed-model/src/series_query.rs",
+    "rust/crates/typed-model/src/read/series/range.rs",
     "rust/crates/fold-persisted/src/catalog/pages/series.rs",
     "rust/crates/domain/src/typed_tables.rs",
     "rust/crates/adapter-api/src/typed/read_admission.rs"
@@ -19,16 +19,16 @@
     "proof::database_w40_step::asks_twice": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::judge": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::makes_room": "rust/crates/client/src/database/database_w40_step.rs",
-    "proof::series_query_w40_step::takes_span": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_measured": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::follows": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::ends_inside": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_numeric": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::fits": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::distance": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::series_query_w40_step::is_reading": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
-    "proof::range_w40_step::shared_range": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
-    "proof::range_w40_step::is_last": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+    "proof::series_query_w40_step::takes_span": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_measured": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::follows": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::ends_inside": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_numeric": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::fits": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::distance": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::series_query_w40_step::is_reading": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
+    "proof::range_w40_step::shared_range": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
+    "proof::range_w40_step::is_last": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
     "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
     "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
@@ -109,14 +109,14 @@
       "defect": "Admits a negative span.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "        Some(span) => frames && span >= 0,",
           "replace": "        Some(_) => frames,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "takes_span",
           "category": "postcondition not satisfied"
         }
@@ -126,14 +126,14 @@
       "defect": "Admits a fold without a measure.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "    count > 0 && count <= most\n",
           "replace": "    count <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "is_measured",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "Admits two groups at one instant.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "        Some(last) => last < at,",
           "replace": "        Some(last) => last <= at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "Admits a window that ends past the last edge.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "    span < edges && start < edges - span\n",
           "replace": "    span < edges && start <= edges - span\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "ends_inside",
           "category": "postcondition not satisfied"
         }
@@ -177,14 +177,14 @@
       "defect": "Takes an instant for a number.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "        Cell::Text | Cell::At(_) | Cell::Other => false,",
           "replace": "        Cell::Text | Cell::At(_) | Cell::Other => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "is_numeric",
           "category": "postcondition not satisfied"
         }
@@ -194,14 +194,14 @@
       "defect": "Admits a pane that is answered and counts nothing.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "        Wants::Positive => match cell { Cell::Int(count) => count > 0, _ => false },\n        Wants::Natural => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Exact => match",
           "replace": "        Wants::Positive => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Natural => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Exact => match"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -211,14 +211,14 @@
       "defect": "Says that no time lies between two instants.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "    (to as i128 - from as i128) as u64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "distance",
           "category": "postcondition not satisfied"
         }
@@ -228,14 +228,14 @@
       "defect": "Holds a sample forward for the whole gap, its end included.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "find": "            && one < at && distance(one, at) < gap,",
           "replace": "            && one < at && distance(one, at) <= gap,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_query/series_query_w40_step.rs",
+          "file": "rust/crates/typed-model/src/series_query/series_query_w40_step.rs",
           "function": "is_reading",
           "category": "postcondition not satisfied"
         }
@@ -245,14 +245,14 @@
       "defect": "Lets the share of two ranges run on past the end of the first.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
           "find": "    let hi = if one.1 < other.1 { one.1 } else { other.1 };",
           "replace": "    let hi = other.1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
           "function": "shared_range",
           "category": "postcondition not satisfied"
         }
@@ -262,14 +262,14 @@
       "defect": "Shows an instant that an edit masks.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
           "find": "    hi == end && !masked\n",
           "replace": "    hi == end\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/series/range/range_w40_step.rs",
+          "file": "rust/crates/typed-model/src/read/series/range/range_w40_step.rs",
           "function": "is_last",
           "category": "postcondition not satisfied"
         }

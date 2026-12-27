@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/generation_floor_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/generation_floor_step.rs"]
 mod generation_floor_step;
 #[path = "../../../rust/crates/adapter-api/src/evidence/purge_step.rs"]
 mod purge_step;

@@ -122,7 +122,7 @@ impl ReplyVerifier<'_> {
         let erased = told_cut(erased)?;
         let issuer = erased.database;
         let key = rtdb_value::record_field::fixed(erasure).ok_or_else(malformed)?;
-        let (position, _) = rtdb_typed::submit::erasure_of(key).ok_or_else(malformed)?;
+        let (position, _) = rtdb_typed_model::submit::erasure_of(key).ok_or_else(malformed)?;
         if !cut_step::erased_at(erased.position, position.0) { return Err(malformed()); }
         let mut child = self.database;
         let mut births = Vec::with_capacity(reply.issuer_lineage.len());

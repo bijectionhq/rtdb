@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/client_write/gate.rs"]
+#[path = "../../../rust/crates/typed-model/src/client_write/gate.rs"]
 mod gate;
 
 mod laws;

@@ -3,7 +3,7 @@
 #![allow(unexpected_cfgs)]
 
 use {rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, timestamp::Timestamp}, rtdb_domain::retry_identity::RetryIdentity};
-use rtdb_typed::submit::Evidence;
+use rtdb_typed_model::submit::Evidence;
 use crate::transaction_api::settlement::Outcome;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -20,13 +20,13 @@ pub struct Receipt {
     pub erasure: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "Option::is_none"))]
-    pub adapter: Option<rtdb_typed::submit::Evidence>,
+    pub adapter: Option<rtdb_typed_model::submit::Evidence>,
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    pub reservation_guard: Option<rtdb_typed::submit::Guard>,
+    pub reservation_guard: Option<rtdb_typed_model::submit::Guard>,
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default))]
-    pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
+    pub cancelled_deadlines: Vec<rtdb_typed_model::submit::CancelledDeadline>,
     /// The admission evidence the writer committed with this decision's application events, released with the receipt
     /// of the write that committed them. Its record carries it in the entry's owner section; its receipt row holds the
     /// same bytes in the row's admission column, so a receipt read from the durable summary carries it.
@@ -35,7 +35,7 @@ pub struct Receipt {
     /// What the commitment in the decision's frame header binds besides the outcome, for a typed decision. Its record
     /// carries it in the entry's owner section and its receipt row in the row's decision column, as they carry the admission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    pub decision: Option<rtdb_typed::submit::decision::Binding>,
+    pub decision: Option<rtdb_typed_model::submit::decision::Binding>,
 }
 
 #[cfg(verus_keep_ghost)]

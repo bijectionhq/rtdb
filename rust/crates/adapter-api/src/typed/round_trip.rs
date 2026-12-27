@@ -1,14 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::Message;
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{F32, F64, ValidTime},
-    query::{
-        AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment,
-        RankedPage,
-    },
-    read::AdapterOrigin,
-    submit::Guard,
+    query::{AggregateFragment, Answer, FuseComponent, FuseRank, FusedHit, GroupFragment, MeasureFragment, RankedPage},
+    read::AdapterOrigin, submit::Guard,
 };
 
 use super::*;
@@ -142,7 +138,7 @@ fn section() -> SealedSectionCursor {
 
 #[test]
 fn codec_round_trips_an_indexed_place_set_and_its_residual() {
-    use rtdb_typed::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
+    use rtdb_typed_model::filter::{IndexedMembership, MembershipRegistry, MembershipSelector};
 
     let mut selected = selection_predicate();
     selected.places.clear();
@@ -220,7 +216,7 @@ fn a_literal_union_interest_stays_an_exact_selection() {
     assert!(!selection.every_place());
     assert!(!selection.admits_place(b"group\0other"));
     assert_eq!(selection.filter, Some(Filter::IsNull(Column::Expires)));
-    assert!(selection.projection == rtdb_typed::interest::ChangeProjection::Ids);
+    assert!(selection.projection == rtdb_typed_model::interest::ChangeProjection::Ids);
     interest.places.push(Bytes::from_static(b"extra"));
     assert!(super::selection(&interest).is_err());
 }
@@ -314,7 +310,7 @@ fn codec_round_trips_every_typed_query_shape() {
     let opaque = section();
     let shapes = [
         Shape::InstantSeries {
-            reduction: None, direction: rtdb_typed::query::SeriesDirection::Descending,
+            reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Descending,
             ids: [vec![7]].into(), prefix: None, limit: 1, after: None,
         },
         Shape::Rows {
@@ -337,9 +333,9 @@ fn codec_round_trips_every_typed_query_shape() {
         Shape::Count,
         Shape::CompleteCount,
         Shape::CompleteGroups { group_by: vec!["body".into()], measures: vec![Measure::Count] },
-        Shape::CountContributors(rtdb_typed::count_contributors::Request {
+        Shape::CountContributors(rtdb_typed_model::count_contributors::Request {
             handle: vec![1], answer_recipe: vec![2], columns: BTreeSet::from(["name".into()]),
-            after: Some(rtdb_typed::count_contributors::Position {
+            after: Some(rtdb_typed_model::count_contributors::Position {
                 key: rtdb_value::place::row_key(b"place", b"row"), valid_from: -9, delivered: 128,
             }),
         }),
@@ -699,7 +695,7 @@ fn a_decoded_answer_preserves_its_seal_on_the_wire() {
 #[test]
 fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
     use rtdb_index::projection::VersionId;
-    use rtdb_typed::count_contributors::{Contributor, Occurrence, Page};
+    use rtdb_typed_model::count_contributors::{Contributor, Occurrence, Page};
 
     let def = schema();
     let projected = Contributor {
@@ -707,7 +703,7 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
         place: b"place".to_vec(),
         label: Some(b"label".to_vec()),
         units: BTreeSet::from([b"unit".to_vec()]),
-        valid: rtdb_typed::model::ValidTime::new(4, Some(9)).unwrap(),
+        valid: rtdb_typed_model::model::ValidTime::new(4, Some(9)).unwrap(),
         columns: BTreeMap::from([("name".into(), Value::Utf8("release source".into()))]),
         occurrence: Some(Occurrence {
             version: VersionId { iid: [1; 16], system_from: 4, version: 5, ordinal: 3 },
@@ -719,7 +715,7 @@ fn a_held_count_contributor_page_round_trips_its_projection_and_occurrence() {
         answer: Answer::Count(2), section_footprint: None, recorded_answer: None, answer_recipe: Bytes::new(),
         count_contributors: Some(Page {
             contributors: vec![projected],
-            next: Some(rtdb_typed::count_contributors::Position {
+            next: Some(rtdb_typed_model::count_contributors::Position {
                 key: rtdb_value::place::row_key(b"place", b"one"), valid_from: 4, delivered: 1,
             }),
             charge: 184,
@@ -827,7 +823,7 @@ fn codec_round_trips_section_pages_ranked_pages_and_summary_answers() {
         meta: None,
     };
     let served = VectorServed {
-        route: rtdb_typed::query::VectorRoute::Router,
+        route: rtdb_typed_model::query::VectorRoute::Router,
         mode: Nearness::Approximate { recall: F64(0.95) },
         exact: false,
         bound: F64(0.6),
@@ -931,7 +927,7 @@ fn a_totals_bound_round_trips_through_its_declaration() {
         },
     };
     for max in [None, Some(0), Some(500)] {
-        def.indexes = vec![total(max.map(|max| rtdb_typed::model::TotalBound::new("amount".into(), max, Vec::new())))];
+        def.indexes = vec![total(max.map(|max| rtdb_typed_model::model::TotalBound::new("amount".into(), max, Vec::new())))];
         let wire = protobuf(definition_to_wire(&def, None));
         let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
         assert_eq!(match total_wire.limit.as_ref().unwrap() {
@@ -1069,7 +1065,7 @@ fn compressed_rows_of_a_submit_are_charged_by_what_they_hold() {
 #[test]
 fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
     use rtdb_index::projection::VersionId;
-    use rtdb_typed::count_contributors::{Contributor, Occurrence, Page};
+    use rtdb_typed_model::count_contributors::{Contributor, Occurrence, Page};
 
     let def = schema();
 
@@ -1274,7 +1270,7 @@ fn remaining_answer_payloads_stream_and_preserve_legacy_compat() {
                     occurrence: None,
                 },
             ],
-            next: Some(rtdb_typed::count_contributors::Position {
+            next: Some(rtdb_typed_model::count_contributors::Position {
                 key: rtdb_value::place::row_key(b"p2", b"c2"), valid_from: ValidTime::ALWAYS.from, delivered: 2,
             }),
             charge: 263,
@@ -1308,7 +1304,7 @@ fn a_second_stream_is_not_part_of_one_table() {
 
 #[test]
 fn instant_valid_mode_round_trips_and_unknown_modes_refuse() {
-    use rtdb_typed::model::ValidMode;
+    use rtdb_typed_model::model::ValidMode;
     let mut def = schema();
     def.columns[1] = ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: false, backfill: None };
     for mode in [ValidMode::None, ValidMode::Period, ValidMode::Instant] {
@@ -1342,7 +1338,7 @@ fn a_value_keeps_the_sign_of_its_zeros_and_no_field_is_dropped() {
 /// than its rows, so a builder that says nothing of the children of a null would refuse a good answer.
 #[test]
 fn a_null_of_every_type_is_encoded() {
-    use rtdb_typed::model::FieldType;
+    use rtdb_typed_model::model::FieldType;
     let scalars = [
         (ColumnType::Bool, Value::Bool(true)), (ColumnType::Int64, Value::Int64(7)), (ColumnType::Utf8, Value::Utf8("a".into())),
         (ColumnType::Binary, Value::Binary(vec![1])), (ColumnType::Timestamp, Value::Timestamp(5)),

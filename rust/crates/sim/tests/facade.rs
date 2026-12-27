@@ -6,10 +6,10 @@ use rtdb_client_api::{
     archive::{Advance, ArchiveError, ArchiveHandle, ArchiveScope},
 };
 use rtdb_sim::{Call, CallEnd, DiskFaults, EffectKind, EffectTrace, FaultProfile, LinkFaults, PerMille, SimConfig, SimDatabase, SimError, SimHandle};
-use rtdb_typed::{
+use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
-    model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    query::{Answer, Projection, Query, Shape}, submit::{EraseUnits, Mutation, PutRow, Submit, Term},
+    model::{ColumnDef, ColumnType, TableDef, TableName, Value}, query::{Answer, Projection, Query, Shape},
+    submit::{EraseUnits, Mutation, PutRow, Submit, Term},
 };
 use {rtdb_value::coord::{LogId, Version}, rtdb_domain::retry_identity::RetryIdentity};
 

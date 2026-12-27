@@ -5,7 +5,7 @@
     "rust/crates/erasure/src/passes/collection/last_word.rs",
     "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs",
     "rust/crates/session/src/settings/known.rs",
-    "rust/crates/typed/src/series_frames.rs",
+    "rust/crates/typed-model/src/series_frames.rs",
     "rust/crates/cell-registers/src/records/due_reports.rs"
   ],
   "flags": [
@@ -37,13 +37,13 @@
     "proof::known_step::says": "rust/crates/session/src/settings/known_step.rs",
     "proof::known_step::is_unlimited": "rust/crates/session/src/settings/known_step.rs",
     "proof::known_step::verdict": "rust/crates/session/src/settings/known_step.rs",
-    "proof::series_frames_step::header_bytes": "rust/crates/typed/src/series_frames_step.rs",
-    "proof::series_frames_step::added": "rust/crates/typed/src/series_frames_step.rs",
-    "proof::series_frames_step::with_numbers": "rust/crates/typed/src/series_frames_step.rs",
-    "proof::series_frames_step::column_bytes": "rust/crates/typed/src/series_frames_step.rs",
-    "proof::series_frames_step::held_or_most": "rust/crates/typed/src/series_frames_step.rs",
-    "proof::series_frames_step::frame_end": "rust/crates/typed/src/series_frames_step.rs",
-    "proof::series_frames_step::present": "rust/crates/typed/src/series_frames_step.rs",
+    "proof::series_frames_step::header_bytes": "rust/crates/typed-model/src/series_frames_step.rs",
+    "proof::series_frames_step::added": "rust/crates/typed-model/src/series_frames_step.rs",
+    "proof::series_frames_step::with_numbers": "rust/crates/typed-model/src/series_frames_step.rs",
+    "proof::series_frames_step::column_bytes": "rust/crates/typed-model/src/series_frames_step.rs",
+    "proof::series_frames_step::held_or_most": "rust/crates/typed-model/src/series_frames_step.rs",
+    "proof::series_frames_step::frame_end": "rust/crates/typed-model/src/series_frames_step.rs",
+    "proof::series_frames_step::present": "rust/crates/typed-model/src/series_frames_step.rs",
     "proof::due_reports_step::told": "rust/crates/cell-registers/src/records/due_reports_step.rs",
     "proof::due_reports_step::attempted": "rust/crates/cell-registers/src/records/due_reports_step.rs",
     "proof::laws::no_reply_leaves_without_its_frame": "verification/verus/w25_c05_steps/laws.rs",
@@ -371,14 +371,14 @@
       "defect": "Counts a byte for an empty header.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "find": "    header as u64\n",
           "replace": "    if header == 0 { 1 } else { header as u64 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "function": "header_bytes",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +388,14 @@
       "defect": "Leaves out the bytes that it adds.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "find": "Some(total + more) } else",
           "replace": "Some(total) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "function": "added",
           "category": "postcondition not satisfied"
         }
@@ -405,14 +405,14 @@
       "defect": "Forgets the bytes before the numbers.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "find": "Some(numbers) => added(total, numbers)",
           "replace": "Some(numbers) => Some(numbers)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "function": "with_numbers",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "Leaves out the numbers of a column.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "find": "with_numbers(named, samples, width)",
           "replace": "Some(named)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "function": "column_bytes",
           "category": "postcondition not satisfied"
         }
@@ -439,14 +439,14 @@
       "defect": "Tells a frame too large to count as empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "find": "        None => u64::MAX,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "function": "held_or_most",
           "category": "postcondition not satisfied"
         }
@@ -456,14 +456,14 @@
       "defect": "Cuts the last frame at the origin.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "find": "        None => i64::MAX,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "function": "frame_end",
           "category": "postcondition not satisfied"
         }
@@ -473,14 +473,14 @@
       "defect": "Tells a number that is NaN.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "find": "if nan { None } else { number }",
           "replace": "number"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/series_frames_step.rs",
+          "file": "rust/crates/typed-model/src/series_frames_step.rs",
           "function": "present",
           "category": "postcondition not satisfied"
         }

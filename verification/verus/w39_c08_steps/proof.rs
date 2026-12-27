@@ -10,7 +10,7 @@ mod window_step;
 mod window_w39_step;
 #[path = "../../../rust/crates/cell/src/head_objects/head_objects_step.rs"]
 mod head_objects_step;
-#[path = "../../../rust/crates/typed/src/series_query/numeric/numeric_w40_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs"]
 mod numeric_w40_step;
 
 mod laws;

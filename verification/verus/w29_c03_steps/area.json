@@ -3,8 +3,8 @@
   "caller_sources": [
     "rust/crates/lineage/src/lineage.rs",
     "rust/crates/native-api/src/grpc/query.rs",
-    "rust/crates/typed/src/judge.rs",
-    "rust/crates/typed/src/suspension/recovery.rs"
+    "rust/crates/typed-engine/src/judge.rs",
+    "rust/crates/typed-engine/src/suspension/recovery.rs"
   ],
   "flags": [
     "--edition",
@@ -14,10 +14,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::judge_w29_step::place_fits": "rust/crates/typed/src/judge/judge_w29_step.rs",
-    "proof::judge_w29_step::reads_bindings": "rust/crates/typed/src/judge/judge_w29_step.rs",
-    "proof::judge_w29_step::operation_ordinal": "rust/crates/typed/src/judge/judge_w29_step.rs",
-    "proof::judge_w29_step::moves_unnamed": "rust/crates/typed/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::place_fits": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::reads_bindings": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::operation_ordinal": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
+    "proof::judge_w29_step::moves_unnamed": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
     "proof::lineage_w29_step::asks_founder": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
     "proof::lineage_w29_step::may_link": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
     "proof::lineage_w29_step::is_moot_unlink": "rust/crates/lineage/src/lineage/lineage_w29_step.rs",
@@ -37,14 +37,14 @@
       "defect": "An empty place is taken for a key.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "find": "bytes != 0 && bytes <= most\n",
           "replace": "bytes <= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "function": "place_fits",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "Bindings are read under another definition of their table.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "find": "defined && by_place\n",
           "replace": "by_place\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "function": "reads_bindings",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "A receipt names every operation as the first one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "find": "Some(ordinal as u32)",
           "replace": "Some(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "function": "operation_ordinal",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "An edit that names no event moves a deadline.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "find": "Some(nil) => nil,",
           "replace": "Some(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/judge/judge_w29_step.rs",
+          "file": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
           "function": "moves_unnamed",
           "category": "postcondition not satisfied"
         }

@@ -1,7 +1,6 @@
 //! Joins on the wire: the request in `ReadRequest.join`, and its rows in `ReadPage.join`.
-use rtdb_typed::query::{
-    equijoin::Mode,
-    join_chain::TupleColumn,
+use rtdb_typed_model::query::{
+    equijoin::Mode, join_chain::TupleColumn,
     join_read::{Join, JoinAnswer, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
 };
 use rtdb_wire::status::Status;
@@ -166,7 +165,7 @@ pub fn join_answer(asked: &JoinQuery, told: &proto::JoinRows) -> Result<JoinAnsw
 #[cfg(test)]
 mod tests {
     use prost::Message;
-    use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableName, Value}};
+    use rtdb_typed_model::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{TableName, Value}};
 
     use super::*;
 

@@ -809,7 +809,7 @@ impl IndexHead {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
             }
             IndexFamily::FencesEnrolled(enrolled) => {
-                let incarnation = rtdb_typed::fence::FenceIncarnation {
+                let incarnation = rtdb_typed_model::fence::FenceIncarnation {
                     database: self.cut.basis.database,
                     marker: rtdb_value::coord::Version(self.lineage.newest_incarnation()),
                 };
@@ -1705,8 +1705,8 @@ mod tests {
     /// restore no version is undone.
     #[test]
     fn only_a_restore_puts_the_caps_of_unit_index_entries_before_compaction() {
-        let name = rtdb_typed::model::TableName::new("app", "docs").unwrap();
-        let (rows, units) = (name.table_ref(), rtdb_typed::seek::Index::Units.of(&name));
+        let name = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
+        let (rows, units) = (name.table_ref(), rtdb_typed_model::seek::Index::Units.of(&name));
         let head = DbHead::genesis([1; 16]).advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap();
         assert!(!head.uncaps_first(&units));
         let restored = head.restored(RestoreRecord {
@@ -1864,7 +1864,9 @@ mod tests {
     #[test]
     fn a_single_log_checkpoints_a_reservation_without_a_placement() {
         use rtdb_format::log_record::reservation::ReservationEvent;
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Ticket}};
+        use rtdb_typed_model::{
+            filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Ticket},
+        };
 
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let footprint = Footprint::encode_all(&[Footprint::Predicate(Predicate {

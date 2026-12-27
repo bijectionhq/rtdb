@@ -1,6 +1,6 @@
 //! One stream of changes that many selections share.
 use async_trait::async_trait;
-use rtdb_typed::{changes::{ChangeGroup, LastRestore}, interest::Selection};
+use rtdb_typed_model::{changes::{ChangeGroup, LastRestore}, interest::Selection};
 use rtdb_value::{coord::{TimedCut, Version}, error::Anomaly};
 
 use crate::{ChangeEvent, Rebuild};

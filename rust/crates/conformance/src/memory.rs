@@ -4,16 +4,12 @@ use rtdb_embedded::Directory as EmbeddedDirectory;
 use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
-use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed},
-    errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
-    interest::{IndexedSelection, Selection},
-    model::TableName,
-    place_census::{Request, Start},
-    query::{Answer, Query},
-    reservation::Order,
+use rtdb_typed_model::{
+    changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed}, errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
+    interest::{IndexedSelection, Selection}, model::TableName, query::{Answer, Query}, reservation::Order,
     submit::{Evidence, Submit},
 };
+use rtdb_typed_engine::place_census::{Request, Start};
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, place::{place_key_range, split_key}, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
 use crate::{Batch, CensusPage, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
@@ -115,7 +111,7 @@ impl Memory {
 
     /// One disclosed event per page, including across WAL and checkpoint reopens.
     fn pending(&mut self, rows: RowRange<'_>) -> Result<Vec<rtdb_history::row_deadline::FiredRow>> {
-        use rtdb_typed::pending::PendingScope;
+        use rtdb_typed_engine::pending::PendingScope;
         use rtdb_typed_memory::memory::pending::PendingOutcome;
         let mut after: Option<Vec<u8>> = None;
         let mut dues = Vec::new();
@@ -411,7 +407,7 @@ impl Runner for Memory {
             .map(|event| {
                 let change = event.change;
                 if event.transition.is_some() && event.transition != change.transition(
-                    selection, rtdb_typed::filter::ValidSelect::All, event.receipt.commit, 0,
+                    selection, rtdb_typed_model::filter::ValidSelect::All, event.receipt.commit, 0,
                     &event.receipt.ordinal.get().to_be_bytes(),
                 ) {
                     return Err("misbound embedded change transition".into());
@@ -545,7 +541,7 @@ impl Runner for Memory {
 mod tests {
     use super::{Database, Decision, Memory, Reopen, Result, Runner, Timestamp};
     use crate::vectors::{Fixture, HERE, row, table_unit};
-    use rtdb_typed::submit::{Mutation, Refusal};
+    use rtdb_typed_model::submit::{Mutation, Refusal};
     use rtdb_domain::retry_identity::RetryIdentity;
 
     async fn bounded(mut runner: Memory) -> Result<Vec<Decision>> {

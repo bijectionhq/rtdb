@@ -1,12 +1,12 @@
 //! Where one page of a feed starts, and how far it may read.
 //!
-//! The scan of an index starts at [`PageStart::first`], and `rtdb_typed::changes::within` judges what it finds. Verus area
+//! The scan of an index starts at [`PageStart::first`], and `rtdb_typed_model::changes::within` judges what it finds. Verus area
 //! `feed_delivery` shows that both name the same versions.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use rtdb_typed::changes::is_within;
+use rtdb_typed_model::changes::is_within;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

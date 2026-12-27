@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/changes/change_page_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/change_page_step.rs"]
 mod change_page_step;
 #[path = "../../../rust/crates/domain/src/pool/need/pool_need_step.rs"]
 mod pool_need_step;

@@ -8,7 +8,7 @@ use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_log::deadline::{RowDeadlineHead};
 use rtdb_row_deadlines::RowDeadlineIndex;
 use rtdb_store::register::Db;
-use rtdb_typed::{model::TableName, submit::interest::{ChangeInterest, InterestEdit}};
+use rtdb_typed_model::{model::TableName, submit::interest::{ChangeInterest, InterestEdit}};
 
 const ROLE: &str = "follow";
 const HANDLER_PLACE: &[u8] = b"handler";
@@ -360,7 +360,7 @@ async fn a_parked_restore_arms_the_interest_of_the_cut() {
 /// No series edit is a row effect, and an erase of a sample edits no series.
 #[tokio::test]
 async fn an_edit_and_an_erase_of_an_instant_series_arm_the_interest_in_its_place() {
-    use rtdb_typed::{instant::{self, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, ValidMode}};
+    use rtdb_typed_model::{instant::{self, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, ValidMode}};
 
     let samples = TableName::new("app", "samples").unwrap();
     let define = adapter::Mutation::Define(TableDef {

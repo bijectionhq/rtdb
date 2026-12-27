@@ -2,7 +2,7 @@
   "summary": "Agreement of series value lengths and spatial test admission for declared column kinds.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
-    "rust/crates/typed/src/filter/operand.rs"
+    "rust/crates/typed-model/src/filter/operand.rs"
   ],
   "flags": [
     "--edition",
@@ -13,8 +13,8 @@
   ],
   "required_functions": {
     "proof::values_w43_step::same_length": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w43_step.rs",
-    "proof::operand_w43_step::declared_kind": "rust/crates/typed/src/filter/operand/operand_w43_step.rs",
-    "proof::operand_w43_step::spatial_fault": "rust/crates/typed/src/filter/operand/operand_w43_step.rs",
+    "proof::operand_w43_step::declared_kind": "rust/crates/typed-model/src/filter/operand/operand_w43_step.rs",
+    "proof::operand_w43_step::spatial_fault": "rust/crates/typed-model/src/filter/operand/operand_w43_step.rs",
     "proof::laws::shared_length": "verification/verus/w43_a16_steps/laws.rs",
     "proof::laws::spatial_columns": "verification/verus/w43_a16_steps/laws.rs",
     "proof::laws::non_spatial_columns": "verification/verus/w43_a16_steps/laws.rs"
@@ -41,14 +41,14 @@
       "defect": "Reverses the two spatial column kinds.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand/operand_w43_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand/operand_w43_step.rs",
           "find": "    if point { Kind::Point } else { Kind::Geometry }\n",
           "replace": "    if point { Kind::Geometry } else { Kind::Point }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand/operand_w43_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand/operand_w43_step.rs",
           "function": "declared_kind",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "Refuses a spatial test on a spatial column.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/filter/operand/operand_w43_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand/operand_w43_step.rs",
           "find": "        Kind::Point | Kind::Geometry => None,",
           "replace": "        Kind::Point | Kind::Geometry => Some(Fault::NoSpatial(kind)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/filter/operand/operand_w43_step.rs",
+          "file": "rust/crates/typed-model/src/filter/operand/operand_w43_step.rs",
           "function": "spatial_fault",
           "category": "postcondition not satisfied"
         }

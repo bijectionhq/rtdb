@@ -9,7 +9,7 @@ use logkeeper_effects::{Monotonic, Tick};
 use futures::{FutureExt, StreamExt, channel::mpsc, future::BoxFuture};
 use rtdb_adapter_api::{data::v1::{self as proto, changes_reply::Outcome}, status};
 use rtdb_client_api::{COMMANDS_IN_FLIGHT, CursorEnd, Feed, InterestEvent, InterestPage, InterestStream, Notice};
-use rtdb_typed::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
+use rtdb_typed_model::{changes::ChangeGroup, interest::{ChangeProjection, Selection}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly};
 use tonic::Streaming;
 
@@ -220,7 +220,7 @@ impl SharedCursor {
 #[cfg(test)]
 mod tests {
     use proto::{RefusalEffect, refusal::Reason, row_change_page::LeftOut as Left};
-    use rtdb_typed::changes::LastRestore;
+    use rtdb_typed_model::changes::LastRestore;
 
     use super::*;
 

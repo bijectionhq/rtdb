@@ -8,19 +8,19 @@ pub mod tens;
 #[path = "../../../rust/crates/scalar/src/whole_part.rs"]
 pub mod whole_part;
 
-#[path = "../../../rust/crates/typed/src/erase/dated_work/earliest_end.rs"]
+#[path = "../../../rust/crates/typed-engine/src/erase/dated_work/earliest_end.rs"]
 mod earliest_end;
-#[path = "../../../rust/crates/typed/src/submit/global_changes/page_cut.rs"]
+#[path = "../../../rust/crates/typed-engine/src/submit/global_changes/page_cut.rs"]
 mod page_cut;
-#[path = "../../../rust/crates/typed/src/submit/global_changes/resume.rs"]
+#[path = "../../../rust/crates/typed-engine/src/submit/global_changes/resume.rs"]
 mod resume;
-#[path = "../../../rust/crates/typed/src/query/window/recharge.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query/window/recharge.rs"]
 mod recharge;
-#[path = "../../../rust/crates/typed/src/query/tuple_expr/rescale.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/tuple_expr/rescale.rs"]
 mod rescale;
-#[path = "../../../rust/crates/typed/src/maintained/seed_tranche.rs"]
+#[path = "../../../rust/crates/typed-engine/src/maintained/seed_tranche.rs"]
 mod seed_tranche;
-#[path = "../../../rust/crates/typed/src/query/join_chain/stage.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query/join_chain/stage.rs"]
 mod stage;
 
 mod laws;

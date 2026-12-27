@@ -25,7 +25,7 @@ use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
-use rtdb_typed::model::TableName;
+use rtdb_typed_model::model::TableName;
 use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_shown::{Did, Stored, shown};
@@ -79,7 +79,7 @@ pub(crate) fn row_read(table: &TableRef, iid: Iid, from: Timestamp) -> ReadKey {
 /// A row of a typed table is read over all of valid time. Its definition may let it expire, and then a slice that the write
 /// leaves alone decides too. A row of a bound never expires.
 pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
-    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::bound::is_bound_table(&name));
+    let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed_model::bound::is_bound_table(&name));
     if writer_step::reads_all_valid_time(typed_data_table(table), bound) { Timestamp::MIN } else { from }
 }
 
@@ -112,7 +112,7 @@ pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId)
 }
 
 /// Whether `table` is a typed table, never one of the index tables (`name$index`) that hold its entries.
-pub(crate) fn typed_data_table(table: &TableRef) -> bool { rtdb_typed::model::typed_table(&table.schema, &table.table) }
+pub(crate) fn typed_data_table(table: &TableRef) -> bool { rtdb_typed_model::model::typed_table(&table.schema, &table.table) }
 
 /// The byte key of the typed row that `effect` puts, whichever decision recorded it: a batch, or a record of the writer's own.
 /// A typed row has no other id, so a record that puts one under another is refused.
@@ -542,7 +542,7 @@ impl<'a> Reads<'a> {
     /// The receipt row at `(anchor, namespace, key)`: its body, and the write admission and decision binding it holds beside it.
     pub(crate) fn receipt_at(
         &self, anchor: Place, namespace: Option<[u8; 32]>, key: &rtdb_domain::retry_identity::RetryIdentity,
-    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<&[u8]>, Option<rtdb_typed::submit::decision::Binding>), u64, Timestamp)>>> {
+    ) -> Result<Option<super::receipts::Retained<((&[u8], Option<&[u8]>, Option<rtdb_typed_model::submit::decision::Binding>), u64, Timestamp)>>> {
         let fetched = self.set.receipt(anchor, namespace.as_ref(), key.as_bytes());
         let row = super::receipts::require(fetched, &mut self.misses.borrow_mut()).ok_or_else(need_reads)?;
         super::receipts::from_read(row, |cells| {
@@ -668,7 +668,7 @@ fn mark_in_ledger<R: std::ops::Deref<Target = [LedgerBoundary]>>(rows: Option<&B
 /// `ended` are the deadlines that the record's own answer says it ended. Those of a row that it leaves in place had ended
 /// before by the clock alone, or an erase left the row without a version, so only the slot goes ([`RowRemovals::slots`]).
 pub fn row_removals<'a>(
-    cut: Cut, metadata: &super::Metadata, effects: &[Effect], ended: impl IntoIterator<Item = &'a rtdb_typed::submit::RowDeadlineAddress>,
+    cut: Cut, metadata: &super::Metadata, effects: &[Effect], ended: impl IntoIterator<Item = &'a rtdb_typed_model::submit::RowDeadlineAddress>,
 ) -> RowRemovals {
     let mut removals = RowRemovals::default();
     for effect in effects {
@@ -693,9 +693,9 @@ fn effect_removed_typed_row(cut: Cut, effect: &Effect) -> Option<RowAddress> {
 }
 
 /// The deadlines that the answer of a record says it ended, whether a typed submission or another transaction decided it.
-pub(crate) fn ended_addresses(receipt: &rtdb_tx_contract::receipt::Receipt) -> impl Iterator<Item = &rtdb_typed::submit::RowDeadlineAddress> {
+pub(crate) fn ended_addresses(receipt: &rtdb_tx_contract::receipt::Receipt) -> impl Iterator<Item = &rtdb_typed_model::submit::RowDeadlineAddress> {
     let adapter = match &receipt.adapter {
-        Some(rtdb_typed::submit::Evidence::Applied { cancelled, .. }) => cancelled.as_slice(),
+        Some(rtdb_typed_model::submit::Evidence::Applied { cancelled, .. }) => cancelled.as_slice(),
         _ => &[],
     };
     adapter.iter().map(|ended| &ended.address).chain(receipt.cancelled_deadlines.iter().map(|ended| &ended.address))
@@ -790,7 +790,7 @@ pub(crate) fn stage(
 fn settled_pins(meta: Arc<DbHead>, receipt: &rtdb_tx_contract::receipt::Receipt) -> Result<Arc<DbHead>> {
     let committed = writer_step::pins_settled_as_committed(
         matches!(receipt.outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then),
-        receipt.adapter.as_ref().is_none_or(rtdb_typed::submit::Evidence::applied),
+        receipt.adapter.as_ref().is_none_or(rtdb_typed_model::submit::Evidence::applied),
     );
     Ok(Arc::new(meta.settle_pins(receipt.key.as_bytes(), committed)?))
 }
@@ -1035,8 +1035,8 @@ fn stage_over(
     let removals = row_removals(cut, metadata, effects, ended_addresses(settles));
     let row_deadlines = match adapter_frame {
         Some(frame) => match frame.outcome() {
-            rtdb_typed::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
-            rtdb_typed::judge::BatchOutcome::Refused(_) => Vec::new(),
+            rtdb_typed_model::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
+            rtdb_typed_model::judge::BatchOutcome::Refused(_) => Vec::new(),
         },
         None => Vec::new(),
     };
@@ -1310,7 +1310,7 @@ fn only_a_typed_row_is_never_erased_whole() {
     let id = EntityId::Binary(rtdb_value::place::row_key(b"input", b"x"));
     let name = TableName::new("app", "jobs").unwrap();
     for (table, refused) in [
-        (name.table_ref(), true), (rtdb_typed::seek::Index::Units.of(&name), false), (TableRef::new("public", "jobs"), false),
+        (name.table_ref(), true), (rtdb_typed_model::seek::Index::Units.of(&name), false), (TableRef::new("public", "jobs"), false),
     ] {
         assert_eq!(erases_typed_row_whole(&Effect::Erase { table: table.clone(), id: id.clone() }), refused);
         assert_eq!(erases_typed_row_whole(&Effect::EraseIid { table, id: id.clone(), iid: Iid([5; 16]) }), refused);
@@ -1427,7 +1427,7 @@ pub(crate) struct ReceiptRow {
     pub(crate) anchor: Place,
     pub(crate) units: BTreeSet<Vec<u8>>,
     pub(crate) admission: Option<rtdb_schema_vocab::event::EventAdmission>,
-    pub(crate) decision: Option<rtdb_typed::submit::decision::Binding>,
+    pub(crate) decision: Option<rtdb_typed_model::submit::decision::Binding>,
 }
 
 impl ReceiptRow {
@@ -1469,11 +1469,11 @@ impl ReceiptRow {
     }
 
     /// The row's decision column: absent or null for a decision that signed no commitment.
-    pub(super) fn decision(cells: &StructFields<Value>) -> Result<Option<rtdb_typed::submit::decision::Binding>> {
+    pub(super) fn decision(cells: &StructFields<Value>) -> Result<Option<rtdb_typed_model::submit::decision::Binding>> {
         let invalid = || Anomaly::from_code(crate::errors::RECEIPT_ROW, "A receipt row's decision binding is not 64 bytes");
         match cells.get(RECEIPT_DECISION) {
             Some(Value::FixedSizeBinary(bytes)) => bytes.as_slice().try_into()
-                .map(|bytes| Some(rtdb_typed::submit::decision::Binding::from_bytes(bytes))).map_err(|_| invalid()),
+                .map(|bytes| Some(rtdb_typed_model::submit::decision::Binding::from_bytes(bytes))).map_err(|_| invalid()),
             Some(Value::Null) | None => Ok(None),
             Some(_) => Err(invalid()),
         }

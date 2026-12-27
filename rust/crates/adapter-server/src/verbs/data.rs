@@ -171,7 +171,7 @@ pub(crate) fn change_page<A>(
     {
         return Err(invalid());
     }
-    let window = rtdb_typed::changes::page::Window { after, through: open.through, groups: open.limit_groups };
+    let window = rtdb_typed_model::changes::page::Window { after, through: open.through, groups: open.limit_groups };
     let admitted = rtdb_adapter_api::typed::changes::admit_page(page, window, after_event, open.event_limits)
         .map_err(|_| invalid())?;
     match live_proof(

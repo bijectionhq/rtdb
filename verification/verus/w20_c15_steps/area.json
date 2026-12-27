@@ -4,7 +4,7 @@
     "rust/crates/ipc/src/decimal.rs",
     "rust/crates/query/src/join_statistics.rs",
     "rust/crates/telemetry/src/metrics/meter.rs",
-    "rust/crates/typed/src/count_contributors.rs",
+    "rust/crates/typed-engine/src/count_contributors.rs",
     "rust/crates/host/src/config/authentication.rs",
     "rust/crates/sql/src/role_membership.rs",
     "rust/crates/lang/src/regex.rs"
@@ -47,14 +47,14 @@
     "proof::meter_step::registration_bytes": "rust/crates/telemetry/src/metrics/meter_step.rs",
     "proof::meter_step::next_registration": "rust/crates/telemetry/src/metrics/meter_step.rs",
     "proof::meter_step::timer_ms": "rust/crates/telemetry/src/metrics/meter_step.rs",
-    "proof::count_contributors_step::sole_exact": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::redemption": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::primary_key": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::bind_labels": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::cursor_labels": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::frame_bytes": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::push_frame": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::decode_frames": "rust/crates/typed/src/count_contributors_step.rs",
+    "proof::count_contributors_step::sole_exact": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::redemption": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::primary_key": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::bind_labels": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::cursor_labels": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::frame_bytes": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::push_frame": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::decode_frames": "rust/crates/typed-model/src/count_contributors_step.rs",
     "proof::authentication_step::local_method": "rust/crates/host/src/config/authentication_step.rs",
     "proof::authentication_step::password_kind": "rust/crates/host/src/config/authentication_step.rs",
     "proof::role_membership_step::role_edit": "rust/crates/sql/src/role_membership_step.rs",
@@ -87,10 +87,10 @@
     "proof::laws::merging_consumes_the_database": "verification/verus/w20_c15_steps/laws.rs",
     "proof::laws::like_actions_are_disjoint": "verification/verus/w20_c15_steps/laws.rs",
     "proof::laws::retry_advances": "verification/verus/w20_c15_steps/laws.rs",
-    "proof::count_contributors_step::settled_lookahead": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::needs_continuation": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::cursor_address": "rust/crates/typed/src/count_contributors_step.rs",
-    "proof::count_contributors_step::selected_commit": "rust/crates/typed/src/count_contributors_step.rs"
+    "proof::count_contributors_step::settled_lookahead": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::needs_continuation": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::cursor_address": "rust/crates/typed-model/src/count_contributors_step.rs",
+    "proof::count_contributors_step::selected_commit": "rust/crates/typed-model/src/count_contributors_step.rs"
   },
   "controls": {
     "decimal_root_forgets_relocation": {
@@ -551,14 +551,14 @@
       "defect": "Admits redemption at an inexact cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "    count == 1 && exact\n",
           "replace": "    count == 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "sole_exact",
           "category": "postcondition not satisfied"
         }
@@ -568,14 +568,14 @@
       "defect": "Silently skips a contributor request in a mixed batch.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "        Err(())\n",
           "replace": "        Ok(None)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "redemption",
           "category": "postcondition not satisfied"
         }
@@ -585,14 +585,14 @@
       "defect": "Uses identifier length in the place ordering prefix.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "    (place.len(), place, id, start)\n",
           "replace": "    (id.len(), place, id, start)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "primary_key",
           "category": "postcondition not satisfied"
         }
@@ -602,14 +602,14 @@
       "defect": "Rejects a scoped reader with a valid visibility column.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "        Some(c) => Some((c, labels)),\n",
           "replace": "        Some(c) => None,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "bind_labels",
           "category": "postcondition not satisfied"
         }
@@ -619,14 +619,14 @@
       "defect": "Drops the visibility restriction on a scoped cursor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "            Some(pair) => Ok(Some(pair)),\n",
           "replace": "            Some(pair) => Ok(None),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "cursor_labels",
           "category": "postcondition not satisfied"
         }
@@ -636,14 +636,14 @@
       "defect": "Charges a nonempty frame as empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "    frame.len() as u64\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "frame_bytes",
           "category": "postcondition not satisfied"
         }
@@ -653,14 +653,14 @@
       "defect": "Rejects a decoded contributor after appending it.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "            true\n",
           "replace": "            false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "push_frame",
           "category": "postcondition not satisfied"
         }
@@ -670,14 +670,14 @@
       "defect": "Drops the successful page even for an empty frame list.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "    Some(rows)\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "decode_frames",
           "category": "postcondition not satisfied"
         }
@@ -857,14 +857,14 @@
       "defect": "Ends the walk on a full page without seeing the next occurrence.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "staged > limit - committed",
           "replace": "staged >= limit - committed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "settled_lookahead",
           "category": "postcondition not satisfied"
         }
@@ -874,14 +874,14 @@
       "defect": "Drops an unresolved suffix when every selected row fits.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "!exhausted || taken < selected",
           "replace": "taken < selected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "needs_continuation",
           "category": "postcondition not satisfied"
         }
@@ -891,14 +891,14 @@
       "defect": "Accepts a cursor with only one nonempty key component.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "place != 0 && id != 0",
           "replace": "place != 0 || id != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "cursor_address",
           "category": "postcondition not satisfied"
         }
@@ -908,14 +908,14 @@
       "defect": "Includes an occurrence superseded by the overlay.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "find": "matches_row && past && !shadowed",
           "replace": "matches_row && past"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/count_contributors_step.rs",
+          "file": "rust/crates/typed-model/src/count_contributors_step.rs",
           "function": "selected_commit",
           "category": "postcondition not satisfied"
         }

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/query/page_admission/page_admission_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/query/page_admission/page_admission_step.rs"]
 mod page_admission_step;
 #[path = "../../../rust/crates/adapter-server/src/cell/heads/route/page_step.rs"]
 mod page_step;

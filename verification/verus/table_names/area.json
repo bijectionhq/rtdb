@@ -2,7 +2,7 @@
   "summary": "Which tables are typed: those with a declared name in a declared schema that is not reserved, and the eight typed tables of the engine in rtdb. Every table that a request, a record or a fired deadline names is asked for this before it is read or written as a typed one.",
   "caller_sources": [
     "rust/crates/domain/src/typed_tables.rs",
-    "rust/crates/typed/src/client_write.rs",
+    "rust/crates/typed-engine/src/client_write.rs",
     "rust/crates/tx/src/typed/placer.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
     "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",

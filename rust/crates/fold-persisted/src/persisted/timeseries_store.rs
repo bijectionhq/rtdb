@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_typed::changes::{EraseMarks, EraseSpan};
-use rtdb_typed::instant::{Edit, Op, Reduction, Sample};
-use rtdb_typed::read::series::range::Index;
+use rtdb_typed_model::changes::{EraseMarks, EraseSpan};
+use rtdb_typed_model::instant::{Edit, Op, Reduction, Sample};
+use rtdb_typed_model::read::series::range::Index;
 use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef, TimeSeriesValueType};
 use prost::Message;
 use rtdb_format::{
@@ -757,7 +757,7 @@ impl InstantSeriesManifest {
         admit_cut(self.retained_floor, cut)
     }
 
-    pub fn record_edits(&mut self, version: Version, edits: &[rtdb_typed::instant::Edit]) {
+    pub fn record_edits(&mut self, version: Version, edits: &[rtdb_typed_model::instant::Edit]) {
         if edits.is_empty() { return; }
         let mut batch = Revisions::default();
         for (i, edit) in edits.iter().enumerate() { batch.insert(i as u64, edit.clone()); }
@@ -767,26 +767,26 @@ impl InstantSeriesManifest {
 
     /// Ordering uses only commitments and the visibility index.
     pub fn select_samples(
-        &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
+        &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
         access: rtdb_domain::scope::RowAccess<'_>, visibility: Option<&str>,
         closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
-        purpose: rtdb_typed::read::series::Purpose,
-    ) -> Result<rtdb_typed::read::series::Selection> {
-        rtdb_typed::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
+        purpose: rtdb_typed_model::read::series::Purpose,
+    ) -> Result<rtdb_typed_model::read::series::Selection> {
+        rtdb_typed_model::read::series::resident(self.read_samples(query, at, time, access, visibility, closed, budget, purpose))
     }
 
     pub async fn read_samples(
-        &self, query: &rtdb_typed::query::Query, at: Version, time: Timestamp,
+        &self, query: &rtdb_typed_model::query::Query, at: Version, time: Timestamp,
         access: rtdb_domain::scope::RowAccess<'_>, visibility: Option<&str>,
         closed: impl Fn(&rtdb_value::key_id::KeyId) -> bool, budget: &mut impl rtdb_budget::admission::Admission,
-        purpose: rtdb_typed::read::series::Purpose,
-    ) -> Result<rtdb_typed::read::series::Selection> {
+        purpose: rtdb_typed_model::read::series::Purpose,
+    ) -> Result<rtdb_typed_model::read::series::Selection> {
         let at = self.check_retained_version(at)?;
         let mut zones = ZoneMapQuery::unrestricted();
         if visibility == Some("label") && let rtdb_domain::scope::RowAccess::Labels(labels) = access {
             zones = zones.with_labels(rtdb_format::zone_map::ScopeDomain::Any, labels.iter().cloned());
         }
-        use rtdb_typed::read::series;
+        use rtdb_typed_model::read::series;
         let table = query.predicate.table.table_ref();
         series::select_with(self, query, |(place, id)| {
             let lower = InstantSeriesKey::new(table.clone(), place.clone(), id.clone());
@@ -1409,7 +1409,7 @@ pub fn decode_edit(wire: rtdb_tx_contract::fold::InstantSeriesEdit) -> Result<Ed
 fn read_edit(wire: rtdb_tx_contract::fold::InstantSeriesEdit) -> Result<Edit> {
     use rtdb_tx_contract::fold::instant_series_edit::Op as Wire;
     Ok(Edit {
-        table: rtdb_typed::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
+        table: rtdb_typed_model::model::TableName::new(&wire.schema, &wire.table).ok_or_else(|| invalid("Invalid series table"))?,
         place: wire.place, series_id: wire.series_id, key_payload: SNAPSHOT.required(wire.key_payload, "the key of a series edit")?, label: wire.label,
         op: match wire.op.ok_or_else(|| invalid("Missing series operation"))? {
             Wire::Put(row) => Op::Put(decode_sample(row)?),

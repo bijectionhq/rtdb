@@ -4,7 +4,7 @@
 //! The caller's deadline can only shorten the attempt lease.
 
 use rtdb_fold_persisted::history::{DbHead, RestoreCoverage};
-use rtdb_typed::reservation::{AfterConflict, Check, Grant, Refusal, Succession, Turn};
+use rtdb_typed_model::reservation::{AfterConflict, Check, Grant, Refusal, Succession, Turn};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -29,12 +29,12 @@ pub struct ReservationLimitsSource {
 
 impl ReservationLimitsSource {
     /// A policy fixed for the life of the authority (`None`: reservations are disabled).
-    pub fn fixed(limits: Option<rtdb_typed::reservation::ChargingLimits>) -> Self {
+    pub fn fixed(limits: Option<rtdb_typed_model::reservation::ChargingLimits>) -> Self {
         Self { policy: crate::ReservationPolicy::Fixed(limits), cell: None, db: rtdb_store::register::Db(uuid::Uuid::nil()) }
     }
 
     /// The database's mounted ordering policy.
-    pub async fn read(&self) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
+    pub async fn read(&self) -> Result<Option<rtdb_typed_model::reservation::ChargingLimits>> {
         match &self.policy {
             crate::ReservationPolicy::Fixed(limits) => Ok(*limits),
             crate::ReservationPolicy::Controlled(reader) => {
@@ -65,7 +65,7 @@ impl super::WriterCore {
         &mut self, epoch: u64, conflict: AfterConflict, deadline: Timestamp,
     ) -> Result<Grant> {
         use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
-        use rtdb_typed::reservation::{Footprint, LiveCharge};
+        use rtdb_typed_model::reservation::{Footprint, LiveCharge};
         use rtdb_fold_persisted::history::RedemptionState;
         use rtdb_value::error::Anomaly;
 
@@ -138,7 +138,7 @@ impl super::WriterCore {
     }
 
     fn require_conflict_origin(
-        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed::reservation::ConflictId,
+        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed_model::reservation::ConflictId,
     ) -> Result<()> {
         let basis = head.cut().basis;
         let same_database = conflict.database() == basis.database_id();
@@ -152,7 +152,7 @@ impl super::WriterCore {
     }
 
     fn require_conflict_history(
-        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed::reservation::ConflictId,
+        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed_model::reservation::ConflictId,
     ) -> Result<()> {
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
@@ -221,7 +221,7 @@ impl super::WriterCore {
         Ok(())
     }
 
-    async fn reservation_limits(&self) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
+    async fn reservation_limits(&self) -> Result<Option<rtdb_typed_model::reservation::ChargingLimits>> {
         self.reservation_limits_source().read().await
     }
 

@@ -5,15 +5,15 @@ extern crate self as rtdb_value;
 #[path = "../../../rust/crates/scalar/src/lex.rs"]
 mod lex;
 
-#[path = "../../../rust/crates/typed/src/expiry.rs"]
+#[path = "../../../rust/crates/typed-model/src/expiry.rs"]
 mod expiry;
 #[path = "../../../rust/crates/domain/src/liveness.rs"]
 mod liveness;
-#[path = "../../../rust/crates/typed/src/primary_order.rs"]
+#[path = "../../../rust/crates/typed-model/src/primary_order.rs"]
 mod primary_order;
-#[path = "../../../rust/crates/typed/src/count_contributors/cursor.rs"]
+#[path = "../../../rust/crates/typed-model/src/count_contributors/cursor.rs"]
 mod cursor;
-#[path = "../../../rust/crates/typed/src/count_contributors/frame.rs"]
+#[path = "../../../rust/crates/typed-model/src/count_contributors/frame.rs"]
 mod frame;
 
 use cursor::{Measure, PAGE_OCCURRENCES, Projection, advances, measured, ordered};

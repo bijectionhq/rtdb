@@ -8,7 +8,9 @@ use rtdb_cow_tree::cow_page::RootRef;
 use rtdb_history::row_deadline::{KeyNamespace, RowAddress, Slots, row_prefix};
 use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
-use rtdb_typed::submit::{Key, RowDeadlineAddress, interest::{DeclaredInterest, InterestRegistry, MAX_DATABASE_INTERESTS}};
+use rtdb_typed_model::submit::{
+    interest::{DeclaredInterest, InterestRegistry, MAX_DATABASE_INTERESTS}, Key, RowDeadlineAddress,
+};
 use rtdb_value::{coord::Version, error::Result};
 
 use super::{RowDeadlineIndex, TreeEdits, invalid};
@@ -113,7 +115,7 @@ pub(super) mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_history::row_deadline::Slot;
     use rtdb_store::register::Db;
-    use rtdb_typed::{model::TableName, submit::interest::ChangeInterest};
+    use rtdb_typed_model::{model::TableName, submit::interest::ChangeInterest};
     use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, place::row_key, timestamp::Timestamp};
     use uuid::Uuid;
 

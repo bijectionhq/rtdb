@@ -10,7 +10,10 @@ use bytes::Bytes;
 use proto::purge_receipt::{DurableSettlement as WireSettlement, MemberSettlement, member_settlement::Discharge};
 use rtdb_domain::erasure_assurance::ErasureAssurance;
 use rtdb_index::kept_total::KeptTotalIdentity;
-use rtdb_typed::purge::{DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome, PurgeReport, Retirement, StoreSurface, SurfaceLine, SurfaceState};
+use rtdb_typed_model::purge::{
+    DestroyedLostRegion, DurableSettlement, FramesHeld, LogHold, MemberDischarge, PurgeEvidence, PurgeOutcome,
+    PurgeReport, Retirement, StoreSurface, SurfaceLine, SurfaceState,
+};
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::TableRef, timestamp::Timestamp};
 use rtdb_wire::status::Status;
 
@@ -210,8 +213,8 @@ pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> 
 fn admit_wire(receipt: &proto::PurgeReceipt) -> Result<(PurgeOutcome, PurgeReport), Status> {
     let erased = receipt.erased.as_ref().ok_or_else(invalid_receipt)?.told().map_err(field_refused)?;
     let time = erased.time_micros.ok_or_else(invalid_receipt)?;
-    let erasure = rtdb_typed::submit::erasure_bytes(&receipt.erasure).ok_or_else(invalid_receipt)?;
-    rtdb_typed::submit::erasure_at(erasure, rtdb_value::coord::Version(erased.position)).ok_or_else(invalid_receipt)?;
+    let erasure = rtdb_typed_model::submit::erasure_bytes(&receipt.erasure).ok_or_else(invalid_receipt)?;
+    rtdb_typed_model::submit::erasure_at(erasure, rtdb_value::coord::Version(erased.position)).ok_or_else(invalid_receipt)?;
     let outcome = PurgeOutcome {
         erasure,
         erased: TimedCut { basis: Cut::new(erased.database, erased.position), system_time: Timestamp(time) },
@@ -283,7 +286,7 @@ fn evidence_from_wire(receipt: &proto::PurgeReceipt, issuer: DatabaseId, erased:
     let databases = family_from_wire(&receipt.databases, issuer)?;
     let log_holds = log_holds_from_wire(&receipt.log_holds, &surfaces, &databases)?;
     let lost_regions = receipt.lost_regions.iter().map(lost_region_from_wire).collect::<Result<_, _>>()?;
-    let kept_totals = rtdb_typed::purge::kept_totals(
+    let kept_totals = rtdb_typed_model::purge::kept_totals(
         receipt.kept_totals.iter().map(kept_total_from_wire).collect::<Result<_, _>>()?,
     ).ok_or_else(invalid_receipt)?;
     let durable_settlement = receipt.durable_settlement.as_ref()
@@ -348,7 +351,7 @@ fn retirement_from_wire(retired: &proto::purge_receipt::Retirement) -> Result<Re
 fn settlement_from_wire(
     wire: &WireSettlement, erased: u64, issuer: DatabaseId, databases: &[DatabaseId],
 ) -> Result<DurableSettlement, Status> {
-    let key_shredded_positions = rtdb_typed::purge::shredded_positions(&wire.key_shredded_positions)
+    let key_shredded_positions = rtdb_typed_model::purge::shredded_positions(&wire.key_shredded_positions)
         .ok_or_else(invalid_settlement)?;
     if !wire.members.is_sorted_by(|before, after| before.database_id < after.database_id) {
         return Err(invalid_settlement());
@@ -513,10 +516,8 @@ mod tests {
     fn embedded_purge_evidence_round_trips_through_the_adapter_codec() {
         use prost::Message;
         use rtdb_typed_memory::memory::MemoryDatabase;
-        use rtdb_typed::{
-            model::{TableDef, TableName},
-            purge::ErasureState,
-            submit::{EraseUnits, Evidence, Mutation, Submit},
+        use rtdb_typed_model::{
+            model::{TableDef, TableName}, purge::ErasureState, submit::{EraseUnits, Evidence, Mutation, Submit},
         };
         use {rtdb_value::coord::LogId, rtdb_domain::scope::DecisionScope};
 
@@ -597,13 +598,13 @@ mod tests {
                 key_shredded_positions: [10, 11, 12, 13].into(),
             }),
         };
-        evidence.surfaces[1] = rtdb_typed::purge::destroyed_log_line(
+        evidence.surfaces[1] = rtdb_typed_model::purge::destroyed_log_line(
             TimedCut { basis: Cut::new(root.0, 10), system_time: Timestamp(51) },
             evidence.audit, evidence.key_posture, &evidence.databases, Timestamp(650),
         );
         let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(&root.0), position: Some(10), time_micros: Some(51) };
         let outcome = PurgeOutcome {
-            erasure: rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(10), 0),
+            erasure: rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(10), 0),
             erased: TimedCut { basis: Cut::new(root.0, 10), system_time: Timestamp(51) },
             requested_at: Some(Timestamp(40)), observed: Timestamp(900), target: Timestamp(700), erase_by: Timestamp(800), evidence,
         };
@@ -675,7 +676,7 @@ mod tests {
                 line.settled = Some(Timestamp(660));
             }
         }
-        evidence.surfaces[1] = rtdb_typed::purge::destroyed_log_line(
+        evidence.surfaces[1] = rtdb_typed_model::purge::destroyed_log_line(
             complete.erased, evidence.audit, evidence.key_posture, &evidence.databases, Timestamp(650),
         );
         let wire = to_wire(&complete);

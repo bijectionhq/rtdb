@@ -22,7 +22,7 @@ pass a mark ends the feed (`erase_notice`). An edit over an erased sample is tol
 * `a_named_edit_beside_an_erase_has_a_standing_sample`: so a series is named beside an erase only where a sample of it is still
   there to read.
 
-`named` is that of `rtdb_typed::changes::told`, linked by the area `feed_told`. `EraseNotice.notice` is what the contract of
+`named` is that of `rtdb_typed_model::changes::told`, linked by the area `feed_told`. `EraseNotice.notice` is what the contract of
 `erase_notice` states.
 
 ## The range

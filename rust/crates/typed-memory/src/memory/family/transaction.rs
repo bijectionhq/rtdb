@@ -5,7 +5,10 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_history::history_pin::RaisedFloor;
-use rtdb_typed::{judge::judge_step::RetryRoute, submit::{HistoryWindow, PreparedSubmission, Refusal, Submit}, generation_floor::GenerationLease};
+use rtdb_typed_model::{
+    generation_floor::GenerationLease, judge::judge_step::RetryRoute,
+    submit::{HistoryWindow, PreparedSubmission, Refusal, Submit},
+};
 use {rtdb_value::{coord::{DatabaseId, LogId, TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, lapse::WitnessedLower, retry_identity::RetryIdentity}};
 
 use crate::durable::LocalSubmission;

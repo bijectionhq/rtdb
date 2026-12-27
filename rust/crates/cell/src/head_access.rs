@@ -188,7 +188,7 @@ impl SealedDatabase {
 
     /// Clears an encoded page for delivery: it may have taken long enough for a new closure to overtake its read. The erase
     /// that refuses it is in `report`.
-    pub async fn clear_family<T>(&self, report: &rtdb_typed::read::ReadReport, page: T) -> Result<Cleared<T>> {
+    pub async fn clear_family<T>(&self, report: &rtdb_typed_engine::read::ReadReport, page: T) -> Result<Cleared<T>> {
         let basis = rtdb_database::read_progress::InflightBasis::of(&self.head);
         self.view.handle().clear_family(&basis, Some(report), page).await
     }

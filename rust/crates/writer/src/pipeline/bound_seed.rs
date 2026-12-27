@@ -7,7 +7,9 @@ use std::{collections::BTreeMap, time::Duration};
 
 use logkeeper_effects::Tick;
 use rtdb_tx::{record_effect::Effect, request::RequestKind, transact::ResolvedTransact, typed::cells};
-use rtdb_typed::{bound::{self, SeedRow}, model::Defined, submit::{BoundSeedPage, Evidence, SEED_PAGE_SIZE, SWEEP_PAGE_SIZE}};
+use rtdb_typed_model::{
+    bound::{self, SeedRow}, model::Defined, submit::{BoundSeedPage, Evidence, SEED_PAGE_SIZE, SWEEP_PAGE_SIZE},
+};
 use rtdb_catalog::Admission;
 use rtdb_fold_persisted::persisted::{KeySeek, seek_ranges};
 use rtdb_format::event::StoredEvent;

@@ -6,9 +6,8 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
-use rtdb_typed::{
-    erase::binding::{BindingIntent, BindingRef, BoundUnit},
-    model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
+use rtdb_typed_model::{
+    erase::binding::{BindingIntent, BindingRef, BoundUnit}, model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
     submit::{SUBMIT_ENVELOPE, SubmitEnvelope, SubmitRecords},
 };
 use rtdb_value::error::Anomaly;
@@ -247,7 +246,7 @@ pub fn limits(expects_versions: bool) -> SubmitEnvelope {
     SubmitEnvelope::limits(expects_versions)
 }
 
-/// Whether the submitted erases fit the one piece that they share, as [`rtdb_typed::submit::Submit::local_plan`] has it.
+/// Whether the submitted erases fit the one piece that they share, as [`rtdb_typed_model::submit::Submit::local_plan`] has it.
 fn erases_fit(request: &proto::SubmitRequest) -> bool {
     let (mutations, bytes) = arm_erases(request)
         .fold((0, 0), |held, erase| append_w38_step::with_erase(held, erase.encoded_len()));
@@ -426,7 +425,7 @@ fn table(table: Option<&proto::Table>) -> Result<(), Status> {
 }
 
 /// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
-/// the batch names, each time it names it ([`rtdb_typed::model::Row::charged_bytes`]): a put with its row is one operation, and the
+/// the batch names, each time it names it ([`rtdb_typed_model::model::Row::charged_bytes`]): a put with its row is one operation, and the
 /// append bytes and every charged row are the whole. A row a thousand puts name costs a thousand times its
 /// bytes, so a submission can materialise no more than its envelope however its puts share rows.
 /// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; [`framing`] bounds the wire size before row decoding.
@@ -533,7 +532,7 @@ mod tests {
             ..Default::default()
         };
         let piece = SUBMIT_ENVELOPE.max_bytes as usize;
-        let batch = rtdb_typed::submit::SUBMIT_BATCH.max_bytes as usize;
+        let batch = rtdb_typed_model::submit::SUBMIT_BATCH.max_bytes as usize;
         let exceeded = |request: &proto::SubmitRequest, bytes|
             matches!(framing(request, bytes), Err(AppendEnvelopeError::EnvelopeExceeded));
         assert_eq!(framing(&request, batch).unwrap().bytes, batch);
@@ -560,7 +559,7 @@ mod tests {
 
     #[test]
     fn both_codecs_apply_the_same_indivisible_erase_limit() {
-        use rtdb_typed::submit::{EraseUnits, Mutation, SubmissionPlan, Submit};
+        use rtdb_typed_model::submit::{EraseUnits, Mutation, SubmissionPlan, Submit};
         use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
         let database = DatabaseId([6; 16]);
         let erase = |n: u32| Mutation::Erase(EraseUnits {

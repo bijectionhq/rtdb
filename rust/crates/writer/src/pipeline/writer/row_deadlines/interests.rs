@@ -4,7 +4,9 @@ use rtdb_fold_persisted::head::ErasedRow;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_row_deadlines::{RestoredDeadlines, RowRemovals};
 use rtdb_tx::{adapter::SubmitFrame, record_effect::Effect, transact::ResolvedTransact};
-use rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineAddress, interest::{InterestDecision, InterestRegistry}}};
+use rtdb_typed_model::{
+    judge::BatchOutcome, submit::{interest::{InterestDecision, InterestRegistry}, Mutation, RowDeadlineAddress},
+};
 use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef};
 
 use super::{Append, invalid_frame};

@@ -2,9 +2,11 @@
 //! own version, later commits join the same event, and no change stays untold once a handler ends an event.
 
 use rtdb_history::row_deadline::{Edit, RowRange};
-use rtdb_typed::{
+use rtdb_typed_model::{
     instant::{Edit as SeriesEdit, Op, Sample},
-    submit::{Key, RowDeadlineAddress, RowDeadlineEdit, interest::{ChangeInterest, InterestEdit, MAX_PRINCIPAL_INTERESTS}},
+    submit::{
+        interest::{ChangeInterest, InterestEdit, MAX_PRINCIPAL_INTERESTS}, Key, RowDeadlineAddress, RowDeadlineEdit,
+    },
 };
 use rtdb_value::{error::{BusyKind, ForbiddenKind}, place::{Selector, row_key}};
 use uuid::Uuid;

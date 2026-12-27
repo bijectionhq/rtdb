@@ -4,7 +4,7 @@
 //! and one for each place. A child without them would find no row by unit, sweep no inherited expiry and see no member of a
 //! place family, and would say nothing. So it takes the entries of exactly the rows it takes.
 
-use rtdb_typed::{model::TableName, seek::{Index, ROW_CELL, places_key}};
+use rtdb_typed_model::{model::TableName, seek::{places_key, Index, ROW_CELL}};
 use rtdb_value::place::split_key;
 
 use super::*;

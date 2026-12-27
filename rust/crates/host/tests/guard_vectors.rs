@@ -1,5 +1,5 @@
 
-//! The guard scenarios of the predicate vectors in `rtdb-typed` (`src/predicate_vectors.json`), judged by a real
+//! The guard scenarios of the predicate vectors in `rtdb-typed-model` (`src/predicate_vectors.json`), judged by a real
 //! writer: each scenario commits its steps, then a write-free batch carrying its guard either applies or refuses
 //! `AssertFailed`.
 
@@ -11,11 +11,15 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use serde_json::Value as Json;
 use fixtures::hosted_cell::HostedCell;
-use rtdb_typed::{submit::{self as adapter, Evidence, Guard, Instant, Refusal, Term}, filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value}};
+use rtdb_typed_model::{
+    filter::{Column, Compare, Filter, Predicate, ValidSelect},
+    model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value},
+    submit::{self as adapter, Evidence, Guard, Instant, Refusal, Term},
+};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-const VECTORS: &str = include_str!("../../typed/src/predicate_vectors.json");
+const VECTORS: &str = include_str!("../../typed-model/src/predicate_vectors.json");
 
 fn bytes(json: &Json) -> Vec<u8> {
     json.as_str().expect("a vector string").as_bytes().to_vec()

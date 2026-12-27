@@ -5,7 +5,7 @@ use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDatabasePage, Fired
 use rtdb_attachment::timer::EventTimer;
 use rtdb_adapter_feeds::feeds::{ExpiredRestore, MissedRestores};
 use rtdb_trust::trust_roots::AdmittedCapability;
-use rtdb_typed::changes::FeedEnd;
+use rtdb_typed_model::changes::FeedEnd;
 use {rtdb_value::{coord::WriterEpoch, id::TableRef, page::Cursor, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -475,7 +475,7 @@ mod tests {
         let tokens = handle.read_tokens();
         let issuer = tokens.issuer().await.unwrap();
         let row = RowAddress {
-            table: TableRef::new("x".repeat(rtdb_typed::model::MAX_NAME_BYTES), "y".repeat(rtdb_typed::model::MAX_NAME_BYTES)),
+            table: TableRef::new("x".repeat(rtdb_typed_model::model::MAX_NAME_BYTES), "y".repeat(rtdb_typed_model::model::MAX_NAME_BYTES)),
             row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES],
         };
         let after = FiredKey::new(&row, i64::MAX, Uuid::from_u128(1));
@@ -520,7 +520,7 @@ mod tests {
     fn pending_row_due_resume_fields_read_back_the_largest_escaped_row_address() {
         use rtdb_history::row_deadline::{MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
 
-        let table = TableRef::new("app", "t".repeat(rtdb_typed::model::MAX_NAME_BYTES));
+        let table = TableRef::new("app", "t".repeat(rtdb_typed_model::model::MAX_NAME_BYTES));
         let row = RowAddress { table, row_key: vec![0; MAX_ROW_DEADLINE_KEY_BYTES] };
         let after = FiredKey::new(&row, i64::MAX, Uuid::from_u128(1));
         let request = proto::PendingRowDuesRequest {

@@ -3,9 +3,8 @@
 
 use std::sync::Arc;
 use rtdb_cell_registers::records::ServingScope;
-use rtdb_typed::{
-    instant::{Edit, Op, Sample},
-    model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
+use rtdb_typed_model::{
+    instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
     submit::{Evidence, Mutation, Submit},
 };
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
@@ -144,7 +143,7 @@ impl Seats {
         &self, scope: &ServingScope, namespace: [u8; 32], retry: &RetryIdentity, fingerprint: [u8; 32],
     ) -> Result<Option<rtdb_tx_contract::receipt::Receipt>> {
         let seat = self.physical_seat(scope).await?;
-        let key = rtdb_typed::submit::receipt_key(&namespace, retry);
+        let key = rtdb_typed_model::submit::receipt_key(&namespace, retry);
         let result = seat.writer().anchored_receipt(
             &key, None, rtdb_value::id::Place::Home, rtdb_tx_contract::receipt::ReceiptMatch::AdapterFingerprint(fingerprint),
         ).await;
@@ -283,7 +282,9 @@ impl Seats {
     ) -> Result<impl std::future::Future<Output = Result<Vec<(i64, u64)>>> + 'a> {
         use rtdb_database::serving::HostedDatabase;
         use rtdb_adapter_feeds::feeds::AdapterReadEvidence;
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer}};
+        use rtdb_typed_model::{
+            filter::{Predicate, ValidSelect}, query::{Answer, Query, Shape}, read::{AdapterOrigin, TypedAnswer},
+        };
         use rtdb_domain::scope::ScopeFilter;
         use tokio_util::sync::CancellationToken;
 
@@ -293,7 +294,7 @@ impl Seats {
                 table: history_table(), places: [b"public".to_vec()].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None,
             },
-            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed::query::SeriesDirection::Ascending, ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },
+            shape: Shape::InstantSeries { reduction: None, direction: rtdb_typed_model::query::SeriesDirection::Ascending, ids: [id.to_vec()].into(), prefix: None, limit: 8, after: None },
             staged: Default::default(), section_after: None,
         };
         let cancel = CancellationToken::new();

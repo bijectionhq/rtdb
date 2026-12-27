@@ -17,7 +17,7 @@ mod aside_step;
 mod control_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs"]
 mod selection_step;
-#[path = "../../../rust/crates/typed/src/submit/recorded_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/recorded_step.rs"]
 mod recorded_step;
 #[path = "../../../rust/crates/keys/src/pool_keys_step.rs"]
 mod pool_keys_step;

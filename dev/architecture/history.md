@@ -515,7 +515,7 @@ A rewind checks the cap, deadlines and marker before registering the optional co
 The copy starts from the old head and appears in the same intake epoch as the marker.
 The caller holds the exclusive turn through publication of the directory, receipt and any host evidence.
 
-On recovery, [retained restore admission](../../rust/crates/typed/src/suspension/recovery.rs)
+On recovery, [retained restore admission](../../rust/crates/typed-engine/src/suspension/recovery.rs)
 uses the same order and marker rules as writer reconstruction.
 The cap cannot exceed the suspension fence and the displaced head cannot precede it.
 A cap at the fence must carry the same reading. An inherited erase can put the displaced head beyond the fence.
@@ -594,7 +594,7 @@ Unknown authority blocks release until the host can establish current standing.
 None of these refusals proves collection.
 The caller supplies the authorized relations, exact current cut, key count limit and a scope
 that changes with the key codec, grant or program. Only the source tip and the scoped
-[contribution image](../../rust/crates/typed/src/replication/population.rs) survive a restart.
+[contribution image](../../rust/crates/typed-model/src/replication/population.rs) survive a restart.
 The reducer starts afresh after the source admits the predecessor. Each subsequent turn
 supplies consolidated signed weights, including an empty correction for a silent step.
 

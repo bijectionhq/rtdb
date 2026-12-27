@@ -203,7 +203,7 @@ struct PublishCall<'a> {
     id: &'a rtdb_tx::publication::PublicationId,
     manifest: [u8; 32],
     tail: Option<&'a rtdb_tx::publication::Part>,
-    within: Option<rtdb_typed::submit::HistoryWindow>,
+    within: Option<rtdb_typed_model::submit::HistoryWindow>,
     require_turn_support: bool,
     custody_edep: Option<u64>,
     client_admission_tag: Option<ClientAdmissionTag>,
@@ -212,10 +212,10 @@ struct PublishCall<'a> {
 /// Passive: what goes into the decision of one Publish.
 struct PublishTerms {
     visibility: DecisionScope,
-    turn: rtdb_typed::reservation::Turn,
+    turn: rtdb_typed_model::reservation::Turn,
     write_admission: Option<WriteAdmission>,
-    generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-    adoption: rtdb_typed::erase::binding::AdoptionEvidence,
+    generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
+    adoption: rtdb_typed_model::erase::binding::AdoptionEvidence,
     looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
 }
 
@@ -325,7 +325,7 @@ impl WriterCore {
         self.require_staging_units_open(&staged_units).await?;
         self.require_open_key(id, None).await?;
         let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
-            rtdb_typed::submit::Guard::Absent { .. } | rtdb_typed::submit::Guard::Unchanged { .. })) {
+            rtdb_typed_model::submit::Guard::Absent { .. } | rtdb_typed_model::submit::Guard::Unchanged { .. })) {
             let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
                 state.check_staged_guards(reads, part)
             }).await?;
@@ -565,7 +565,7 @@ impl WriterCore {
     /// Orders all parts as one typed decision and releases their stock only with the applied receipt.
     pub(super) async fn publish_publication(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
         visibility: DecisionScope,
     ) -> Result<Receipt> {
         self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), false, None, None, None, Default::default(), None).await
@@ -574,12 +574,12 @@ impl WriterCore {
     /// Orders Publish under the caller's reservation turn and classifies retained results before fresh admission.
     pub(in crate::pipeline) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
-        visibility: DecisionScope, turn: rtdb_typed::reservation::Turn,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed_model::submit::HistoryWindow>,
+        visibility: DecisionScope, turn: rtdb_typed_model::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
         write_admission: Option<WriteAdmission>,
-        generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-        adoption: rtdb_typed::erase::binding::AdoptionEvidence, looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
+        generation_lease: Option<rtdb_typed_model::generation_floor::GenerationLease>,
+        adoption: rtdb_typed_model::erase::binding::AdoptionEvidence, looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
     ) -> Result<Receipt> {
         let call = &PublishCall {
             admission, id, manifest, tail, within, require_turn_support, custody_edep,
@@ -701,12 +701,12 @@ impl WriterCore {
         let (request, order) = decision;
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx_contract::premises::FreshPremises::NONE).await.map_err(publish_order_failure)?;
         let again = match &resolved.receipt.adapter {
-            Some(rtdb_typed::submit::Evidence::Unrecorded(refusal)) => {
+            Some(rtdb_typed_model::submit::Evidence::Unrecorded(refusal)) => {
                 let cause = refusal;
                 publication_flow_step::publish_retry_again(
-                    matches!(cause, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }),
-                    matches!(cause, rtdb_typed::submit::Refusal::BindingProbeRetired),
-                    matches!(cause, rtdb_typed::submit::Refusal::BindingProposalExpired { .. }),
+                    matches!(cause, rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. }),
+                    matches!(cause, rtdb_typed_model::submit::Refusal::BindingProbeRetired),
+                    matches!(cause, rtdb_typed_model::submit::Refusal::BindingProposalExpired { .. }),
                 )
             }
             _ => false,
@@ -740,7 +740,7 @@ impl WriterCore {
         self.require_admitted(RequestKind::Write)?;
         let epoch = admission.writer.epoch;
         match admission.grant {
-            Some(rtdb_typed::submit::SubmitGrant { expiry, erases }) => {
+            Some(rtdb_typed_model::submit::SubmitGrant { expiry, erases }) => {
                 self.require_scope_admitting(epoch, None, RequestKind::Write).await?;
                 self.require_grant_unexpired(expiry)?;
                 Ok(TransactionOrder::Granted { epoch, expiry, erases })

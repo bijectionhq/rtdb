@@ -26,10 +26,10 @@ mod image;
 #[path = "../../../rust/crates/catalog/src/cold_manifest/standing.rs"]
 pub mod standing;
 
-#[path = "../../../rust/crates/typed/src/changes/window_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/window_step.rs"]
 pub mod window_step;
 
-#[path = "../../../rust/crates/typed/src/changes/prior_slices.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/prior_slices.rs"]
 pub mod prior_slices;
 
 #[path = "../../../rust/crates/value/src/timestamp.rs"]

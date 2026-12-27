@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{HeadState, catalog::{PageCache, roots::FollowedSuccessors}, expiry_entries::{expiry_keys, shown_ends}, live::LiveIndex};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows};
-use rtdb_typed::{erase::row_ends::ShownEnd, model::TableName, seek};
+use rtdb_typed_model::{erase::row_ends::ShownEnd, model::TableName, seek};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::id::{EntityId, TableRef};
 

@@ -2,8 +2,8 @@
   "summary": "Pure decisions for opaque journals, maintained populations, and the pages of joins.",
   "caller_sources": [
     "rust/crates/local-log/src/journal.rs",
-    "rust/crates/typed/src/replication/population.rs",
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed-model/src/replication/population.rs",
+    "rust/crates/typed-engine/src/read.rs"
   ],
   "flags": [
     "--edition",
@@ -22,14 +22,14 @@
     "proof::journal_step::compares_image": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::checkpoint_standing": "rust/crates/local-log/src/journal/journal_step.rs",
     "proof::journal_step::follows": "rust/crates/local-log/src/journal/journal_step.rs",
-    "proof::population_step::is_weight": "rust/crates/typed/src/replication/population/population_step.rs",
-    "proof::population_step::weight_of": "rust/crates/typed/src/replication/population/population_step.rs",
-    "proof::population_step::change_of": "rust/crates/typed/src/replication/population/population_step.rs",
-    "proof::population_step::withdrawal_of": "rust/crates/typed/src/replication/population/population_step.rs",
-    "proof::population_step::is_next_release": "rust/crates/typed/src/replication/population/population_step.rs",
-    "proof::population_step::corrected": "rust/crates/typed/src/replication/population/population_step.rs",
-    "proof::read_w32_step::told_ceiling": "rust/crates/typed/src/read/read_w32_step.rs",
-    "proof::read_w32_step::resumed_fact": "rust/crates/typed/src/read/read_w32_step.rs",
+    "proof::population_step::is_weight": "rust/crates/typed-model/src/replication/population/population_step.rs",
+    "proof::population_step::weight_of": "rust/crates/typed-model/src/replication/population/population_step.rs",
+    "proof::population_step::change_of": "rust/crates/typed-model/src/replication/population/population_step.rs",
+    "proof::population_step::withdrawal_of": "rust/crates/typed-model/src/replication/population/population_step.rs",
+    "proof::population_step::is_next_release": "rust/crates/typed-model/src/replication/population/population_step.rs",
+    "proof::population_step::corrected": "rust/crates/typed-model/src/replication/population/population_step.rs",
+    "proof::read_w32_step::told_ceiling": "rust/crates/typed-engine/src/read/read_w32_step.rs",
+    "proof::read_w32_step::resumed_fact": "rust/crates/typed-engine/src/read/read_w32_step.rs",
     "proof::laws::registrations_keep_apart": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_retired_checkpoint_stays_retired": "verification/verus/w32_c05_steps/laws.rs",
     "proof::laws::a_held_checkpoint_is_the_root": "verification/verus/w32_c05_steps/laws.rs",
@@ -195,14 +195,14 @@
       "defect": "Keeps a key that has no weight.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "find": "    weight > 0\n",
           "replace": "    weight >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "function": "is_weight",
           "category": "postcondition not satisfied"
         }
@@ -212,14 +212,14 @@
       "defect": "Counts a key that is not held.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "function": "weight_of",
           "category": "postcondition not satisfied"
         }
@@ -229,14 +229,14 @@
       "defect": "Tells a change of a key whose weight stayed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "find": "    if now == before { None } else { Some(now - before) }\n}\n\n/// The change",
           "replace": "    Some(now - before)\n}\n\n/// The change"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "function": "change_of",
           "category": "postcondition not satisfied"
         }
@@ -246,14 +246,14 @@
       "defect": "Takes away one of a key that is held more often.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "find": "    -before\n",
           "replace": "    -1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "function": "withdrawal_of",
           "category": "postcondition not satisfied"
         }
@@ -263,14 +263,14 @@
       "defect": "Corrects a population over a gap.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "find": "    prior < u64::MAX && next == prior + 1\n",
           "replace": "    prior < next\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "function": "is_next_release",
           "category": "postcondition not satisfied"
         }
@@ -280,14 +280,14 @@
       "defect": "Takes more of a key than there is, and calls it emptied.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "find": "    if sum < 0 {\n        Corrected::Refused\n    } else if sum == 0 {",
           "replace": "    if sum <= 0 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/replication/population/population_step.rs",
+          "file": "rust/crates/typed-model/src/replication/population/population_step.rs",
           "function": "corrected",
           "category": "postcondition not satisfied"
         }
@@ -297,14 +297,14 @@
       "defect": "Tells a ceiling of no bytes where there is none.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
           "find": "        None => u64::MAX,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
           "function": "told_ceiling",
           "category": "postcondition not satisfied"
         }
@@ -314,14 +314,14 @@
       "defect": "Begins every page of a join at its first fact.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
           "find": "        Some(fact) => fact as usize,\n",
           "replace": "        Some(_) => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w32_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w32_step.rs",
           "function": "resumed_fact",
           "category": "postcondition not satisfied"
         }

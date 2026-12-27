@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/read/work.rs"
+        "rust/crates/typed-model/src/read/work.rs", "rust/crates/typed-engine/src/read/work.rs"
       ],
       "require": {
         "R103 a registry observation updates the individual dependency and the refusal maximum": "(?s)let\\s+owner_join\\s+=\\s+previous\\.max\\(stamp\\);.*?evidence\\.cover\\s+=\\s+joined;.*?evidence\\.registry_covers\\.insert\\(owner,\\s+owner_join\\);"

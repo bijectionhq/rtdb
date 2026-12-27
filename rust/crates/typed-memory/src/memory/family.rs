@@ -160,8 +160,8 @@ impl Publication {
     }
 }
 
-pub use rtdb_typed::suspension::WriterMode;
-pub(crate) use rtdb_typed::suspension::WriterImage;
+pub use rtdb_typed_engine::suspension::WriterMode;
+pub(crate) use rtdb_typed_engine::suspension::WriterImage;
 
 mod sealed {
     pub trait Writers {}

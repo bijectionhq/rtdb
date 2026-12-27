@@ -23,7 +23,7 @@ verus = [
     "rtdb-index/verus",
     "rtdb-recovery-proof/verus",
     "rtdb-trust/verus",
-    "rtdb-typed/verus",
+    "rtdb-typed-model/verus",
     "rtdb-value/verus",
     "rtdb-wire/verus",
 ]
@@ -45,7 +45,7 @@ rtdb-crypto.workspace = true
 rtdb-history.workspace = true
 rtdb-recovery-proof.workspace = true
 rtdb-trust.workspace = true
-rtdb-typed.workspace = true
+rtdb-typed-model.workspace = true
 rtdb-value.workspace = true
 rtdb-wire.workspace = true
 serde.workspace = true

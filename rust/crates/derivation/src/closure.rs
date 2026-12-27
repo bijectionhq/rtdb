@@ -3,7 +3,7 @@
 use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 
 use rtdb_history::archive::{Digest, Refusal, SourceTip};
-use rtdb_typed::replication::observation::{
+use rtdb_typed_model::replication::observation::{
     CLOSURE_PAGE_UNITS, ClosureBasis, ClosureCursor, ClosurePage, Observation, PublicationSource, Request,
 };
 use sha2::{Digest as _, Sha256};

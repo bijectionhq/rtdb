@@ -7,7 +7,7 @@ use rtdb_derivation::{
 };
 use rtdb_journal::{CommitError, Expectation, Position};
 use rtdb_history::archive::Refusal;
-use rtdb_typed::replication::observation::{Captured, PublicationSource, Request};
+use rtdb_typed_model::replication::observation::{Captured, PublicationSource, Request};
 use rtdb_value::coord::Version;
 
 use super::{ArchiveError, ArchiveHandle, Digest, ReplicationCursor};

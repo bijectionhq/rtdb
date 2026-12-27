@@ -1,8 +1,7 @@
 use std::num::NonZeroU64;
 
-use rtdb_typed::fence::{
-    FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceNamespace, FenceRefusal, FenceState,
-    FenceValue,
+use rtdb_typed_model::fence::{
+    FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceNamespace, FenceRefusal, FenceState, FenceValue,
 };
 use rtdb_value::{coord::Version, error::Result};
 

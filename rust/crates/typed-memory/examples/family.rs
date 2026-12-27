@@ -2,7 +2,7 @@
 //! Run with cargo run -p rtdb-typed-memory --example family.
 use std::collections::BTreeMap;
 
-use rtdb_typed::submit::{Evidence, Mutation, Submit};
+use rtdb_typed_model::submit::{Evidence, Mutation, Submit};
 use rtdb_typed_memory::memory::{ForkShare, LocalClock, MemoryDatabase, SubmitOrder, family::{Families, KeptCopy}};
 use {rtdb_value::{coord::{DatabaseId, LogId}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 

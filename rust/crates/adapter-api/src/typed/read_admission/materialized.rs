@@ -1,16 +1,10 @@
 //! Native projections of decoded rows for the same typed page rules used by
 //! columnar consumers. This layer never reparses the Arrow stream.
 use bytes::Bytes;
-use rtdb_typed::{
-    count_contributors,
-    filter::{Column, Keyset, OrderKey, Predicate},
-    instant,
+use rtdb_typed_model::{
+    count_contributors, filter::{Column, Keyset, OrderKey, Predicate}, instant,
     model::{F64, Row, TableDef, TableName},
-    query::{
-        AggregateFragment, Answer, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedHitKey, RankedPage, Shape, Staged,
-        effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking},
-        row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage},
-    },
+    query::{AggregateFragment, Answer, FuseComponent, FuseRank, JoinRight, Projection, Query, RankedHitKey, RankedPage, Shape, Staged, effective_limit, page_admission::{self, Component, Fusion, Hit, JoinPage, RankedSelection, Ranking}, row_admission::{OrderedPage, StoragePage}, row_admission_step, series_admission::{Sample, SeriesPage}},
     read::{AdapterOrigin, AdapterRow, primary_order},
 };
 use rtdb_value::coord::Cut;
@@ -268,14 +262,14 @@ fn ranked_page(query: &Query, page: &RankedPage<AdapterRow, Bytes>, cut: Cut) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::{model::ValidTime, query::{ReadFootprint, SpatialArea}};
+    use rtdb_typed_model::{model::ValidTime, query::{ReadFootprint, SpatialArea}};
 
     #[test]
     fn spatial_distance_admission_orders_projected_prefixes_and_distinguishes_valid_slices() {
         let predicate = Predicate {
             table: TableName::new("app", "places").unwrap(),
             places: [vec![1], vec![2]].into(), families: Default::default(),
-            valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+            valid: rtdb_typed_model::filter::ValidSelect::All, filter: None,
         };
         let query = Query {
             predicate, staged: Staged::default(), section_after: None,

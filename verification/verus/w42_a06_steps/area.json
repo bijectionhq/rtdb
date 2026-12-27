@@ -2,7 +2,7 @@
   "summary": "Spatial traversal and planner visibility at a recorded cut, and the authenticated scans for authority families.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/authority_cut.rs",
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed-engine/src/read.rs"
   ],
   "flags": [
     "--edition",
@@ -13,9 +13,9 @@
   ],
   "required_functions": {
     "proof::authority_cut_w42_step::scan_for": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs",
-    "proof::read_w42_step::access_flags": "rust/crates/typed/src/read/read_w42_step.rs",
-    "proof::read_w42_step::empty_replay": "rust/crates/typed/src/read/read_w42_step.rs",
-    "proof::read_w42_step::spatial_scan": "rust/crates/typed/src/read/read_w42_step.rs",
+    "proof::read_w42_step::access_flags": "rust/crates/typed-engine/src/read/read_w42_step.rs",
+    "proof::read_w42_step::empty_replay": "rust/crates/typed-engine/src/read/read_w42_step.rs",
+    "proof::read_w42_step::spatial_scan": "rust/crates/typed-engine/src/read/read_w42_step.rs",
     "proof::laws::replay_respects_admission": "verification/verus/w42_a06_steps/laws.rs",
     "proof::laws::replay_with_sections": "verification/verus/w42_a06_steps/laws.rs",
     "proof::laws::carried_terminals_use_their_own_scans": "verification/verus/w42_a06_steps/laws.rs"
@@ -42,14 +42,14 @@
       "defect": "Lets a labelled reader bypass row filtering.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
           "find": "        ScopeReach::Labelled => (true, true),",
           "replace": "        ScopeReach::Labelled => (false, true),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
           "function": "access_flags",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "Opens a hidden recorded read instead of returning its cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
           "find": "        ScopeReach::Nothing => recorded,",
           "replace": "        ScopeReach::Nothing => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
           "function": "empty_replay",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "Walks a nonempty region in distance order.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
           "find": "    } else if region {\n        Some(Scan::Region)",
           "replace": "    } else if region {\n        Some(Scan::Distance)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/read/read_w42_step.rs",
+          "file": "rust/crates/typed-engine/src/read/read_w42_step.rs",
           "function": "spatial_scan",
           "category": "postcondition not satisfied"
         }

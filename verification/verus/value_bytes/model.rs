@@ -1,4 +1,4 @@
-//! The declarations of `rtdb_typed::model` that `value_bytes.rs` and the order of values read. Their matches name every
+//! The declarations of `rtdb_typed_model::model` that `value_bytes.rs` and the order of values read. Their matches name every
 //! variant and every field, so they compile against these declarations and the crate's only while both have the same. A float
 //! is its bits here: `raw` are the bits, and `word` is the key that the total order compares.
 

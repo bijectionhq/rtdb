@@ -4,7 +4,7 @@
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
     "rust/crates/flight-sql/src/upload.rs",
     "rust/crates/telemetry/src/metrics/step.rs",
-    "rust/crates/typed/src/summary_witness.rs",
+    "rust/crates/typed-model/src/summary_witness.rs",
     "rust/crates/catalog/src/unit_set.rs",
     "rust/crates/query/src/side_indexes.rs"
   ],
@@ -58,11 +58,11 @@
     "proof::rollover_step::highest": "rust/crates/telemetry/src/metrics/rollover_step.rs",
     "proof::rollover_step::wrapping_sum": "rust/crates/telemetry/src/metrics/rollover_step.rs",
     "proof::rollover_step::counted": "rust/crates/telemetry/src/metrics/rollover_step.rs",
-    "proof::witness_step::anchors": "rust/crates/typed/src/summary_witness/witness_step.rs",
-    "proof::witness_step::column_is_quiet": "rust/crates/typed/src/summary_witness/witness_step.rs",
-    "proof::witness_step::net_count": "rust/crates/typed/src/summary_witness/witness_step.rs",
-    "proof::witness_step::count_stands": "rust/crates/typed/src/summary_witness/witness_step.rs",
-    "proof::witness_step::moves": "rust/crates/typed/src/summary_witness/witness_step.rs",
+    "proof::witness_step::anchors": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
+    "proof::witness_step::column_is_quiet": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
+    "proof::witness_step::net_count": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
+    "proof::witness_step::count_stands": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
+    "proof::witness_step::moves": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
     "proof::unit_set_step::expected_bytes": "rust/crates/catalog/src/unit_set_step.rs",
     "proof::unit_set_step::least_following": "rust/crates/catalog/src/unit_set_step.rs",
     "proof::unit_set_step::ascends": "rust/crates/catalog/src/unit_set_step.rs",
@@ -83,7 +83,7 @@
     "proof::laws::growth_leads_to_the_highest_total": "verification/verus/w21_c05_steps/laws.rs",
     "proof::laws::an_undone_change_leaves_the_count": "verification/verus/w21_c05_steps/laws.rs",
     "proof::laws::a_read_fingerprint_moves_the_bound": "verification/verus/w21_c05_steps/laws.rs",
-    "proof::witness_step::count_moved": "rust/crates/typed/src/summary_witness/witness_step.rs"
+    "proof::witness_step::count_moved": "rust/crates/typed-model/src/summary_witness/witness_step.rs"
   },
   "controls": {
     "change_page_admits_groups": {
@@ -481,14 +481,14 @@
       "defect": "Lets a tuple without rows keep its group.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "find": "    same_group && rows > 0\n",
           "replace": "    same_group && rows >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "function": "anchors",
           "category": "postcondition not satisfied"
         }
@@ -498,14 +498,14 @@
       "defect": "Passes over a value that the anchor does not outdo.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "find": "Some(quiet) => !valued || quiet,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "function": "column_is_quiet",
           "category": "postcondition not satisfied"
         }
@@ -515,14 +515,14 @@
       "defect": "Leaves an added row out of the net count.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "find": "if count <= i128::MAX - delta { Some(count + delta) } else { None }",
           "replace": "if count <= i128::MAX - delta { Some(count) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "function": "net_count",
           "category": "postcondition not satisfied"
         }
@@ -532,14 +532,14 @@
       "defect": "Judges a count that the answer does not have.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "find": "    net == 0 || !counted\n",
           "replace": "    net == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "function": "count_stands",
           "category": "postcondition not satisfied"
         }
@@ -549,14 +549,14 @@
       "defect": "Passes over rows that went.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "find": "    net != 0\n",
           "replace": "    net > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "function": "moves",
           "category": "postcondition not satisfied"
         }
@@ -719,14 +719,14 @@
       "defect": "Treats a replacement of contributors as stable when cardinality is unchanged.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "find": "moves(net) || !same_contributors",
           "replace": "moves(net)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/summary_witness/witness_step.rs",
+          "file": "rust/crates/typed-model/src/summary_witness/witness_step.rs",
           "function": "count_moved",
           "category": "postcondition not satisfied"
         }

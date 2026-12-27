@@ -2,7 +2,7 @@
   "summary": "The value of a typed column in a stored submission, down to the values within it: a float by its bits, a decimal by the 16 bytes of its coefficient and its scale, a struct and a row by their names, each once. One table says what a stored value means. The writer writes what means the value that it was given, and the reader answers with a value that the stored one means. It refuses only what means no value that a column may hold.",
   "caller_sources": [
     "rust/crates/tx/src/family/typed.rs",
-    "rust/crates/typed/src/model.rs"
+    "rust/crates/typed-model/src/model.rs"
   ],
   "flags": [
     "--cfg",
@@ -21,7 +21,7 @@
     "proof::stored_values::values_said": "rust/crates/tx/src/family/stored_values.rs",
     "proof::stored_values::columns_said": "rust/crates/tx/src/family/stored_values.rs",
     "proof::stored_values::column_said": "rust/crates/tx/src/family/stored_values.rs",
-    "proof::decimal_type::decimal_scale": "rust/crates/typed/src/model/decimal_type.rs",
+    "proof::decimal_type::decimal_scale": "rust/crates/typed-model/src/model/decimal_type.rs",
     "proof::signed_bytes::one_number": "rust/crates/scalar/src/signed_bytes.rs",
     "proof::signed_bytes::encode": "rust/crates/scalar/src/signed_bytes.rs",
     "proof::signed_bytes::read": "rust/crates/scalar/src/signed_bytes.rs",
@@ -259,14 +259,14 @@
       "defect": "A coefficient of 39 digits is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
           "find": "unscaled >= DECIMAL_END {",
           "replace": "unscaled > DECIMAL_END {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "file": "rust/crates/typed-model/src/model/decimal_type.rs",
           "function": "decimal_scale",
           "category": "postcondition not satisfied"
         }

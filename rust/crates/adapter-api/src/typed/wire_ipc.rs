@@ -15,10 +15,10 @@ use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use prost::Message as _;
-use rtdb_typed::{
+use rtdb_typed_model::{
     model::{
-        self, ColumnType, EXPIRES, F64, FieldType, ID, PLACE, Row, TableName, UNITS, VALID_FROM,
-        VALID_TO, ValidTime, Value,
+        self, ColumnType, EXPIRES, F64, FieldType, ID, PLACE, Row, TableName, UNITS, VALID_FROM, VALID_TO, ValidTime,
+        Value,
     },
     query::{FusedHit, Group, MAX_FUSE_WINDOW, MAX_STAGED_BYTES, MAX_STAGED_EDITS, ReadFootprint, Staged},
     read::AdapterOrigin,
@@ -353,7 +353,7 @@ impl ImageColumns<'_> {
         Ok(Row {
             id: self.ids.value(row).to_vec(),
             place: self.places.value(row).to_vec(),
-            units: rtdb_typed::submit::columnar::row_units(self.units, row).map_err(invalid)?,
+            units: rtdb_typed_model::submit::columnar::row_units(self.units, row).map_err(invalid)?,
             valid,
             expires: micros_at(self.expires, row),
             columns,

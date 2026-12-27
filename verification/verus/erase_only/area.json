@@ -1,7 +1,7 @@
 {
   "summary": "An erasure request has at least one operation and every operation erases.",
   "caller_sources": [
-    "rust/crates/typed/src/submit.rs",
+    "rust/crates/typed-model/src/submit.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/adapter-server/src/data/adapter.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
@@ -13,22 +13,22 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::erase_only::every": "rust/crates/typed/src/submit/erase_only.rs",
-    "proof::erase_only::erases_only": "rust/crates/typed/src/submit/erase_only.rs"
+    "proof::erase_only::every": "rust/crates/typed-engine/src/submit/erase_only.rs",
+    "proof::erase_only::erases_only": "rust/crates/typed-engine/src/submit/erase_only.rs"
   },
   "controls": {
     "empty": {
       "defect": "Allows empty submissions.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
           "find": "!ops.is_empty() && every(ops)",
           "replace": "every(ops)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
           "function": "erases_only",
           "category": "postcondition not satisfied"
         }
@@ -38,14 +38,14 @@
       "defect": "Allows non-erases.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
           "find": "!ops.is_empty() && every(ops)",
           "replace": "!ops.is_empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/submit/erase_only.rs",
+          "file": "rust/crates/typed-engine/src/submit/erase_only.rs",
           "function": "erases_only",
           "category": "postcondition not satisfied"
         }

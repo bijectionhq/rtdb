@@ -1,7 +1,7 @@
 {
   "summary": "Generation leases, purge seal framing, Arrow column layouts, timer names, keeper release rounds and disposal coverage.",
   "caller_sources": [
-    "rust/crates/typed/src/generation_floor.rs",
+    "rust/crates/typed-model/src/generation_floor.rs",
     "rust/crates/adapter-api/src/evidence/purge.rs",
     "rust/crates/pg-codec/src/text/column.rs",
     "rust/crates/attachment/src/timer.rs",
@@ -64,14 +64,14 @@
     "proof::name_step::hex_byte": "rust/crates/attachment/src/timer/name_step.rs",
     "proof::name_step::timer_byte": "rust/crates/attachment/src/timer/name_step.rs",
     "proof::name_step::parse_name": "rust/crates/attachment/src/timer/name_step.rs",
-    "proof::generation_floor_step::no_floors": "rust/crates/typed/src/generation_floor_step.rs",
-    "proof::generation_floor_step::finite_cutoff": "rust/crates/typed/src/generation_floor_step.rs",
-    "proof::generation_floor_step::fresh_protection": "rust/crates/typed/src/generation_floor_step.rs",
-    "proof::generation_floor_step::whole_units": "rust/crates/typed/src/generation_floor_step.rs",
-    "proof::generation_floor_step::unit_count": "rust/crates/typed/src/generation_floor_step.rs",
-    "proof::generation_floor_step::first_difference": "rust/crates/typed/src/generation_floor_step.rs",
-    "proof::generation_floor_step::precedes": "rust/crates/typed/src/generation_floor_step.rs",
-    "proof::generation_floor_step::follows": "rust/crates/typed/src/generation_floor_step.rs",
+    "proof::generation_floor_step::no_floors": "rust/crates/typed-model/src/generation_floor_step.rs",
+    "proof::generation_floor_step::finite_cutoff": "rust/crates/typed-model/src/generation_floor_step.rs",
+    "proof::generation_floor_step::fresh_protection": "rust/crates/typed-model/src/generation_floor_step.rs",
+    "proof::generation_floor_step::whole_units": "rust/crates/typed-model/src/generation_floor_step.rs",
+    "proof::generation_floor_step::unit_count": "rust/crates/typed-model/src/generation_floor_step.rs",
+    "proof::generation_floor_step::first_difference": "rust/crates/typed-model/src/generation_floor_step.rs",
+    "proof::generation_floor_step::precedes": "rust/crates/typed-model/src/generation_floor_step.rs",
+    "proof::generation_floor_step::follows": "rust/crates/typed-model/src/generation_floor_step.rs",
     "proof::laws::appending_a_unit_preserves_framing": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::duplicate_protections_do_not_advance": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::a_complete_seal_has_no_room_for_an_extra_digest_byte": "verification/verus/w22_c17_steps/laws.rs",
@@ -810,14 +810,14 @@
       "defect": "Treats a populated floor map as empty.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "    count == 0",
           "replace": "    count != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "no_floors",
           "category": "postcondition not satisfied"
         }
@@ -827,14 +827,14 @@
       "defect": "Accepts a sentinel as the exclusive cutoff.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "&& before != i64::MAX",
           "replace": "|| before != i64::MAX"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "finite_cutoff",
           "category": "postcondition not satisfied"
         }
@@ -844,14 +844,14 @@
       "defect": "Admits duplicate protections.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "    replaced.is_none()",
           "replace": "    replaced.is_some()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "fresh_protection",
           "category": "postcondition not satisfied"
         }
@@ -861,14 +861,14 @@
       "defect": "Admits an incomplete trailing generation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "    bytes % 40 == 0",
           "replace": "    bytes % 40 != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "whole_units",
           "category": "postcondition not satisfied"
         }
@@ -878,14 +878,14 @@
       "defect": "Undercounts a full row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "    bytes / 40",
           "replace": "    bytes / 41"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "unit_count",
           "category": "postcondition not satisfied"
         }
@@ -895,14 +895,14 @@
       "defect": "Overlooks the first differing byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "{ return at; }",
           "replace": "{ return 32; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "first_difference",
           "category": "postcondition not satisfied"
         }
@@ -912,14 +912,14 @@
       "defect": "Reverses the strict ordering of protections.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "&& left[at] < right[at]",
           "replace": "&& left[at] > right[at]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -929,14 +929,14 @@
       "defect": "Refuses the first protection in a lease.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "find": "        None => true,\n        Some(held) => precedes",
           "replace": "        None => false,\n        Some(held) => precedes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/generation_floor_step.rs",
+          "file": "rust/crates/typed-model/src/generation_floor_step.rs",
           "function": "follows",
           "category": "postcondition not satisfied"
         }

@@ -14,7 +14,7 @@ use super::{
 };
 use rtdb_domain::claim::evidence::ClaimVerifier;
 use rtdb_log::append_capacity::AppendKind;
-use rtdb_typed::submit::{Submit, SubmitGrant};
+use rtdb_typed_model::submit::{Submit, SubmitGrant};
 use rtdb_domain::scope::DecisionScope;
 use tokio::sync::mpsc;
 

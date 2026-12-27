@@ -432,7 +432,7 @@ impl Authority {
             if frames.iter().any(|frame| matches!(frame.write.entry.record, Record::Reservation(ReservationRecord {
                 event: ReservationEvent::Ended, ..
             }))) {
-                return Err(AttemptError::BeforeAppend(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));
+                return Err(AttemptError::BeforeAppend(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired)));
             }
             return Err(AttemptError::BeforeAppend(missed_deadline()));
         }
@@ -1675,7 +1675,7 @@ mod tests {
     async fn a_settled_erase_is_never_served_from_its_outdated_receipt_row() {
         use crate::pipeline::writer::{decisions::{DecisionInput, GroupDecision}, transact_kind_tests::{erase, staged_row}};
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
-        use rtdb_typed::submit::Submit;
+        use rtdb_typed_model::submit::Submit;
         use {rtdb_value::error::OutcomeEffect, rtdb_domain::retry_identity::RetryIdentity};
 
         let cell = TestCell::new();

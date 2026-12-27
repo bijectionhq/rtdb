@@ -2,7 +2,7 @@
 //! live authority. The native member names one version of one live register.
 use std::{ops::Deref, sync::{Arc, Weak}};
 
-use rtdb_typed::suspension::{Lift, Receipt, Refused, RegisterStamp, Standing};
+use rtdb_typed_engine::suspension::{Lift, Receipt, Refused, RegisterStamp, Standing};
 use rtdb_value::error::Anomaly;
 
 use super::{ManagedFamilies, MemoryDatabase, WriterImage, invalid, transition::{FamilyCut, MemberWriter}};

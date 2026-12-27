@@ -1,9 +1,6 @@
 //! A maintained view of one scope, read over [`Database::read`], so that every database answers it alike.
-use rtdb_typed::{
-    filter::Predicate,
-    model::Value,
-    query::{Answer, Query, Shape},
-    read::AdapterRow,
+use rtdb_typed_model::{
+    filter::Predicate, model::Value, query::{Answer, Query, Shape}, read::AdapterRow,
     view::{ViewContent, ViewDef, ViewKind},
 };
 use {rtdb_value::{coord::TimedCut, error::{Anomaly, FaultKind, Kind}, timestamp::Timestamp}, rtdb_domain::table_versions::{ObservedVersions, VersionExpectation}};

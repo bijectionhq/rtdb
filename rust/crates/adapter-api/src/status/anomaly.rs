@@ -32,7 +32,7 @@ impl proto::refusal::InvalidPredicateDetail {
         if let Ok(Some(proto::Refusal { reason: Some(Reason::InvalidPredicate(cause)), .. })) = super::decode_refusal(&status) {
             return cause;
         }
-        Self { code: rtdb_typed::errors::INVALID_PREDICATE.name.to_owned(), detail: status.message().to_owned() }
+        Self { code: rtdb_typed_model::errors::INVALID_PREDICATE.name.to_owned(), detail: status.message().to_owned() }
     }
 }
 
@@ -255,7 +255,7 @@ fn authority_refusal(error: &Anomaly) -> Option<Reason> {
 }
 
 fn unknown_table(error: &Anomaly) -> Reason {
-    let table = error.table().and_then(|table| rtdb_typed::model::TableName::try_from(table.to_owned()).ok());
+    let table = error.table().and_then(|table| rtdb_typed_model::model::TableName::try_from(table.to_owned()).ok());
     Reason::UnknownTable(UnknownTable { table: table.as_ref().map(crate::typed::table_to_wire) })
 }
 
@@ -329,14 +329,14 @@ fn names_pins(error: &Anomaly) -> bool {
 fn limit_reason(error: &Anomaly, class: AnomalyLimit) -> Reason {
     let detail = refusal_step::limit(
         class, names_pins(error), has_code(error, rtdb_index::errors::VECTOR_WORK.name),
-        has_code(error, rtdb_typed::errors::READ_PAGE_BYTES.name),
+        has_code(error, rtdb_typed_model::errors::READ_PAGE_BYTES.name),
     );
     let (kind, limit) = match detail {
         Limit::Pins => return full_pins(error),
         Limit::Vector => return Reason::VectorWork(VectorWork {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
-        Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed::errors::max_page_bytes(error)),
+        Limit::Page => (LimitKind::PageBytes.into(), rtdb_typed_model::errors::max_page_bytes(error)),
         Limit::Deadlines => (LimitKind::RowDeadlines.into(), Some(anomaly_step::limit_told(rtdb_history::row_deadline::MAX_ROW_DEADLINES))),
         Limit::Series | Limit::Ordinary(AnomalyLimit::RowCount) =>
             (table::refused_limit_number(class), error.context.get("limit").and_then(|value| value.as_u64())),
@@ -530,7 +530,7 @@ mod tests {
     #[test]
     fn invalid_predicate_preserves_cause_through_status() {
         use prost::Message;
-        let error = Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "bounded read rejected");
+        let error = Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "bounded read rejected");
         let refusal = proto::Refusal::new(reason_for_anomaly(&error), proto::RefusalEffect::NotApplied);
         let status = rtdb_wire::status::Status::with_details(rtdb_wire::status::Code::InvalidArgument, "outer message", refusal.encode_to_vec().into());
         let cause = proto::refusal::InvalidPredicateDetail::from_status(status);

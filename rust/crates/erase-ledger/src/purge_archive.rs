@@ -9,7 +9,7 @@ const FAMILY: RegisterFamily = RegisterFamily::new(
 );
 
 use rtdb_store::register::{Attempts, Exchanged, Expected, RegisterStore, unsettled};
-use rtdb_typed::purge::{PurgeEvidence, PurgeReport, StoreSurface};
+use rtdb_typed_model::purge::{PurgeEvidence, PurgeReport, StoreSurface};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut},
     error::{Anomaly, Code, FaultKind, Kind, Result},
@@ -298,7 +298,7 @@ impl<'a> PurgeArchive<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use rtdb_typed::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState, destroyed_log_line};
+    use rtdb_typed_model::purge::{DurableSettlement, MemberDischarge, SurfaceLine, SurfaceState, destroyed_log_line};
     use rtdb_value::coord::Cut;
 
     pub(crate) fn entry(issuer: Uuid) -> Entry {
@@ -347,7 +347,7 @@ pub(crate) mod tests {
             malformed.requested_at = Some(Timestamp(11));
             assert!(!malformed.is_settled());
             malformed.requested_at = None;
-            malformed.evidence.retired = Some(rtdb_typed::purge::Retirement { floor: 9, digest: [3; 32] });
+            malformed.evidence.retired = Some(rtdb_typed_model::purge::Retirement { floor: 9, digest: [3; 32] });
             assert!(!malformed.is_settled());
             original.evidence.databases.push(child);
             original.evidence.durable_settlement.as_mut().unwrap().members.insert(child, MemberDischarge::Disposed { at: 8, end: 12 });

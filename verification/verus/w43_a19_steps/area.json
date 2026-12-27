@@ -2,8 +2,8 @@
   "summary": "Spatial result nullability, ascending expiry order and the comparison domains of typed values.",
   "caller_sources": [
     "rust/crates/lang/src/functions/spatial.rs",
-    "rust/crates/typed/src/query.rs",
-    "rust/crates/typed/src/query/tuple_expr.rs"
+    "rust/crates/typed-engine/src/query.rs",
+    "rust/crates/typed-engine/src/query/tuple_expr.rs"
   ],
   "flags": [
     "--edition",
@@ -14,8 +14,8 @@
   ],
   "required_functions": {
     "proof::spatial_w43_step::intrinsically_nullable": "rust/crates/lang/src/functions/spatial/spatial_w43_step.rs",
-    "proof::query_w43_step::expiry_order": "rust/crates/typed/src/query/query_w43_step.rs",
-    "proof::tuple_expr_w43_step::value_kind": "rust/crates/typed/src/query/tuple_expr/tuple_expr_w43_step.rs",
+    "proof::query_w43_step::expiry_order": "rust/crates/typed-model/src/query/query_w43_step.rs",
+    "proof::tuple_expr_w43_step::value_kind": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
     "proof::laws::expiry_key_domain": "verification/verus/w43_a19_steps/laws.rs",
     "proof::laws::nullable_distance_domain": "verification/verus/w43_a19_steps/laws.rs",
     "proof::laws::exact_numbers_share_a_domain": "verification/verus/w43_a19_steps/laws.rs"
@@ -42,14 +42,14 @@
       "defect": "Accepts an extra ordering key after expiry.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/query_w43_step.rs",
+          "file": "rust/crates/typed-model/src/query/query_w43_step.rs",
           "find": "    expires && !descending && keys == 1",
           "replace": "    expires && !descending && keys >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/query_w43_step.rs",
+          "file": "rust/crates/typed-model/src/query/query_w43_step.rs",
           "function": "expiry_order",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "Places decimals in the binary floating-point domain.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_expr_w43_step.rs",
+          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
           "find": "        Value::Int64(_) | Value::Decimal { .. } => Kind::Exact,",
           "replace": "        Value::Int64(_) => Kind::Exact,\n        Value::Decimal { .. } => Kind::Float,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/tuple_expr/tuple_expr_w43_step.rs",
+          "file": "rust/crates/typed-model/src/query/tuple_expr/tuple_expr_w43_step.rs",
           "function": "value_kind",
           "category": "postcondition not satisfied"
         }

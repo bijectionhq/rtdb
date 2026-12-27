@@ -156,7 +156,7 @@ jobs:
           restore-keys: |
             cargo-registry-${{ runner.os }}-${{ runner.arch }}-
       - run: rustup toolchain install 1.100.0 --profile minimal --target wasm32-wasip1
-      - run: cargo +1.100.0 build --locked -p rtdb-typed --target wasm32-wasip1
+      - run: cargo +1.100.0 build --locked -p rtdb-typed-engine --target wasm32-wasip1
       - name: Build the embedded backend on WASI
         run: |
           sdk_archive="$RUNNER_TEMP/wasi-sdk.tar.gz"

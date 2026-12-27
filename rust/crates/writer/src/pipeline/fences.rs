@@ -13,9 +13,8 @@ use logkeeper_effects::Tick;
 use rtdb_fold_persisted::history::{DbHead, FencesEnrolled};
 use rtdb_store::register::Cell;
 use rtdb_tx::transact::{FenceAdmission, FenceEnrollment, FenceGate, GuardedWrite, must_enroll};
-use rtdb_typed::{
-    fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceWrite, LineageStamp},
-    submit::{Mutation, Submit},
+use rtdb_typed_model::{
+    fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceWrite, LineageStamp}, submit::{Mutation, Submit},
 };
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
@@ -338,7 +337,7 @@ async fn enroll_open_namespace(
 
 fn registers_unavailable() -> Anomaly {
     Anomaly::from_code(
-        rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE,
+        rtdb_typed_model::errors::FENCE_REGISTERS_UNAVAILABLE,
         "The cell fence registers are unavailable",
     )
 }
@@ -351,5 +350,5 @@ fn unbound_lineage() -> Anomaly {
 }
 
 fn register_rebuilt() -> Anomaly {
-    Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTER_REBUILT, "Fence lineage admission is drained for a cell rebuild")
+    Anomaly::from_code(rtdb_typed_model::errors::FENCE_REGISTER_REBUILT, "Fence lineage admission is drained for a cell rebuild")
 }

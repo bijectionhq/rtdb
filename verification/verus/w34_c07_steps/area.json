@@ -4,7 +4,7 @@
     "rust/crates/cell-due/src/due_queue.rs",
     "rust/crates/catalog/src/publish.rs",
     "rust/crates/local-log/src/journal.rs",
-    "rust/crates/typed/src/query/fuse.rs"
+    "rust/crates/typed-model/src/query/fuse.rs"
   ],
   "flags": [
     "--edition",
@@ -20,9 +20,9 @@
     "proof::publish_w34_step::changes_partition": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::after_edit": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::journal_w34_step::replays_whole": "rust/crates/local-log/src/journal/journal_w34_step.rs",
-    "proof::fuse_w34_step::ranks_rows": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
-    "proof::fuse_w34_step::summed": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
-    "proof::fuse_w34_step::charged": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs"
+    "proof::fuse_w34_step::ranks_rows": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+    "proof::fuse_w34_step::summed": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
+    "proof::fuse_w34_step::charged": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs"
   },
   "controls": {
     "w34_c07_due_names_position": {
@@ -131,14 +131,14 @@
       "defect": "Ranks the rows of a disabled component.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
           "find": "    bits != 0 && bits <= 0x7ff0_0000_0000_0000\n",
           "replace": "    bits <= 0x7ff0_0000_0000_0000\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
           "function": "ranks_rows",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Leaves a report out of what a page is charged.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
           "find": "{ Some(held + bytes) } else",
           "replace": "{ Some(held) } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
           "function": "summed",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Charges nothing for reports whose size cannot be told.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
           "find": "fn charged(total: Option<u64>) -> u64 {\n    match total {\n        Some(bytes) => bytes,\n        None => u64::MAX,\n",
           "replace": "fn charged(total: Option<u64>) -> u64 {\n    match total {\n        Some(bytes) => bytes,\n        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/fuse/fuse_w34_step.rs",
+          "file": "rust/crates/typed-engine/src/query/fuse/fuse_w34_step.rs",
           "function": "charged",
           "category": "postcondition not satisfied"
         }

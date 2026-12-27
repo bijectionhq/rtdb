@@ -1,10 +1,10 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/judge/arm.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/arm.rs"]
 mod arm;
-#[path = "../../../rust/crates/typed/src/submit/order.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/order.rs"]
 mod order;
-#[path = "../../../rust/crates/typed/src/submit/page.rs"]
+#[path = "../../../rust/crates/typed-model/src/submit/page.rs"]
 mod page;
 mod laws;
 

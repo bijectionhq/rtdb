@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for page evidence, pages of a sealed history, incident evidence, the read follower and the memory of a sort.",
   "caller_sources": [
-    "rust/crates/typed/src/query/page_admission.rs",
+    "rust/crates/typed-model/src/query/page_admission.rs",
     "rust/crates/adapter-server/src/cell/heads/route/seal_history.rs",
     "rust/crates/cell/src/lifecycle/incident.rs",
     "rust/crates/host/src/follower.rs",
@@ -15,19 +15,19 @@
     "silent"
   ],
   "required_functions": {
-    "proof::page_admission_step::fused_width": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::any_ranked": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::hit_shape": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::population": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::rank_admitted": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::leg_answered": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::leg_settled": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::probes_fit": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::joined_pairs": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::radius_admitted": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::nearest_continues": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::page_fits": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
-    "proof::page_admission_step::group_shape": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::fused_width": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::any_ranked": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::hit_shape": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::population": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::rank_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::leg_answered": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::leg_settled": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::probes_fit": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::joined_pairs": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::radius_admitted": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::nearest_continues": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::page_fits": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
+    "proof::page_admission_step::group_shape": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
     "proof::page_step::history_access": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_opens": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
     "proof::page_step::history_goes_on": "rust/crates/adapter-server/src/cell/heads/route/page_step.rs",
@@ -66,14 +66,14 @@
       "defect": "Takes a fusion of one leg.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    legs >= 2 && legs <= most",
           "replace": "    legs >= 1 && legs <= most"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "fused_width",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "Takes a hit that no leg ranked.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "        at += 1;\n    }\n    false\n",
           "replace": "        at += 1;\n    }\n    true\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "any_ranked",
           "category": "postcondition not satisfied"
         }
@@ -100,14 +100,14 @@
       "defect": "Takes the same version twice.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    scored && fresh && ranked && slots == legs\n}",
           "replace": "    scored && ranked && slots == legs\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "hit_shape",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "Lets a leg without a report rank one hit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "        None => (0, 0),",
           "replace": "        None => (1, 0),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "population",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "Lets a leg rank a row of another table.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    same_table && unused && in_reach\n}",
           "replace": "    unused && in_reach\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "rank_admitted",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "Takes a vector leg that has no report.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "        None => !vector,\n        Some(answers) => vector && answers,\n    }\n}",
           "replace": "        None => true,\n        Some(answers) => vector && answers,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "leg_answered",
           "category": "postcondition not satisfied"
         }
@@ -168,14 +168,14 @@
       "defect": "Asks for the origin of a leg that has no weight.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "        Some(false)\n    } else {",
           "replace": "        None\n    } else {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "leg_settled",
           "category": "postcondition not satisfied"
         }
@@ -185,14 +185,14 @@
       "defect": "Refuses a page that is full of probes.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    probes <= most as usize\n",
           "replace": "    probes < most as usize\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "probes_fit",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "Takes more pairs after a probe that did not end.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    if ended || pairs > limit ||",
           "replace": "    if pairs > limit ||"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "joined_pairs",
           "category": "postcondition not satisfied"
         }
@@ -219,14 +219,14 @@
       "defect": "Takes a radius below zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    finite && from_zero\n",
           "replace": "    finite\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "radius_admitted",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +236,14 @@
       "defect": "Lets a nearest join resume its left page.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    !left_resumes && from && to\n",
           "replace": "    from && to\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "nearest_continues",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "Lets a cursor stand beyond the ceiling.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    rows <= limit && !cursor_beyond\n",
           "replace": "    rows <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "page_fits",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +270,14 @@
       "defect": "Takes a group that lacks a measure.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "find": "    key == width && held == measures\n",
           "replace": "    key == width\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/query/page_admission/page_admission_step.rs",
+          "file": "rust/crates/typed-model/src/query/page_admission/page_admission_step.rs",
           "function": "group_shape",
           "category": "postcondition not satisfied"
         }

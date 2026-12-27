@@ -8,7 +8,7 @@ mod float;
 mod geodesic_step;
 #[path = "../../../rust/crates/geometry/src/encounters/pieces.rs"]
 mod pieces;
-#[path = "../../../rust/crates/typed/src/bound/ledger_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/bound/ledger_step.rs"]
 mod ledger_step;
 #[path = "../../../rust/crates/database/src/local_cut_step.rs"]
 mod local_cut_step;

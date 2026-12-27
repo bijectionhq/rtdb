@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for maintained text lists, revocation news, patched pages, facts of refusals, node pacing and overlays.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained/text_top_k.rs",
+    "rust/crates/typed-engine/src/maintained/text_top_k.rs",
     "rust/crates/domain/src/principal_revocation.rs",
     "rust/crates/file-rewrite/src/page_values.rs",
     "rust/crates/value/src/error/facts.rs",
@@ -16,21 +16,21 @@
     "silent"
   ],
   "required_functions": {
-    "proof::text_step::occurs": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::adds_score": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::seeds": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::index_check": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::counts_twice": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::epoch_touch": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::one_more": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::one_less": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::longer": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::shorter": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::counts_stand": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::drifts": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::terms_bytes": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::entry_charge": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
-    "proof::text_step::beside": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::occurs": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::adds_score": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::seeds": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::index_check": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::counts_twice": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::epoch_touch": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::one_more": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::one_less": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::longer": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::shorter": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::counts_stand": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::drifts": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::terms_bytes": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::entry_charge": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
+    "proof::text_step::beside": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
     "proof::revocation_step::news": "rust/crates/domain/src/principal_revocation/revocation_step.rs",
     "proof::laws::repeating_a_revocation_cannot_add_a_second_receipt": "verification/verus/w18_c04_steps/laws.rs",
     "proof::page_step::is_whole_block": "rust/crates/file-rewrite/src/page_values/page_step.rs",
@@ -82,14 +82,14 @@
       "defect": "Counts a term that the document does not hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "bool { frequency > 0 }",
           "replace": "bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "occurs",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Scores by a term that the document does not hold.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "scoring && frequency > 0",
           "replace": "scoring"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "adds_score",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "Seeds a list on an index with a router.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "counts_stand && !routed",
           "replace": "counts_stand"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "seeds",
           "category": "postcondition not satisfied"
         }
@@ -133,14 +133,14 @@
       "defect": "Keeps a list whose index has moved.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "{ IndexCheck::Moved }",
           "replace": "{ IndexCheck::Stands }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "index_check",
           "category": "postcondition not satisfied"
         }
@@ -150,14 +150,14 @@
       "defect": "Counts a held row that is called new once more.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "Prior::Absent => resident,",
           "replace": "Prior::Absent => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "counts_twice",
           "category": "postcondition not satisfied"
         }
@@ -167,14 +167,14 @@
       "defect": "Keeps the counts of an epoch where a text has changed.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "else { EpochTouch::Drifts }",
           "replace": "else { EpochTouch::Stays }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "epoch_touch",
           "category": "postcondition not satisfied"
         }
@@ -184,14 +184,14 @@
       "defect": "Leaves the count as it was.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "Some(count + 1)",
           "replace": "Some(count)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "one_more",
           "category": "postcondition not satisfied"
         }
@@ -201,14 +201,14 @@
       "defect": "Leaves the count as it was.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "Some(count - 1)",
           "replace": "Some(count)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "one_less",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "Leaves out the tokens of a new document.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "Some(total + length as i128)",
           "replace": "Some(total)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "longer",
           "category": "postcondition not satisfied"
         }
@@ -235,14 +235,14 @@
       "defect": "Keeps the tokens of a document that left.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "Some(total - length as i128)",
           "replace": "Some(total)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "shorter",
           "category": "postcondition not satisfied"
         }
@@ -252,14 +252,14 @@
       "defect": "Admits a term in more documents than there are.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "    if documents < 0 || length < 0 || frequencies.len() != terms {\n        return false;",
           "replace": "    if documents < 0 || length < 0 || frequencies.len() != terms {\n        return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "counts_stand",
           "category": "postcondition not satisfied"
         }
@@ -269,14 +269,14 @@
       "defect": "Keeps a list that lacks rows when the counts change.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "changed && !whole",
           "replace": "false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "drifts",
           "category": "postcondition not satisfied"
         }
@@ -286,14 +286,14 @@
       "defect": "Leaves out the bytes of the list itself.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "Some((bytes + 24) as u64) } else { None },\n        None => None,\n    }\n}\n\n/// What an entry is charged",
           "replace": "Some(bytes as u64) } else { None },\n        None => None,\n    }\n}\n\n/// What an entry is charged"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "terms_bytes",
           "category": "postcondition not satisfied"
         }
@@ -303,14 +303,14 @@
       "defect": "Charges nothing for an entry whose terms could not be counted.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "        None => u64::MAX,\n",
           "replace": "        None => row,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "entry_charge",
           "category": "postcondition not satisfied"
         }
@@ -320,14 +320,14 @@
       "defect": "Charges the whole entry again beside its row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "find": "if row <= entry { entry - row } else { 0 }\n}",
           "replace": "if row <= entry { entry } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/text_top_k/text_step.rs",
+          "file": "rust/crates/typed-engine/src/maintained/text_top_k/text_step.rs",
           "function": "beside",
           "category": "postcondition not satisfied"
         }

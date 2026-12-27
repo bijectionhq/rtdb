@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_typed_model;
+
 #[path = "../../../rust/crates/scalar/src/truth.rs"]
 pub mod truth;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
@@ -11,10 +13,10 @@ pub mod tree;
 #[path = "../../../rust/crates/value/src/order/matching.rs"]
 pub mod matching;
 
-#[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/delivery.rs"]
 pub mod delivery;
 pub mod changes { pub use crate::delivery; }
-#[path = "../../../rust/crates/typed/src/changes/whole_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/changes/whole_step.rs"]
 mod whole_step;
 
 #[path = "../../../rust/crates/host/src/meters/pending_retirements_step.rs"]

@@ -9,9 +9,9 @@
 
 use imbl::{ordmap::DiffItem, ordset::DiffItem as SetDiff};
 use rtdb_index::section::{Sign, SignedEntry, WideSummary};
-use rtdb_typed::{
+use rtdb_typed_model::{
     checkpoint::Catalog, generation_floor::GenerationFloor, instant::{Op, Reduction, Sample},
-    submit::{RowDeadlineAddress, interest::DeclaredInterest},
+    submit::{interest::DeclaredInterest, RowDeadlineAddress},
 };
 use {rtdb_value::id::TableRef, rtdb_domain::table_versions::TableVersions};
 use serde::{Serialize, de::DeserializeOwned};
@@ -142,7 +142,7 @@ pub(super) fn decode_cut(
     decode_carries(input, &mut state, epoch)?;
     decode_series(input, &mut state, at, closed)?;
     decode_tables(input, &mut state, definitions, at, closed)?;
-    for builtin in std::iter::once(retention_hold_definition()).chain(rtdb_typed::bound::ledger_tables()) {
+    for builtin in std::iter::once(retention_hold_definition()).chain(rtdb_typed_model::bound::ledger_tables()) {
         if !state.tables.contains_key(&builtin.table) { return Err(invalid()); }
     }
     let mut entry = decode_changes(input)?;
@@ -361,7 +361,7 @@ fn samples_stand(put: &[(Version, Sample)], at: u64, closed: &BTreeSet<KeyId>) -
 }
 
 /// The samples of one commit go in as the commit put them. Those of several versions are indexed with the rest at once.
-fn turn_series(series: &mut Arc<read::series::IndexedTimeline>, gone: Vec<i64>, put: Vec<(Version, Sample)>) {
+fn turn_series(series: &mut Arc<rtdb_typed_model::read::series::IndexedTimeline>, gone: Vec<i64>, put: Vec<(Version, Sample)>) {
     if !gone.is_empty() {
         let gone: BTreeSet<_> = gone.into_iter().collect();
         Arc::make_mut(series).retain(|sample| !gone.contains(&sample.at_micros));
@@ -374,9 +374,9 @@ fn turn_series(series: &mut Arc<read::series::IndexedTimeline>, gone: Vec<i64>, 
         Arc::make_mut(series).apply(version, &reduction);
         return;
     }
-    let mut rows = read::series::Timeline::clone(series);
+    let mut rows = rtdb_typed_model::read::series::Timeline::clone(series);
     rows.extend(put.into_iter().map(|(version, sample)| (sample.at_micros, (version, sample))));
-    *series = Arc::new(read::series::IndexedTimeline::from_timeline(rows));
+    *series = Arc::new(rtdb_typed_model::read::series::IndexedTimeline::from_timeline(rows));
 }
 
 /// What a commit changed of one table. A new table is an edit of one without rows.

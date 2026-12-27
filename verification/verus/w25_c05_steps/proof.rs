@@ -8,7 +8,7 @@ mod last_word_step;
 mod store_step;
 #[path = "../../../rust/crates/session/src/settings/known_step.rs"]
 mod known_step;
-#[path = "../../../rust/crates/typed/src/series_frames_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/series_frames_step.rs"]
 mod series_frames_step;
 #[path = "../../../rust/crates/cell-registers/src/records/due_reports_step.rs"]
 mod due_reports_step;

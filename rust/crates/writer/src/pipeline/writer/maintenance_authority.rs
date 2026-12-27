@@ -1,7 +1,5 @@
 use rtdb_domain::typed_tables::IndexStageExpiry;
-use rtdb_typed::{
-    submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit},
-};
+use rtdb_typed_model::submit::{BoundSeedPage, ExpiryEntry, LedgerRow, SWEEP_PRINCIPAL, Submit};
 use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, ForbiddenKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 use super::{GuardedWrite, Receipt, Role, TransactionOrder, WriterCore, WriterHandle, no_writer, plan_step, ports::AfterCutControl};
@@ -59,7 +57,7 @@ impl WriterCore {
         let lower = self.keeper_time().await?.lower();
         let mut nonce = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut nonce).map_err(|_| rtdb_value::errors::entropy_failed())?;
-        rtdb_typed::submit::maintenance_key(Timestamp(lower.0), history, nonce)
+        rtdb_typed_model::submit::maintenance_key(Timestamp(lower.0), history, nonce)
     }
 
     /// Orders an exact page nominated by this writer's automatic-expiry worker.

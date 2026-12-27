@@ -130,7 +130,7 @@ struct KnownTables {
 impl KnownTables {
     fn new() -> Self {
         let groups = crate::history::group_counts_table();
-        let folds = rtdb_typed::bound::ledger_tables().iter().map(|def| def.table.table_ref()).chain([groups.clone()]).collect();
+        let folds = rtdb_typed_model::bound::ledger_tables().iter().map(|def| def.table.table_ref()).chain([groups.clone()]).collect();
         Self { receipts: receipts_table(), definitions: crate::typed_definition::definitions(), batches: batches_table(), groups, folds }
     }
 

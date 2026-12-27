@@ -1,13 +1,13 @@
 {
   "summary": "The digest of a ranked snapshot. It hashes every field of the snapshot, each after its length or of a fixed one, so equal bytes are of snapshots that show the same, and equal digests are where SHA-256 separates the inputs. A row stands in the snapshot by its own digest.",
   "caller_sources": [
-    "rust/crates/typed/src/maintained/ranked_state.rs",
-    "rust/crates/typed/src/maintained/ranked_answer.rs",
-    "rust/crates/typed/src/maintained/ranked_answer/leaf.rs",
-    "rust/crates/typed/src/maintained/fused_top_k.rs",
-    "rust/crates/typed/src/maintained/top_k.rs",
-    "rust/crates/typed/src/read.rs",
-    "rust/crates/typed/src/model.rs",
+    "rust/crates/typed-engine/src/maintained/ranked_state.rs",
+    "rust/crates/typed-engine/src/maintained/ranked_answer.rs",
+    "rust/crates/typed-engine/src/maintained/ranked_answer/leaf.rs",
+    "rust/crates/typed-engine/src/maintained/fused_top_k.rs",
+    "rust/crates/typed-engine/src/maintained/top_k.rs",
+    "rust/crates/typed-engine/src/read.rs",
+    "rust/crates/typed-model/src/model.rs",
     "rust/crates/text/src/score/stability.rs"
   ],
   "flags": [
@@ -26,12 +26,12 @@
     "proof::leaf::bits": "verification/verus/ranked_answer/leaf.rs",
     "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::canonical": "rust/crates/scalar/src/float_bits.rs",
-    "proof::layout_step::snapshot_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::origin_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::ordinal_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::high_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout_step::low_word": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
-    "proof::layout::score_word": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout_step::snapshot_tag": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::origin_tag": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::ordinal_word": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::high_word": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout_step::low_word": "rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs",
+    "proof::layout::score_word": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
     "proof::framing::count_word": "rust/crates/value/src/framing.rs",
     "proof::framing::half_binds": "rust/crates/value/src/framing.rs",
     "proof::framing::framed_ends": "rust/crates/value/src/framing.rs",
@@ -46,19 +46,19 @@
     "proof::framing::Framing::bytes": "rust/crates/value/src/framing.rs",
     "proof::framing::Framing::into_bytes": "rust/crates/value/src/framing.rs",
     "proof::big_endian::ends": "rust/crates/scalar/src/big_endian.rs",
-    "proof::layout::a_tag_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::items_end": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::an_answer_ends": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::equal_bytes_show_equal_answers": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_origin": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_mode": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_text": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_fused": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_vector": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_spatial": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_pairs": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::put_answer": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
-    "proof::layout::digest": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::a_tag_ends": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::items_end": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::an_answer_ends": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::equal_bytes_show_equal_answers": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_origin": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_mode": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_text": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_fused": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_vector": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_spatial": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_pairs": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::put_answer": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
+    "proof::layout::digest": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
     "proof::laws::equal_digests_show_equal_answers": "verification/verus/ranked_answer/laws.rs"
   },
   "controls": {
@@ -100,14 +100,14 @@
       "defect": "The digest distinguishes NaNs with different payloads.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "float_bits::canonical(leaf::bits(value))",
           "replace": "leaf::bits(value)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "score_word",
           "category": "postcondition not satisfied"
         }
@@ -117,14 +117,14 @@
       "defect": "The digest applies SQL numeric equality and collapses the signed zeros.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "float_bits::canonical(leaf::bits(value))",
           "replace": "float_bits::numeric(leaf::bits(value))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "score_word",
           "category": "postcondition not satisfied"
         }
@@ -151,14 +151,14 @@
       "defect": "The digest omits which database committed the row.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "            database.put(to);",
           "replace": "            let _ = database;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_origin",
           "category": "assertion failed"
         }
@@ -168,14 +168,14 @@
       "defect": "The digest resets every committed log position to zero.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "            position.put(to);",
           "replace": "            to.word(0);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_origin",
           "category": "assertion failed"
         }
@@ -185,14 +185,14 @@
       "defect": "The digest uses the exact corpus tag for a published epoch.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "TextCorpusMode::PublishedEpoch => true",
           "replace": "TextCorpusMode::PublishedEpoch => false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_mode",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
       "defect": "The digest leaves the corpus statistics out.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "    put_mode(to, mode);\n    statistics.put(to);",
           "replace": "    put_mode(to, mode);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_text",
           "category": "assertion failed"
         }
@@ -219,14 +219,14 @@
       "defect": "The digest does not say that more pairs exist.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "    omitted.put(to);\n    has_more.put(to);",
           "replace": "    omitted.put(to);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_pairs",
           "category": "assertion failed"
         }
@@ -236,14 +236,14 @@
       "defect": "The digest writes the counters of the legs before their truncation.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "    legs.put(to);\n    served.put(to);",
           "replace": "    served.put(to);\n    legs.put(to);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_fused",
           "category": "assertion failed"
         }
@@ -253,14 +253,14 @@
       "defect": "An incomplete join has the kind of a complete one.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "            to.tag(layout_step::snapshot_tag(Shape::JoinedLeft));",
           "replace": "            to.tag(layout_step::snapshot_tag(Shape::Joined));"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_answer",
           "category": "assertion failed"
         }
@@ -270,19 +270,19 @@
       "defect": "The layout gives two kinds of snapshot one byte.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "        RankedSnapshot::Vector { .. } => 2,",
           "replace": "        RankedSnapshot::Vector { .. } => 1,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_answer",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "spatial_ends",
           "category": "postcondition not satisfied"
         }
@@ -292,14 +292,14 @@
       "defect": "The digest leaves out the domain of its hash.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "let mut to = Framing::new(domain);",
           "replace": "let mut to = Framing::new(&[]);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "digest",
           "category": "postcondition not satisfied"
         }
@@ -309,14 +309,14 @@
       "defect": "The digest of a spatial answer does not say that more entries exist.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "fn put_spatial<R: Part>(\n    to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool,\n) {\n    entries.put(to);\n    truncated.put(to);",
           "replace": "fn put_spatial<R: Part>(\n    to: &mut Framing, entries: &Vec<(RankedEntry<R>, F64)>, truncated: &bool,\n) {\n    entries.put(to);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_spatial",
           "category": "assertion failed"
         }
@@ -326,14 +326,14 @@
       "defect": "The digest of a vector answer leaves its counters out.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "find": "    truncated.put(to);\n    served.put(to);",
           "replace": "    truncated.put(to);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
+          "file": "rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs",
           "function": "put_vector",
           "category": "assertion failed"
         }

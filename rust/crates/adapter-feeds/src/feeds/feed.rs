@@ -26,7 +26,11 @@ use super::batch_order::closes;
 use super::page_end::{FeedStop, GroupStep, PageBound, PageEnd, await_progress, before_stop, first_stop, group_step, page_bound, page_end};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::{history::require_database, typed_columns::{ReadDefinitions, may_define}};
-use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reader, Remains, erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within};
+use rtdb_typed_engine::changes::Coverage;
+use rtdb_typed_model::changes::{
+    erase_notice, erase_reader, expired_by_version, read_erased, reads_erased_sample, within, EraseNotice, ErasedRow,
+    Reader, Remains,
+};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches, recorded_position};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::{Interval, NewestEvent}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::{Cut as Basis, Version}},
@@ -138,7 +142,7 @@ impl ChangeRow {
 /// No page follows the cursor: it is below the retained floor, or an erase removed a row the reader may hold and left nothing
 /// to show it by. The SQL feeds answer both alike for every reader and do not say which, so the answer claims of no version that
 /// it is gone, and tells of no row, no erase and no range. The reader takes a new read and follows from its cut. The typed
-/// feeds turn it into a [`rtdb_typed::changes::FeedEnd`].
+/// feeds turn it into a [`rtdb_typed_model::changes::FeedEnd`].
 pub fn cursor_expired() -> Anomaly {
     Anomaly::from_code(crate::errors::CURSOR_EXPIRED, "The feed cannot go on from this changes cursor. Read again and follow from the basis of that read")
 }

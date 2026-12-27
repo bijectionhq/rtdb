@@ -10,7 +10,7 @@ mod derivation_w40_step;
 mod durable_roots_w40_step;
 #[path = "../../../rust/crates/client-api/src/evidence/evidence_w40_step.rs"]
 mod evidence_w40_step;
-#[path = "../../../rust/crates/typed/src/query/rank_windows/rank_windows_w40_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/query/rank_windows/rank_windows_w40_step.rs"]
 mod rank_windows_w40_step;
 #[path = "../../../rust/crates/log/src/refusal/refusal_w40_step.rs"]
 mod refusal_w40_step;

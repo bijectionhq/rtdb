@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/typed/src/submit/interest.rs"
+        "rust/crates/typed-model/src/submit/interest.rs"
       ],
       "require": {
         "an interest needs the authority to read every row of its database": "if\\s*scope\\s*==\\s*Some\\(&ScopeFilter::Unrestricted\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(Anomaly::from_code\\(Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\)\\.code\\(\\),",

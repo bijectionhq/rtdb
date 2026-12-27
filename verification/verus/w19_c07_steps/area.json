@@ -31,7 +31,7 @@
     "proof::change_step::before_drop": "rust/crates/adapter-feeds/src/feeds/feed/change_step.rs",
     "proof::batch_order::closes": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
     "proof::page_end::before_stop": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
-    "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs",
+    "proof::delivery::expired_by_version": "rust/crates/typed-model/src/changes/delivery.rs",
     "proof::page_end::page_bound": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
     "proof::timeout_step::scaled_micros": "rust/crates/session/src/settings/timeout_step.rs",
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs",
@@ -356,14 +356,14 @@
       "defect": "A history that drops versions by number admits a cursor below its floor.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "find": "{ expired(after, floor, 0, 0, false) }",
           "replace": "{ expired(after, 0, 0, 0, false) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/delivery.rs",
+          "file": "rust/crates/typed-model/src/changes/delivery.rs",
           "function": "expired_by_version",
           "category": "postcondition not satisfied"
         }

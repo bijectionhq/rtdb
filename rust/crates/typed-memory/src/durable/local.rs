@@ -6,10 +6,10 @@ use std::fs;
 
 use rtdb_journal::{AnswerGuard, CommitError, Held, Journal, Position, Write};
 use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, Decision, DecisionLog, DeclaredLoss, OpenLog, Refusal as LogRefusal, ReplayLog, ReplayedLog, Settled, Tip}, frame_header::DecisionKind}, rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor}};
-use rtdb_typed::{
-    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, read::{ReadRefusal, WorkClock},
-    submit::{Evidence, Head, Refusal, Submit},
+use rtdb_typed_model::{
+    changes::ChangeCursor, generation_floor::GenerationLease, query::Query, submit::{Evidence, Head, Refusal, Submit},
 };
+use rtdb_typed_engine::read::{ReadRefusal, WorkClock};
 use {rtdb_value::{codec::read_image, coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, lapse::WitnessedLower}};
 
 use super::{
@@ -479,7 +479,7 @@ impl LocalDatabase {
     }
 
     /// Includes keeper retirement when this handle owns a directory.
-    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<rtdb_typed::purge::ErasureState, Anomaly>> {
+    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<rtdb_typed_model::purge::ErasureState, Anomaly>> {
         let _answer = self.answer_guard()?;
         Ok(match &self.storage {
             Storage::Memory(db) => db.erase_status(id),
@@ -796,8 +796,8 @@ impl LocalDatabase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::read::AnswerWitness;
-    use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
+    use rtdb_typed_engine::read::AnswerWitness;
+    use rtdb_typed_model::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::Mutation};
     use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
 
     const ID: [u8; 16] = [1; 16];
@@ -1067,7 +1067,7 @@ mod tests {
     fn collected_family_prefix_still_allows_custody_after_restart() -> io::Result<()> {
         use crate::durable::{LocalFamily, transitions as source};
         use crate::memory::LocalClock;
-        use rtdb_typed::{model::PLACE, submit::PutRow};
+        use rtdb_typed_model::{model::PLACE, submit::PutRow};
         use rtdb_domain::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let dir = || rtdb_local_log::Directory::new(&path);
@@ -1116,7 +1116,7 @@ mod tests {
     fn population_refusal_retries_the_whole_suffix_after_restart() -> io::Result<()> {
         use crate::durable::{decisions::AttachmentJournal, transitions as source};
         use rtdb_derivation::population::{Failure, Input, Projection, Selection, maintain};
-        use rtdb_typed::{model::PLACE, submit::PutRow};
+        use rtdb_typed_model::{model::PLACE, submit::PutRow};
         use rtdb_domain::scope::ScopeTagColumn;
 
         struct Count;
@@ -1195,7 +1195,7 @@ mod tests {
         use crate::durable::transitions::{self as source, Edit};
         use crate::durable::decisions::AttachmentJournal;
         use rtdb_derivation::checkpoint::{self as derivation, Registration};
-        use rtdb_typed::{model::PLACE, submit::{EraseUnits, PutRow}};
+        use rtdb_typed_model::{model::PLACE, submit::{EraseUnits, PutRow}};
         use rtdb_domain::scope::ScopeTagColumn;
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
@@ -1251,7 +1251,7 @@ mod tests {
         let private = path.with_extension("view");
         let dir = || rtdb_local_log::Directory::new(&private);
         let mut journal = AttachmentJournal::create(dir(), [31; 16], [41; 32], &[])?;
-        use rtdb_typed::replication::{Continuation, observation::{Observation, Request}};
+        use rtdb_typed_model::replication::{observation::{Observation, Request}, Continuation};
         let mut loan = derivation::guard_journal(&db, &mut journal).unwrap();
         let initial = loan.view().generation();
         assert!(complete(loan.with_capture(Request::Standing, |_, _| -> () {
@@ -1301,7 +1301,7 @@ mod tests {
 
     #[test]
     fn one_expiry_turn_survives_wal_and_checkpoint_and_skips_a_renewal() -> io::Result<()> {
-        use rtdb_typed::{model::Value, submit::{Instant, PutRow, Term, SWEEP_PAGE_SIZE}};
+        use rtdb_typed_model::{model::Value, submit::{Instant, PutRow, SWEEP_PAGE_SIZE, Term}};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut schema = request();
@@ -1346,7 +1346,7 @@ mod tests {
 
     #[test]
     fn mixed_retry_compares_the_terminal_suffix_after_reopen() -> io::Result<()> {
-        use rtdb_typed::submit::{EraseUnits, HistoryWindow, WindowSide};
+        use rtdb_typed_model::submit::{EraseUnits, HistoryWindow, WindowSide};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let mut input = request();
@@ -1726,9 +1726,7 @@ mod tests {
 
     #[test]
     fn recorded_answer_guards_survive_wal_replay_and_checkpoint() -> io::Result<()> {
-        use rtdb_typed::{
-            filter::{Predicate, ValidSelect}, model::Value, query::Shape, submit::{PutRow, Term},
-        };
+        use rtdb_typed_model::{filter::{Predicate, ValidSelect}, model::Value, query::Shape, submit::{PutRow, Term}};
         let table = TableName::new("app", "items").unwrap();
         let queries = [Query {
             predicate: Predicate {
@@ -1790,7 +1788,7 @@ mod tests {
     #[test]
     fn in_place_deadline_firing_survives_reopen_without_a_new_commit() -> io::Result<()> {
         use rtdb_history::row_deadline::{Edit, RowRange};
-        use rtdb_typed::{model::Value, submit::{Key, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term}};
+        use rtdb_typed_model::{model::Value, submit::{Key, PutRow, RowDeadlineAddress, RowDeadlineEdit, Term}};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);
@@ -1835,7 +1833,7 @@ mod tests {
 
     #[test]
     fn purge_waits_for_keeper_retirement_even_after_replay() -> io::Result<()> {
-        use rtdb_typed::{model::Value, purge::ErasureState, submit::{EraseUnits, PutRow, Term}};
+        use rtdb_typed_model::{model::Value, purge::ErasureState, submit::{EraseUnits, PutRow, Term}};
         let path = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let mut db = LocalDatabase::create(rtdb_local_log::Directory::new(&path), ID, KEY)?;
         let _ = submit(&mut db);

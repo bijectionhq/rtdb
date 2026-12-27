@@ -22,7 +22,7 @@ verus = [
     "rtdb-effects/verus",
     "rtdb-history/verus",
     "rtdb-store/verus",
-    "rtdb-typed/verus",
+    "rtdb-typed-model/verus",
     "rtdb-value/verus",
 ]
 
@@ -48,7 +48,7 @@ rtdb-keys.workspace = true
 rtdb-log.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-store.workspace = true
-rtdb-typed.workspace = true
+rtdb-typed-model.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

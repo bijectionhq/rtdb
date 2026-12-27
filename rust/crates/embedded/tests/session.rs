@@ -6,17 +6,14 @@ use futures::StreamExt;
 use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream};
 use rtdb_embedded::{Bound, EmbeddedDatabase};
 use rtdb_history::history_pin::PinClass;
-use rtdb_typed::{
-    changes::ChangeAction,
-    filter::{Predicate, ValidSelect},
-    interest::{ChangeProjection, Selection},
+use rtdb_typed_model::{
+    changes::ChangeAction, filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
     query::{
-        Answer, Projection, Query, Shape, equijoin::Mode, join_chain::TupleColumn,
-        join_read::{Join, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
+        equijoin::Mode, join_chain::TupleColumn,
+        join_read::{Join, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery}, Answer, Projection, Query, Shape,
     },
-    read::{ARROW_SYSTEM_FROM, arrow_read_schema_with_system_from},
-    submit::{EraseUnits, Mutation, Refusal, Term},
+    read::{arrow_read_schema_with_system_from, ARROW_SYSTEM_FROM}, submit::{EraseUnits, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
 use {rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, timestamp::Timestamp}, rtdb_domain::{retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}}};
@@ -228,7 +225,7 @@ fn a_scan_of_a_page_that_no_row_fits_ends_with_the_refusal() {
     let head = commit(&session, 1, vec![define(), put(1, "a")]);
     let read = wait(read_arrow_stream(&session, ArrowScan { max_page_bytes: Some(1), ..scan(head) }).collect::<Vec<_>>());
     let [Err(refused)] = read.as_slice() else { panic!("{read:?}") };
-    assert_eq!(refused.code.name, rtdb_typed::errors::READ_PAGE_BYTES.name);
+    assert_eq!(refused.code.name, rtdb_typed_model::errors::READ_PAGE_BYTES.name);
 }
 
 fn pairs(at: ReadAt) -> JoinRequest {

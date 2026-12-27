@@ -4,7 +4,7 @@
 //! A snapshot is written without compression or encryption, so the search looks for the markers in its bytes. It sees no value
 //! that is stored only in a computed form, and nothing of a snapshot that a client exported before the erase.
 
-use rtdb_typed::{instant::{Edit, Op, Sample}, model::ValidMode, purge::ErasureState};
+use rtdb_typed_model::{instant::{Edit, Op, Sample}, model::ValidMode, purge::ErasureState};
 
 use super::*;
 
@@ -132,7 +132,7 @@ fn inside(at: u64) -> ChangeCursor {
 fn read(db: &MemoryDatabase, after: ChangeCursor) -> Changes {
     let selection = Selection {
         table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None,
-        projection: rtdb_typed::interest::ChangeProjection::Full,
+        projection: rtdb_typed_model::interest::ChangeProjection::Full,
     };
     db.changes(after, None, ChangeLimits::default(), &selection, &ScopeFilter::Unrestricted).unwrap()
 }
@@ -151,7 +151,7 @@ fn the_key_of_an_erased_row_goes_as_the_floor_reaches_the_erase_and_no_further_c
     let ErasureState::Purged { observed, .. } = &state else { panic!("no key is left") };
     assert_eq!(*observed, Timestamp(9), "the purge took until the key went");
     let Changes::Expired(ended) = read(&db, inside(4)) else { panic!("the commit of the erase is told no more") };
-    assert_eq!(ended.end, rtdb_typed::changes::FeedEnd::Retired { floor: 4 });
+    assert_eq!(ended.end, rtdb_typed_model::changes::FeedEnd::Retired { floor: 4 });
     assert!(matches!(read(&db, ChangeCursor::Commit(Version(4))), Changes::Page { .. }));
     assert_eq!(standing_rows(&db), 1);
 
@@ -231,7 +231,7 @@ fn a_pin_before_the_erase_keeps_it_pending_until_its_release() {
 /// The drop of a table answers with the key of each row whose deadline it ended.
 #[test]
 fn an_erase_takes_the_key_out_of_the_receipt_that_dropped_the_table() {
-    use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+    use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     let due = Mutation::RowDeadline(RowDeadlineEdit {
@@ -250,7 +250,7 @@ fn an_erase_takes_the_key_out_of_the_receipt_that_dropped_the_table() {
 
     let id = erase(&mut db, 4);
     assert!(purged(&db, &id));
-    let slot = rtdb_typed::submit::receipt_key(&[4; 32], &perpetual_key(3));
+    let slot = rtdb_typed_model::submit::receipt_key(&[4; 32], &perpetual_key(3));
     assert!(matches!(db.receipts[&slot], MemoryReceipt::Redacted { position: Version(3) }));
     assert!(!holds_key(&db.export_full_snapshot_bytes().unwrap()));
 }
@@ -298,7 +298,7 @@ fn a_fork_after_an_erase_holds_no_key_of_it() {
 
 #[test]
 fn the_next_deadline_is_the_earliest_that_still_has_to_fire() {
-    use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+    use rtdb_typed_model::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
     assert_eq!(db.next_deadline().unwrap(), None);

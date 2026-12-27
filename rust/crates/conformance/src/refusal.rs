@@ -1,8 +1,5 @@
 use rtdb_index::lifecycle::SectionCoverage;
-use rtdb_typed::{
-    model::{TableName, Value},
-    submit::{Capacity, Head, Refusal, WindowSide},
-};
+use rtdb_typed_model::{model::{TableName, Value}, submit::{Capacity, Head, Refusal, WindowSide}};
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
     timestamp::Timestamp,
@@ -106,9 +103,9 @@ impl From<&Refusal> for RefusalKind {
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
             Refusal::InvalidPredicate { .. } => Self::InvalidPredicate,
             Refusal::Fence(cause) => match cause {
-                rtdb_typed::fence::FenceRefusal::Fenced { .. } => Self::FenceFenced,
-                rtdb_typed::fence::FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
-                rtdb_typed::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
+                rtdb_typed_model::fence::FenceRefusal::Fenced { .. } => Self::FenceFenced,
+                rtdb_typed_model::fence::FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
+                rtdb_typed_model::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
             },
             Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } => Self::GlobalChanged,
             Refusal::BindingClosed { .. } => Self::BindingClosed,
@@ -123,7 +120,7 @@ impl From<&Refusal> for RefusalKind {
 
 /// C6 fixtures for refusal delivery, including clock, history and receipt states that require fault injection.
 pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
-    use rtdb_typed::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal};
+    use rtdb_typed_model::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace, FenceRefusal};
     use rtdb_value::coord::DatabaseId;
     use RefusalKind as Kind;
     let table = TableName::new("app", "records").expect("a conformance table name");
@@ -149,7 +146,7 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         (Kind::LeadsTooFar, Refusal::LeadsTooFar),
         (Kind::GenerationBelowFloor, Refusal::GenerationBelowFloor {
             mutation: 1, protection: [4; 32], generation: 3,
-            floor: rtdb_typed::generation_floor::GenerationFloor::AtLeast(4),
+            floor: rtdb_typed_model::generation_floor::GenerationFloor::AtLeast(4),
         }),
         (Kind::ClockExhausted, Refusal::ClockExhausted),
         (

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed/src/judge/judge_w29_step.rs"]
+#[path = "../../../rust/crates/typed-engine/src/judge/judge_w29_step.rs"]
 mod judge_w29_step;
 #[path = "../../../rust/crates/lineage/src/lineage/lineage_w29_step.rs"]
 mod lineage_w29_step;

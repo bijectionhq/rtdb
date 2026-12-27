@@ -1,8 +1,5 @@
 use rtdb_typed_memory::memory::MemoryDatabase;
-use rtdb_typed::{
-    model::{TableDef, TableName},
-    submit::{Evidence, Mutation, Submit},
-};
+use rtdb_typed_model::{model::{TableDef, TableName}, submit::{Evidence, Mutation, Submit}};
 use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
 #[test]

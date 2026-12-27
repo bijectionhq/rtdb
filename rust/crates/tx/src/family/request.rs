@@ -556,13 +556,13 @@ pub(crate) const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v2\0"
 
 /// The authenticated actor and its lineage name, before the frozen request body.
 fn bind_fence_lineage(
-    payload: Vec<u8>, actor: rtdb_typed::fence::FenceActor, lineage: Option<&rtdb_typed::fence::FenceLineageName>,
+    payload: Vec<u8>, actor: rtdb_typed_model::fence::FenceActor, lineage: Option<&rtdb_typed_model::fence::FenceLineageName>,
 ) -> Vec<u8> {
     let name = lineage.map_or(&[][..], |name| name.as_str().as_bytes());
     [FENCE_LINEAGE_CANONICAL, &actor.digest(), &[name.len() as u8], name, &payload].concat()
 }
 
-type BoundLineage = (rtdb_typed::fence::FenceActor, Option<rtdb_typed::fence::FenceLineageName>);
+type BoundLineage = (rtdb_typed_model::fence::FenceActor, Option<rtdb_typed_model::fence::FenceLineageName>);
 
 fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
     let Some(named) = bytes.strip_prefix(FENCE_LINEAGE_CANONICAL) else {
@@ -572,9 +572,9 @@ fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
     let (&len, rest) = named.split_first().ok_or_else(invalid_record)?;
     let (name, payload) = rest.split_at_checked(usize::from(len)).ok_or_else(invalid_record)?;
     let name = (!name.is_empty()).then(|| {
-        std::str::from_utf8(name).ok().and_then(rtdb_typed::fence::FenceLineageName::new).ok_or_else(invalid_record)
+        std::str::from_utf8(name).ok().and_then(rtdb_typed_model::fence::FenceLineageName::new).ok_or_else(invalid_record)
     }).transpose()?;
-    Ok((Some((rtdb_typed::fence::FenceActor::new(*actor), name)), payload))
+    Ok((Some((rtdb_typed_model::fence::FenceActor::new(*actor), name)), payload))
 }
 
 impl CanonicalRequest {

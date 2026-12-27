@@ -2,7 +2,7 @@
   "summary": "Pure decisions for windows of whole commits, the gauges of waiting erases and the pairing of members of one kind.",
   "caller_sources": [
     "rust/crates/host/src/meters/pending_retirements.rs",
-    "rust/crates/typed/src/changes/whole.rs",
+    "rust/crates/typed-engine/src/changes/whole.rs",
     "rust/crates/value/src/order.rs"
   ],
   "flags": [
@@ -13,11 +13,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::whole_step::is_cut": "rust/crates/typed/src/changes/whole_step.rs",
-    "proof::whole_step::admits": "rust/crates/typed/src/changes/whole_step.rs",
-    "proof::whole_step::sheds": "rust/crates/typed/src/changes/whole_step.rs",
-    "proof::whole_step::covered": "rust/crates/typed/src/changes/whole_step.rs",
-    "proof::whole_step::last_shown": "rust/crates/typed/src/changes/whole_step.rs",
+    "proof::whole_step::is_cut": "rust/crates/typed-engine/src/changes/whole_step.rs",
+    "proof::whole_step::admits": "rust/crates/typed-engine/src/changes/whole_step.rs",
+    "proof::whole_step::sheds": "rust/crates/typed-engine/src/changes/whole_step.rs",
+    "proof::whole_step::covered": "rust/crates/typed-engine/src/changes/whole_step.rs",
+    "proof::whole_step::last_shown": "rust/crates/typed-engine/src/changes/whole_step.rs",
     "proof::pending_retirements_step::pending_name": "rust/crates/host/src/meters/pending_retirements_step.rs",
     "proof::pending_retirements_step::oldest_age_name": "rust/crates/host/src/meters/pending_retirements_step.rs",
     "proof::pending_retirements_step::scrape_bytes": "rust/crates/host/src/meters/pending_retirements_step.rs",
@@ -35,14 +35,14 @@
       "defect": "A shorter coverage cuts the group at its own end.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "find": "        Some(at) => at > through,\n",
           "replace": "        Some(at) => at >= through,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "function": "is_cut",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "A later piece of a group that was shed starts the group again without its first pieces.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "find": "        Some(stop) => at < stop,\n",
           "replace": "        Some(stop) => at <= stop,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "The byte target sheds the only group, so the reader never goes on.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "find": "    would_truncate(before, limit) || (kept > 1 && bytes > target)\n",
           "replace": "    would_truncate(before, limit) || bytes > target\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "function": "sheds",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "An opening ceiling counts as the coverage of a source.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "find": "    if contributed { Some(through) } else { None }\n",
           "replace": "    Some(through)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "function": "covered",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "A page tells its coverage for its last commit.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "find": "        Some(at) => at,\n        None => through,\n",
           "replace": "        Some(_) => through,\n        None => through,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed/src/changes/whole_step.rs",
+          "file": "rust/crates/typed-engine/src/changes/whole_step.rs",
           "function": "last_shown",
           "category": "postcondition not satisfied"
         }

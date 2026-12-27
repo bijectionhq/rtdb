@@ -85,14 +85,14 @@
   },
   {
     "name": "deny_exact_endpoint_sum",
-    "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
+    "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
     "find": "lower <= held + delta && held + delta <= upper",
     "replace": "lower <= held + delta && held + delta < upper",
     "theorem": "link_shift_fits"
   },
   {
     "name": "drop_final_put",
-    "file": "rust/crates/typed/src/judge/bounds/charges.rs",
+    "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
     "find": "if put { removed + 1 } else { removed }",
     "replace": "if put { removed } else { removed }",
     "theorem": "link_edit_width"
@@ -113,21 +113,21 @@
   },
   {
     "name": "another_operation_on_the_page",
-    "file": "rust/crates/typed/src/submit/page.rs",
+    "file": "rust/crates/typed-model/src/submit/page.rs",
     "find": "out == (operations == 1 && guards == 0",
     "replace": "out == (operations >= 1 && guards == 0",
     "theorem": "link_is_alone"
   },
   {
     "name": "missing_first_entry",
-    "file": "rust/crates/typed/src/submit/page.rs",
+    "file": "rust/crates/typed-model/src/submit/page.rs",
     "find": "out == (0 < entries && entries <= most)",
     "replace": "out == (entries <= most)",
     "theorem": "link_is_filled"
   },
   {
     "name": "cancelled_row_escapes",
-    "file": "rust/crates/typed/src/submit/page.rs",
+    "file": "rust/crates/typed-model/src/submit/page.rs",
     "find": "out == (guards == 0 && cancelled == 0 && only_erases)",
     "replace": "out == (guards == 0 && only_erases)",
     "theorem": "link_tells_only_its_cut"

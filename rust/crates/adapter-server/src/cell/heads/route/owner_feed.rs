@@ -12,10 +12,7 @@ use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_index_witness::witness::PlaceCensusHold;
-use rtdb_typed::{
-    changes::KeyedSelection,
-    interest::{IndexedSelection, Selection as Rows},
-};
+use rtdb_typed_model::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use crate::protocol::lapse_step::micros_until_lapse;
@@ -424,21 +421,21 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn admit_witness(
-        &self, _: &Admission<Self::Authority>, _: &[u8], _: bool, _: &rtdb_typed::read::ReadReport,
+        &self, _: &Admission<Self::Authority>, _: &[u8], _: bool, _: &rtdb_typed_engine::read::ReadReport,
     ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_indexed_selection(
         &self, _: &Admission<Self::Authority>, _: IndexedSelection, _: u64, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
-        _: &rtdb_typed::read::ReadReport,
+        _: &rtdb_typed_engine::read::ReadReport,
     ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_held_witness(
         &self, _: &Admission<Self::Authority>, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
-        _: &rtdb_typed::read::ReadReport,
+        _: &rtdb_typed_engine::read::ReadReport,
     ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
     }
@@ -692,8 +689,8 @@ mod tests {
             scope: admitted.reader_scope("orders"), lapses_at: Some(WallTime::from_micros(expires_at.0)), authority: admitted,
         }, None));
         interests.register(1, Rows {
-            table: rtdb_typed::model::TableName::new("app", "rows").unwrap(), places: [b"orders".to_vec()].into(),
-            families: Default::default(), filter: None, projection: rtdb_typed::interest::ChangeProjection::Ids,
+            table: rtdb_typed_model::model::TableName::new("app", "rows").unwrap(), places: [b"orders".to_vec()].into(),
+            families: Default::default(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Ids,
         }, 1, None).unwrap();
         assert!(interests.lapsed(WallTime::from_micros(expires_at.0 - 1)).is_empty());
         assert_eq!(interests.lapsed(WallTime::from_micros(expires_at.0)), [1]);

@@ -10,7 +10,7 @@ use rtdb_frame_evidence::frame_facts::AlignedFacts;
 use rtdb_history::lineage::{Birth, LineagePolicy};
 pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 use rtdb_frame_evidence::writer_evidence::{admit_segment, attests, check};
-use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
+use rtdb_typed_model::submit::decision::{commitment, Binding, Outcome, RefusalClass};
 use rtdb_value::{coord::DatabaseId, error::Result};
 use super::reply_step::{self as step, ErasedForm, Refusal, UnsignedHeader};
 use super::request::DecisionRequest;
@@ -297,7 +297,7 @@ impl<'a> ReplyVerifier<'a> {
             |(frame, _): &Opened| self.admit_writer(frame),
             || {
                 let salt = <[u8; 32]>::try_from(required(opening)?.salt.as_ref()).map_err(|_| Invalid::Malformed.anomaly())?;
-                let key = rtdb_typed::submit::receipt_key(principal, request.key());
+                let key = rtdb_typed_model::submit::receipt_key(principal, request.key());
                 commitment(&Binding { salt, request: request.digest() }, &key, outcome).ok_or_else(|| Invalid::Malformed.anomaly())
             },
             |(frame, _): &Opened| {

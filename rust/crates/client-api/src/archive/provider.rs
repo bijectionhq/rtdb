@@ -1,6 +1,6 @@
 //! What an implementation of [`ArchiveSource`](super::ArchiveSource) needs beside it. `rtdb-embedded` is one, and a caller of an archive uses nothing here.
 use rtdb_history::archive::Refusal;
-use rtdb_typed::replication::observation::{Captured, Request};
+use rtdb_typed_model::replication::observation::{Captured, Request};
 
 use super::{ArchiveError, ArchiveReply, ArchiveRequest, Digest};
 

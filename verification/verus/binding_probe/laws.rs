@@ -1,4 +1,4 @@
-// What a writer learns of a descendant before it adopts a unit from it (`rtdb_typed` `erase::binding`).
+// What a writer learns of a descendant before it adopts a unit from it (`rtdb_typed_model` `erase::binding`).
 use crate::{coord::Version, probe::{adopted, check_probe_batch, AdoptionBasis, AdoptionRefusal, BindingRef, DescendantBindingProbe}};
 use vstd::prelude::*;
 

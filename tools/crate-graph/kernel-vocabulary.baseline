@@ -11,10 +11,12 @@ rtdb-log installation 74
 rtdb-tx custody 171
 rtdb-tx installation 17
 rtdb-tx legal_hold 3
-rtdb-typed custody 54
-rtdb-typed installation 9
+rtdb-typed-engine custody 14
+rtdb-typed-engine installation 1
 rtdb-typed-memory custody 87
 rtdb-typed-memory installation 61
+rtdb-typed-model custody 40
+rtdb-typed-model installation 8
 rtdb-unit-store custody 57
 rtdb-value custody 4
 rtdb-writer custody 155

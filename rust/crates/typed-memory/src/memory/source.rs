@@ -4,16 +4,14 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_value::{coord::TimedCut, error::{Anomaly, BusyKind, Kind, Result}, id::TableRef, index_key::{KeyRange, KeyRanges, KeySpan}, timestamp::Timestamp, key_id::KeyId}, rtdb_domain::scope::{ScopeFilter, RowAccess}};
 
 use rtdb_index::{projection::VersionId, router::CommittedRouter, section::{EraseMask, IndexRead, Section, SectionKey, front::{RangeFront, Reading}}};
-use rtdb_typed::{
-    model::{Defined, Row, TableName, ValidTime},
-    read::{AdapterRow, KeyIndex, OwnerSectionSource, ReadSections, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting},
-};
+use rtdb_typed_model::{model::{Defined, Row, TableName, ValidTime}, read::{AdapterRow, OwnerSectionSource, ReadSections}};
+use rtdb_typed_engine::read::{KeyIndex, PrimaryWalk, RowUnits, RowWindow, SectionSource, VectorRouting};
 use rtdb_budget::admission::Admission;
 
 use super::{CarryBook, Event, MemoryDatabase, State, Table, source_step, visible_slices, visible_slices_of};
 
 pub(super) struct MemorySections<'a> {
-    pub(super) series_purpose: rtdb_typed::read::series::Purpose,
+    pub(super) series_purpose: rtdb_typed_model::read::series::Purpose,
     database: &'a MemoryDatabase,
     cut: TimedCut,
     scope: &'a ScopeFilter,
@@ -37,7 +35,7 @@ impl<'a> MemorySections<'a> {
         database: &'a MemoryDatabase, cut: TimedCut, scope: &'a ScopeFilter, state: &'a State, carries: &'a CarryBook,
         erased: &'a BTreeSet<KeyId>,
     ) -> Self {
-        Self { series_purpose: rtdb_typed::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new(), #[cfg(test)] in_steps: None }
+        Self { series_purpose: rtdb_typed_model::read::series::Purpose::Record, database, cut, scope, state, carries, erased, section_mask: OnceLock::new(), #[cfg(test)] in_steps: None }
     }
 
     /// Expiry is stored on the event. A label can depend on a backfill, so
@@ -185,11 +183,11 @@ impl OwnerSectionSource for MemorySections<'_> {
 }
 
 pub(super) fn select_samples(
-    state: &State, query: &rtdb_typed::query::Query, time: Timestamp, access: rtdb_domain::scope::RowAccess<'_>,
+    state: &State, query: &rtdb_typed_model::query::Query, time: Timestamp, access: rtdb_domain::scope::RowAccess<'_>,
     label: Option<&str>, erased: &BTreeSet<KeyId>, budget: &mut impl Admission,
-    purpose: rtdb_typed::read::series::Purpose,
-) -> Result<rtdb_typed::read::series::Selection> {
-    use rtdb_typed::read::series;
+    purpose: rtdb_typed_model::read::series::Purpose,
+) -> Result<rtdb_typed_model::read::series::Selection> {
+    use rtdb_typed_model::read::series;
     series::select(query, |(place, id)| {
         let start = (query.predicate.table.clone(), place.clone(), id.clone());
         let ((table, place, id), live) = state.instant_series.range(start..).next()?;
@@ -198,19 +196,19 @@ pub(super) fn select_samples(
 }
 
 impl SectionSource for MemorySections<'_> {
-    async fn instant_selection(&self, query: &rtdb_typed::query::Query, budget: &mut Budget) -> Result<rtdb_typed::read::series::Selection> {
+    async fn instant_selection(&self, query: &rtdb_typed_model::query::Query, budget: &mut Budget) -> Result<rtdb_typed_model::read::series::Selection> {
         let label = self.visibility_column(&query.predicate.table.table_ref());
         select_samples(self.state, query, self.cut.system_time, self.scope.for_table(label.is_some()), label, self.erased, budget, self.series_purpose)
     }
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
 
-    async fn stage_progress(&self, key: &SectionKey) -> Result<rtdb_typed::read::StageProgress> {
+    async fn stage_progress(&self, key: &SectionKey) -> Result<rtdb_typed_engine::read::StageProgress> {
         let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(|| {
             Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged section names an invalid typed table")
         })?;
-        let table = self.state.tables.get(&table).ok_or_else(|| rtdb_typed::read::unknown_table(&table))?;
-        Ok(rtdb_typed::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0, self.erased), failure: None })
+        let table = self.state.tables.get(&table).ok_or_else(|| rtdb_typed_engine::read::unknown_table(&table))?;
+        Ok(rtdb_typed_engine::read::StageProgress { coverage: table.coverage(&key.identity, self.cut.system_time.0, self.erased), failure: None })
     }
 
     fn generation(&self, table: &TableRef) -> u64 {
@@ -243,7 +241,7 @@ impl SectionSource for MemorySections<'_> {
 
     async fn expiries(
         &self, table: &TableName, range: &KeyRange, wanted: std::num::NonZeroUsize, budget: &mut Budget,
-    ) -> Result<rtdb_typed::read::ExpiryWindow> {
+    ) -> Result<rtdb_typed_engine::read::ExpiryWindow> {
         let mut found = self.state.expiries_by_table.get(table).into_iter()
             .flat_map(|expiries| expiries.by_place.range(range.0.clone()..))
             .take_while(|key| KeySpan::of(range).holds(key));
@@ -252,7 +250,7 @@ impl SectionSource for MemorySections<'_> {
             budget.charge(key.len() as u64)?;
             entries.push(key.clone());
         }
-        Ok(rtdb_typed::read::ExpiryWindow {
+        Ok(rtdb_typed_engine::read::ExpiryWindow {
             last: entries.last().cloned(), examined: entries.len(), exhausted: found.next().is_none(), entries,
         })
     }
@@ -273,7 +271,7 @@ impl SectionSource for MemorySections<'_> {
         Ok(entries.into_iter().collect())
     }
 
-    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: rtdb_typed::read::RowTime, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
+    async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, time: rtdb_typed_engine::read::RowTime, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
         if rtdb_buggify::buggify!("typed_memory.source.yield_before_rows", 80_000) {
             rtdb_effects::yield_now().await;
         }
@@ -303,7 +301,7 @@ impl SectionSource for MemorySections<'_> {
     }
 
     async fn primary_rows(
-        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
+        &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed_model::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<RowWindow> {
         if rtdb_buggify::buggify!("typed_memory.source.yield_before_primary_rows", 80_000) {
             rtdb_effects::yield_now().await;

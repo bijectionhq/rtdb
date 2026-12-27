@@ -18,7 +18,7 @@ pub mod index_key {
     pub use crate::span::*;
 }
 
-#[path = "../../../rust/crates/typed/src/read/aggregate_stop.rs"]
+#[path = "../../../rust/crates/typed-engine/src/read/aggregate_stop.rs"]
 pub mod aggregate_stop;
 
 fn main() {}

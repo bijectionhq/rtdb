@@ -2,7 +2,8 @@
 
 use std::sync::atomic::Ordering;
 
-use rtdb_typed::{filter::{Column, Compare, Filter, OrderKey}, read::ServingRanked};
+use rtdb_typed_model::filter::{Column, Compare, Filter, OrderKey};
+use rtdb_typed_engine::read::ServingRanked;
 
 use super::*;
 

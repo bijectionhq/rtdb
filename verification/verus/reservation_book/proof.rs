@@ -17,9 +17,9 @@ pub mod error {
 #[derive(Clone, Copy)]
 pub struct Footprint(pub u64);
 
-#[path = "../../../rust/crates/typed/src/reservation/stock.rs"]
+#[path = "../../../rust/crates/typed-model/src/reservation/stock.rs"]
 pub mod stock;
-#[path = "../../../rust/crates/typed/src/reservation/book.rs"]
+#[path = "../../../rust/crates/typed-model/src/reservation/book.rs"]
 pub mod book;
 pub use book::Refusal;
 

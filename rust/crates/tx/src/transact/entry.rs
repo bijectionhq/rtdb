@@ -14,7 +14,7 @@
 
 use prost::Message;
 use rtdb_fold_persisted::history::InstantSeriesDelta;
-use rtdb_typed::instant::Edit;
+use rtdb_typed_model::instant::Edit;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::held_copies_step::HeldCopiesStep,
@@ -26,7 +26,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::{Entry, Section, SectionFamily};
 use rtdb_format::event::DecisionBinding;
 use rtdb_schema_vocab::event::EventAdmission;
-use rtdb_typed::generation_floor::GenerationFloors;
+use rtdb_typed_model::generation_floor::GenerationFloors;
 use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -106,7 +106,7 @@ impl Metadata {
         self.generation_floors = (!floors.is_empty()).then_some(floors);
     }
 
-    pub(super) fn check_generation_floors(&self, ops: &[rtdb_typed::submit::Mutation]) -> Result<()> {
+    pub(super) fn check_generation_floors(&self, ops: &[rtdb_typed_model::submit::Mutation]) -> Result<()> {
         let expected = GenerationFloors::of_arm(ops);
         if self.generation_floors() != (!expected.is_empty()).then_some(&expected) {
             return Err(invalid_record());
@@ -128,8 +128,8 @@ impl Metadata {
         self.instant_edits().iter().filter_map(Edit::units).flatten()
     }
 
-    pub(super) fn set_instant_series(&mut self, version: Version, writes: &[rtdb_typed::submit::Write]) {
-        use rtdb_typed::submit::Write;
+    pub(super) fn set_instant_series(&mut self, version: Version, writes: &[rtdb_typed_model::submit::Write]) {
+        use rtdb_typed_model::submit::Write;
         let mut registrations = Vec::new();
         let mut edits = Vec::new();
         for write in writes {
@@ -151,9 +151,9 @@ impl Metadata {
 
     pub(super) fn globals(&self) -> Option<&SetGlobals> { self.set_globals.as_ref() }
 
-    pub(super) fn set_globals(&mut self, writes: &[rtdb_typed::submit::Write]) {
+    pub(super) fn set_globals(&mut self, writes: &[rtdb_typed_model::submit::Write]) {
         let changes: std::collections::BTreeMap<_, _> = writes.iter().filter_map(|op| match op {
-            rtdb_typed::submit::Write::SetGlobal { key, value_digest } => Some((key.clone(), *value_digest)),
+            rtdb_typed_model::submit::Write::SetGlobal { key, value_digest } => Some((key.clone(), *value_digest)),
             _ => None,
         }).collect();
         if !changes.is_empty() {
@@ -510,7 +510,7 @@ impl ResolvedTransact {
             return Err(invalid_record());
         }
         // Only an adapter batch that closes a unit leaves rows to later records. Its replay checks which of them it names
-        // itself ([`rtdb_typed::erase::parts::names_only_changed`]).
+        // itself ([`rtdb_typed_engine::erase::parts::names_only_changed`]).
         let owed = self.effects.iter().filter(|effect| matches!(effect, Effect::RowsOwed { .. })).count();
         if !entry_step::rows_owed_admitted(owed, self.adapter_frame.is_some(), closed_empty) {
             return Err(invalid_record());
@@ -534,18 +534,18 @@ impl ResolvedTransact {
     }
 
     /// The commitment this decision's frame header signs, so that a reply can prove the outcome it states
-    /// ([`rtdb_typed::submit::decision`]). `None` for a decision that carries no binding, which no caller is answered with
+    /// ([`rtdb_typed_model::submit::decision`]). `None` for a decision that carries no binding, which no caller is answered with
     /// evidence of. A binding on anything but a recorded typed outcome is refused.
     pub(crate) fn decision_commitment(&self) -> Result<Option<[u8; 32]>> {
         stated::stated(
             self.receipt.decision.as_ref(), &self.receipt.key, self.decision_outcome(),
-            rtdb_typed::submit::decision::commitment,
+            rtdb_typed_model::submit::decision::commitment,
         ).map_err(|stated::Uncommitted| invalid_record())
     }
 
     /// The recorded typed outcome, `None` for any other transaction.
-    fn decision_outcome(&self) -> Option<rtdb_typed::submit::decision::Outcome<'_>> {
-        use rtdb_typed::submit::{Evidence, decision::{Outcome, RefusalClass}};
+    fn decision_outcome(&self) -> Option<rtdb_typed_model::submit::decision::Outcome<'_>> {
+        use rtdb_typed_model::submit::{Evidence, decision::{Outcome, RefusalClass}};
 
         match &self.receipt.adapter {
             Some(evidence @ Evidence::Applied { .. }) => Some(Outcome::Applied {
@@ -640,7 +640,7 @@ impl ResolvedTransact {
             frame.set_metadata_digest(self.metadata.submit_digest()?);
             *bytes = frame.encode()?;
             self.opened.reframe();
-            self.receipt.adapter = Some(frame.evidence(rtdb_typed::submit::batch_digest(bytes)));
+            self.receipt.adapter = Some(frame.evidence(rtdb_typed_model::submit::batch_digest(bytes)));
         }
         Ok(metadata)
     }
@@ -692,7 +692,7 @@ impl TransactionRecord {
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();
-        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
+        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));
         if let Some(section) = carried.sections.iter().find(|section| {
             !SectionFamily::of(section.family()).is_some_and(SectionFamily::stands_beside_payload)
         }) {
@@ -779,7 +779,7 @@ impl EntryBatch {
         }
         tx.write_admission = entry.decode_section::<EventAdmission>()?;
         tx.receipt.admission = tx.write_admission.clone();
-        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));
+        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed_model::submit::decision::Binding::from_bytes(&binding.0));
         tx.check_owner_sections()?;
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;

@@ -7,7 +7,8 @@ use rtdb_adapter_api::evidence::edep;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
 use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_until_lapse, change_feed::{changes_read_refusal, require_every_row}};
-use rtdb_typed::{changes::KeyedSelection, read::ReadReport};
+use rtdb_typed_model::changes::KeyedSelection;
+use rtdb_typed_engine::read::ReadReport;
 
 /// The typed change feed of the database the call that opened it is bound to: the ports of `verbs::change_feed`. The
 /// service binds a feed only to the catalog attachment where the database's writer applies, so its head advances with
@@ -345,7 +346,7 @@ impl ChangeFeedPort for FeedPort {
         )
     }
 
-    async fn admit(&self, admission: &Admission<ReadCall>, selection: &rtdb_typed::interest::Selection) -> Outcome<()> {
+    async fn admit(&self, admission: &Admission<ReadCall>, selection: &rtdb_typed_model::interest::Selection) -> Outcome<()> {
         let opened = &self.opened;
         admission.authority.interest_scope().await?;
         admission.authority.admit_every_place(selection.every_place())?;
@@ -496,7 +497,7 @@ pub(super) struct AttachedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for AttachedChanges<'_> {
-    async fn definition(&self, table: &rtdb_typed::model::TableName, after: u64, inside: bool) -> Outcome<rtdb_adapter_feeds::feeds::FeedDefinition> {
+    async fn definition(&self, table: &rtdb_typed_model::model::TableName, after: u64, inside: bool) -> Outcome<rtdb_adapter_feeds::feeds::FeedDefinition> {
         self.attachment.adapter_feed_definition(table, after, inside).await
             .map_err(|error| read_cut_refusal(self.database, None, &error))
     }

@@ -19,7 +19,8 @@ pub use family_member::{
 };
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 
-use rtdb_typed::{changes::feed_hold_step::hold_judged_at, filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_typed_engine::changes::feed_hold_step::hold_judged_at;
 use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -98,7 +99,7 @@ pub(crate) struct SpeculativeReadRelease {
     position: u64,
     epoch: Option<u64>,
     pool: Option<String>,
-    report: rtdb_typed::read::ReadReport,
+    report: rtdb_typed_engine::read::ReadReport,
     mask: [u8; 32],
 }
 
@@ -139,25 +140,25 @@ pub struct CommittedRead {
 
 /// What one committed read asks: its queries, or one join of several tables. Either is answered at one cut.
 pub enum ReadBody {
-    Queries(Vec<rtdb_typed::query::Query>),
-    Join(Box<rtdb_typed::query::join_read::JoinQuery>),
+    Queries(Vec<rtdb_typed_model::query::Query>),
+    Join(Box<rtdb_typed_model::query::join_read::JoinQuery>),
 }
 
-impl From<Vec<rtdb_typed::query::Query>> for ReadBody {
-    fn from(queries: Vec<rtdb_typed::query::Query>) -> Self { Self::Queries(queries) }
+impl From<Vec<rtdb_typed_model::query::Query>> for ReadBody {
+    fn from(queries: Vec<rtdb_typed_model::query::Query>) -> Self { Self::Queries(queries) }
 }
 
 impl ReadBody {
-    fn queries(&self) -> &[rtdb_typed::query::Query] {
+    fn queries(&self) -> &[rtdb_typed_model::query::Query] {
         match self { Self::Queries(queries) => queries, Self::Join(_) => &[] }
     }
 
-    fn join(&self) -> Option<&rtdb_typed::query::join_read::JoinQuery> {
+    fn join(&self) -> Option<&rtdb_typed_model::query::join_read::JoinQuery> {
         match self { Self::Queries(_) => None, Self::Join(join) => Some(join) }
     }
 
     /// The queries of a read that a speculative head can answer, which answers no join.
-    pub fn into_queries(self) -> Option<Vec<rtdb_typed::query::Query>> {
+    pub fn into_queries(self) -> Option<Vec<rtdb_typed_model::query::Query>> {
         match self { Self::Queries(queries) => Some(queries), Self::Join(_) => None }
     }
 }
@@ -217,9 +218,9 @@ pub struct HostedDatabase {
 impl HostedDatabase {
     /// Captures the scoped registry dependencies of an indexed Changes selection at its complete basis.
     pub async fn adapter_indexed_interest(
-        &self, selection: rtdb_typed::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
-        scope: &ScopeFilter, cancellation: &CancellationToken, report: &rtdb_typed::read::ReadReport,
-    ) -> Result<rtdb_typed::interest::WitnessInterest> {
+        &self, selection: rtdb_typed_model::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
+        scope: &ScopeFilter, cancellation: &CancellationToken, report: &rtdb_typed_engine::read::ReadReport,
+    ) -> Result<rtdb_typed_engine::interest::WitnessInterest> {
         let selection = &selection;
         cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
             let floor = self.handle.read_floor(Some(at)).await?;
@@ -425,7 +426,7 @@ pub enum EraseStatusAnswer {
 
 /// The state of one erase and the head it was read at.
 pub struct EraseStatusRead {
-    pub state: rtdb_typed::purge::ErasureState,
+    pub state: rtdb_typed_model::purge::ErasureState,
     pub read_at: rtdb_value::coord::TimedCut,
     /// The signed births that lead from the database that was asked to the one that issued the erase, the nearest first. Empty
     /// where it issued the erase itself.
@@ -566,7 +567,7 @@ impl HostedDatabase {
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read_captured`]).
     pub async fn adapter_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        &self, queries: Vec<rtdb_typed_model::query::Query>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
     ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
         self.typed_read(queries, at, evidence, scope, cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
@@ -575,7 +576,7 @@ impl HostedDatabase {
     /// Zero-copy columnar variant of [`Self::adapter_read`] used by wire protocol serving.
     #[cfg(any(test, feature = "test-support"))]
     pub async fn adapter_read_columnar(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        &self, queries: Vec<rtdb_typed_model::query::Query>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
     ) -> Result<CommittedRead> {
         self.adapter_read_columnar_bounded(queries, at, evidence, scope, cancellation, work, None, None, true)
             .await
@@ -587,7 +588,7 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_columnar_bounded(
         &self, queries: impl Into<ReadBody>, at: Option<u64>, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,
-        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
@@ -624,9 +625,9 @@ impl HostedDatabase {
     }
 
     async fn resolve_place_census_start(
-        &self, request: &rtdb_typed::place_census::Request,
-    ) -> Result<(Option<u64>, Option<rtdb_typed::place_census::Cursor>, UnopenedHead)> {
-        use rtdb_typed::place_census::Start;
+        &self, request: &rtdb_typed_engine::place_census::Request,
+    ) -> Result<(Option<u64>, Option<rtdb_typed_engine::place_census::Cursor>, UnopenedHead)> {
+        use rtdb_typed_engine::place_census::Start;
         let (at, cursor, captured_head) = match &request.start {
             Start::Head => {
                 let head = self.handle.confirm_head_read_captured().await?;
@@ -652,9 +653,9 @@ impl HostedDatabase {
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
     pub async fn place_census(
-        &self, request: rtdb_typed::place_census::Request, scope: &ScopeFilter, cancellation: &CancellationToken,
-        report: &rtdb_typed::read::ReadReport,
-    ) -> Result<(rtdb_typed::place_census::ObservedPage, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>)> {
+        &self, request: rtdb_typed_engine::place_census::Request, scope: &ScopeFilter, cancellation: &CancellationToken,
+        report: &rtdb_typed_engine::read::ReadReport,
+    ) -> Result<(rtdb_typed_engine::place_census::ObservedPage, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>)> {
         let request = &request;
         cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
             request.check_limit()?;
@@ -676,7 +677,7 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_at_least_columnar_bounded(
         &self, queries: impl Into<ReadBody>, min_cut: MinCut, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,
-        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
@@ -687,8 +688,8 @@ impl HostedDatabase {
     /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica(
-        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_effects::Tick,
-        evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        &self, queries: Vec<rtdb_typed_model::query::Query>, read: ReplicaRead, until: logkeeper_effects::Tick,
+        evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
     ) -> Result<CommittedRead> {
         self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, None, None, true)
             .await
@@ -699,7 +700,7 @@ impl HostedDatabase {
     pub async fn adapter_read_replica_bounded(
         &self, queries: impl Into<ReadBody>, read: ReplicaRead, until: logkeeper_effects::Tick,
         evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken,
-        work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
+        work: impl Into<rtdb_typed_engine::read::ReadReport>, max_page_bytes: Option<u64>,
         expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
@@ -709,7 +710,7 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
         &self, queries: ReadBody, read: ReplicaRead, until: logkeeper_effects::Tick,
-        evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed_engine::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
@@ -719,33 +720,33 @@ impl HostedDatabase {
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
     pub async fn adapter_read_speculative(
-        &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
-        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        &self, queries: Vec<rtdb_typed_model::query::Query>, epoch: Option<u64>, pool: Option<&str>,
+        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
     ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), false, None).await
     }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_speculative_columnar_bounded(
-        &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
-        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        &self, queries: Vec<rtdb_typed_model::query::Query>, epoch: Option<u64>, pool: Option<&str>,
+        scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed_engine::read::ReadReport>,
         max_page_bytes: Option<u64>,
     ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         self.adapter_read_speculative_mode(queries, epoch, pool, scope, cancellation, work.into(), true, max_page_bytes).await
     }
 
-    fn check_speculative_read_gate(&self, queries: &[rtdb_typed::query::Query]) -> Result<()> {
+    fn check_speculative_read_gate(&self, queries: &[rtdb_typed_model::query::Query]) -> Result<()> {
         let has_membership = queries.iter().flat_map(|q| q.predicates()).any(|p| p.has_membership());
         match serving_step::speculative_read_admitted(!self.handle.is_seat(), !has_membership) {
             serving_step::SpeculativeReadGate::Admit => Ok(()),
             serving_step::SpeculativeReadGate::RefuseUnboundDatabase => Err(rtdb_writer::adapter_submit::not_seat()),
             serving_step::SpeculativeReadGate::RefuseUntestedSpeculative => {
-                Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"))
+                Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "An indexed place set requires a committed read"))
             }
         }
     }
 
-    async fn recheck_family_on_read_err(&self, head: &CapturedHead, rows_is_err: bool, work: &rtdb_typed::read::ReadReport) -> Result<()> {
+    async fn recheck_family_on_read_err(&self, head: &CapturedHead, rows_is_err: bool, work: &rtdb_typed_engine::read::ReadReport) -> Result<()> {
         if !serving_step::should_recheck_family_on_read_err(rows_is_err, work.enabled()) {
             return Ok(());
         }
@@ -758,8 +759,8 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_speculative_mode(
-        &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
-        scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        &self, queries: Vec<rtdb_typed_model::query::Query>, epoch: Option<u64>, pool: Option<&str>,
+        scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed_engine::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<(rtdb_adapter_feeds::feeds::AdapterRows, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         let (work, queries) = (&work, &queries);
@@ -785,8 +786,8 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn typed_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,
-        scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        &self, queries: Vec<rtdb_typed_model::query::Query>, at: TypedCut, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,
+        scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed_engine::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
         self.typed_read_with_versions(queries.into(), at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
@@ -811,9 +812,9 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn execute_typed_read_queries(
-        &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
+        &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed_model::query::Query],
         cut: Cut, scope: &ScopeFilter,
-        strict_scan: bool, options: rtdb_adapter_feeds::feeds::TypedReadOptions, work: &rtdb_typed::read::ReadReport,
+        strict_scan: bool, options: rtdb_adapter_feeds::feeds::TypedReadOptions, work: &rtdb_typed_engine::read::ReadReport,
     ) -> Result<rtdb_adapter_feeds::feeds::AdapterRows> {
         let rows = if strict_scan {
             let position = cut.basis.position();
@@ -877,11 +878,11 @@ impl HostedDatabase {
 
     #[allow(clippy::too_many_arguments)]
     async fn run_typed_read_inner(
-        &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
+        &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed_model::query::Query],
         cut: Cut, admission: &ReadAdmission,
         evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence, scope: &ScopeFilter, strict_scan: bool,
         options: rtdb_adapter_feeds::feeds::TypedReadOptions, expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
-        work: &rtdb_typed::read::ReadReport,
+        work: &rtdb_typed_engine::read::ReadReport,
     ) -> Result<std::result::Result<(rtdb_adapter_feeds::feeds::AdapterRows, rtdb_fold_persisted::history::TableVersionView, Option<rtdb_domain::table_versions::ObservedVersions>), TypedReadInner>> {
         admission.require_cut(cut.basis.position())?;
         let versions = head.state().meta.index().table_version_view();
@@ -897,8 +898,8 @@ impl HostedDatabase {
     /// Answers the join of a read inside the capture and the fence that the read already has.
     #[allow(clippy::too_many_arguments)]
     async fn answer_join(
-        &self, head: &CapturedHead, storage: &DatabaseFiles, join: &rtdb_typed::query::join_read::JoinQuery, cut: Cut,
-        scope: &ScopeFilter, work: &rtdb_typed::read::ReadReport, rows: &mut rtdb_adapter_feeds::feeds::AdapterRows,
+        &self, head: &CapturedHead, storage: &DatabaseFiles, join: &rtdb_typed_model::query::join_read::JoinQuery, cut: Cut,
+        scope: &ScopeFilter, work: &rtdb_typed_engine::read::ReadReport, rows: &mut rtdb_adapter_feeds::feeds::AdapterRows,
     ) -> Result<()> {
         let joined = rtdb_adapter_feeds::feeds::read_join_at(head, storage, join, cut, scope, work).await;
         self.recheck_family_on_read_err(head, joined.is_err(), work).await?;
@@ -920,10 +921,10 @@ impl HostedDatabase {
         }
     }
 
-    fn strict_scan_request(queries: &[rtdb_typed::query::Query]) -> Result<bool> {
-        let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
+    fn strict_scan_request(queries: &[rtdb_typed_model::query::Query]) -> Result<bool> {
+        let strict_scan = queries.iter().any(rtdb_typed_model::query::Query::is_strict_scan);
         if !serving_step::strict_scan_shape_admitted(strict_scan, queries.len()) {
-            return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
+            return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
         }
         Ok(strict_scan)
     }
@@ -931,13 +932,13 @@ impl HostedDatabase {
     #[allow(clippy::too_many_arguments)]
     async fn typed_read_with_versions(
         &self, queries: ReadBody, at: TypedCut, evidence: rtdb_adapter_feeds::feeds::AdapterReadEvidence,
-        scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed_engine::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
         expect_versions: Option<&rtdb_domain::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let (asks, queries) = (&queries, queries.queries());
-        rtdb_typed::count_contributors::redemption(queries, at.exact().is_some())?;
+        rtdb_typed_engine::count_contributors::redemption(queries, at.exact().is_some())?;
         let strict_scan = Self::strict_scan_request(queries)?;
         let options = rtdb_adapter_feeds::feeds::TypedReadOptions { record_answers, prefer_columnar, max_page_bytes };
         let work = &work;
@@ -967,7 +968,7 @@ impl HostedDatabase {
 
     /// Certifies a pool reader at the current home, retaining the single-log read index for a Never database.
     pub async fn adapter_read_index(
-        &self, scope: Option<rtdb_typed::read::ReadIndexScope>,
+        &self, scope: Option<rtdb_typed_engine::read::ReadIndexScope>,
     ) -> Result<rtdb_value::coord::Cut> {
         self.handle.certify_read_index(scope).await
     }
@@ -997,7 +998,7 @@ impl HostedDatabase {
 
     /// Reads a keyed feed from the never-placed owner's signed postings and ordinary read admission.
     pub async fn adapter_keyed_changes(
-        &self, request: rtdb_adapter_feeds::feeds::AdapterChangesRequest, keyed: &rtdb_typed::changes::KeyedSelection,
+        &self, request: rtdb_adapter_feeds::feeds::AdapterChangesRequest, keyed: &rtdb_typed_model::changes::KeyedSelection,
         cancellation: &CancellationToken,
     ) -> Result<rtdb_adapter_feeds::feeds::AdapterChanges> {
         cancellation.run_until_cancelled(read_past_erase(None, || async {
@@ -1124,7 +1125,7 @@ impl HostedDatabase {
 
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        scope: &rtdb_domain::scope::ScopeFilter, now: Timestamp, report: &rtdb_typed::read::ReadReport,
+        scope: &rtdb_domain::scope::ScopeFilter, now: Timestamp, report: &rtdb_typed_engine::read::ReadReport,
     ) -> Result<(rtdb_tx_contract::premises::LiveWitness, Option<u64>)> {
         let head = observed.captured();
         let dependency = head.owner_read_evidence().edep_at(observed.cut().basis.version())?;
@@ -1145,14 +1146,14 @@ impl HostedDatabase {
 
     /// The definition of a typed table at the confirmed head; an undefined table is refused `UNKNOWN_TABLE`.
     pub async fn adapter_definition(
-        &self, table: &rtdb_typed::model::TableName, _cancellation: &CancellationToken,
-    ) -> Result<rtdb_typed::model::Defined> {
+        &self, table: &rtdb_typed_model::model::TableName, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_typed_model::model::Defined> {
         self.linearizable_head().await?.definition(&self.storage, table).await
     }
 
     /// The definition that a feed page after version `after`, or `inside` its commit, reads the rows of `table` under.
     pub async fn adapter_feed_definition(
-        &self, table: &rtdb_typed::model::TableName, after: u64, inside: bool,
+        &self, table: &rtdb_typed_model::model::TableName, after: u64, inside: bool,
     ) -> Result<rtdb_adapter_feeds::feeds::FeedDefinition> {
         self.linearizable_head().await?.feed_definition(&self.storage, table, after, inside).await
     }
@@ -1277,21 +1278,21 @@ impl HostedDatabase {
     pub fn feed_key(&self) -> Option<&[u8]> { self.capability_scope.as_ref().map(|(_, key)| key.as_slice()) }
 
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterWriter> {
+    pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_typed_model::submit::AdapterWriter> {
         self.handle.adapter_writer().await
     }
 
-    pub async fn adapter_submit_writer(&self) -> Result<rtdb_typed::submit::AdapterWriter> {
+    pub async fn adapter_submit_writer(&self) -> Result<rtdb_typed_model::submit::AdapterWriter> {
         self.handle.writes.bind_submit_writer()
     }
 
     /// The adapter's submit, under the writer epoch its exchange bound. The answer carries its own frame with its
     /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
+        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_ordered(epoch, principal, submit, grant, visibility, None, Default::default(), Default::default(), None, None, None, cancellation).await
     }
 
@@ -1302,14 +1303,14 @@ impl HostedDatabase {
     }
 
     pub async fn adapter_submit_ordered(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
-        work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed_model::submit::Submit,
+        grant: Option<rtdb_typed_model::submit::SubmitGrant>, visibility: rtdb_domain::scope::DecisionScope,
+        work: Option<rtdb_typed_engine::submit::SubmitWork>, options: rtdb_tx_contract::adapter::AdapterSubmitOptions,
         fences: rtdb_tx_contract::premises::FencePremises, custody_edep: Option<u64>,
         write_admission: Option<rtdb_domain::admission::WriteAdmission>,
-        descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
+        descendant_reader: Option<Arc<dyn rtdb_typed_engine::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve_keyed(cancellation, self.handle.adapter_submit_ordered(
             epoch, principal, submit, grant, visibility, Default::default(), work, options, fences, custody_edep, write_admission, descendant_reader,
         )).await
@@ -1318,7 +1319,7 @@ impl HostedDatabase {
     pub async fn recorded_adapter_answer(
         &self, principal: &[u8; 32], retry_key: &rtdb_domain::retry_identity::RetryIdentity,
         requirement: rtdb_frame_evidence::commit_proof::CommitRequirement, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_typed_model::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         cancellation.run_until_cancelled(self.handle.recorded_adapter_answer(principal, retry_key, requirement)).await.ok_or_else(interrupted)?
     }
 

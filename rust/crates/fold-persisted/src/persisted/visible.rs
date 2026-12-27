@@ -76,19 +76,19 @@ impl HistoryEvent for StoredEvent {
 pub(super) struct VisibleHistory<E> {
     events: Vec<E>,
     /// The valid time the read asks for. The stop rule is the one every row read shares
-    /// ([`rtdb_typed::changes::HistoryWindow`]).
-    window: rtdb_typed::changes::HistoryWindow,
+    /// ([`rtdb_typed_model::changes::HistoryWindow`]).
+    window: rtdb_typed_model::changes::HistoryWindow,
     /// The traversal and whether the held events settle the read's window.
     scan: Scan,
 }
 
 impl<E> Default for VisibleHistory<E> {
-    fn default() -> Self { Self::within(rtdb_typed::changes::HistoryWindow::always()) }
+    fn default() -> Self { Self::within(rtdb_typed_model::changes::HistoryWindow::always()) }
 }
 
 impl<E> VisibleHistory<E> {
     /// The history a read over `window` needs.
-    pub(super) fn within(window: rtdb_typed::changes::HistoryWindow) -> Self {
+    pub(super) fn within(window: rtdb_typed_model::changes::HistoryWindow) -> Self {
         Self { events: Vec::new(), window, scan: Scan::Prefix }
     }
 }
@@ -106,8 +106,8 @@ impl<E: HistoryEvent> VisibleHistory<E> {
         let (from, to) = self.window.bounds();
         if !scan::narrow(from, to) { return None; }
         let edits = headers.iter().map(|header| (valid_time(header.valid_time), header.op == EventOp::Erase));
-        if !rtdb_typed::changes::HistoryWindow::settles(self.window.clone(), edits) { return None; }
-        Some(rtdb_typed::changes::window_closure(&by_valid(headers), from, to))
+        if !rtdb_typed_model::changes::HistoryWindow::settles(self.window.clone(), edits) { return None; }
+        Some(rtdb_typed_model::changes::window_closure(&by_valid(headers), from, to))
     }
 
     /// After the live segments: a history the live versions leave unsettled over a window narrower than all of valid
@@ -152,7 +152,7 @@ impl<E: HistoryEvent> VisibleHistory<E> {
 }
 
 /// The versions of `events`, one key's admitted versions, that a read over `window` at the cut sees, newest first.
-pub(super) fn seen(events: Vec<StoredEvent>, window: rtdb_typed::changes::HistoryWindow) -> Vec<StoredEvent> {
+pub(super) fn seen(events: Vec<StoredEvent>, window: rtdb_typed_model::changes::HistoryWindow) -> Vec<StoredEvent> {
     let mut history = VisibleHistory::within(window);
     for event in events {
         if history.wants(&event.header()) { history.insert(event); }
@@ -194,7 +194,7 @@ fn cover(covered: &mut Vec<(Timestamp, Timestamp)>, valid: Interval) {
 #[allow(clippy::indexing_slicing, reason = "`by_valid` numbers the given headers, and an edge names one of its numbers.")]
 pub(super) fn open_start(headers: &[EventHeader], from: i64, to: i64) -> Option<(i64, EventHeader)> {
     let index = by_valid(headers);
-    let edge = rtdb_typed::changes::window_edges(&index, from, to).find(|edge| edge.side == rtdb_typed::changes::EdgeSide::Before)?;
+    let edge = rtdb_typed_model::changes::window_edges(&index, from, to).find(|edge| edge.side == rtdb_typed_model::changes::EdgeSide::Before)?;
     let shown = headers[edge.position];
     if !start::start_probe(shown.op == EventOp::Put, edge.from, edge.to) { return None; }
     let ended = edge.bound(&index).map(|position| edge.reach(index.span(position)));
@@ -202,15 +202,15 @@ pub(super) fn open_start(headers: &[EventHeader], from: i64, to: i64) -> Option<
 }
 
 /// The valid times of headers, newest first. An erase defines every instant.
-pub(super) fn by_valid(headers: &[EventHeader]) -> rtdb_typed::changes::ScannedVersions {
+pub(super) fn by_valid(headers: &[EventHeader]) -> rtdb_typed_model::changes::ScannedVersions {
     headers.iter().map(|header| {
-        if header.op == EventOp::Erase { rtdb_typed::model::ValidTime::ALWAYS } else { valid_time(header.valid_time) }
+        if header.op == EventOp::Erase { rtdb_typed_model::model::ValidTime::ALWAYS } else { valid_time(header.valid_time) }
     }).collect()
 }
 
 /// A stored interval as the typed model spells it.
-fn valid_time(valid: Interval) -> rtdb_typed::model::ValidTime {
-    rtdb_typed::model::ValidTime::stored(valid.lower().0, valid.upper().0)
+fn valid_time(valid: Interval) -> rtdb_typed_model::model::ValidTime {
+    rtdb_typed_model::model::ValidTime::stored(valid.lower().0, valid.upper().0)
 }
 
 #[cfg(test)]
@@ -254,7 +254,7 @@ mod tests {
         let partial = put(2, (2, 6)).header();
         let all = VisibleHistory::<StoredEvent>::default();
         assert!(all.live_closure(&[put(3, ALWAYS).header()]).is_none());
-        let history = VisibleHistory::<StoredEvent>::within(rtdb_typed::changes::HistoryWindow::between(0, 20));
+        let history = VisibleHistory::<StoredEvent>::within(rtdb_typed_model::changes::HistoryWindow::between(0, 20));
         assert!(history.live_closure(&[partial]).is_none());
         assert_eq!(history.live_closure(&[partial, row]), Some(std::collections::BTreeSet::from([0, 1])));
     }

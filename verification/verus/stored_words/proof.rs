@@ -3,7 +3,7 @@
 extern crate self as bytes;
 extern crate self as rtdb_history;
 extern crate self as rtdb_index;
-extern crate self as rtdb_typed;
+extern crate self as rtdb_typed_model;
 extern crate self as rtdb_value;
 extern crate self as uuid;
 
