@@ -1,5 +1,12 @@
 [
   {
+    "name": "continue_a_snapshot_in_another_pool",
+    "file": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
+    "find": "local_match == None || local_match == Some(true)",
+    "replace": "local_match == None || local_match == Some(false)",
+    "theorem": "link_in_scope_spec"
+  },
+  {
     "name": "a_gap_ends_a_successful_page",
     "file": "rust/crates/cell-registers/src/records/routes/phase_step.rs",
     "find": "        Delivery::Last => Progress::Done,\n        Delivery::Gap => Progress::Gap,",

@@ -5257,7 +5257,7 @@ rust/crates/cell-registers/src/records/routes/feed.rs	archived_pages	shell	lists
 rust/crates/cell-registers/src/records/routes/feed.rs	pool_standing	shell	reads the retirement, and the drain only of a pool that has not retired
 rust/crates/cell-registers/src/records/routes/feed.rs	route_changes	shell	Reads the ordered archive and pending page, then returns the page or rereads the floor on a gap as take_entry directs.
 rust/crates/cell-registers/src/records/routes/feed.rs	route_gap	shell	reads the current floor for cursor_expired and returns the floor or the missing position for retry
-rust/crates/cell-registers/src/records/routes/feed.rs	route_snapshot	shell	reads one page of references and sorts each into routed, unread or elsewhere
+rust/crates/cell-registers/src/records/routes/feed.rs	route_snapshot	shell	Checks the cursor prefix with in_scope, reads the settled tip and pool marks on the first page, and collects indexed routes and unread references.
 rust/crates/cell-registers/src/records/routes/feed.rs	snapshot_route_tip	shell	answers the tip if its page is published, else the position before that page
 rust/crates/cell-registers/src/records/routes/feed.rs	start_read	shell	Projects the observed floor and tip and maps resume to the wire reply or the first expected position.
 rust/crates/cell-registers/src/records/routes/transition.rs	act	shell	Dispatches each route write to its corresponding journal action constructor.

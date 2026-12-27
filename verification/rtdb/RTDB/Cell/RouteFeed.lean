@@ -8,6 +8,12 @@ Only the contiguous suffix through the observed tip belongs to this read.
 
 namespace RTDB.Cell.RouteFeed
 
+def inScope (localMatch : Option Bool) : Prop := localMatch ≠ some false
+
+theorem continuation_names_pool (same : Bool) :
+    inScope (some same) ↔ same = true := by
+  cases same <;> simp [inScope]
+
 def expired (cursor floor : Nat) : Prop := cursor + 1 < floor
 
 def canRead (cursor floor tip limit : Nat) : Prop :=

@@ -11,6 +11,12 @@ def deliveryOf : Delivery → RouteFeed.Delivery
   | .Append => .append
   | .Last => .last
 
+theorem link_in_scope_spec (localMatch : Option Bool) :
+    in_scope_spec localMatch ↔ RouteFeed.inScope localMatch := by
+  cases localMatch with
+  | none => simp [in_scope_spec, RouteFeed.inScope]
+  | some same => cases same <;> simp [in_scope_spec, RouteFeed.inScope]
+
 theorem link_expired_spec (cursor floor : Nat) :
     expired_spec cursor floor ↔ RouteFeed.expired cursor floor := by
   simp [expired_spec, RouteFeed.expired]
@@ -53,6 +59,7 @@ theorem link_take_entry_spec (cursor expected position tip emitted limit : Nat) 
   cases delivery_spec cursor expected position tip emitted limit <;> rfl
 
 #print axioms link_take_entry_spec
+#print axioms link_in_scope_spec
 #print axioms link_expired_spec
 #print axioms link_starts_read_spec
 #print axioms link_archived

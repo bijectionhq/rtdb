@@ -113,18 +113,17 @@ impl ControlRecords {
         &self, cell: &Cell, pool: &Pool, start: Option<(RoutePosition, String)>, limit: usize,
     ) -> Result<RouteSnapshot> {
         let prefix = self.pool_reference_prefix(cell, pool)?;
-        let (position, after) = match start {
-            Some((position, after)) => {
-                if !after.starts_with(prefix.as_str()) {
-                    return Err(unavailable("a route snapshot continuation names another pool"));
-                }
-                (position, Some(after))
+        let scope = start.as_ref().map(|(_, after)| after.starts_with(prefix.as_str()));
+        if !phase_step::in_scope(scope) {
+            return Err(unavailable("a route snapshot continuation names another pool"));
+        }
+        let (position, after, closed_pools, draining_pools) = match start {
+            Some((position, after)) => (position, Some(after), Vec::new(), Vec::new()),
+            None => {
+                let position = self.snapshot_route_tip(cell, pool).await?;
+                let (closed, draining) = self.pool_standing(cell, pool, position).await?;
+                (position, None, closed, draining)
             }
-            None => (self.snapshot_route_tip(cell, pool).await?, None),
-        };
-        let (closed_pools, draining_pools) = match &after {
-            None => self.pool_standing(cell, pool, position).await?,
-            Some(_) => (Vec::new(), Vec::new()),
         };
         let page = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
         let after = page.resume().cloned();

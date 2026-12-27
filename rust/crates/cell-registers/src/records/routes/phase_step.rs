@@ -132,9 +132,9 @@ pub(crate) fn pool_takes(act: Act, closed: bool) -> bool {
     }
 }
 
-/// Both helping and proposing must respect the pool restriction of a local caller.
+/// Local requests and snapshot cursors must refer to the pool that supplied their scope.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> local_match is None || local_match == Some(true),
+    out <==> in_scope_spec(local_match),
 ))]
 pub(super) fn in_scope(local_match: Option<bool>) -> bool {
     match local_match {
@@ -174,6 +174,11 @@ pub(super) enum Progress { More, Gap, Done }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+// lean-link: route_feed = RTDB.Cell.RouteFeed.inScope
+pub(super) open spec fn in_scope_spec(local_match: Option<bool>) -> bool {
+    local_match == None || local_match == Some(true)
+}
 
 // lean-link: route_feed = RTDB.Cell.RouteFeed.expired
 pub(super) open spec fn expired_spec(cursor: nat, floor: nat) -> bool {
