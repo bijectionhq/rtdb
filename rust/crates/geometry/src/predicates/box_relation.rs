@@ -375,17 +375,28 @@ fn between_poles(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, Ge
     let meridian = |longitude: f64, from: f64, to: f64| Run::Meridian { west: longitude, east: longitude, from, to };
     let (a, b) = (direction(p), direction(q));
     let turn = a[0] * b[1] - a[1] * b[0];
-    if box_sides::are_opposite(turn, a[0] * b[0] + a[1] * b[1]) {
-        // Opposite meridians are joined over the nearer pole. Rounding does
-        // not tell on which side of it the arc passes. Admission refuses
-        // antipodal ends.
-        let pole = if p[1] + q[1] > 0.0 { 90.0 } else { -90.0 };
+    let near_half_turn = box_sides::are_opposite(turn, a[0] * b[0] + a[1] * b[1]);
+    let eastward = arcs::exact_sign(a, b, [0.0, 0.0, 1.0], work)?;
+    if near_half_turn && eastward == 0 {
+        // The plane contains the axis and the horizontal directions oppose.
+        // The initial tangent points toward the pole on the minor arc.
+        // Admission excludes antipodal ends.
+        let pole = if arcs::descent(a, b, a, work)? < 0 { 90.0 } else { -90.0 };
         return Ok(vec![meridian(p[0], p[1], pole), meridian(q[0], pole, q[1])]);
     }
-    // The far end is taken as written, or a whole turn on, so an arc ends at
-    // its vertex exactly.
-    let far = shorter_way(p[0], q[0]);
-    let eastward = arcs::exact_sign(a, b, [0.0, 0.0, 1.0], work)?;
+    // Subtraction can round to exactly half a turn even when the plane
+    // misses both poles. Unwrap the written endpoint in the exact direction.
+    let far = if near_half_turn {
+        if eastward > 0 && q[0] < p[0] {
+            q[0] + crate::boxes::TURN
+        } else if eastward < 0 && q[0] > p[0] {
+            q[0] - crate::boxes::TURN
+        } else {
+            q[0]
+        }
+    } else {
+        shorter_way(p[0], q[0])
+    };
     if !leaves_its_meridian(eastward, p[0], far) {
         // The ends' longitudes differ by less than their directions resolve.
         return Ok(vec![Run::Meridian { west: p[0].min(far), east: p[0].max(far), from: p[1], to: q[1] }]);
@@ -557,6 +568,68 @@ mod tests {
         assert!(box_covers(&rest, area(-180.0, -90.0, 180.0, 90.0), work)?);
         let empty = prepared(Kind::Polygon, Coords::Empty);
         assert!(!box_intersects(&empty, area(-180.0, -90.0, 180.0, 90.0), work)?);
+        Ok(())
+    }
+
+    #[test]
+    fn a_near_half_turn_can_cross_the_equator_without_reaching_either_pole() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for latitude in [0.0, 10.0] {
+            for sign in [-1.0_f64, 1.0] {
+                let p = [0.0, latitude];
+                let q = [sign * 179.999_999_999_999_9, -latitude];
+                let middle = sign * 90.0;
+                let band = area(q[0].min(0.0), -latitude, q[0].max(0.0), latitude);
+                for ends in [[p, q], [q, p]] {
+                    let line = prepared(Kind::LineString, Coords::Points(ends.to_vec()));
+                    assert!(box_intersects(&line, area(middle, 0.0, middle, 0.0), work)?, "{ends:?}");
+                    assert!(box_covers(&line, band, work)?, "{ends:?}");
+                    assert!(!box_intersects(&line, area(-180.0, -90.0, 180.0, -80.0), work)?);
+                    assert!(!box_intersects(&line, area(-180.0, 80.0, 180.0, 90.0), work)?);
+                    assert!(!box_intersects(&line, area(-middle, -90.0, -middle, 90.0), work)?);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn exact_orientation_breaks_a_rounded_half_turn_tie() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        let (p, q) = ([-1e-14_f64, 0.0], [180.0, 0.0]);
+        assert_eq!(q[0] - p[0], 180.0);
+        for [a, b] in [[p, q], [q, p]] {
+            let line = prepared(Kind::LineString, Coords::Points(vec![a, b]));
+            assert!(box_intersects(&line, area(-91.0, -1.0, -89.0, 1.0), work)?);
+            assert!(!box_intersects(&line, area(89.0, -1.0, 91.0, 1.0), work)?);
+            assert!(box_covers(&line, area(-180.0, 0.0, 0.0, 0.0), work)?);
+            let [west, _, east, _] = arcs::arc_bounds(a, b);
+            assert!(west <= -90.0 && east >= -90.0 || west <= 270.0 && east >= 270.0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_polar_bulge_and_a_pole_crossing_have_different_box_contacts() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for sign in [-1.0, 1.0] {
+            let band = |west, east, low: f64, high: f64| {
+                if sign > 0.0 { area(west, low, east, high) } else { area(west, -high, east, -low) }
+            };
+            for (p, q, crosses) in [
+                ([0.0, sign * 45.0], [179.999_999, sign * 45.0], false),
+                ([0.0, sign * 10.0], [180.0, sign * 20.0], true),
+            ] {
+                for ends in [[p, q], [q, p]] {
+                    let line = prepared(Kind::LineString, Coords::Points(ends.to_vec()));
+                    assert!(box_intersects(&line, band(89.0, 91.0, 89.999_999, 90.0), work)?);
+                    assert_eq!(box_intersects(&line, band(89.0, 91.0, 90.0, 90.0), work)?, crosses);
+                    assert!(box_covers(&line, band(0.0, 180.0, 10.0, 90.0), work)?);
+                    assert!(!box_covers(&line, band(0.0, 180.0, 10.0, 89.999_999), work)?);
+                    assert_eq!(box_covers(&line, band(0.0, 180.0, 10.0, 89.999_999_9), work)?, !crosses);
+                }
+            }
+        }
         Ok(())
     }
 

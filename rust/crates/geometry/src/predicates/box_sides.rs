@@ -16,8 +16,8 @@ use crate::float::{ieee, in_order, less, more, number, product};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The tangent of the angle by which two meridians may miss being opposite and still be taken as such: rounding leaves its
-/// sign unknown there. [`are_opposite`] alone reads it.
+/// Tangent threshold for a possible half turn.
+/// Inside this interval only exact orientation can decide whether the edge passes a pole.
 pub const HALF_TURN_TANGENT: f64 = 3.552713678800501e-15; // 2^-48
 
 #[cfg(verus_keep_ghost)]
@@ -68,7 +68,7 @@ pub open spec fn cut(sides: Seq<(f64, f64)>, from: f64, to: f64, parts: Seq<(f64
 
 }
 
-/// Whether two meridians are opposite as far as rounding tells, by the cross product `cross` and the scalar product `along` of
+/// Whether two meridians could be opposite, by the cross product `cross` and the scalar product `along` of
 /// a direction on each, both without their third coordinate. Their ratio is the tangent of the angle between the meridians,
 /// whatever the lengths. `arcs::direction` gives the length one, or zero at a pole. `along` is below zero for more than a quarter
 /// turn. At zero the meridians stand at a right angle, or a direction is the axis itself, and above it they are on one side:

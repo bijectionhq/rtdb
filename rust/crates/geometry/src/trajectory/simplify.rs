@@ -176,6 +176,19 @@ mod tests {
     use super::super::trajectory_step::retained_indices;
 
     #[test]
+    fn a_nearly_antipodal_span_keeps_its_farthest_fix() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        let (a, b) = ([0.0, 10.0], [179.999_999_999_999_9, -10.0]);
+        let interior = [arc_position(a, b, 0.25), [90.0, 1.0], arc_position(a, b, 0.75)];
+        let (near, floor) = bounds(&interior, a, b, work)?;
+        assert!(near.iter().any(|(_, upper)| *upper >= floor));
+        let (index, metres) = farthest(&interior, 0, a, b, work)?;
+        assert_eq!(index, 2);
+        assert!(metres > 100_000.0);
+        Ok(())
+    }
+
+    #[test]
     fn selection_uses_local_indices_and_one_cutoff_for_every_run() {
         let scores = [
             vec![f64::INFINITY, 2.0, 7.0, f64::INFINITY],

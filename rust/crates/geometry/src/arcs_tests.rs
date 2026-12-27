@@ -62,6 +62,52 @@ fn directions_keep_meridians_the_equator_poles_and_the_seam_exact() {
 }
 
 #[test]
+fn rounding_distinguishes_short_arcs_from_nearly_antipodal_ones() {
+    use std::f64::consts::PI;
+
+    assert_eq!(plane_rounding(EAST, EAST), 0.0);
+    assert_eq!(plane_rounding(EAST, [-1.0, 0.0, 0.0]), 180.0);
+    assert_eq!(plane_rounding(EAST, [-1.0, f64::EPSILON, 0.0]), 180.0);
+    assert!(plane_rounding(EAST, [1.0, f64::EPSILON, 0.0]) < f64::EPSILON);
+    for omega in [f64::EPSILON, PI.next_down(), PI, PI.next_up()] {
+        assert_eq!(nearest_rounding(omega), PI);
+    }
+    for latitude in [0.0, 10.0] {
+        let a = direction([0.0, latitude]);
+        let b = direction([179.999_999_999_999_9, -latitude]);
+        assert!((40.0..=180.0).contains(&plane_rounding(a, b)));
+        assert!((0.5..=PI).contains(&nearest_rounding(angle(a, b))));
+        let [west, south, east, north] = arc_box(true, a, b);
+        assert!(west <= 0.0 && east >= 179.999_999_999_999_9);
+        assert!(south <= -40.0 && north >= 40.0);
+    }
+    let omega = 150.0_f64.to_radians();
+    assert!(nearest_rounding(omega) >= 15.0 * f64::EPSILON);
+}
+
+#[test]
+fn a_nearly_antipodal_arc_follows_the_plane_of_the_original_directions() {
+    for [p, q] in [
+        [[0.0, 10.0], [179.999_999_999_999_9, -9.999_999_999_999_9]],
+        [[-32.5, 47.0], [147.499_999_999_999_9, -47.000_000_000_000_1]],
+    ] {
+        let [a, b] = [p, q].map(direction);
+        let [x, y]: [Exact; 2] = exact_vectors(&[a, b], &mut work()).unwrap().try_into().unwrap();
+        let normal = unit(approx_of_exact(&exact_cross(&x, &y)));
+        let bounds = arc_box(true, a, b);
+        for t in [0.125, 0.25, 0.5, 0.75, 0.875] {
+            let point = interpolate(a, b, t);
+            assert!(dot(point, normal).abs() < 1e-14);
+            assert!((angle(a, point) - t * angle(a, b)).abs() < 1e-14);
+            let (distance, along) = nearest_on_arc(point, a, b);
+            assert!(distance < 1e-14 && (along - t).abs() < 1e-14);
+            let latitude = position(point)[1];
+            assert!(bounds[1] <= latitude && latitude <= bounds[3]);
+        }
+    }
+}
+
+#[test]
 fn the_box_of_a_short_arc_holds_its_middle() {
     for micros in 1..2_000 {
         let (a, b) = (

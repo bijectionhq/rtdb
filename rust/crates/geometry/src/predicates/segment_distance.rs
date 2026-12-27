@@ -210,6 +210,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn distance_bounds_bracket_refinement_even_near_a_half_turn() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        let space = crate::GeometrySpace::wgs84_xy();
+        for [a, b] in [
+            [[0.0, 0.0], [179.999_999_999_999_9, 0.0]],
+            [[0.0, 10.0], [179.999_999_999_999_9, -10.0]],
+            [[0.0, 45.0], [179.999_999, 45.0]],
+            [[0.0, -45.0], [179.999_999, -45.0]],
+            [[-32.5, 47.0], [147.499_999_999_999_9, -47.000_000_000_000_1]],
+        ] {
+            let quarter = arc_position(a, b, 0.25);
+            let points = [quarter, [90.0, 0.0], [35.0, 15.0], [-60.0, -5.0], [0.0, 90.0], [0.0, -90.0]];
+            let bounds = crate::predicates::point_arc_distance_bounds(&space, &points, [a, b], work)?;
+            assert_eq!(bounds.len(), points.len());
+            for (p, bound) in points.into_iter().zip(bounds) {
+                let nearest = point_to_arc(p, a, b, f64::INFINITY, work)?;
+                assert!(0.0 <= bound.lower && bound.lower <= nearest && nearest <= bound.upper, "{a:?} {b:?} {p:?}");
+                assert!(bound.upper.is_finite());
+                assert_eq!(point_to_arc(p, a, b, nearest + 0.01, work)?, nearest);
+            }
+            assert!(point_to_arc(quarter, a, b, 1.0, work)? < RESOLUTION_METRES);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn refinement_stops_at_resolution_and_reuses_the_nearer_measurement() {
         let cuts = (0.0, 0.375, 0.625, 1.0);
         let step = |distances, left| segment_distance_step::refine(cuts, distances, left, RESOLUTION_METRES);

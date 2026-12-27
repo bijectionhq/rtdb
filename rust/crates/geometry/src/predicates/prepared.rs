@@ -443,6 +443,45 @@ mod tests {
     };
 
     #[test]
+    fn prepared_bounds_keep_equatorial_and_polar_intersections() -> Result<(), GeometryRefusal> {
+        use super::{Cell, Preparation, arcs, cells};
+        use crate::Pos;
+
+        let line = |ends: [Pos; 2], work: &mut GeometryWork| {
+            let geometry = Geometry::new(Kind::LineString, Coords::Points(ends.to_vec()), GeometrySpace::wgs84_xy());
+            PreparedGeometry::new(geometry, Preparation::Topology, work)
+        };
+        let tilted = [[0.0, 10.0], [179.999_999_999_999_9, -9.999_999_999_999_9]];
+        let [a, b] = tilted.map(arcs::direction);
+        // The x components cancel exactly, placing a + b at 90° east.
+        let at_ninety = arcs::position([0.0, b[1], a[2] + b[2]])[1];
+        for (ends, latitude) in [
+            ([[0.0, 0.0], [179.999_999_999_999_9, 0.0]], 0.0_f64),
+            ([[0.0, 10.0], [179.999_999_999_999_9, -10.0]], 0.0),
+            (tilted, at_ninety),
+            ([[0.0, 45.0], [179.999_999, 45.0]], 89.999_999_5),
+            ([[0.0, -45.0], [179.999_999, -45.0]], -89.999_999_5),
+            ([[0.0, 10.0], [180.0, 20.0]], 90.0),
+            ([[0.0, -10.0], [180.0, -20.0]], -90.0),
+        ] {
+            let work = &mut GeometryWork::default();
+            let edge = line(ends, work)?;
+            let [south, north] = edge.latitude_band().expect("geographic edge");
+            let [a, b] = ends.map(arcs::direction);
+            let bounds = arcs::arc_box(true, a, b);
+            assert!(bounds[1] <= latitude && latitude <= bounds[3], "{ends:?}");
+            assert!(south <= latitude && latitude <= north, "{ends:?}");
+            let crossing = line([[90.0, (latitude - 0.01).max(-90.0)], [90.0, (latitude + 0.01).min(90.0)]], work)?;
+            assert!(edge.intersects(&crossing, work)? && crossing.intersects(&edge, work)?, "{ends:?}");
+            assert_eq!(edge.distance(&crossing, work)?, 0.0, "{ends:?}");
+            let nearby = latitude - 0.000_01_f64.copysign(latitude);
+            let cell = Cell::new(cells::leaf_of([90.0, nearby]), work)?;
+            assert!(edge.may_reach(&cell, 1e-6, work)?, "{ends:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn spatial_arrow_one_sided_preparation_preserves_distance_bits_and_work() {
         use super::Preparation;
         let space = GeometrySpace::wgs84_xy();

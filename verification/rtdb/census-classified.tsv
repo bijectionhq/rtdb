@@ -18487,6 +18487,7 @@ rust/crates/geometry/src/arcs.rs	approx_of_exact	shell	projects exact `BigInt` v
 rust/crates/geometry/src/arcs.rs	arc_bounds	shell	combines latitude and longitude bounds for a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_box	shell	computes bounding box of one arc checking world wrap via verified `arc_step::arc_box_spans_world`
 rust/crates/geometry/src/arcs.rs	arc_lon_bounds	shell	computes longitude span of a spherical arc
+rust/crates/geometry/src/arcs.rs	arc_normal	shell	computes the unit normal of a spherical arc
 rust/crates/geometry/src/arcs.rs	arc_pole_extrema	shell	computes latitude extrema reached along a spherical arc
 rust/crates/geometry/src/arcs.rs	as_vertex	shell	casts `Point` to `Vertex` when exact coordinates match `f64`
 rust/crates/geometry/src/arcs.rs	between	shell	computes midpoint direction between two exact vectors

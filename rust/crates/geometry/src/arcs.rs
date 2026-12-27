@@ -370,8 +370,8 @@ pub fn exact_sign(
     )
 }
 
-/// Whether the arc a-b, which runs eastward and off the poles, falls (+1) or
-/// climbs (-1) where it passes the longitude of `at`, exactly.
+/// Whether the arc a-b falls (+1) or climbs (-1) at the given meridian, exactly.
+/// This is the negative sign of the z component of the tangent (a × b) × at.
 pub(crate) fn descent(a: Vector, b: Vector, at: Vector, work: &mut GeometryWork) -> Result<i8, GeometryRefusal> {
     work.charge(1)?;
     let n = cross(a, b);
@@ -916,25 +916,35 @@ pub(crate) fn fraction(
     })
 }
 
-/// How far, in degrees, rounding can lower an arc's highest point. The plane
-/// of two directions `d` radians apart is known to a few units in the last
-/// place over `d`, and an arc never rises above its ends by more than `d²`
-/// over their distance from the axis.
+/// How far, in degrees, rounding can lower an arc's highest point.
+/// The cross product has length sin(ω), small both near zero and near π.
+/// Only on the acute side does a small sine also bound the bulge above the ends.
 fn plane_rounding(a: Vector, b: Vector) -> f64 {
     let (a, b) = (unit(a), unit(b));
     let d = norm(cross(a, b));
+    let acute = dot(a, b) > 0.0;
     if d == 0.0 {
-        return 0.0;
+        return if acute { 0.0 } else { 180.0 };
     }
-    let axis = libm::hypot(a[0], a[1]).min(libm::hypot(b[0], b[1]));
-    (8.0 * f64::EPSILON / d).min(d * d / axis).to_degrees()
+    let mut pad = 8.0 * f64::EPSILON / d;
+    if acute {
+        let axis = libm::hypot(a[0], a[1]).min(libm::hypot(b[0], b[1]));
+        if axis > 0.0 {
+            pad = pad.min(d * d / axis);
+        }
+    }
+    pad.to_degrees().min(180.0)
 }
 
-/// How much the angle of `nearest_on_arc` can exceed the true one for an arc
-/// of `arc` radians, whose plane is known only to a few units in the last
-/// place over its length.
+/// How much the angle of `nearest_on_arc` can exceed the true one, in radians.
+/// Normalizing the plane amplifies errors by 1 / sin(ω).
 pub(crate) fn nearest_rounding(arc: f64) -> f64 {
-    if arc > 0.0 { 8.0 * f64::EPSILON / arc } else { 0.0 }
+    let sine = libm::sin(arc);
+    if arc >= std::f64::consts::PI || sine <= 8.0 * f64::EPSILON {
+        std::f64::consts::PI
+    } else {
+        8.0 * f64::EPSILON / sine
+    }
 }
 
 /// A conservative longitude/latitude (or x/y) box of the arc between two
@@ -951,10 +961,15 @@ pub(crate) fn arc_box(geographic: bool, a: Vector, b: Vector) -> [f64; 4] {
         let bounds = crate::edge_box(&(p, q));
         return [bounds[0] - dx, bounds[1] - dy, bounds[2] + dx, bounds[3] + dy];
     }
-    let [west, south, east, north] = arc_bounds(p, q);
+    // Reconstructing the plane from rounded longitudes and latitudes can
+    // change it substantially for almost antipodal ends.
+    let (south, north) = arc_pole_extrema(a, b, p[1].min(q[1]), p[1].max(q[1]));
     let pad = TOLERANCE + plane_rounding(a, b);
-    let (south, north) = (south - pad, north + pad);
-    if arc_step::arc_box_spans_world(north >= 89.99, south <= -89.99, east - west >= 360.0) {
+    let (south, north) = ((south - pad).max(-90.0), (north + pad).min(90.0));
+    // Either longitude interval is possible if the difference rounds to a half turn.
+    let (west, east) = arc_lon_bounds(p, q, a, b);
+    let half_turn = ((east - west) - 180.0).abs() <= TOLERANCE;
+    if arc_step::arc_box_spans_world(north >= 89.99, south <= -89.99, half_turn || east - west >= 360.0) {
         return [-180.0 - TOLERANCE, south, 180.0 + TOLERANCE, north];
     }
     [west - TOLERANCE, south, east + TOLERANCE, north]
@@ -1399,6 +1414,21 @@ pub fn angle(a: Vector, b: Vector) -> f64 {
     libm::atan2(norm(cross(a, b)), dot(a, b))
 }
 
+/// Form the plane on the original directions, before rounding either to unit length.
+/// A fused difference plus the discarded part of the second product keeps
+/// the small determinants that distinguish nearly antipodal directions.
+fn arc_normal(a: Vector, b: Vector) -> Vector {
+    let minor = |x: f64, y: f64, z: f64, w: f64| {
+        let zw = z * w;
+        libm::fma(x, y, -zw) + libm::fma(-z, w, zw)
+    };
+    [
+        minor(a[1], b[2], a[2], b[1]),
+        minor(a[2], b[0], a[0], b[2]),
+        minor(a[0], b[1], a[1], b[0]),
+    ]
+}
+
 /// The point `fraction` of the way along the minor arc from a to b on the
 /// auxiliary sphere, by angle; the ends are returned exactly.
 pub fn interpolate(a: Vector, b: Vector, fraction: f64) -> Vector {
@@ -1407,6 +1437,20 @@ pub fn interpolate(a: Vector, b: Vector, fraction: f64) -> Vector {
     }
     if fraction >= 1.0 {
         return b;
+    }
+    let along = dot(a, b);
+    if along < 0.0 {
+        // Rotate in the plane instead of cancelling two weights of order 1 / sin(ω).
+        let normal = arc_normal(a, b);
+        let length = norm(normal);
+        if length == 0.0 {
+            return a;
+        }
+        let theta = fraction * libm::atan2(length, along);
+        let (s, c) = (libm::sin(theta), libm::cos(theta));
+        let start = unit(a);
+        let tangent = cross(normal.map(|value| value / length), start);
+        return [0, 1, 2].map(|i| c * start[i] + s * tangent[i]);
     }
     let (a, b) = (unit(a), unit(b));
     let omega = angle(a, b);
@@ -1426,27 +1470,23 @@ pub fn interpolate(a: Vector, b: Vector, fraction: f64) -> Vector {
 /// The auxiliary-sphere angle from p to the nearest point of the minor arc
 /// ab, and that point's fraction of the arc by angle.
 pub fn nearest_on_arc(p: Vector, a: Vector, b: Vector) -> (f64, f64) {
-    let (p, a, b) = (unit(p), unit(a), unit(b));
-    let normal = cross(a, b);
+    let normal = arc_normal(a, b);
     let length = norm(normal);
-    let omega = angle(a, b);
+    let omega = libm::atan2(length, dot(a, b));
+    let (p, a, b) = (unit(p), unit(a), unit(b));
     if length == 0.0 || omega == 0.0 {
         return (angle(p, a), 0.0);
     }
     let normal = [normal[0] / length, normal[1] / length, normal[2] / length];
     // The foot of p on the arc's great circle lies on the arc when it is on
     // the arc's side of both ends.
-    let offset = dot(p, normal);
-    let foot = [
-        p[0] - offset * normal[0],
-        p[1] - offset * normal[1],
-        p[2] - offset * normal[2],
-    ];
-    if dot(cross(a, foot), normal) >= 0.0 && dot(cross(foot, b), normal) >= 0.0 && norm(foot) > 0.0
+    let foot = cross(normal, cross(p, normal));
+    let projected = norm(foot);
+    if dot(cross(a, foot), normal) >= 0.0 && dot(cross(foot, b), normal) >= 0.0 && projected > 0.0
     {
         let along = angle(a, foot);
         return (
-            libm::asin(offset.abs().min(1.0)),
+            libm::atan2(dot(p, normal).abs(), projected),
             (along / omega).clamp(0.0, 1.0),
         );
     }
@@ -1459,33 +1499,31 @@ pub fn nearest_on_arc(p: Vector, a: Vector, b: Vector) -> (f64, f64) {
 }
 
 fn arc_pole_extrema(a: Vector, b: Vector, mut south: f64, mut north: f64) -> (f64, f64) {
-    let normal = cross(unit(a), unit(b));
-    if norm(normal) <= 0.0 {
+    let normal = arc_normal(a, b);
+    let horizontal = libm::hypot(normal[0], normal[1]);
+    if horizontal == 0.0 {
         return (south, north);
     }
-    let normal = unit(normal);
-    for pole in [NORTH, SOUTH] {
-        let offset = dot(pole, normal);
-        let top = [
-            pole[0] - offset * normal[0],
-            pole[1] - offset * normal[1],
-            pole[2] - offset * normal[2],
-        ];
-        if norm(top) > 0.0
-            && dot(cross(unit(a), top), normal) >= 0.0
-            && dot(cross(top, unit(b)), normal) >= 0.0
-        {
-            let latitude = position(top)[1];
-            south = south.min(latitude);
-            north = north.max(latitude);
-        }
+    // The tangent n × v rises or falls with its z component. At a summit
+    // the reduced latitude has tangent |n_xy| / |n_z|.
+    let start = cross(normal, a)[2];
+    let end = cross(normal, b)[2];
+    let summit = libm::atan2(horizontal, F1 * normal[2].abs()).to_degrees();
+    if start > 0.0 && end < 0.0 {
+        north = north.max(summit);
+    }
+    if start < 0.0 && end > 0.0 {
+        south = south.min(-summit);
     }
     (south, north)
 }
 
-fn arc_lon_bounds(p: Pos, q: Pos) -> (f64, f64) {
+fn arc_lon_bounds(p: Pos, q: Pos, a: Vector, b: Vector) -> (f64, f64) {
     let delta = q[0] - p[0];
-    let turn = if delta >= 180.0 {
+    let turn = if (delta.abs() - 180.0).abs() <= TOLERANCE {
+        // The subtraction may have lost which way the arc turns.
+        arc_normal(a, b)[2]
+    } else if delta > 180.0 {
         delta - 360.0
     } else if delta < -180.0 {
         delta + 360.0
@@ -1508,7 +1546,7 @@ pub fn arc_bounds(p: Pos, q: Pos) -> [f64; 4] {
     if north >= 90.0 || south <= -90.0 {
         return [-180.0, south.max(-90.0), 180.0, north.min(90.0)];
     }
-    let (west, east) = arc_lon_bounds(p, q);
+    let (west, east) = arc_lon_bounds(p, q, a, b);
     [west, south, east, north]
 }
 
