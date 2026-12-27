@@ -16,9 +16,9 @@ pub use logkeeper_contract::{
     MAX_APPEND_RECORDS, PlainCommitmentPath, Replication, SegmentGenesis, SegmentRef, chain_base, digest_eq, root_digest,
 };
 /// The port that heads are read through.
-pub use logkeeper_contract::{BoxFuture, HeadReads};
+pub use logkeeper_contract::{AcceptedPage, BoxFuture, HeadReads, ReadResult};
 /// Refusals, which [`crate::refusal`] maps to anomalies.
-pub use logkeeper_contract::{Refusal, WriteError};
+pub use logkeeper_contract::{ObjectOperation, Refusal, WriteError};
 /// What a test support module needs to seat a writer.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use logkeeper_contract::{Next, SealEnvelope, Sealed};

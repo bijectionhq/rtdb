@@ -5784,7 +5784,6 @@ dependencies = [
  "bijection-effects",
  "bytes",
  "futures",
- "logkeeper-contract",
  "parking_lot",
  "rtdb-buggify",
  "rtdb-domain",

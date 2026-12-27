@@ -12047,3 +12047,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - refactor(tx): move explicit bounds into value (unverified)
   Run `cargo test --locked -p rtdb-tx family`, `cargo test --locked -p rtdb-adapter-api`, `cargo check --locked -p rtdb-native-api -p rtdb-adapter-services` and the told and in-place value and wire proofs.
+
+- refactor(pool-feed): take keeper evidence through log (unverified)
+  Run `cargo test --locked -p rtdb-pool-feed` and `cargo check --locked -p rtdb-log -p rtdb-cell-custody`.

@@ -40,7 +40,7 @@ use async_trait::async_trait;
 use bytes::{Buf, BufMut, Bytes};
 use following::{Cancellation, End, FeedAct, FeedNews, Following};
 use futures::{FutureExt, future::BoxFuture};
-use logkeeper_contract::{
+use rtdb_log::physical::{
     AcceptedPage, BatchSeal, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, SealedCut, SegmentGenesis,
     SegmentRef, chain_base,
 };
@@ -948,7 +948,7 @@ pub enum FeedEnd {
     /// The owner rejected the request as malformed.
     MalformedRequest,
     /// Storage denied the request definitively.
-    StorageDenied { operation: logkeeper_contract::ObjectOperation, object: String },
+    StorageDenied { operation: rtdb_log::physical::ObjectOperation, object: String },
     /// The keeper's reply failed integrity checks.
     Corrupted,
     /// Bounded backoff exhausted; carries the resumable [`FeedPosition`].
@@ -1304,7 +1304,7 @@ impl PoolFeedVerifier {
         &self,
         prior: Option<VerifiedSeal>,
         target: VerifiedSeal,
-        segment_id: logkeeper_contract::SegmentId,
+        segment_id: rtdb_log::physical::SegmentId,
         genesis: &Arc<SegmentGenesis>,
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
@@ -1435,7 +1435,7 @@ enum SealInit {
 
 fn non_hot_seal_step(
     current: &Option<Head>,
-    segment_id: logkeeper_contract::SegmentId,
+    segment_id: rtdb_log::physical::SegmentId,
     seal: &BatchSeal,
 ) -> Option<SealStep> {
     let is_lost_end = matches!(current, Some(Head::Ended { cause: EndCause::Lost { .. }, .. }));
@@ -1473,7 +1473,7 @@ pub enum WatchTime {
 mod tests {
     use std::collections::{BTreeMap, VecDeque};
 
-    use logkeeper_contract::{EMPTY_CHAIN, Lsn};
+    use rtdb_log::physical::{EMPTY_CHAIN, Lsn};
     use rtdb_domain::placement::PoolId;
     use parking_lot::Mutex;
 

@@ -12,7 +12,6 @@ verify = true
 
 [features]
 verus = [
-    "logkeeper-contract/verus",
     "logkeeper-effects/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
@@ -25,7 +24,6 @@ verus = [
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
-logkeeper-contract.workspace = true
 logkeeper-effects.workspace = true
 rtdb-buggify.workspace = true
 rtdb-domain.workspace = true

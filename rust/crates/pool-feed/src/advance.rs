@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use logkeeper_contract::BatchSeal;
+use rtdb_log::physical::BatchSeal;
 use rtdb_frame_evidence::writer_evidence::{BatchEnd, VerifiedSeal};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
