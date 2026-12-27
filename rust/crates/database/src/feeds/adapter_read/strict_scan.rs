@@ -77,6 +77,20 @@ fn scan_work(examined: usize, returned: usize, serve_ns: u64) -> QueryWork {
     }
 }
 
+fn scan_start(
+    query: &Query, cut: Cut, context: [u8; 32], cells: &CellRange,
+) -> Result<(CellRange, Option<ScanPredecessor>)> {
+    let (start, predecessor) = match &query.section_after {
+        None => (cells.start, None),
+        Some(after @ SectionCursor { position: SectionPosition::StrictScan { next, predecessor }, .. })
+            if plan_page_step::scan_resume(after.goes_on(cut.basis, context), cells.start, *next, cells.end_wide()) =>
+                (*next, predecessor.clone()),
+        Some(_) => return Err(rtdb_typed::query::page_ended()),
+    };
+    let remaining = CellRange::new(start, cells.end)?;
+    Ok((remaining, predecessor))
+}
+
 pub(crate) async fn read_strict_scan_at(
     head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
     scope: &ScopeFilter,
@@ -92,14 +106,8 @@ pub(crate) async fn read_strict_scan_at(
     report.observe_cover(evidence.edep_at(version)?)?;
     let context = SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
         head.incarnation_at(head.cut().basis.position()));
-    let (start, predecessor) = match &query.section_after {
-        None => (cells.start, None),
-        Some(after @ SectionCursor { position: SectionPosition::StrictScan { next, predecessor }, .. })
-            if plan_page_step::scan_resume(after.goes_on(cut.basis, context), cells.start, *next, cells.end_wide()) =>
-                (*next, predecessor.clone()),
-        Some(_) => return Err(rtdb_typed::query::page_ended()),
-    };
-    let remaining = CellRange::new(start, cells.end)?;
+    let (remaining, predecessor) = scan_start(query, cut, context, cells)?;
+    let start = remaining.start;
     let defined = scan_definition(head, storage, query, cut, &mut budget).await?;
     let visibility = scope_column_at_cut(head, &table, cut.basis);
     require_unrestricted(scope, visibility.is_some())?;

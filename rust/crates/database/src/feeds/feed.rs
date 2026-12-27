@@ -628,21 +628,30 @@ fn page_goes_on(end: PageEnd, dropped: Option<&(u64, TableRef)>) -> Result<bool>
     }
 }
 
+impl ChangeOrder {
+    fn in_order(self, applied: &[AppliedBatch]) -> Box<dyn Iterator<Item = &AppliedBatch> + Send + '_> {
+        match self {
+            ChangeOrder::Descending => Box::new(applied.iter().rev()),
+            ChangeOrder::Ascending => Box::new(applied.iter()),
+        }
+    }
+}
+
+fn exposed_writes<'a>(source: &ChangeSource<'_>, scope: &ScopeFilter, batch: &'a AppliedBatch) -> Vec<&'a BatchWrite> {
+    batch.writes.iter()
+        .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time, Some(batch.cut.basis.position())))
+        .collect()
+}
+
 /// The groups of the page in the order of `request`, and the position of the first group that found no room.
 async fn page_groups(
     source: &ChangeSource<'_>, request: &Changes, scope: &ScopeFilter, applied: &[AppliedBatch], stop: Option<FeedStop>,
 ) -> Result<(Vec<ChangeGroup>, Option<u64>)> {
-    let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = match request.order {
-        ChangeOrder::Descending => Box::new(applied.iter().rev()),
-        ChangeOrder::Ascending => Box::new(applied.iter()),
-    };
     let mut page = Vec::new();
     let mut next = None;
-    for batch in order {
+    for batch in request.order.in_order(applied) {
         if !before_stop(stop, batch.cut.basis.position()) { break; }
-        let writes: Vec<_> = batch.writes.iter()
-            .filter(|write| source.exposes_table(scope, &write.table, batch.cut.system_time, Some(batch.cut.basis.position())))
-            .collect();
+        let writes = exposed_writes(source, scope, batch);
         match group_step(writes.len(), *scope == ScopeFilter::Unrestricted, page.len(), request.limit) {
             GroupStep::Omit => continue,
             GroupStep::Resume => {

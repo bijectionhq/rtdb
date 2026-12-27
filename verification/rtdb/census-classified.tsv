@@ -9868,9 +9868,11 @@ rust/crates/database/src/feeds/adapter_read.rs	whole	shell	thin adapter-read orc
 rust/crates/database/src/feeds/adapter_read.rs	withheld	shell	reads what plan_page_step::withheld decides on
 rust/crates/database/src/feeds/adapter_read.rs	written	shell	thin adapter-read orchestration shell delegating decisions to verified adapter_read_step and typed read steps
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	matching_rows	shell	Visits the versions of each history at the cut, orders them by valid time and projects those that the predicate matches.
+rust/crates/database/src/feeds/adapter_read/strict_scan.rs	read_strict_scan_at	shell	Opens the admitted IID window and returns matching rows with the end and continuation chosen by scan_page.
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	require_unrestricted	shell	Refuses a reader whose scope does not see all rows of the selected table.
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_binding	shell	Projects selected names, definition changes and catalog entries into scan_oid. The binding carries the original window and maps every missing identity to CERTIFICATE_REQUIRED.
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_definition	shell	Looks the selected table up in the definitions at the cut and lets the query check itself against it.
+rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_start	shell	Passes the bound cursor and cell bounds to scan_resume and carries its predecessor into the remaining range.
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	scan_work	shell	Assembles the work record of a whole-table scan from its measured counts and time.
 rust/crates/database/src/feeds/adapter_read/strict_scan.rs	strict_shape	shell	Projects the cells, projection and limit of a strict scan query and refuses every other shape.
 rust/crates/database/src/feeds/definitions.rs	add_schema_touches	shell	Filters the declaration history by schema_receipt and the caller's lane predicate, then charges and orders one schema event per changed commit.
@@ -9889,17 +9891,20 @@ rust/crates/database/src/feeds/feed.rs	drop_end	shell	selects the minimum over o
 rust/crates/database/src/feeds/feed.rs	erase_end	shell	visits the erases of the followed tables in order until is_past or erase_ends stops it
 rust/crates/database/src/feeds/feed.rs	erase_ends	shell	read_erased and erase_notice decide for each row that the erase took
 rust/crates/database/src/feeds/feed.rs	erases_within	shell	gathers the erases that within admits; earliest keeps the first one whose rows no record names
+rust/crates/database/src/feeds/feed.rs	exposed_writes	shell	Collects the writes exposed by the source at the batch cut and system time.
 rust/crates/database/src/feeds/feed.rs	exposes_table	shell	passes the declaration at the change to ScopeFilter::for_table and projects the All case
 rust/crates/database/src/feeds/feed.rs	group_rows	shell	reads what stood before each write and appends its change rows
 rust/crates/database/src/feeds/feed.rs	image_at	shell	finds the newest covering interval via Interval::contains and projects the put and recorded_position without searching past a removal
 rust/crates/database/src/feeds/feed.rs	images	shell	Pairs each optional image with its corresponding written position and chains the two iterators.
 rust/crates/database/src/feeds/feed.rs	images_typed_rows	shell	Visits the page rows and checks table metadata only for images identified by has_image.
+rust/crates/database/src/feeds/feed.rs	in_order	shell	Adapts the applied slice to the requested forward or reverse iterator without changing its elements.
 rust/crates/database/src/feeds/feed.rs	live_at	shell	passes the stored expiry and the time to expiry_live_at
 rust/crates/database/src/feeds/feed.rs	of	shell	groups events by table and IID and sorts each entity by EventHeader::precedence
 rust/crates/database/src/feeds/feed.rs	opened_image	shell	keeps the cells of a put that live_at finds live
 rust/crates/database/src/feeds/feed.rs	page_drop	shell	told_of_drop, before_drop and put_for_table decide which drop ends the page
 rust/crates/database/src/feeds/feed.rs	page_erase	shell	reports_erase decides whether a batch of the page shows the erase
 rust/crates/database/src/feeds/feed.rs	page_goes_on	shell	words the end that page_end decided
+rust/crates/database/src/feeds/feed.rs	page_groups	shell	Walks batches in request order until before_stop or group_step ends the page and loads prior images only for emitted groups.
 rust/crates/database/src/feeds/feed.rs	page_through	shell	words the bound that page_bound decided
 rust/crates/database/src/feeds/feed.rs	recorded_labels	shell	reads the labels that the batch of an erase recorded, once for all its rows
 rust/crates/database/src/feeds/feed.rs	require_limit	shell	Translates the admits_groups verdict to CHANGE_LIMIT.
