@@ -1,6 +1,6 @@
 //! Composition laws for the register, typed values, clocks and resolution records.
 
-use crate::{effects_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
+use crate::{effects_step, wall_step, founder_authority_step, owner_counters_step, place_step, resolve_step};
 use crate::{key::{is_at, one_row, row_key_spec}, range::{complete, holds, place_key_range, place_of_range, places_of_ranges, selected, whole_range}};
 use crate::selector::{Selector, digest_prefix, lists};
 use std::collections::BTreeSet;
@@ -28,14 +28,14 @@ proof fn no_declaration_is_distinct_from_declared_zero()
 
 proof fn wall_labels_recover_the_reading(micros: i64)
     ensures
-        effects_step::wall_parts(micros).0 * 1_000_000_000 + effects_step::wall_parts(micros).1 == micros * 1_000,
-        0 <= effects_step::wall_parts(micros).1 < 1_000_000_000,
+        wall_step::wall_parts(micros).0 * 1_000_000_000 + wall_step::wall_parts(micros).1 == micros * 1_000,
+        0 <= wall_step::wall_parts(micros).1 < 1_000_000_000,
 {
 }
 
 /// The returned parts identify the original reading even before the epoch.
 fn query_labels_have_a_unique_second(micros: i64, other_second: i64, other_nanos: u32) {
-    let (seconds, nanos) = effects_step::query_parts(micros);
+    let (seconds, nanos) = wall_step::query_parts(micros);
     proof { wall_labels_recover_the_reading(micros); }
     assert((seconds as int) * 1_000_000_000 + nanos == (micros as int) * 1_000);
     assert(other_nanos < 1_000_000_000 &&

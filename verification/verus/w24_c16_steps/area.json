@@ -27,11 +27,11 @@
     "proof::founder_authority_step::signing_capacity": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
     "proof::founder_authority_step::signing_prefix": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
     "proof::founder_authority_step::signed_body": "rust/crates/cell-registers/src/founder_declaration/founder_authority_step.rs",
-    "proof::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
-    "proof::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs",
-    "proof::effects_step::fraction_micros": "rust/crates/effects/src/effects_step.rs",
-    "proof::effects_step::fraction_nanos": "rust/crates/effects/src/effects_step.rs",
-    "proof::effects_step::query_parts": "rust/crates/effects/src/effects_step.rs",
+    "proof::wall_step::epoch_distance": "rust/crates/lang/src/context/wall_step.rs",
+    "proof::wall_step::wall_second": "rust/crates/lang/src/context/wall_step.rs",
+    "proof::wall_step::fraction_micros": "rust/crates/lang/src/context/wall_step.rs",
+    "proof::wall_step::fraction_nanos": "rust/crates/lang/src/context/wall_step.rs",
+    "proof::wall_step::query_parts": "rust/crates/lang/src/context/wall_step.rs",
     "proof::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
     "proof::effects_step::panic_text": "rust/crates/effects/src/effects_step.rs",
     "proof::errors_step::entropy_message": "rust/crates/value/src/errors_step.rs",
@@ -395,8 +395,8 @@
       "mutate": [
         {
           "file": "verification/verus/w24_c16_steps/laws.rs",
-          "find": "effects_step::query_parts(micros)",
-          "replace": "effects_step::query_parts(0)"
+          "find": "wall_step::query_parts(micros)",
+          "replace": "wall_step::query_parts(0)"
         }
       ],
       "expect": [
@@ -564,14 +564,14 @@
       "defect": "Loses elapsed time after the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "find": "    if micros < 0 { (-(micros + 1)) as u64 } else { micros as u64 }\n",
           "replace": "    if micros < 0 { (-(micros + 1)) as u64 } else { 0 }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "function": "epoch_distance",
           "category": "postcondition not satisfied"
         }
@@ -581,14 +581,14 @@
       "defect": "Rounds negative instants into the following second.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "find": "    if before { -seconds - 1 } else { seconds }\n",
           "replace": "    if before { -seconds } else { seconds }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "function": "wall_second",
           "category": "postcondition not satisfied"
         }
@@ -598,14 +598,14 @@
       "defect": "Reverses the fractional part before the epoch.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "find": "    if before { 999_999 - remainder } else { remainder }\n",
           "replace": "    remainder\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "function": "fraction_micros",
           "category": "postcondition not satisfied"
         }
@@ -615,14 +615,14 @@
       "defect": "Reports tenths of the nanosecond offset.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "find": "    micros * 1_000\n",
           "replace": "    micros * 100\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "function": "fraction_nanos",
           "category": "postcondition not satisfied"
         }
@@ -632,14 +632,14 @@
       "defect": "Drops the query's subsecond precision.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "find": "    (seconds, fraction_nanos(fraction))\n",
           "replace": "    (seconds, 0)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/effects_step.rs",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
           "function": "query_parts",
           "category": "postcondition not satisfied"
         }

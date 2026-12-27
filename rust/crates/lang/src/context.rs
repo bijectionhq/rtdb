@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
-use logkeeper_effects::Entropy;
+use logkeeper_effects::{Entropy, WallTime};
 use rtdb_value::{
     error::{Anomaly, Result},
     instant_text::Instant,
@@ -17,6 +17,25 @@ mod cancellation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod statement_instant;
 pub use statement_instant::StatementInstant;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod wall_step;
+
+/// The statement instant a wall reading labels (SQL `now()`): a wall-defined label, never a decision.
+#[allow(clippy::expect_used, reason = "A remainder of whole microseconds is below one second.")]
+pub fn query_instant(wall: WallTime) -> Instant {
+    let (seconds, nanos) = wall_step::query_parts(wall.as_micros());
+    Instant::new(seconds, nanos).expect("microsecond remainder is below one second")
+}
+
+#[test]
+fn query_labels_use_the_floor_second_across_the_epoch() {
+    for micros in [i64::MIN, -1_000_001, -1_000_000, -1, 0, 1, 999_999, 1_000_000, i64::MAX] {
+        let instant = query_instant(WallTime::from_micros(micros));
+        assert_eq!(instant.seconds(), micros.div_euclid(1_000_000));
+        assert_eq!(instant.nanos(), micros.rem_euclid(1_000_000) as u32 * 1_000);
+    }
+}
 
 impl StatementInstant {
     pub fn observed_instant(wall: Instant, cut_floor: Option<Timestamp>) -> Self {

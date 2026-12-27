@@ -44,11 +44,16 @@
       }
     },
     {
+      "paths": ["rust/crates/lang/src/context.rs"],
+      "require": {
+        "a query instant uses both parts of the supplied wall reading": "^pub fn query_instant\\(wall: WallTime\\) -> Instant \\{\\s*let \\(seconds, nanos\\) = wall_step::query_parts\\(wall\\.as_micros\\(\\)\\);\\s*Instant::new\\(seconds, nanos\\)\\.expect\\(\"microsecond remainder is below one second\"\\)\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/effects/src/lib.rs"
       ],
       "require": {
-        "a query instant uses both parts of the supplied wall reading": "^pub fn query_instant\\(wall: WallTime\\) -> QueryInstant \\{\\s*let \\(seconds, nanos\\) = effects_step::query_parts\\(wall\\.as_micros\\(\\)\\);\\s*QueryInstant::new\\(seconds, nanos\\)\\.expect\\(\"microsecond remainder is below one second\"\\)\\s*\\}",
         "the task refusal passes only the panic flag": "^pub fn task_stopped\\(error: &tokio::task::JoinError\\) -> &'static str \\{\\s*effects_step::stop_message\\(error\\.is_panic\\(\\)\\)\\s*\\}",
         "the deadline uses the wall and monotonic ports of the same host": "pub\\s+fn\\s+deadline_tick\\(\\&self,\\s+deadline:\\s+WallTime\\)\\s+\\->\\s+Tick\\s+\\{\\s+logkeeper_effects::deadline_tick\\(self\\.wall\\.as_ref\\(\\),\\s+self\\.monotonic\\.as_ref\\(\\),\\s+deadline\\)\\s+\\}",
         "the start samples the tick before the suspend counter": "pub\\s+fn\\s+now\\(clock:\\s+\\&\\(impl\\s+Monotonic\\s+\\+\\s+\\?Sized\\)\\)\\s+\\->\\s+Self\\s+\\{\\s*(?://[^\\n]*\\n\\s*)*let\\s+tick\\s+=\\s+clock\\.now\\(\\);\\s+Self\\s+\\{\\s+tick,\\s+counted:\\s+clock\\.through_suspend\\(\\)\\s+\\}\\s+\\}",

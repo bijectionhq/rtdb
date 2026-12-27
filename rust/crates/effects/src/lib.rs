@@ -44,7 +44,6 @@ pub mod errors;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_effects::{Entropy, Monotonic, Tick, WallClock, WallTime};
-use rtdb_value::instant_text::Instant as QueryInstant;
 
 pub use cpu::CpuMeter;
 
@@ -135,13 +134,6 @@ impl HeldSince {
     }
 }
 
-/// The statement instant a wall reading labels (SQL `now()`): a wall-defined label, never a decision.
-#[allow(clippy::expect_used, reason = "A remainder of whole microseconds is below one second.")]
-pub fn query_instant(wall: WallTime) -> QueryInstant {
-    let (seconds, nanos) = effects_step::query_parts(wall.as_micros());
-    QueryInstant::new(seconds, nanos).expect("microsecond remainder is below one second")
-}
-
 /// Why a joined task gave no answer. Tokio's own text for a [`tokio::task::JoinError`] quotes the panic, which can quote a
 /// row, a key or a statement, so a refusal or a log line takes this text and never that one. The panic hook prints where
 /// the panic happened.
@@ -192,15 +184,6 @@ mod tests {
     impl WallClock for AtomicWall {
         fn now(&self) -> WallTime {
             WallTime::from_micros(self.0.load(Ordering::Relaxed))
-        }
-    }
-
-    #[test]
-    fn query_labels_use_the_floor_second_across_the_epoch() {
-        for micros in [i64::MIN, -1_000_001, -1_000_000, -1, 0, 1, 999_999, 1_000_000, i64::MAX] {
-            let instant = query_instant(WallTime::from_micros(micros));
-            assert_eq!(instant.seconds(), micros.div_euclid(1_000_000));
-            assert_eq!(instant.nanos(), micros.rem_euclid(1_000_000) as u32 * 1_000);
         }
     }
 

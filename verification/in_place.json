@@ -29238,14 +29238,9 @@
         "rtdb_effects::deterministic_step::saturating_add_u32": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::site_filter_matches": "rust/crates/effects/src/deterministic_step.rs",
         "rtdb_effects::deterministic_step::window_active_at": "rust/crates/effects/src/deterministic_step.rs",
-        "rtdb_effects::effects_step::epoch_distance": "rust/crates/effects/src/effects_step.rs",
-        "rtdb_effects::effects_step::fraction_micros": "rust/crates/effects/src/effects_step.rs",
-        "rtdb_effects::effects_step::fraction_nanos": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::panic_text": "rust/crates/effects/src/effects_step.rs",
-        "rtdb_effects::effects_step::query_parts": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::stop_message": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::effects_step::timed_wait": "rust/crates/effects/src/effects_step.rs",
-        "rtdb_effects::effects_step::wall_second": "rust/crates/effects/src/effects_step.rs",
         "rtdb_effects::entropy::layout::uuid_v4": "rust/crates/effects/src/entropy/layout.rs",
         "rtdb_effects::plan::driver::drive": "rust/crates/effects/src/plan/driver.rs",
         "rtdb_effects::plan::lent::Lent::step": "rust/crates/effects/src/plan/lent.rs",
@@ -29443,30 +29438,6 @@
           "find": "    reached <= limit\n",
           "replace": "    reached < limit\n"
         },
-        "w24_c16_effects_epoch_distance": {
-          "function": "rtdb_effects::effects_step::epoch_distance",
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "find": "    if micros < 0 { (-(micros + 1)) as u64 } else { micros as u64 }\n",
-          "replace": "    if micros < 0 { (-(micros + 1)) as u64 } else { 0 }\n"
-        },
-        "w24_c16_effects_fraction_micros": {
-          "function": "rtdb_effects::effects_step::fraction_micros",
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "find": "    if before { 999_999 - remainder } else { remainder }\n",
-          "replace": "    remainder\n"
-        },
-        "w24_c16_effects_fraction_nanos": {
-          "function": "rtdb_effects::effects_step::fraction_nanos",
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "find": "    micros * 1_000\n",
-          "replace": "    micros * 100\n"
-        },
-        "w24_c16_effects_query_parts": {
-          "function": "rtdb_effects::effects_step::query_parts",
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "find": "    (seconds, fraction_nanos(fraction))\n",
-          "replace": "    (seconds, 0)\n"
-        },
         "w24_c16_effects_stop_message": {
           "function": "rtdb_effects::effects_step::stop_message",
           "file": "rust/crates/effects/src/effects_step.rs",
@@ -29478,12 +29449,6 @@
           "file": "rust/crates/effects/src/effects_step.rs",
           "find": "waiting != 0 && !(first_only && acquired)",
           "replace": "waiting != 0 && !first_only"
-        },
-        "w24_c16_effects_wall_second": {
-          "function": "rtdb_effects::effects_step::wall_second",
-          "file": "rust/crates/effects/src/effects_step.rs",
-          "find": "    if before { -seconds - 1 } else { seconds }\n",
-          "replace": "    if before { -seconds } else { seconds }\n"
         },
         "w26_c10_act_marks_short": {
           "function": "rtdb_effects::act::act_step::marks_short",
@@ -64067,6 +64032,11 @@
         "rtdb_lang::context::statement_instant::StatementInstant::at_floor": "rust/crates/lang/src/context/statement_instant.rs",
         "rtdb_lang::context::statement_instant::StatementInstant::is_pinned": "rust/crates/lang/src/context/statement_instant.rs",
         "rtdb_lang::context::statement_instant::StatementInstant::pinned": "rust/crates/lang/src/context/statement_instant.rs",
+        "rtdb_lang::context::wall_step::epoch_distance": "rust/crates/lang/src/context/wall_step.rs",
+        "rtdb_lang::context::wall_step::fraction_micros": "rust/crates/lang/src/context/wall_step.rs",
+        "rtdb_lang::context::wall_step::fraction_nanos": "rust/crates/lang/src/context/wall_step.rs",
+        "rtdb_lang::context::wall_step::query_parts": "rust/crates/lang/src/context/wall_step.rs",
+        "rtdb_lang::context::wall_step::wall_second": "rust/crates/lang/src/context/wall_step.rs",
         "rtdb_lang::date_shift::days_between": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::moved": "rust/crates/lang/src/date_shift.rs",
         "rtdb_lang::date_shift::nanos_of": "rust/crates/lang/src/date_shift.rs",
@@ -66681,6 +66651,36 @@
           "file": "rust/crates/lang/src/arrow_kernel_step.rs",
           "find": "        Some(i8_value) => Some(i8_value as i64),\n",
           "replace": "        Some(_) => None,\n"
+        },
+        "w24_c16_effects_epoch_distance": {
+          "function": "rtdb_lang::context::wall_step::epoch_distance",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
+          "find": "    if micros < 0 { (-(micros + 1)) as u64 } else { micros as u64 }\n",
+          "replace": "    if micros < 0 { (-(micros + 1)) as u64 } else { 0 }\n"
+        },
+        "w24_c16_effects_fraction_micros": {
+          "function": "rtdb_lang::context::wall_step::fraction_micros",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
+          "find": "    if before { 999_999 - remainder } else { remainder }\n",
+          "replace": "    remainder\n"
+        },
+        "w24_c16_effects_fraction_nanos": {
+          "function": "rtdb_lang::context::wall_step::fraction_nanos",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
+          "find": "    micros * 1_000\n",
+          "replace": "    micros * 100\n"
+        },
+        "w24_c16_effects_query_parts": {
+          "function": "rtdb_lang::context::wall_step::query_parts",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
+          "find": "    (seconds, fraction_nanos(fraction))\n",
+          "replace": "    (seconds, 0)\n"
+        },
+        "w24_c16_effects_wall_second": {
+          "function": "rtdb_lang::context::wall_step::wall_second",
+          "file": "rust/crates/lang/src/context/wall_step.rs",
+          "find": "    if before { -seconds - 1 } else { seconds }\n",
+          "replace": "    if before { -seconds } else { seconds }\n"
         },
         "w25_c17_env_anonymous": {
           "function": "rtdb_lang::env::env_step::anonymous",

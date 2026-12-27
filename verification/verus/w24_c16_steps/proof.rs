@@ -25,6 +25,8 @@ mod founder_authority_step;
 mod stale_work;
 #[path = "../../../rust/crates/effects/src/effects_step.rs"]
 mod effects_step;
+#[path = "../../../rust/crates/lang/src/context/wall_step.rs"]
+mod wall_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/owner_counters_step.rs"]
 mod owner_counters_step;
 #[path = "../../../rust/crates/tx/src/transact/decide/resolve_step.rs"]
