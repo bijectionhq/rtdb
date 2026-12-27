@@ -2,6 +2,7 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+use rtdb_adapter_api::v1::tables::Reason;
 use rtdb_typed_model::interest::ChangeProjection;
 use crate::ReadAnswer;
 
@@ -234,6 +235,20 @@ pub(super) fn sealed(unwitnessed: bool, requested: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> same_answer && handle == 0 && recipe == 0,
+))]
+pub(super) fn unrecorded_count(same_answer: bool, handle: usize, recipe: usize) -> bool {
+    handle == 0 && recipe == 0 && same_answer
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> answers == 0 && definitions == 0,
+))]
+pub(super) fn join_only(answers: usize, definitions: usize) -> bool {
+    answers == 0 && definitions == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> descending || (tied && ascending),
 ))]
 pub(super) fn join_order(descending: bool, tied: bool, ascending: bool) -> bool {
@@ -245,4 +260,36 @@ pub(super) fn join_order(descending: bool, tied: bool, ascending: bool) -> bool 
 ))]
 pub(super) fn byte_refusal(kind: bool, limit: Option<u64>, budget: u64) -> bool {
     match limit { Some(n) => kind && n == budget, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> single <= budget < doubled,
+))]
+pub(super) fn request_crossing(single: usize, doubled: usize, budget: usize) -> bool {
+    doubled > budget && single <= budget
+}
+
+/// The smallest equal recipe size whose pair exceeds the shared envelope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out > 0, 2 * (out - 1) <= budget < 2 * out,
+))]
+pub(super) fn recipe_share(budget: usize) -> usize {
+    budget / 2 + 1
+}
+
+pub(super) enum RecipeProbe { Single, Pair }
+
+/// The first probe excludes both size refusals. The second requires the shared envelope refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> match reason {
+        Some(Reason::AppendEnvelopeExceeded(_)) => probe is Pair,
+        Some(Reason::LimitExceeded(_)) => false,
+        _ => probe is Single,
+    },
+))]
+pub(super) fn recipe_refusal(probe: RecipeProbe, reason: Option<Reason>) -> bool {
+    match probe {
+        RecipeProbe::Single => !matches!(reason, Some(Reason::AppendEnvelopeExceeded(_) | Reason::LimitExceeded(_))),
+        RecipeProbe::Pair => matches!(reason, Some(Reason::AppendEnvelopeExceeded(_))),
+    }
 }

@@ -2,6 +2,13 @@
 #![allow(dead_code)]
 
 extern crate self as rtdb_typed_model;
+extern crate self as rtdb_adapter_api;
+
+pub mod v1 {
+    pub mod tables {
+        pub enum Reason { AppendEnvelopeExceeded(u64), LimitExceeded(u64), Other(u64) }
+    }
+}
 
 // Only the variant is observed. Uninspected payloads and unrecognised shapes are opaque.
 pub mod fence {

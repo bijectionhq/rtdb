@@ -13,9 +13,9 @@ impl Adapter {
             database: self.target.name.clone(), identity: Some(wire::read_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
             writer_epoch: self.target.writer_epoch, queries: vec![query.clone()], ..Default::default()
         };
-        assert!(base.encoded_len() <= READ_ENVELOPE_BYTES);
+        let single = base.encoded_len();
         let oversized = wire::ReadRequest { queries: vec![query.clone(), query], ..base };
-        assert!(oversized.encoded_len() > READ_ENVELOPE_BYTES);
+        assert!(rules::request_crossing(single, oversized.encoded_len(), READ_ENVELOPE_BYTES));
         let refusal = self.read_refusal(oversized).await?;
         assert_eq!(refusal.effect(), Effect::NotApplied);
         assert!(matches!(refusal.reason(), Some(Reason::LimitExceeded(limit))

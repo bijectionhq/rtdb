@@ -110,8 +110,8 @@ impl Adapter {
         let ([answer], [expected]) = (page.answers.as_slice(), witnessed.answers.as_slice()) else {
             return Err("expected one read answer".into());
         };
-        assert_eq!(answer.answer, expected.answer);
-        assert!(answer.recorded_answer.is_empty() && answer.answer_recipe.is_empty());
+        assert!(rules::unrecorded_count(answer.answer == expected.answer,
+            answer.recorded_answer.len(), answer.answer_recipe.len()));
         assert!(answer.summary_footprint.iter().all(|footprint|
             matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
         Ok(())
@@ -142,7 +142,7 @@ impl Adapter {
         let named = wire::ReadRequest { selector: Some(wire::read_request::Selector::At(position)), ..head };
         let answer = async |adapter: &mut Self, query: &JoinQuery| -> Result<JoinAnswer> {
             let page = adapter.read_page(wire::ReadRequest { join: Some(typed::join_to_wire(query)?), ..named.clone() }).await?;
-            assert!(page.answers.is_empty() && page.definitions.is_empty());
+            assert!(rules::join_only(page.answers.len(), page.definitions.len()));
             Ok(typed::join_answer(query, page.join.as_ref().ok_or("the read page lacks its join")?)?)
         };
         let begun = answer(self, &query).await?;
@@ -276,12 +276,12 @@ impl Adapter {
             }
         };
         let admitted = self.submit_refusal(body(20, vec![guard(per_operation + 1)])).await?;
-        if matches!(admitted.reason(), Some(Reason::AppendEnvelopeExceeded(_) | Reason::LimitExceeded(_))) {
+        if !rules::recipe_refusal(rules::RecipeProbe::Single, admitted.reason()) {
             return Err(format!("a recipe beyond the operation budget but within the read envelope was refused for size: {admitted:?}").into());
         }
-        let shared = READ_ENVELOPE_BYTES / 2 + 1;
+        let shared = rules::recipe_share(READ_ENVELOPE_BYTES);
         let exceeded = self.submit_refusal(body(21, vec![guard(shared), guard(shared)])).await?;
-        if !matches!(exceeded.reason(), Some(Reason::AppendEnvelopeExceeded(_))) {
+        if !rules::recipe_refusal(rules::RecipeProbe::Pair, exceeded.reason()) {
             return Err(format!("two recipes past the shared read envelope were not refused by it: {exceeded:?}").into());
         }
         Ok(())

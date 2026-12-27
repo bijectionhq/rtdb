@@ -14,6 +14,7 @@ verification/verus/conformance_checks/proof.rs	interest::ChangeProjection	carrie
 verification/verus/conformance_checks/proof.rs	query::Shape	carrier	crate	Only the six row-producing fixture shapes are distinguished. Other queries cannot pass the shape check.
 verification/verus/conformance_checks/proof.rs	submit::Mutation	carrier	crate	Only a fence write selects the fixture lineage. Other operations share one opaque carrier.
 verification/verus/conformance_checks/proof.rs	submit::Refusal	carrier	crate	All refusal tags are distinct. Only fence failures are inspected beyond the tag.
+verification/verus/conformance_checks/proof.rs	v1::tables::Reason	carrier	crate	The recipe probe distinguishes append envelope and limit refusals. Other reasons and all payloads are opaque.
 verification/verus/conformance_vectors/proof.rs	Batch	carrier	crate	The submitted batch is an opaque payload whose identity the operation must preserve.
 verification/verus/conformance_vectors/proof.rs	Expected	carrier	crate	The applied, described and read variants retain their fields. Other expectations pass through unchanged.
 verification/verus/conformance_vectors/proof.rs	Operation	carrier	crate	The builders construct only Submit and Read. Each retains the supplied request and Read names its database and mark.
