@@ -196,6 +196,11 @@
           "file": "verification/verus/record_apart/laws.rs",
           "function": "a_damaged_route_is_not_elsewhere",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/record_apart/laws.rs",
+          "function": "another_format_remains_unknown",
+          "category": "assertion failed"
         }
       ]
     }

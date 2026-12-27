@@ -64,6 +64,10 @@ proof fn a_millisecond_is_already_whole_at_microsecond_precision(value: i32)
     ensures scalar_step::truncated(scalar_step::ticks(value as int, 1_000_000))
         == scalar_step::ticks(value as int, 1_000_000),
 {
+    let nanos = (value as int) * 1_000_000;
+    assert(if nanos < 0 { -((-nanos) / 1000 * 1000) } else { nanos / 1000 * 1000 } == nanos)
+        by (nonlinear_arith)
+        requires nanos == (value as int) * 1_000_000;
 }
 
 proof fn an_unsupported_bound_takes_precedence_over_a_null()

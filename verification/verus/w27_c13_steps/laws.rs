@@ -57,6 +57,8 @@ proof fn a_funded_snapshot_has_room_for_its_row_count(count: usize, names: usize
     requires metrics_step::bounded(8192 + count * metrics_step::per_database(0) + names * 3) is Some,
     ensures metrics_step::bounded(metrics_step::capacity(count as int)) is Some,
 {
+    assert(metrics_step::per_database(0) == 3072);
+    assert(metrics_step::capacity(count as int) <= 8192 + count * 3072 + names * 3);
 }
 
 proof fn extending_a_snapshot_never_reduces_the_charge(bytes: usize, name: usize, total: usize)

@@ -51,6 +51,8 @@ pub(crate) fn remove_root(page: Option<bool>) -> bool {
         page is None ==> out == Deletion::Damaged(key),
 ))]
 pub(crate) fn root_answer<K>(page: Option<bool>, key: K) -> Deletion<K> {
+    #[cfg(verus_keep_ghost)]
+    proof! { match page { None | Some(true) | Some(false) => {} } }
     if remove_root(page) { Deletion::Remove }
     else if page.is_none() { Deletion::Damaged(key) }
     else { Deletion::Keep }

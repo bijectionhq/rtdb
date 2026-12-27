@@ -256,6 +256,11 @@
           "file": "verification/verus/ordered_number/laws.rs",
           "function": "numeric_component",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/ordered_number/laws.rs",
+          "function": "ordered_keys",
+          "category": "assertion failed"
         }
       ]
     },

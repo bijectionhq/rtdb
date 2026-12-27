@@ -8,6 +8,11 @@ verus! {
 
 /// A normalization pass may change the execution layout but may never discard unsupported metadata.
 fn dense_leg_obligations(roundtrip: Option<bool>, compatible_children: bool, normalize: bool) {
+    proof {
+        match roundtrip {
+            None | Some(true) | Some(false) => {}
+        }
+    }
     let metadata = preserves_metadata(roundtrip);
     let review = review_leg(metadata && compatible_children, normalize);
     assert((review is Refuse) <==> roundtrip == Some(false) || !compatible_children);

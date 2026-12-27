@@ -60,7 +60,7 @@
     "the_last_two_offsets_are_swapped": {
       "defect": "The directory supplies the value and label ends in the opposite order.",
       "mutate": [{"file": "rust/crates/value/src/aligned/layout.rs", "find": "word(entry, 8)?, word(entry, 12)?", "replace": "word(entry, 12)?, word(entry, 8)?"}],
-      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "offsets", "category": "postcondition not satisfied"}]
+      "expect": [{"file": "rust/crates/value/src/aligned/layout.rs", "function": "offsets", "category": "assertion failed"}]
     },
     "the_version_supplies_the_row_count": {
       "defect": "Every valid header advertises one row regardless of its count word.",

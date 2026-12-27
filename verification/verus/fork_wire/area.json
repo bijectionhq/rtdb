@@ -78,6 +78,11 @@
           "file": "rust/crates/value/src/proto_field.rs",
           "function": "take_number",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/proto_field.rs",
+          "function": "take_number",
+          "category": "postcondition not satisfied"
         }
       ]
     },

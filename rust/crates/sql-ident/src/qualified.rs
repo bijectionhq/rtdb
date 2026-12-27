@@ -10,6 +10,7 @@ use vstd::prelude::*;
 
 use crate::{lexicon, quoting, unquoted};
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DOT: u8 = b'.';
 
 #[cfg(verus_keep_ghost)]

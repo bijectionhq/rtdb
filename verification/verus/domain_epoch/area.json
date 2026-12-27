@@ -925,7 +925,7 @@
         {
           "file": "rust/crates/adapter-api/src/typed/epochs/mismatch_step.rs",
           "function": "same_claim",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },

@@ -28,6 +28,9 @@ proof fn only_a_lost_child_is_kept_by_an_orphaned_reference(refusal: Option<bool
         root_objects_step::reference_says(refusal, replaced) is Orphaned <==> refusal == Some(false) && !replaced,
         !root_objects_step::protects(root_objects_step::reference_says(Some(true), replaced)),
 {
+    match refusal {
+        None | Some(true) | Some(false) => {}
+    }
 }
 
 proof fn a_pass_below_a_higher_cut_takes_no_less(lower: u64, higher: u64, at: Option<u64>)

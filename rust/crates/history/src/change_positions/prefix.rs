@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 #[path = "prefix_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod prefix_step;
+pub(super) mod prefix_step;
 
 /// The block of `2^suffix_bits` places from `start` on.
 #[derive(Clone, Copy)]
@@ -28,9 +28,12 @@ pub open spec fn fits(start: int, end: int, bits: u32) -> bool {
 
 proof fn four_more_bits(bits: u32)
     requires bits <= 28,
-    ensures (1u64 << bits) * 16 == 1u64 << ((bits + 4) as u32),
+    ensures
+        (1u64 << bits) * 16 == 1u64 << ((bits + 4) as u32),
+        1 <= (1u64 << ((bits + 4) as u32)) <= 0x1_0000_0000,
 {
-    assert(mul(1u64 << bits, 16) == 1u64 << add(bits, 4) && (1u64 << bits) <= 0x1000_0000) by (bit_vector)
+    assert(mul(1u64 << bits, 16) == 1u64 << add(bits, 4) && (1u64 << bits) <= 0x1000_0000
+        && 1 <= (1u64 << add(bits, 4)) && (1u64 << add(bits, 4)) <= 0x1_0000_0000) by (bit_vector)
         requires bits <= 28;
 }
 
@@ -68,6 +71,8 @@ impl Prefix {
             decreases 32 - suffix_bits,
         ))]
         while prefix_step::widens(start, end, places, suffix_bits) {
+            #[cfg(verus_keep_ghost)]
+            proof! { four_more_bits(suffix_bits); }
             let (wider, bits) = prefix_step::widened(places, suffix_bits);
             places = wider;
             suffix_bits = bits;

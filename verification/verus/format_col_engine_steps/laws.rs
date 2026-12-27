@@ -23,6 +23,7 @@ fn gather_charge(field: usize, cell: usize) -> (out: Option<usize>)
 fn adjacent_rows_share_one_offset(offsets: &[i32], row: usize)
     requires row + 2 < offsets@.len(),
 {
+    let _ = offsets.len();
     if let Some(first) = rows_of(offsets, row) {
         if let Some(next) = rows_of(offsets, row + 1) {
             assert(first.end == next.start);

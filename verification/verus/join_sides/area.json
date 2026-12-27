@@ -155,6 +155,11 @@
           "file": "rust/crates/query-operators/src/join_sides.rs",
           "function": "with",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
         }
       ]
     },

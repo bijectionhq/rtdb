@@ -64,6 +64,11 @@ fn a_sibling_can_open_the_window_but_not_advance_the_witness(lower: i64, sibling
     let order = retention_step::fresh_time(Some(lower), None, Some(sibling), Some(sibling));
     let allowed = retention_step::window_admits(sibling, Some(sibling));
     assert(allowed);
+    proof {
+        match order {
+            Ok(_) | Err(retention_step::StampRefusal::ClockExhausted) | Err(retention_step::StampRefusal::WindowPending) => {}
+        }
+    }
     assert(order is Ok);
     if let Ok(stamp) = order {
         assert(stamp >= sibling && stamp >= lower);

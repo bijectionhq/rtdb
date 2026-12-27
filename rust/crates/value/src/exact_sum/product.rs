@@ -33,8 +33,12 @@ proof fn four_limbs(limbs: Seq<u64>)
 proof fn by_halves(a0: int, a1: int, b0: int, b1: int, unit: int)
     ensures (a0 + a1 * unit) * (b0 + b1 * unit) == a0 * b0 + (a0 * b1) * unit + (a1 * b0) * unit + (a1 * b1) * (unit * unit),
 {
-    assert((a0 + a1 * unit) * (b0 + b1 * unit) == a0 * b0 + (a0 * b1) * unit + (a1 * b0) * unit + (a1 * b1) * (unit * unit))
-        by (nonlinear_arith);
+    let a1u = a1 * unit;
+    let b1u = b1 * unit;
+    assert((a0 + a1u) * (b0 + b1u) == a0 * b0 + a0 * b1u + a1u * b0 + a1u * b1u) by (nonlinear_arith);
+    assert(a0 * b1u == (a0 * b1) * unit) by (nonlinear_arith) requires b1u == b1 * unit;
+    assert(a1u * b0 == (a1 * b0) * unit) by (nonlinear_arith) requires a1u == a1 * unit;
+    assert(a1u * b1u == (a1 * b1) * (unit * unit)) by (nonlinear_arith) requires a1u == a1 * unit, b1u == b1 * unit;
 }
 
 proof fn half_product(x: u64, y: u64)
@@ -76,10 +80,38 @@ pub(super) fn product(a: u128, b: u128) -> [u64; 4] {
     let (left_low, left_high) = halves(left);
     let (right_low, right_high) = halves(right);
     let (limb1, carry) = halves(product_step::middle(first_high, left_low, right_low));
-    let (limb2, limb3) = halves(product_step::above(a1, b1, left_high, right_high) + carry as u128);
+    let top = product_step::above(a1, b1, left_high, right_high);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let u = base();
+        assert(first_high <= u - 2 && left_high <= u - 2 && right_high <= u - 2 && carry <= 2 && top + carry <= u128::MAX)
+            by (nonlinear_arith)
+            requires
+                u == 0x1_0000_0000_0000_0000int,
+                0 <= limb0 < u, 0 <= left_low < u, 0 <= right_low < u, 0 <= limb1 < u,
+                limb0 + first_high * u <= (u - 1) * (u - 1),
+                left_low + left_high * u <= (u - 1) * (u - 1),
+                right_low + right_high * u <= (u - 1) * (u - 1),
+                first_high + left_low + right_low == limb1 + carry * u,
+                top <= (u - 1) * (u - 1) + left_high + right_high;
+    }
+    let (limb2, limb3) = halves(top + carry as u128);
     let out = product_step::limbs(limb0, limb1, limb2, limb3);
     #[cfg(verus_keep_ghost)]
-    proof! { four_limbs(out@); }
+    proof! {
+        four_limbs(out@);
+        let u = base();
+        let hi: int = limb2 + limb3 * u;
+        assert(limb0 + limb1 * u + limb2 * (u * u) + limb3 * (u * u * u)
+            == first + left * u + right * u + (hi - left_high - right_high - carry) * (u * u))
+            by (nonlinear_arith)
+            requires
+                first == limb0 + first_high * u,
+                left == left_low + left_high * u,
+                right == right_low + right_high * u,
+                first_high + left_low + right_low == limb1 + carry * u,
+                hi == limb2 + limb3 * u;
+    }
     out
 }
 

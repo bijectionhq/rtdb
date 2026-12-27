@@ -26,6 +26,7 @@ mod basis;
 pub use acceptance::digest_eq;
 pub use append_claim::{Digest32, MAX_APPEND_RECORDS};
 pub use batch_wire::{BATCH_SEAL_BYTES, BatchSeal};
+pub mod physical { pub use crate::{BatchSeal, MAX_APPEND_RECORDS}; }
 
 #[path = "../../../../rust/crates/scalar/src/lex.rs"]
 mod lex;

@@ -1900,6 +1900,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "function": "loss_budget_fits",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/seat_ownership/laws.rs",
           "function": "the_loss_wait_leaves_half_the_call",
           "category": "assertion failed"

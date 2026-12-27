@@ -8,9 +8,11 @@ use vstd::prelude::*;
 
 /// How long a review counts, in microseconds. A pending collection comes again after minutes, so a database that moved to
 /// another node, or that ended, leaves the gauge by it.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const REVIEW_STANDS: u64 = 3_600_000_000;
 
 /// From which age a node logs the entry, once, in microseconds.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const LATE: u64 = 86_400_000_000;
 
 /// The entry that a database waits to retire, as the last pass over it found it.

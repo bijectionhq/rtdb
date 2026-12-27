@@ -79,6 +79,7 @@ proof fn a_wider_page_keeps_the_wanted_places(positions: Seq<usize>, narrow: usi
 fn repeated_columns_of_a_wider_page<T: Clone>(positions: &[usize], columns: &[T], narrow: usize)
     requires within(positions@, narrow), narrow <= columns@.len(),
 {
+    let _ = columns.len();
     proof { a_wider_page_keeps_the_wanted_places(positions@, narrow, columns@.len() as usize); }
     let selected = places_within(positions, columns);
     assert(selected is Some);

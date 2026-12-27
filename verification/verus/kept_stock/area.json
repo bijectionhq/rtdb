@@ -130,6 +130,11 @@
       "expect": [
         {
           "file": "verification/verus/kept_stock/laws.rs",
+          "function": "a_racing_raise_requires_another_scan",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/kept_stock/laws.rs",
           "function": "the_stock_knows_every_raise",
           "category": "postcondition not satisfied"
         }

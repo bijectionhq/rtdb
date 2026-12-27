@@ -117,11 +117,9 @@ impl NumberSet {
         self.words[word] = marks;
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(self.words@ =~= words.update(word as int, marks));
             assert forall|n: int| #[trigger] self.has(n) <==> (old(self).has(n) || n == number) by {
-                assert(self.words@ == words.update(word as int, marks));
-                if 0 <= n < 64 * words.len() {
-                    assert(bit(words.update(word as int, marks), n) == bit(self.words@, n));
-                }
+                assert(bit(words.update(word as int, marks), n) == bit(self.words@, n));
             }
         }
     }

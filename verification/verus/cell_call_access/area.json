@@ -373,6 +373,11 @@
           "file": "verification/verus/cell_call_access/laws.rs",
           "function": "each_act_is_ordered_with_its_own_bit",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "split_access_requires_children",
+          "category": "assertion failed"
         }
       ]
     }

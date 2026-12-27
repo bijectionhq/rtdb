@@ -13,8 +13,8 @@
   ],
   "required_functions": {
     "proof::prefix::Prefix::widest": "rust/crates/history/src/change_positions/prefix.rs",
-    "proof::prefix_step::widens": "rust/crates/history/src/change_positions/prefix_step.rs",
-    "proof::prefix_step::widened": "rust/crates/history/src/change_positions/prefix_step.rs",
+    "proof::prefix::prefix_step::widens": "rust/crates/history/src/change_positions/prefix_step.rs",
+    "proof::prefix::prefix_step::widened": "rust/crates/history/src/change_positions/prefix_step.rs",
     "proof::process_runtime_step::cleanup": "rust/crates/engine/src/process_runtime_step.rs",
     "proof::laws::a_wider_block_stays_in_the_range": "verification/verus/w28_c15_steps/laws.rs",
     "proof::laws::the_widest_block_stops": "verification/verus/w28_c15_steps/laws.rs",

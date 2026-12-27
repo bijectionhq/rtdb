@@ -38,6 +38,7 @@ pub(super) fn admission_bytes(retained: usize) -> usize {
             &&& *final(growth) == if *old(growth) == usize::MAX { usize::MAX as int } else { *old(growth) + 1 }
         },
         Some(before) => {
+            &&& before.count() >= 1
             &&& *final(growth) == *old(growth)
             &&& !(out is Insert)
             &&& (out is Overflow) == (before.count() + added.count() > u64::MAX)

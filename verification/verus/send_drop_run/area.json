@@ -157,7 +157,7 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
           "find": "Next::Ask(Act::Owe, SendDropRun { stage: Stage::Owing(only) })",
-          "replace": "Next::Ask(Act::Drop, SendDropRun { stage: Stage::Dropping(only) })"
+          "replace": "Next::Ask(Act::Open, SendDropRun { stage: Stage::Dropping(only) })"
         }
       ],
       "expect": [

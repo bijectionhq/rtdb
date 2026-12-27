@@ -40,7 +40,12 @@ fn an_accepted_position_is_sought(
     let ranges = sought_ranges(exact, reaches, exact_reach, wider, unknown, 9, room);
     proof {
         if bounded_covers(exact@, wider@) {
-            assert(2 * ranges@.len() <= room);
+            assert(ranges@.len() <= 128 * (bounds@.len() + 1 + 28));
+            assert(room == 2 * 128 * (bounds@.len() + 1 + 28));
+            assert(2 * ranges@.len() <= room) by (nonlinear_arith)
+                requires
+                    ranges@.len() <= 128 * (bounds@.len() + 1 + 28),
+                    room == 2 * 128 * (bounds@.len() + 1 + 28);
             assert(2 * room * 16 == bytes);
         }
         if accuracy.ieee_le(bounds@[class as int]) {

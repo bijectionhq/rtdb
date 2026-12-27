@@ -249,6 +249,11 @@
         },
         {
           "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_local_refusal_reports_only_its_own_attempt",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_lost_change_is_never_settled",
           "category": "assertion failed"
         },
@@ -260,6 +265,11 @@
         {
           "file": "verification/verus/refusal_effect/laws.rs",
           "function": "a_read_refusal_is_definite",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_replay_with_prior_use_cannot_settle_an_order",
           "category": "assertion failed"
         },
         {

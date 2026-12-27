@@ -94,7 +94,7 @@
         {
           "file": "rust/crates/log/src/scoped_head/installed_keepers/pages/tree/tree_w31_step.rs",
           "find": "(count - 1) as u128 <= last - first",
-          "replace": "(count - 1) as u128 < last - first"
+          "replace": "((count - 1) as u128) < last - first"
         }
       ],
       "expect": [

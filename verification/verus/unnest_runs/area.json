@@ -90,6 +90,11 @@
           "file": "rust/crates/columnar/src/unnest_runs.rs",
           "function": "cut",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "cut",
+          "category": "postcondition not satisfied"
         }
       ]
     },

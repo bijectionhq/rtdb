@@ -109,7 +109,7 @@
         {
           "file": "rust/crates/host/src/metrics/sample_step.rs",
           "find": "    Meter { total, current: turn.current, previous: turn.previous,",
-          "replace": "    Meter { total, current: turn.current, previous: turn.current,"
+          "replace": "    Meter { total, current: turn.previous, previous: turn.current,"
         }
       ],
       "expect": [

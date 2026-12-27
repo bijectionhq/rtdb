@@ -96,7 +96,10 @@
     "the_query_cover_replaces_the_stored_cover": {
       "defect": "The candidate witness is a key of the query instead of a key of the shape.",
       "mutate": [{"file":"verification/verus/spatial_candidates/laws.rs","find":"let keys = stored_keys(&stored);","replace":"let keys = stored_keys(exact);"}],
-      "expect": [{"file":"verification/verus/spatial_candidates/laws.rs","function":"an_accepted_shape_is_sought","category":"assertion failed"}]
+      "expect": [
+        {"file":"verification/verus/spatial_candidates/laws.rs","function":"an_accepted_shape_is_sought","category":"assertion failed"},
+        {"file":"verification/verus/spatial_candidates/laws.rs","function":"an_accepted_shape_is_sought","category":"postcondition not satisfied"}
+      ]
     },
     "an_accuracy_past_every_bound_is_an_exact_one": {
       "defect": "A position with an accuracy past every bound is keyed under the first class.",

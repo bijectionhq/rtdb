@@ -92,7 +92,7 @@ pub(super) fn count_id(schema: &[u8], table: &[u8], rule: &[u8], group: &[u8; 32
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
-    Some((part, rest)) => id@ == framed(part@) + rest@,
+    Some((part, rest)) => id@ == framed(part@) + rest@ && part@.len() <= u64::MAX,
     None => id@.len() < 8 || big_endian::value(id@) > id@.len() - 8,
 }))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves the ranges in bounds.")]
@@ -139,7 +139,14 @@ pub(super) fn schema_and_table(id: &[u8]) -> Option<(&[u8], &[u8])> {
         }
         if let Some((table, rest)) = second { assert(id@ == named(schema@, table@, rest@)); }
     }
-    match second { Some((table, _)) => Some((schema, table)), None => None }
+    let out = match second { Some((table, _)) => Some((schema, table)), None => None };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some((table, rest)) = second {
+            assert(out matches Some((s, t)) && id@ == named(s@, t@, rest@));
+        }
+    }
+    out
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

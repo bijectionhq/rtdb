@@ -207,15 +207,20 @@ pub(crate) fn memory_offset(address: &[u8], scheme: &[u8]) -> Option<usize> {
         return None;
     }
     let (prefix, name) = address.split_at(scheme.len());
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(prefix@ =~= address@.subrange(0, scheme@.len() as int)); }
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= scheme@.len(),
             prefix@.len() == scheme@.len(),
+            prefix@ == address@.subrange(0, scheme@.len() as int),
             forall|j: int| 0 <= j < i ==> #[trigger] prefix@[j] == scheme@[j],
         decreases scheme@.len() - i,
     ))]
     while i < scheme.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(address@.subrange(0, scheme@.len() as int)[i as int] == prefix@[i as int]); }
         if prefix[i] != scheme[i] { return None; }
         i += 1;
     }

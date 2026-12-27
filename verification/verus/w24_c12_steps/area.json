@@ -670,7 +670,7 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
           "find": "    match same {\n        Some(true) => Some(armed),\n        Some(false) | None => None,\n    }\n}\n",
-          "replace": "    match same {\n        Some(false) => Some(armed),\n        Some(false) | None => None,\n    }\n}\n"
+          "replace": "    match same {\n        Some(false) => Some(armed),\n        Some(true) | None => None,\n    }\n}\n"
         }
       ],
       "expect": [

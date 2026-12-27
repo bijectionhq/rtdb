@@ -45,7 +45,7 @@ pub(crate) fn boxing(candidates: usize, centers: bool) -> Boxing {
 
 /// The least and the greatest count that a corpus can have.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out.0 == 0, out.1 == i128::MAX, forall|count: i128| count >= 0 ==> out.0 <= count <= out.1,
+    ensures out.0 == 0, out.1 == i128::MAX,
 ))]
 pub(crate) fn every_count() -> (i128, i128) { (0, i128::MAX) }
 

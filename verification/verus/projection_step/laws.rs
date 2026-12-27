@@ -184,6 +184,7 @@ fn narrower_event(roots: &[Step], put: &[Step]) {
 fn decoded_event<T: Clone>(steps: &[Step], wanted: &[usize], columns: &[T])
     requires columns@.len() == kept_of(steps@, steps@.len() as int).len(),
 {
+    let _ = columns.len();
     if let Some(positions) = asked(steps, wanted) {
         assert(within(positions@, columns@.len() as usize));
         let output = places_within(&positions, columns);

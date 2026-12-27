@@ -39,12 +39,16 @@ proof fn read_rendered_part(text: Seq<u8>, start: int, end: int, ident: Seq<u8>,
     let part = text.subrange(start, end);
     if part == quoting::quoted(ident) {
         let rest = text.subrange(end, text.len() as int);
+        assert(part.len() == quoting::quoted(ident).len());
+        assert(quoting::quoted(ident) == seq![quoting::QUOTE] + quoting::escaped(ident) + seq![quoting::QUOTE]);
         assert(end == start + quoting::escaped(ident).len() + 2);
         assert(text[start] == part[0] && part[0] == quoting::QUOTE);
         if end < text.len() {
             assert(rest[0] == text[end]);
         }
         quoting::round_trip(ident, rest);
+        assert(text.subrange(start + 1, end) =~= part.subrange(1, part.len() as int));
+        assert(part.subrange(1, part.len() as int) =~= quoting::escaped(ident) + seq![quoting::QUOTE]);
         assert(text.subrange(start + 1, text.len() as int)
             =~= quoting::escaped(ident) + seq![quoting::QUOTE] + rest);
         assert(quoting::body(text.subrange(start + 1, text.len() as int))
@@ -125,6 +129,8 @@ fn word_boundaries(text: &[u8], start: usize) -> (ends: (usize, usize))
     ensures
         start < ends.0 <= ends.1 <= text@.len(),
         ends.0 < ends.1 <==> (ends.0 < text@.len() && text@[ends.0 as int] >= 128),
+        forall|i: int| start <= i < ends.1 ==> unquoted::in_word(#[trigger] text@[i]),
+        ends.1 == text@.len() || !unquoted::in_word(text@[ends.1 as int]),
 {
     let token = lexer_step::word_end(text, start);
     let part = unquoted::word_end(text, start);

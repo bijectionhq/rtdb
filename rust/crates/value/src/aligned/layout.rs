@@ -181,7 +181,10 @@ pub(super) fn word(bytes: &[u8], at: usize) -> Result<usize, FrameError> {
     out == if entry@.len() >= 16 { Ok(wire_offsets(entry@)) } else { Err(FrameError::Bounds) },
 ))]
 pub(super) fn offsets(entry: &[u8]) -> Result<[usize; 4], FrameError> {
-    Ok([word(entry, 0)?, word(entry, 4)?, word(entry, 8)?, word(entry, 12)?])
+    let out = [word(entry, 0)?, word(entry, 4)?, word(entry, 8)?, word(entry, 12)?];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out =~= wire_offsets(entry@)); }
+    Ok(out)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -353,6 +356,7 @@ pub(super) fn check_directory(bytes: &[u8], count: usize) -> Result<(), FrameErr
     },
 ))]
 pub(super) fn borrow_row(bytes: &[u8], count: usize, index: usize) -> Option<[&[u8]; 4]> {
+    let _ = bytes.len();
     if !aligned_step::has_entry(index, count) { return None; }
     #[cfg(verus_keep_ghost)]
     proof! {

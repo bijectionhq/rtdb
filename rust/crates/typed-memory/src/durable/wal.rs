@@ -237,6 +237,7 @@ impl<F: Medium> Log<F> {
                 && final(self).grouped() == old(self).grouped(),
             *clock is None ==> !final(self).grouped(),
             out is Err ==> final(self).has_stopped(),
+            old(self).has_stopped() ==> out is Err,
             out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
             out is Ok ==> *clock is None && final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions()
@@ -262,6 +263,7 @@ impl<F: Medium> Log<F> {
                 && final(self).accepted() == old(self).accepted()
                 && final(self).decisions() == old(self).decisions(),
             out is Ok ==> final(self).has_stopped() == old(self).has_stopped(),
+            old(self).has_stopped() ==> out is Err,
             out is Err ==> final(self).has_stopped(),
     ))]
     fn flush(&mut self) -> Result<(), Stop<F::Error>> {

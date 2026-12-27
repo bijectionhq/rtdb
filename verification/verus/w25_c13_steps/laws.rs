@@ -68,6 +68,9 @@ proof fn a_list_charge_covers_its_view(rows: usize, field: usize)
 proof fn only_a_pending_read_both_blocks_and_fails_to_settle(answer: Option<bool>)
     ensures (unit::blocks(answer) && !unit::resolution(answer)) <==> answer is None,
 {
+    match answer {
+        None | Some(true) | Some(false) => {}
+    }
 }
 
 proof fn completed_damage_never_requests_another_read(damaged: bool)

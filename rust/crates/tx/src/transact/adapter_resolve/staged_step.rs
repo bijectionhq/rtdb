@@ -179,10 +179,12 @@ pub(crate) fn continues(ids: &[u128], index: usize, id: u128) -> bool {
     ensures run(ids@, start, out, id),
 ))]
 pub(crate) fn run_end(ids: &[u128], start: usize, id: u128) -> usize {
+    let _ = ids.len();
     let mut end = advance(start);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             start < end <= ids@.len(),
+            ids@.len() <= usize::MAX,
             forall|i: int| start <= i < end ==> #[trigger] ids@[i] == id,
         decreases ids@.len() - end,
     ))]

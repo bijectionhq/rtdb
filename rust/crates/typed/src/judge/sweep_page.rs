@@ -15,8 +15,9 @@ verus! {
 
 /// `run` is some of the rows, and each of them compares equal to the first of these.
 pub(super) open spec fn one_row<K: Ord>(rows: Seq<K>, run: (usize, usize)) -> bool {
+    let first = rows[run.0 as int];
     &&& run.0 < run.1 <= rows.len()
-    &&& forall|i: int| run.0 <= i < run.1 ==> same(rows[run.0 as int], #[trigger] rows[i])
+    &&& forall|i: int| run.0 <= i < run.1 ==> same(first, #[trigger] rows[i])
 }
 
 /// The runs follow each other from the first row to `end`, and each ends where another row begins.
@@ -28,8 +29,9 @@ pub(super) open spec fn runs_to<K: Ord>(rows: Seq<K>, runs: Seq<(usize, usize)>,
 }
 
 /// No row comes before one that stands earlier.
+#[verifier::opaque]
 pub(super) open spec fn in_order<K: Ord>(rows: Seq<K>) -> bool {
-    forall|i: int, j: int| 0 <= i <= j < rows.len() ==> !((#[trigger] rows[i]).cmp_spec(&#[trigger] rows[j]) is Greater)
+    forall|i: int, j: int| #![trigger rows[i], rows[j]] 0 <= i <= j < rows.len() ==> !(rows[i].cmp_spec(&rows[j]) is Greater)
 }
 
 proof fn runs_follow<K: Ord>(rows: Seq<K>, runs: Seq<(usize, usize)>, a: int, b: int)
@@ -52,6 +54,7 @@ pub(super) proof fn a_row_has_one_run<K: Ord>(rows: Seq<K>, runs: Seq<(usize, us
     ensures !same(rows[i], rows[j]),
 {
     comparison::<K>();
+    reveal(in_order);
     assert(one_row(rows, runs[a]) && one_row(rows, runs[b]) && one_row(rows, runs[a + 1]));
     let (first, next) = (rows[runs[a].0 as int], rows[runs[a + 1].0 as int]);
     assert(runs[a + 1].0 == runs[a + 1 - 1].1);
@@ -64,6 +67,18 @@ pub(super) proof fn a_row_has_one_run<K: Ord>(rows: Seq<K>, runs: Seq<(usize, us
     assert(three(first, next, rows[j]));
     assert(!same(first, rows[j]));
     if same(rows[i], rows[j]) { assert(same(first, rows[i])); }
+}
+
+proof fn distinct_runs<K: Ord>(rows: Seq<K>, found: Seq<(usize, usize)>)
+    requires obeys_cmp::<K>(), runs_to(rows, found, rows.len() as int), in_order(rows),
+    ensures forall|a: int, b: int| 0 <= a < b < found.len()
+        ==> !same(rows[(#[trigger] found[a]).0 as int], rows[(#[trigger] found[b]).0 as int]),
+{
+    assert forall|a: int, b: int| 0 <= a < b < found.len()
+        implies !same(rows[(#[trigger] found[a]).0 as int], rows[(#[trigger] found[b]).0 as int]) by {
+        assert(one_row(rows, found[a]) && one_row(rows, found[b]));
+        a_row_has_one_run(rows, found, a, b, found[a].0 as int, found[b].0 as int);
+    }
 }
 
 }
@@ -122,11 +137,7 @@ pub(super) fn runs<K: Ord>(rows: &[K]) -> Vec<(usize, usize)> {
     #[cfg(verus_keep_ghost)]
     proof! {
         if in_order(rows@) {
-            assert forall|a: int, b: int| 0 <= a < b < found@.len()
-                implies !same(rows@[(#[trigger] found@[a]).0 as int], rows@[(#[trigger] found@[b]).0 as int]) by {
-                assert(one_row(rows@, found@[a]) && one_row(rows@, found@[b]));
-                a_row_has_one_run(rows@, found@, a, b, found@[a].0 as int, found@[b].0 as int);
-            }
+            distinct_runs(rows@, found@);
         }
     }
     found

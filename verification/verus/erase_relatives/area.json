@@ -57,6 +57,11 @@
       "expect": [
         {
           "file": "verification/verus/erase_relatives/laws.rs",
+          "function": "a_new_head_cannot_answer_for_an_older_record",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/erase_relatives/laws.rs",
           "function": "a_retired_erase_stays_retired",
           "category": "assertion failed"
         }

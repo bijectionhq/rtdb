@@ -99,7 +99,7 @@ pub open spec fn digest_prefix(all: Seq<&Vec<u8>>, count: usize, end: int) -> Se
 }
 
 pub open spec fn lists(all: Seq<&Vec<u8>>, places: Set<Vec<u8>>) -> bool {
-    increasing_seq(all.unref()) && all.unref().to_set() == places
+    increasing_seq(all) && all.unref().to_set() == places
 }
 
 impl Selector {
@@ -155,6 +155,7 @@ pub fn family_of(place: &[u8]) -> &[u8] {
 }
 
 /// Whether two sets name one place.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     btree_set_wf(left) && btree_set_inv(right) ==> out == (exists|a: Vec<u8>, b: Vec<u8>|
         #[trigger] left@.contains(a) && #[trigger] right@.contains(b) && a@ == b@),
@@ -178,10 +179,15 @@ fn share_a_place(left: &BTreeSet<Vec<u8>>, right: &BTreeSet<Vec<u8>>) -> bool {
             sound ==> forall|k: int, b: Vec<u8>| 0 <= k < iter.index@ && #[trigger] right@.contains(b) ==> (#[trigger] all[k])@ != b@,
     ))]
     for place in entries {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            byte_strings_are_ordered();
+            broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
+            assert(vstd::laws_cmp::obeys_cmp::<&Vec<u8>>());
+        }
         let held = right.contains(place);
         #[cfg(verus_keep_ghost)]
         proof! {
-            broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
             if sound {
                 assert(*all[iter.index@ as int] == *place);
                 assert(held == (exists|b: Vec<u8>| #[trigger] right@.contains(b) && place@ == b@));
@@ -204,6 +210,7 @@ fn share_a_place(left: &BTreeSet<Vec<u8>>, right: &BTreeSet<Vec<u8>>) -> bool {
 }
 
 /// Whether one of `places` is in `family`.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     btree_set_wf(places) ==> out == (exists|place: Vec<u8>| #[trigger] places@.contains(place) && in_family(place@, family@)),
 ))]
@@ -256,6 +263,7 @@ impl Selector {
     /// The selector's canonical digest input starts with a tag byte (0 for places, 1 for a family).
     /// A set carries its count and each place in ascending order.
     /// Each byte string carries its length, with all counts and lengths big-endian u64.
+    #[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.kept() ==> self.digest(out@)))]
     pub fn digest_bytes(&self) -> Vec<u8> {
         match self {
@@ -267,6 +275,12 @@ impl Selector {
                 let entries = places.iter();
                 #[cfg(verus_keep_ghost)]
                 proof_decl! { let ghost all = entries.remaining(); }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if self.kept() {
+                        assert(btree_set_wf(places));
+                    }
+                }
                 #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
                     invariant
                         *self == Selector::Places(*places),
@@ -302,6 +316,7 @@ impl Selector {
 
     /// Refuses an empty or oversized place set, a place or family no storage key can hold, and a family holding the
     /// member separator, which no place's family can equal.
+    #[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.kept() ==> (out is Ok <==> self.lawful())))]
     pub fn check(&self) -> Result<(), &'static str> {
         #[cfg(verus_keep_ghost)]

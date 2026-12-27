@@ -8,6 +8,7 @@ verus! {
 
 /// M59. Looking up the table of a key always gives its original names, whatever the remaining fields.
 fn count_table_round_trip(schema: &[u8], table: &[u8], rule: &[u8], group: &[u8; 32], epoch: u64) {
+    let _ = (schema.len(), table.len());
     let id = name_parts::count_id(schema, table, rule, group, epoch);
     let read = name_parts::schema_and_table(id.as_slice());
     let ghost tail = name_parts::suffix(rule@, group@, epoch);

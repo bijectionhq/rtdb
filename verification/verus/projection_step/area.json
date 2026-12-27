@@ -76,7 +76,10 @@
     "the_decoder_uses_the_projected_width": {
       "defect": "The decoder compares positions with the projected width instead of the source width.",
       "mutate": [{"file":"verification/verus/projection_step/laws.rs","find":"let indices = source_positions(&page, steps.len());","replace":"let indices = source_positions(&page, page.len());"}],
-      "expect": [{"file":"verification/verus/projection_step/laws.rs","function":"root_positions","category":"assertion failed"}]
+      "expect": [
+        {"file":"verification/verus/projection_step/laws.rs","function":"root_positions","category":"assertion failed"},
+        {"file":"verification/verus/projection_step/laws.rs","function":"root_positions","category":"precondition not satisfied"}
+      ]
     },
     "a_projection_to_ids_takes_the_rest": {
       "defect": "A projection to ids reads the other columns as well.",

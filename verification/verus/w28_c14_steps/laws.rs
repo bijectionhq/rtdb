@@ -19,7 +19,9 @@ proof fn the_only_partition_answers_like_the_first_of_many<F: Fn(usize) -> Optio
         registry::plan(1) == registry::Search::Only,
         search::answers(lookup, 1, Some(n)),
 {
-    assert(crate::definition_step::first(lookup, 1, 0usize, n));
+    let out = Some(n);
+    assert(out->Some_0 == n);
+    assert(crate::definition_step::first(lookup, 1usize, 0usize, out->Some_0));
 }
 
 proof fn no_partition_names_no_definition<F: Fn(usize) -> Option<u32>>(lookup: F)

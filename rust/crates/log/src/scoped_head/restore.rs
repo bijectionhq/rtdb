@@ -346,9 +346,11 @@ pub(super) fn selected_image(
     held: [u8; 32], retry: [u8; 32], working: u64, expected: u64,
     same_pool: bool, same_head: bool, same_annex: bool,
 ) -> bool {
-    let same_retry = &held[..] == &retry[..];
+    let (a, b) = (held.as_slice(), retry.as_slice());
+    let same_retry = a == b;
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(a@ =~= held@ && b@ =~= retry@);
         if same_retry { assert(held@ =~= retry@); }
         if held@ == retry@ { assert(same_retry); }
     }

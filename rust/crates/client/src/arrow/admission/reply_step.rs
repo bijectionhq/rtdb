@@ -148,8 +148,20 @@ pub(super) open spec fn page_evidence_spec(
         out matches Evidence::Observed(None) ==> (sent matches Sent::NoneThrough(n) && position <= n),
 ))]
 pub(super) fn page_evidence(certificate: Option<bool>, position: u64, sent: Sent) -> Evidence {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        match certificate {
+            None | Some(true) | Some(false) => {}
+        }
+    }
     if !known_opening(certificate) {
         return Evidence::UnknownOpening;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        match sent {
+            Sent::Nothing | Sent::Unnamed | Sent::Version(_) | Sent::NoneThrough(_) => {}
+        }
     }
     match observed(sent, position) {
         Ok(version) => Evidence::Observed(version),

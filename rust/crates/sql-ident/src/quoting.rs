@@ -10,6 +10,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const QUOTE: u8 = b'"';
 
 #[cfg(verus_keep_ghost)]

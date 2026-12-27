@@ -509,7 +509,7 @@ impl Hashes {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|seen: Seq<u32>, also: Seq<u32>|
-                #[trigger] self.of(seen) && #[trigger] other.of(also) implies out.of(seen + also) by {
+                self.of(seen) && other.of(also) implies #[trigger] out.of(seen + also) by {
                 self.beside_of(other, out, seen, also);
             }
         }

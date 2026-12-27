@@ -48,7 +48,7 @@
     "swap_schema_and_table": {
       "defect": "The count is read under the opposite pair of names.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","find":"Some((table, _)) => Some((schema, table)),","replace":"Some((table, _)) => Some((table, schema)),"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"schema_and_table","category":"postcondition not satisfied"}]
+      "expect": [{"file":"rust/crates/fold-persisted/src/history/group_counts/name_parts.rs","function":"schema_and_table","category":"assertion failed"}]
     },
     "a_step_at_the_floor_moves": {
       "defect": "Every step is moved to the start of time, so a later one counts at the floor.",

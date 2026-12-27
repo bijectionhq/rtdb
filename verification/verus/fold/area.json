@@ -2077,6 +2077,11 @@
           "file": "verification/verus/fold/journal_checkpoint.rs",
           "function": "physical_checkpoint_readback",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "scoped_checkpoint_readback",
+          "category": "assertion failed"
         }
       ]
     },

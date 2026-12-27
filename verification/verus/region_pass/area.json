@@ -394,6 +394,11 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
+          "function": "cadence_covers",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/region_pass/laws.rs",
           "function": "an_image_is_replaced_in_time",
           "category": "postcondition not satisfied"

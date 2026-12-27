@@ -3,7 +3,7 @@
 use crate::advance_step::DomainAdvance;
 use crate::declared::{DomainBucket, DomainShape, PartitionValue, row_string, value_string};
 use crate::domain_epoch::{DomainEpoch, epoch_at};
-use crate::epoch_step::{BucketOutOfRange, aligned, cut_time, exact_frame, read_bucket, write_bucket, write_cut_time};
+use crate::epoch_step::{BucketOutOfRange, TimeProblem, aligned, cut_time, exact_frame, read_bucket, write_bucket, write_cut_time};
 use crate::expected::{EpochChange, EpochExpectation, ObservedEpochs, aligned as observations_align, entry_moved};
 use crate::mismatch_step::{ChangeProblem, InputProblem, changed, read_inputs, same_claim, write_mismatch};
 use vstd::{prelude::*, utf8::encode_utf8};
@@ -14,9 +14,10 @@ verus! {
 fn cut_time_round_trip(position: u64, time: i64) {
     let encoded = write_cut_time(position, time);
     let decoded = cut_time(position, encoded);
-    assert(decoded is Ok);
-    if let Ok(actual) = decoded {
-        assert(actual == if position == 0 { 0i64 } else { time });
+    match decoded {
+        Ok(actual) => assert(actual == if position == 0 { 0i64 } else { time }),
+        Err(TimeProblem::DatedGenesis) => assert(false),
+        Err(TimeProblem::UndatedCommit) => assert(false),
     }
 }
 

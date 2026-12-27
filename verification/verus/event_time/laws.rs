@@ -4,7 +4,7 @@ use crate::event_position::EventPosition;
 use crate::interval::{Interval, TemporalBounds};
 use crate::origin_bytes;
 use crate::position::TransactionKey;
-use crate::timestamp::Timestamp;
+use crate::timestamp::{EpochError, Timestamp};
 use vstd::prelude::*;
 
 verus! {
@@ -13,6 +13,13 @@ verus! {
 pub fn epoch_parts_read_back(at: Timestamp) {
     let (seconds, nanos) = at.epoch_parts();
     let read = Timestamp::epoch_micros(seconds, nanos);
+    proof {
+        match read {
+            Ok(_) => {},
+            Err(EpochError::InvalidNanos) => assert(false),
+            Err(EpochError::Overflow) => assert(false),
+        }
+    }
     assert(read matches Ok(recovered) && recovered.0 == at.0);
 }
 

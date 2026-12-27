@@ -496,16 +496,24 @@ pub(crate) fn stage_root<T>(root: (u64, T), head: u64) -> Option<(u64, T)> {
     if root.0 > head { None } else { Some(root) }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl RootHistory {
+    pub closed spec fn is_imported_birth(self, catalog: [u8; 32]) -> bool {
+        &&& self.publications@.len() == 0
+        &&& self.covered@.len() == 1
+        &&& self.covered@[0].root == (0u64, catalog)
+        &&& self.covered@[0].evidence == Coverage::ImportedBirth
+        &&& opens(self.covered@, 0)
+    }
+}
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RootHistory {
     /// An imported image establishes one physical basis without a local publication.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures
-            out.publications@.len() == 0,
-            out.covered@.len() == 1,
-            out.covered@[0].root == (0u64, catalog),
-            out.covered@[0].evidence == Coverage::ImportedBirth,
-            opens(out.covered@, 0),
+        ensures out.is_imported_birth(catalog),
     ))]
     pub fn imported_birth(catalog: [u8; 32]) -> Self {
         let mut covered = Vec::new();

@@ -292,6 +292,11 @@
           "file": "verification/verus/suspended_drop/laws.rs",
           "function": "a_breach_survives_in_both_seal_and_log",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/suspended_drop/laws.rs",
+          "function": "a_breach_without_a_position_seals_the_cut",
+          "category": "postcondition not satisfied"
         }
       ]
     }
