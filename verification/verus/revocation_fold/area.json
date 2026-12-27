@@ -1,0 +1,322 @@
+{
+  "summary": "A terminal revocation keeps its first receipt. A same-cell observation with no conflicting row yields exactly the missing rows in principal order.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "principal_revocation",
+    "--rlimit",
+    "60"
+  ],
+  "required_functions": {
+    "proof::principal_revocation::PrincipalRevocations::cell": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::PrincipalRevocations::changes": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::PrincipalRevocations::covers": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::PrincipalRevocations::empty": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::PrincipalRevocations::get": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::PrincipalRevocations::is_empty": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::RevocationRows::get": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::RevocationRows::is_empty": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::RevocationRows::new": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::RevocationRows::take": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::TerminalPrincipalRevocation::cell": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::TerminalPrincipalRevocation::identified_by": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::TerminalPrincipalRevocation::principal": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::TerminalPrincipalRevocation::same": "rust/crates/domain/src/principal_revocation.rs",
+    "proof::principal_revocation::TerminalPrincipalRevocation::unidentified": "rust/crates/domain/src/principal_revocation.rs"
+  },
+  "controls": {
+    "fold_a_principalrevocations_names_no_cell": {
+      "defect": "Returns an empty cell name for every snapshot.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.cell_text()))]\n    pub fn cell(&self) -> &str { self.cell.as_str() }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.cell_text()))]\n    pub fn cell(&self) -> &str { \"\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_terminalprincipalrevocation_names_no_cell": {
+      "defect": "Returns an empty cell name for every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.of_cell()))]\n    pub fn cell(&self) -> &str { self.cell.as_str() }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.of_cell()))]\n    pub fn cell(&self) -> &str { \"\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_changed_row_covers_the_accepted_one": {
+      "defect": "Accepts a changed identity as coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Some(current) => Some(current.same(row)),",
+          "replace": "Some(_) => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_conflict_is_no_new_fact_and_no_refusal": {
+      "defect": "Returns a partial delta on a conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "return Err(DeltaRefusal::Conflicting);",
+          "replace": "return Ok(new_rows);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_foreign_snapshot_is_a_conflicting_row": {
+      "defect": "Reports a different cell as a conflicting identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "return Err(DeltaRefusal::Foreign);",
+          "replace": "return Err(DeltaRefusal::Conflicting);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_known_principal_is_not_found": {
+      "defect": "Drops a row from a snapshot lookup.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Some(held) => Some(&held.0),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_list_is_empty_when_it_holds_one": {
+      "defect": "Inverts snapshot emptiness.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "let empty = self.rows.is_empty();",
+          "replace": "let empty = !self.rows.is_empty();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_new_revocation_is_left_out": {
+      "defect": "Drops the last fresh row from a successful delta.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "                return Ok(new_rows);",
+          "replace": "                let _ = new_rows.pop();\n                return Ok(new_rows);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_replayed_revocation_restamps_its_first_receipt": {
+      "defect": "Replaces the receipt on a replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "return if held.0.same(&row) { Taken::Held } else { Taken::Conflicting };",
+          "replace": "if !held.0.same(&row) { return Taken::Conflicting; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_revocation_is_made_without_an_id": {
+      "defect": "Accepts the nil identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "if row.unidentified() {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "identified_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_revocation_names_nobody": {
+      "defect": "Reports the zero principal for every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "pub fn principal(&self) -> Digest { self.principal }",
+          "replace": "pub fn principal(&self) -> Digest { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "principal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_a_snapshot_with_rows_is_empty": {
+      "defect": "Inverts the emptiness of the row map.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "        }\n        self.rows.is_empty()",
+          "replace": "        }\n        !self.rows.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_an_empty_list_forgets_its_cell": {
+      "defect": "Constructs an empty snapshot for a different cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Self { cell, rows: RevocationRows::new() }",
+          "replace": "{ let _ = cell; Self { cell: String::new(), rows: RevocationRows::new() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_an_identified_revocation_counts_as_unidentified": {
+      "defect": "Inverts the nil identity check.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "        self.revocation_id == zero\n",
+          "replace": "        !(self.revocation_id == zero)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "unidentified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_every_principal_has_the_row_of_one": {
+      "defect": "Looks up the zero principal instead of the requested one.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "arrays_are_ordered::<32>(); }\n        self.rows.get(principal)",
+          "replace": "arrays_are_ordered::<32>(); }\n        self.rows.get(&[0; 32])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_new_rows_promise_a_revocation": {
+      "defect": "Requires an empty map to contain a revocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "ensures out.stands(), forall|p: Digest| !(#[trigger] out.holds(p))))]\n    pub fn new()",
+          "replace": "ensures out.stands(), exists|p: Digest| #[trigger] out.holds(p)))]\n    pub fn new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_two_ids_are_one_revocation": {
+      "defect": "Treats distinct row identities as identical.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": " && self.revocation_id == other.revocation_id",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

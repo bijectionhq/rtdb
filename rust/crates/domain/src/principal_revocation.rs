@@ -10,10 +10,13 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
-
-use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, hash::Digest, lawful_keys::UuidKey};
+use rtdb_value::{hash::Digest, lawful_keys::UuidKey};
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+use {
+    rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind},
+    serde::{Deserialize, Serialize},
+    uuid::Uuid,
+};
 #[cfg(verus_keep_ghost)]
 use rtdb_value::byte_order_keys::{arrays_are_ordered, byte_order, byte_strings_compare_lexicographically};
 #[cfg(verus_keep_ghost)]
@@ -22,20 +25,22 @@ use std::cmp::Ordering;
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[path = "principal_revocation/revocation_step.rs"]
 mod revocation_step;
 use revocation_step::News;
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TerminalPrincipalRevocation {
     cell: String,
     principal: Digest,
-    #[serde(with = "stored_id")]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(with = "stored_id"))]
     revocation_id: UuidKey,
 }
 
 /// A row is stored with its id as a [`Uuid`].
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 mod stored_id {
     use rtdb_value::lawful_keys::UuidKey;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -51,7 +56,7 @@ mod stored_id {
 }
 
 /// The terminal revocations by principal, each with what its owner keeps beside it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RevocationRows<At> {
     rows: BTreeMap<Digest, (TerminalPrincipalRevocation, At)>,
@@ -69,9 +74,15 @@ pub enum Taken {
     Conflicting,
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+enum DeltaRefusal {
+    Foreign,
+    Conflicting,
+}
+
 /// A passive fold. A Control snapshot builds one from verified rows; a database
 /// builds one from authenticated log sections at its own predecessor.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PrincipalRevocations {
     cell: String,
@@ -151,6 +162,16 @@ impl PrincipalRevocations {
             && forall|p: Digest| #[trigger] accepted.held().holds(p) ==> self.held().has(accepted.held().row(p))
     }
 
+    /// Exactly the observed rows missing from this predecessor, in principal order.
+    pub open spec fn lists_delta(self, observed: Self, new: Seq<&TerminalPrincipalRevocation>) -> bool {
+        &&& in_order(new)
+        &&& (new.len() == 0 <==> self.covers_rows(observed))
+        &&& forall|m: int| 0 <= m < new.len() ==> observed.held().holds((#[trigger] new[m]).digest())
+            && observed.held().row(new[m].digest()) == *new[m] && !self.held().holds(new[m].digest())
+        &&& forall|p: Digest| #[trigger] observed.held().holds(p) && !self.held().holds(p) ==>
+            exists|m: int| 0 <= m < new.len() && (#[trigger] new[m]).digest() == p
+    }
+
     /// `other` holds another row of a principal that has one here.
     pub open spec fn contradicts(self, other: Self) -> bool {
         exists|p: Digest| #[trigger] other.held().holds(p) && self.held().holds(p) && !one_row(self.held().row(p), other.held().row(p))
@@ -224,15 +245,15 @@ spec fn picked(
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TerminalPrincipalRevocation {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> revocation_id.0@ != nil(),
-        out matches Ok(row) ==> row.of_cell() == cell@ && row.digest() == principal && row.id() == revocation_id.0@,
+        out is Some <==> revocation_id.0@ != nil(),
+        out matches Some(row) ==> row.of_cell() == cell@ && row.digest() == principal && row.id() == revocation_id.0@,
     ))]
-    fn identified_by(cell: String, principal: Digest, revocation_id: UuidKey) -> Result<Self> {
+    fn identified_by(cell: String, principal: Digest, revocation_id: UuidKey) -> Option<Self> {
         let row = Self { cell, principal, revocation_id };
         if row.unidentified() {
-            return Err(unavailable("A terminal revocation requires a nonzero row identity"));
+            return None;
         }
-        Ok(row)
+        Some(row)
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.identified()))]
@@ -260,9 +281,11 @@ impl TerminalPrincipalRevocation {
 }
 
 /// The id as the callers name it. A [`Uuid`] and its 16 bytes are one value, and it is nil where all of them are zero.
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl TerminalPrincipalRevocation {
     pub fn new(cell: String, principal: Digest, revocation_id: Uuid) -> Result<Self> {
         Self::identified_by(cell, principal, UuidKey::from(revocation_id))
+            .ok_or_else(|| unavailable("A terminal revocation requires a nonzero row identity"))
     }
 
     pub fn revocation_id(&self) -> Uuid { Uuid::from_bytes(self.revocation_id.0) }
@@ -340,6 +363,7 @@ impl<At: Copy> RevocationRows<At> {
     }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<At> RevocationRows<At> {
     /// The rows in canonical principal order, each with what is kept beside it.
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &(TerminalPrincipalRevocation, At)> {
@@ -352,6 +376,7 @@ impl<At> RevocationRows<At> {
     }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<At: Copy> Default for RevocationRows<At> {
     fn default() -> Self { Self::new() }
 }
@@ -452,47 +477,18 @@ impl PrincipalRevocations {
         }
     }
 
-    /// Takes `row` as [`RevocationRows::take`] does.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).stands(),
-        ensures
-            final(self).stands(), final(self).cell_text() == old(self).cell_text(),
-            forall|p: Digest| #[trigger] old(self).held().holds(p) ==>
-                final(self).held().holds(p) && final(self).held().row(p) == old(self).held().row(p),
-            forall|p: Digest| #[trigger] final(self).held().holds(p) ==>
-                old(self).held().holds(p) || (out is Ok && p == row.digest()),
-            out is Ok <==> row.of_cell() == old(self).cell_text() && row.identified()
-                && (old(self).held().holds(row.digest()) ==> old(self).held().has(row)),
-            out is Ok ==> final(self).held().has(row),
-            (out is Err || old(self).held().holds(row.digest())) ==> *final(self) == *old(self),
-    ))]
-    pub fn observe(&mut self, row: TerminalPrincipalRevocation) -> Result<()> {
-        match self.rows.take(self.cell.as_str(), row, ()) {
-            Taken::Held => Ok(()),
-            Taken::Foreign => Err(unavailable("The terminal revocation does not belong to this cell")),
-            Taken::Conflicting => Err(unavailable("Conflicting identities for a terminal revocation")),
-        }
-    }
-
-    /// Return all new facts in canonical principal order. The observation can
-    /// overlap an ingestion that already advanced this predecessor.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.stands(), observed.stands(),
         ensures
             out is Ok <==> self.cell_text() == observed.cell_text() && !self.contradicts(*observed),
-            out matches Ok(new) ==> {
-                &&& in_order(new@)
-                &&& (new@.len() == 0 <==> self.covers_rows(*observed))
-                &&& forall|m: int| 0 <= m < new@.len() ==> observed.held().holds((#[trigger] new@[m]).digest())
-                    && observed.held().row(new@[m].digest()) == *new@[m] && !self.held().holds(new@[m].digest())
-                &&& forall|p: Digest| #[trigger] observed.held().holds(p) && !self.held().holds(p) ==>
-                    exists|m: int| 0 <= m < new@.len() && (#[trigger] new@[m]).digest() == p
-            },
+            out matches Ok(new) ==> self.lists_delta(*observed, new@),
+            (out matches Err(DeltaRefusal::Foreign)) <==> (self.cell_text() != observed.cell_text()),
+            (out matches Err(DeltaRefusal::Conflicting)) <==> (self.cell_text() == observed.cell_text() && self.contradicts(*observed)),
     ))]
-    pub fn delta<'a>(&self, observed: &'a Self) -> Result<Vec<&'a TerminalPrincipalRevocation>> {
+    fn changes<'a>(&self, observed: &'a Self) -> std::result::Result<Vec<&'a TerminalPrincipalRevocation>, DeltaRefusal> {
         let one_cell = self.cell == observed.cell;
         if !one_cell {
-            return Err(unavailable("A terminal revocation observation belongs to another cell"));
+            return Err(DeltaRefusal::Foreign);
         }
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -576,7 +572,7 @@ impl PrincipalRevocations {
                 News::Conflicting => {
                     #[cfg(verus_keep_ghost)]
                     proof! { assert(observed.held().holds(row.digest()) && self.held().holds(row.digest())); }
-                    return Err(unavailable("Conflicting identities for a terminal revocation"));
+                    return Err(DeltaRefusal::Conflicting);
                 },
             }
             #[cfg(verus_keep_ghost)]
@@ -598,6 +594,49 @@ impl PrincipalRevocations {
     }
 }
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PrincipalRevocations {
+    /// Takes `row` as [`RevocationRows::take`] does.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+        requires old(self).stands(),
+        ensures
+            final(self).stands(), final(self).cell_text() == old(self).cell_text(),
+            forall|p: Digest| #[trigger] old(self).held().holds(p) ==>
+                final(self).held().holds(p) && final(self).held().row(p) == old(self).held().row(p),
+            forall|p: Digest| #[trigger] final(self).held().holds(p) ==>
+                old(self).held().holds(p) || (out is Ok && p == row.digest()),
+            out is Ok <==> row.of_cell() == old(self).cell_text() && row.identified()
+                && (old(self).held().holds(row.digest()) ==> old(self).held().has(row)),
+            out is Ok ==> final(self).held().has(row),
+            (out is Err || old(self).held().holds(row.digest())) ==> *final(self) == *old(self),
+    ))]
+    pub fn observe(&mut self, row: TerminalPrincipalRevocation) -> Result<()> {
+        match self.rows.take(self.cell.as_str(), row, ()) {
+            Taken::Held => Ok(()),
+            Taken::Foreign => Err(unavailable("The terminal revocation does not belong to this cell")),
+            Taken::Conflicting => Err(unavailable("Conflicting identities for a terminal revocation")),
+        }
+    }
+
+    /// Return all new facts in canonical principal order. The observation can
+    /// overlap an ingestion that already advanced this predecessor.
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
+        requires self.stands(), observed.stands(),
+        ensures
+            out is Ok <==> self.cell_text() == observed.cell_text() && !self.contradicts(*observed),
+            out matches Ok(new) ==> self.lists_delta(*observed, new@),
+    ))]
+    pub fn delta<'a>(&self, observed: &'a Self) -> Result<Vec<&'a TerminalPrincipalRevocation>> {
+        match self.changes(observed) {
+            Ok(rows) => Ok(rows),
+            Err(DeltaRefusal::Foreign) => Err(unavailable("A terminal revocation observation belongs to another cell")),
+            Err(DeltaRefusal::Conflicting) => Err(unavailable("Conflicting identities for a terminal revocation")),
+        }
+    }
+}
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl PrincipalRevocations {
     /// The rows in canonical principal order.
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &TerminalPrincipalRevocation> {
@@ -606,7 +645,8 @@ impl PrincipalRevocations {
 }
 
 /// The snapshot can't be read. It is no statement about any principal, and a later attempt may read it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
     out.kind == Kind::Unavailable(UnavailableKind::Unavailable), out.message is Some,
 ))]
 fn unavailable(message: &'static str) -> Anomaly {
@@ -685,9 +725,11 @@ mod tests {
         let mut observed = PrincipalRevocations::empty("cell-one".into());
         observed.observe(row(1, 1)).unwrap();
         observed.observe(row(2, 3)).unwrap();
+        assert!(matches!(predecessor.changes(&observed), Err(DeltaRefusal::Conflicting)));
         assert!(predecessor.delta(&observed).is_err());
         assert!(predecessor.observe(row(2, 3)).is_err());
         let foreign = PrincipalRevocations::empty("cell-two".into());
+        assert!(matches!(predecessor.changes(&foreign), Err(DeltaRefusal::Foreign)));
         assert!(predecessor.delta(&foreign).is_err());
         assert!(predecessor.get(&[1; 32]).is_none());
         assert_eq!(predecessor.get(&[2; 32]), Some(&row(2, 2)));

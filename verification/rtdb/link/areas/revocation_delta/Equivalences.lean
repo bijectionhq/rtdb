@@ -47,6 +47,26 @@ theorem coverage_by_news {Key Row : Type} [DecidableEq Row] (held view : Key →
     rw [hv] at h ⊢
     simpa [addition, hv] using h
 
+/-- An observation can race an ingestion and omit rows already in the predecessor.
+For a successful walk, an empty delta means the predecessor covers the observation. -/
+theorem empty_delta_iff_covered {Key Row : Type} [DecidableEq Row]
+    (held view : Key → Option Row)
+    (compatible : ∀ k row, view k = some row →
+      news ((held k).map fun prior => decide (prior = row)) ≠ .Conflicting) :
+    (∀ k, addition held view k = none) ↔ covers view held := by
+  rw [covers_iff]
+  constructor
+  · intro empty k row seen
+    have step := link_news held view k row seen
+    have ok := compatible k row seen
+    by_contra changed
+    apply ok
+    simpa [empty k, changed] using step
+  · intro covered k
+    cases seen : view k with
+    | none => cases prior : held k <;> simp [addition, prior, seen]
+    | some row => simp [addition, covered k row seen]
+
 /-- Two complete scans compose without issuing a second receipt.
 The union is by principal, even when a later principal sorts before an earlier one. -/
 theorem successive_scans {Key Row : Type} [DecidableEq Row]
@@ -71,6 +91,7 @@ theorem successive_scans {Key Row : Type} [DecidableEq Row]
       | some row => simp [addition, h, m, later k row m, Option.or]
 
 #print axioms coverage_by_news
+#print axioms empty_delta_iff_covered
 #print axioms successive_scans
 #print axioms link_preserves
 #print axioms link_news

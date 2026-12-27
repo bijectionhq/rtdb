@@ -10866,10 +10866,13 @@ rust/crates/domain/src/pool/roster.rs	replace	shell	roster_changed decides; stor
 rust/crates/domain/src/pool/roster.rs	serves	shell	roster_serves decides; reads the entry of the pool
 rust/crates/domain/src/pool/roster.rs	serving	shell	charter_serves decides; collects the names
 rust/crates/domain/src/principal_revocation.rs	all_at	shell	copies each row under its principal, with the given value beside it
+rust/crates/domain/src/principal_revocation.rs	delta	shell	Forwards the rows from changes and turns its two refusals into unavailable anomalies.
 rust/crates/domain/src/principal_revocation.rs	deserialize	shell	reads a Uuid and takes its bytes
 rust/crates/domain/src/principal_revocation.rs	new	shell	identified_by decides; this passes the bytes of the Uuid
+rust/crates/domain/src/principal_revocation.rs	observe	shell	RevocationRows::take decides admission and preserves the first receipt. This maps Taken to the public result.
 rust/crates/domain/src/principal_revocation.rs	rows	shell	iterates the rows in the order of their principals
 rust/crates/domain/src/principal_revocation.rs	serialize	shell	writes the bytes as a Uuid
+rust/crates/domain/src/principal_revocation.rs	unavailable	shell	Builds the typed Unavailable anomaly with the supplied message.
 rust/crates/domain/src/publication.rs	append	shell	staged-publication checks that the digest receives each field from header::frame in order followed by the complete name and part
 rust/crates/domain/src/publication.rs	default	shell	staged-publication checks the fixed domain passed to the digest constructor
 rust/crates/domain/src/publication.rs	finish	shell	staged-publication checks the direct conversion of the completed digest

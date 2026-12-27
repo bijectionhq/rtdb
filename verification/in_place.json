@@ -25877,6 +25877,7 @@
         "rtdb_domain::pool::roster::roster_step::absence": "rust/crates/domain/src/pool/roster/roster_step.rs",
         "rtdb_domain::pool::roster::roster_step::commissioned_rank": "rust/crates/domain/src/pool/roster/roster_step.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::cell": "rust/crates/domain/src/principal_revocation.rs",
+        "rtdb_domain::principal_revocation::PrincipalRevocations::changes": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::covers": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::delta": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::empty": "rust/crates/domain/src/principal_revocation.rs",
@@ -26236,9 +26237,9 @@
           "replace": "Taken::Conflicting => Ok(()),"
         },
         "a_conflict_is_no_new_fact_and_no_refusal": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::changes",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "return Err(unavailable(\"Conflicting identities for a terminal revocation\"));",
+          "find": "return Err(DeltaRefusal::Conflicting);",
           "replace": "return Ok(new_rows);"
         },
         "a_coordinate_is_off_by_one": {
@@ -26253,6 +26254,12 @@
           "find": "!valid_data_pool(name.as_str())",
           "replace": "!valid_segment(name.as_str())"
         },
+        "a_delta_discards_all_new_rows": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Ok(rows) => Ok(rows),",
+          "replace": "Ok(_) => Ok(Vec::new()),"
+        },
         "a_first_roster_entry_is_unchanged": {
           "function": "rtdb_domain::pool::lifecycle::roster_changed",
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
@@ -26264,6 +26271,12 @@
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "if !one_cell || row.unidentified() { return Taken::Foreign; }",
           "replace": "if !one_cell || row.unidentified() { self.rows = BTreeMap::new(); return Taken::Foreign; }"
+        },
+        "a_foreign_snapshot_is_a_conflicting_row": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::changes",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "return Err(DeltaRefusal::Foreign);",
+          "replace": "return Err(DeltaRefusal::Conflicting);"
         },
         "a_full_table_is_coarsened": {
           "function": "rtdb_domain::claim::footprint::limits::coarsen_table",
@@ -26332,7 +26345,7 @@
           "replace": "bytes.len() <= 64 && run"
         },
         "a_new_revocation_is_left_out": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::changes",
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "                return Ok(new_rows);",
           "replace": "                let _ = new_rows.pop();\n                return Ok(new_rows);"
@@ -26452,13 +26465,13 @@
           "replace": "        None => true"
         },
         "a_revocation_delta_suppresses_a_fresh_principal": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::changes",
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "Some(known) => Some(known.same(row)),\n                None => None,",
           "replace": "Some(known) => Some(known.same(row)),\n                None => Some(true),"
         },
         "a_revocation_delta_uses_presence_in_place_of_row_equality": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::changes",
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "Some(known) => Some(known.same(row)),",
           "replace": "Some(_) => Some(true),"
@@ -26644,9 +26657,9 @@
           "replace": "        !(self.revocation_id == zero)\n"
         },
         "an_observation_of_another_cell_has_no_new_fact": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::changes",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "return Err(unavailable(\"A terminal revocation observation belongs to another cell\"));",
+          "find": "return Err(DeltaRefusal::Foreign);",
           "replace": "return Ok(Vec::new());"
         },
         "an_older_offer_rolls_back_the_cut": {

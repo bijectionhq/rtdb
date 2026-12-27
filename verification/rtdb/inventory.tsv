@@ -2342,6 +2342,7 @@ rust/crates/domain/src/pool/pool_w38_step.rs	w38_c07_steps	verus	keep	r-w1-core	
 rust/crates/domain/src/pool/roster.rs	pool_lifecycle	verus	keep	r-w1-core	A marked pool cannot advertise capacity and only a fresh envelope contributes room for growth	inferred	active
 rust/crates/domain/src/pool/roster.rs	w38_c03_steps	verus	keep	r-w1-core	W38-C03: Pure decisions for the entries that a listing leaves out of a pool roster, the erases of an append, the SQL indexes that a transaction activates, and the bytes that tell what took a position. (w38_c03_steps)	inferred	active
 rust/crates/domain/src/pool/roster/roster_step.rs	w38_c03_steps	verus	keep	r-w1-core	W38-C03: Pure decisions for the entries that a listing leaves out of a pool roster, the erases of an append, the SQL indexes that a transaction activates, and the bytes that tell what took a position. (w38_c03_steps)	design	active
+rust/crates/domain/src/principal_revocation.rs	revocation_fold	verus	keep	r-w1-core	RTDB.Read.RevocationDelta records each principal once and emits exactly the missing rows in order [spec/trust.allium]	design	active
 rust/crates/domain/src/principal_revocation.rs	w18_c04_steps	verus	keep	r-w1-core	A successful delta is empty exactly when the predecessor covers the observation [spec/trust.allium]	design	active
 rust/crates/domain/src/principal_revocation/revocation_step.rs	w18_c04_steps	verus	keep	r-w1-core	Only an identical prior row confirms a revocation and only a vacant principal receives a new receipt [spec/trust.allium]	design	active
 rust/crates/domain/src/publication.rs	byte_fields	verus	keep	r-w1-core	Manifest entries use the complete part name and both inclusive endpoints [spec/transaction.allium]	design	active
@@ -18832,6 +18833,10 @@ verification/verus/retry_identity/area.json	-	verus	keep	r-w1-core	RTDB.Core.Res
 verification/verus/retry_identity/area.json	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/proof.rs	-	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
 verification/verus/retry_identity/proof.rs	retry_identity	verus	keep	r-w1-core	RTDB.Core.Resolve.Retained.reached and expired_without_row, canonical typed key binding [P6-08, P7-05]	design	active
+verification/verus/revocation_fold/area.json	-	verus	keep	r-w1-core	RTDB.Read.RevocationDelta records each principal once and emits exactly the missing rows in order [spec/trust.allium]	design	active
+verification/verus/revocation_fold/area.json	revocation_fold	verus	keep	r-w1-core	RTDB.Read.RevocationDelta records each principal once and emits exactly the missing rows in order [spec/trust.allium]	design	active
+verification/verus/revocation_fold/proof.rs	-	verus	keep	r-w1-core	RTDB.Read.RevocationDelta records each principal once and emits exactly the missing rows in order [spec/trust.allium]	design	active
+verification/verus/revocation_fold/proof.rs	revocation_fold	verus	keep	r-w1-core	RTDB.Read.RevocationDelta records each principal once and emits exactly the missing rows in order [spec/trust.allium]	design	active
 verification/verus/rewind_run/area.json	-	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
 verification/verus/rewind_run/area.json	rewind_run	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
 verification/verus/rewind_run/laws.rs	-	verus	keep	r-w1-core	What stands before a restore makes the record that goes back (rewind_run)	design	active
