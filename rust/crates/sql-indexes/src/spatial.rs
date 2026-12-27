@@ -8,7 +8,7 @@ use rtdb_geometry::GeometryWork;
 use rtdb_index::{section::{IndexRead, SignedEntry}, spatial::{COVERING_GEOMETRY, GEOMETRY_RESIDUAL, covering_key}};
 use rtdb_geometry::spatial_read::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, BinaryOp, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, SideIndexPlugin};
+use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, SideIndexPlugin};
 use rtdb_value::{
     error::{Anomaly, Result}, id::{Iid, TableRef},
     index_key::{KeyRange, ordered_place, prefix_range, skip_ordered_field, split_instant, split_ordered_place_cow, split_wide_field, successor},
@@ -514,7 +514,7 @@ impl IndexReader for SpatialReader {
         let home_range = home_range(cover.as_deref());
         let held = capture(partition, declaration, 0, &home_range).await?;
         let read = held.read();
-        let mut candidates = Candidates::new(partition.memory)?;
+        let mut candidates = Candidates::new(partition.partition.admission()?);
         for entry in spatial_entries(&read, held.places(), partition.bounds, partition.index_clock(), cover.as_deref()) {
             check_cancellation(partition)?;
             nominate(entry, partition.population, &filters, &mut candidates)?;
@@ -589,7 +589,7 @@ mod tests {
         assert!(matches_posting(&truncated, &filters).is_err());
 
         let memory = MemoryBudget::new(1 << 20);
-        let mut candidates = Candidates::new(&memory).unwrap();
+        let mut candidates = Candidates::new(rtdb_query_scan::side_index::read_charge(&memory).unwrap());
         let iid = Iid(version.iid);
         let outside = IndexPopulation::Residual(Some((Iid([8; 16]), Iid([9; 16]))));
         let inside = IndexPopulation::Residual(Some((iid, iid)));
@@ -677,7 +677,7 @@ mod tests {
             let cover = cover(&payload, &parameters, &memory).unwrap();
             assert_eq!(cover.is_none(), operation == "disjoint");
             let mut visited = Vec::new();
-            let mut candidates = Candidates::new(&memory).unwrap();
+            let mut candidates = Candidates::new(rtdb_query_scan::side_index::read_charge(&memory).unwrap());
             for entry in spatial_entries(&read, &[Vec::new()], TemporalBounds::default(), 10, cover.as_deref()) {
                 visited.push(entry.version.iid[0]);
                 nominate(entry, IndexPopulation::Residual(None), &filters, &mut candidates).unwrap();

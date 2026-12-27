@@ -1,10 +1,11 @@
-//! The port through which a side-index plug-in reads one captured partition, and its implementation over the shared fold.
+//! Captured side-index reads over the shared fold.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_catalog::Admission;
+use rtdb_plan::index_read::{HeldSections, ReadCharge, SectionCapture};
 use rtdb_fold_persisted::{
     index::{IndexSections, sql::{CapturedSections, captured_router_sections, captured_sections, captured_target}},
     read::Partition,
@@ -14,61 +15,18 @@ use rtdb_index::{router::CommittedRouter, section::{IndexRead, SectionKey}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, index_key::KeyRange, timestamp::Timestamp};
 
-/// The signed sections of one projection, held for as long as the plug-in reads them.
-pub trait HeldSections: Send + Sync {
-    /// The logical places that these sections serve.
-    fn places(&self) -> &[Vec<u8>];
+struct ScanCharge(Admission);
 
-    fn read(&self) -> IndexRead<'_>;
+pub fn read_charge(memory: &Arc<MemoryBudget>) -> Result<Box<dyn ReadCharge>> {
+    Ok(Box::new(ScanCharge(Admission::read(memory)?)))
 }
 
-/// One captured partition as a side-index plug-in reads it: the facts of its cut, and its signed sections at that cut.
-#[async_trait]
-pub trait SectionCapture: Send + Sync {
-    /// The version at which the partition answers.
-    fn version(&self) -> Version;
+impl ReadCharge for ScanCharge {
+    fn charge(&mut self, bytes: u64) -> Result<()> { self.0.charge(bytes) }
 
-    /// The time of the data at the cut, if the partition recorded one.
-    fn recorded_time(&self) -> Option<Timestamp>;
+    fn release(&mut self, bytes: u64) { self.0.release(bytes); }
 
-    /// Whether writes that no log holds yet lie over the cut.
-    fn has_overlays(&self) -> bool;
-
-    /// Whether `table` lies in its home place alone.
-    fn is_home(&self, table: &TableRef) -> bool;
-
-    /// The key of the projection that `declaration` maintains at `ordinal`. A declaration that the cut does not hold is refused.
-    fn section_key(&self, declaration: &IndexDeclaration, ordinal: usize) -> Result<SectionKey>;
-
-    /// Opens a projection with the writes of its transaction. `home_range` bounds the read of a table in its home place.
-    async fn sections(&self, declaration: &IndexDeclaration, ordinal: usize, home_range: &KeyRange) -> Result<Box<dyn HeldSections>>;
-
-    /// Opens the cells of one committed router, in the one place that it routes.
-    async fn router_sections(&self, declaration: &IndexDeclaration, router: &CommittedRouter) -> Result<Box<dyn HeldSections>>;
-
-    /// The routers that `records` finds committed at the cut, charged to `charge`.
-    async fn routers(&self, records: &dyn RouterRecords, charge: &mut ReadCharge) -> Result<Vec<CommittedRouter>>;
-}
-
-/// Loads the committed vector routers of a partition. The write path keeps their records, so the assembly supplies it.
-#[async_trait]
-pub trait RouterRecords: Send + Sync {
-    async fn committed(&self, capture: &PartitionCapture<'_>, admission: &mut Admission) -> Result<Vec<CommittedRouter>>;
-}
-
-/// The memory that one side-index read holds for its candidates.
-#[derive(Debug)]
-pub struct ReadCharge(Admission);
-
-impl ReadCharge {
-    pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> { Admission::read(memory).map(Self) }
-
-    /// Charges `bytes`, or refuses with nothing charged.
-    pub fn charge(&mut self, bytes: u64) -> Result<()> { self.0.charge(bytes) }
-
-    pub fn release(&mut self, bytes: u64) { self.0.release(bytes); }
-
-    pub fn budget(&self) -> &Arc<MemoryBudget> { self.0.reservation().budget() }
+    fn budget(&self) -> &Arc<MemoryBudget> { self.0.reservation().budget() }
 }
 
 /// The captured sections of a partition, read through its residency buffer pool.
@@ -94,7 +52,7 @@ impl SectionCapture for PartitionCapture<'_> {
 
     async fn sections(&self, declaration: &IndexDeclaration, ordinal: usize, home_range: &KeyRange) -> Result<Box<dyn HeldSections>> {
         let held = captured_sections(self.partition, self.storage, self.memory, declaration, ordinal, home_range).await?;
-        Ok(Box::new(held))
+        Ok(Box::new(ProjectionSections(held)))
     }
 
     async fn router_sections(&self, declaration: &IndexDeclaration, router: &CommittedRouter) -> Result<Box<dyn HeldSections>> {
@@ -102,15 +60,28 @@ impl SectionCapture for PartitionCapture<'_> {
         Ok(Box::new(RouterSections { sections, place: [router.generation.id().scope.place.clone()] }))
     }
 
-    async fn routers(&self, records: &dyn RouterRecords, charge: &mut ReadCharge) -> Result<Vec<CommittedRouter>> {
-        records.committed(self, &mut charge.0).await
+    fn admission(&self) -> Result<Box<dyn ReadCharge>> { read_charge(self.memory) }
+
+    async fn routers(&self) -> Result<(Vec<CommittedRouter>, Box<dyn ReadCharge>)> {
+        let mut admission = Admission::read(self.memory)?;
+        let read = self.partition.read();
+        let routers = match self.partition.cut().timed() {
+            None => Vec::new(),
+            Some(cut) => {
+                let cut = rtdb_value::coord::TimedCut { basis: read.cut().basis, ..cut };
+                rtdb_fold_persisted::router_rows::committed_vector_routers(read.head(), self.storage, cut, &mut admission).await?
+            }
+        };
+        Ok((routers, Box::new(ScanCharge(admission))))
     }
 }
 
-impl HeldSections for CapturedSections {
-    fn places(&self) -> &[Vec<u8>] { self.places() }
+struct ProjectionSections(CapturedSections);
 
-    fn read(&self) -> IndexRead<'_> { self.read() }
+impl HeldSections for ProjectionSections {
+    fn places(&self) -> &[Vec<u8>] { self.0.places() }
+
+    fn read(&self) -> IndexRead<'_> { self.0.read() }
 }
 
 struct RouterSections {
@@ -122,4 +93,23 @@ impl HeldSections for RouterSections {
     fn places(&self) -> &[Vec<u8>] { &self.place }
 
     fn read(&self) -> IndexRead<'_> { self.sections.read() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captured_charge_holds_its_peak_until_the_reader_drops_it() {
+        let memory = MemoryBudget::new(1024);
+        let mut charge = read_charge(&memory).unwrap();
+        charge.charge(768).unwrap();
+        charge.release(256);
+        assert!(charge.charge(513).is_err());
+        assert_eq!(memory.used_bytes(), 768);
+        charge.charge(512).unwrap();
+        assert_eq!(memory.used_bytes(), 1024);
+        drop(charge);
+        assert_eq!(memory.used_bytes(), 0);
+    }
 }

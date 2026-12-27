@@ -126,7 +126,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-scan/src/side_index.rs"
+        "rust/crates/plan/src/index_read.rs"
       ],
       "require": {
         "the index expiry clock uses the captured time or the scan's own lower bound": "pub fn index_clock\\(&self\\) -> i64 \\{\\s*self\\.partition\\.recorded_time\\(\\)\\.unwrap_or\\(self\\.bounds\\.system_time\\.lower\\(\\)\\)\\.0\\s*\\}"

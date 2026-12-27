@@ -4,7 +4,7 @@
 use super::*;
 use rtdb_geometry::predicates::{MAX_POINT_DISTANCE_METRES, prepared::{Preparation, PreparedGeometry}};
 use rtdb_index::spatial::{LeafRange, uncovered};
-use rtdb_query_scan::side_index::{HeldSections, OrderedEntry, OrderedStep, ReadCharge};
+use rtdb_plan::index_read::{HeldSections, OrderedEntry, OrderedStep, ReadCharge};
 use rtdb_value::order::{Direction, OrderBound, OrderKey, TotalF64};
 
 pub(super) async fn read(
@@ -22,9 +22,9 @@ pub(super) async fn read(
         return Err(invalid_claim());
     }
     let held = capture(partition, declaration, 0, &home_range(None)).await?;
-    let mut charge = ReadCharge::new(partition.memory)?;
+    let mut charge = partition.partition.admission()?;
     let target = match resolve(&payload.region, partition.parameters)? {
-        Some(SpatialLiteral::Binary(bytes)) => Origin::prepare(bytes, &mut charge),
+        Some(SpatialLiteral::Binary(bytes)) => Origin::prepare(bytes, charge.as_mut()),
         _ => None,
     };
     let filters = payload.bind_filters(partition.parameters)?;
@@ -48,13 +48,13 @@ pub(super) async fn read(
         filters: owned, target, charge, scanned: Vec::new(), seen: BTreeSet::new(),
         pending: Vec::new(), next: Some(0.0), lower: 0.0,
     };
-    let token = partition.cancellation.clone();
+    let cancelled = Arc::clone(&partition.cancelled);
     let stream = futures::stream::try_unfold((rings, None), move |(mut rings, frontier)| {
         if let Some(bound) = frontier {
             return std::future::ready(Ok(Some((OrderedStep::Frontier(bound), (rings, None)))));
         }
         let next = rings.advance(|| {
-            if token.is_cancelled() {
+            if cancelled() {
                 return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL spatial read cancelled"));
             }
             Ok(())
@@ -73,7 +73,7 @@ struct Origin {
 }
 
 impl Origin {
-    fn prepare(bytes: &[u8], charge: &mut ReadCharge) -> Option<Self> {
+    fn prepare(bytes: &[u8], charge: &mut dyn ReadCharge) -> Option<Self> {
         let lease = charge.budget().try_reserve(WORK_BYTES)?;
         let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
         let location = Location::decode(bytes, &mut work).ok()?;
@@ -103,7 +103,7 @@ struct Rings {
     population: IndexPopulation,
     filters: Vec<Vec<Atom>>,
     target: Option<Origin>,
-    charge: ReadCharge,
+    charge: Box<dyn ReadCharge>,
     scanned: Vec<LeafRange>,
     seen: BTreeSet<Iid>,
     pending: Vec<Iid>,
@@ -219,8 +219,8 @@ mod tests {
     fn cursor(memory: &Arc<MemoryBudget>, filtered: bool) -> Rings {
         let origin = Geometry::new(Kind::Point, Coords::Point([0., 0.]), GeometrySpace::wgs84_xy());
         let bytes = SpatialValue::Geometry(&origin.wkb()).encode().unwrap();
-        let mut charge = ReadCharge::new(memory).unwrap();
-        let target = Origin::prepare(&bytes, &mut charge);
+        let mut charge = rtdb_query_scan::side_index::read_charge(memory).unwrap();
+        let target = Origin::prepare(&bytes, charge.as_mut());
         let cell = |x| Some(point_key(&[x, 0.], Some(0.)).unwrap());
         let entries = vec![
             posting(1, cell(90.), 1), posting(2, cell(0.), 2), posting(3, None, 1),

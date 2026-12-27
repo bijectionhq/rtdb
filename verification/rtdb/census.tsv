@@ -3405,6 +3405,7 @@ rust/crates/plan/src/failure_step.rs	rust/crates/plan	kernel+test	5	3	0	0	0	0	0	
 rust/crates/plan/src/filter_carry.rs	rust/crates/plan	kernel+test	12	6	0	0	0	0	0	0	3	3	6	0	filter_carry
 rust/crates/plan/src/group_filter.rs	rust/crates/plan	kernel	3	1	0	0	0	0	0	0	0	2	1	0	group_filter
 rust/crates/plan/src/implied_constants.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	0	0	1	0	1	0	implied_constants
+rust/crates/plan/src/index_read.rs	rust/crates/plan	kernel	4	0	0	0	0	2	0	0	0	2	0	0	-
 rust/crates/plan/src/join_order.rs	rust/crates/plan	kernel+test	10	4	0	0	0	0	0	0	5	1	4	0	join_order
 rust/crates/plan/src/join_push.rs	rust/crates/plan	kernel+test	21	0	12	0	0	0	0	0	7	2	12	0	-
 rust/crates/plan/src/key_sides.rs	rust/crates/plan	kernel	3	2	0	0	0	0	0	0	0	1	2	0	key_sides
@@ -3644,7 +3645,6 @@ rust/crates/query-scan/src/row_stop.rs	rust/crates/query-scan	kernel+test	2	1	0	
 rust/crates/query-scan/src/scan_counts.rs	rust/crates/query-scan	kernel	3	3	0	0	0	0	0	0	0	0	3	0	work_counts
 rust/crates/query-scan/src/scan_parts.rs	rust/crates/query-scan	kernel	20	0	0	4	0	13	0	0	0	3	0	0	-
 rust/crates/query-scan/src/scan_tasks.rs	rust/crates/query-scan	kernel+test	12	0	0	1	0	6	0	0	5	0	0	0	-
-rust/crates/query-scan/src/side_index.rs	rust/crates/query-scan	kernel	4	0	0	0	0	2	0	0	0	2	0	0	-
 rust/crates/query-scan/src/source.rs	rust/crates/query-scan	kernel	9	0	0	2	0	7	0	0	0	0	0	0	-
 rust/crates/query-scan/src/visibility.rs	rust/crates/query-scan	kernel+test	17	0	0	1	0	14	0	0	2	0	0	0	-
 rust/crates/query/src/analysis.rs	rust/crates/query	kernel+test	45	0	0	5	0	0	0	33	5	2	0	0	-

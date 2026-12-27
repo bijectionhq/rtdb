@@ -1,10 +1,8 @@
-use std::sync::Arc;
-
 use async_trait::async_trait;
 use rtdb_format::vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components};
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_plan::{AccessClaim, ClaimShape, Expr, ParameterIndex};
-use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext, RouterRecords};
+use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, IndexReader, PartitionReadContext};
 use rtdb_index::{projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, vector_cell_prefix, vector_generation_prefix}, router::{CommittedRouter, FLAT_POPULATION, invalid_record}, section::SignedEntry};
 use rtdb_index::{projection::vector_flat_range, router::FirstPageRecall};
 use rtdb_value::{
@@ -21,7 +19,7 @@ use crate::common::{OrderedCandidates, capture, check_cancellation, entries};
 mod read_step;
 use read_step::Unscored;
 
-pub(super) struct VectorReader(pub Arc<dyn RouterRecords>);
+pub(super) struct VectorReader;
 
 #[async_trait]
 impl IndexReader for VectorReader {
@@ -45,7 +43,6 @@ impl IndexReader for VectorReader {
         let components = cosine_components(probe).filter(|(exact, _)| read_step::fits_index(exact.len(), spec.dimensions));
         let section = partition.partition.section_key(declaration, 0)?;
         check_cancellation(partition)?;
-        let mut candidates = OrderedCandidates::new(Direction::new(false, *nulls_first), partition.memory)?;
         let now = partition.index_clock();
 
         let limits_match_cut = read_step::reads_pinned_cut(
@@ -55,11 +52,12 @@ impl IndexReader for VectorReader {
             partition.bounds.valid_time.is_point(),
             partition.partition.has_overlays(),
         );
-        let routers = if read_step::asks_routers(limit, spec.recall < 1.0, limits_match_cut, components.is_some()) {
-            partition.partition.routers(&*self.0, &mut candidates.admission).await?
+        let (routers, admission) = if read_step::asks_routers(limit, spec.recall < 1.0, limits_match_cut, components.is_some()) {
+            partition.partition.routers().await?
         } else {
-            Vec::new()
+            (Vec::new(), partition.partition.admission()?)
         };
+        let mut candidates = OrderedCandidates::new(Direction::new(false, *nulls_first), admission);
 
         let calibrated = |place: &[u8]| {
             let cut = partition.partition.version();
@@ -220,7 +218,7 @@ mod tests {
     #[test]
     fn only_distinct_in_range_nominations_pay_for_the_sql_prefix() {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let mut candidates = OrderedCandidates::new(Direction::ASC_NULLS_LAST, &memory).unwrap();
+        let mut candidates = OrderedCandidates::new(Direction::ASC_NULLS_LAST, rtdb_query_scan::side_index::read_charge(&memory).unwrap());
         let iid = |n| Iid([n; 16]);
         let population = IndexPopulation::Unfiltered(Some((iid(2), iid(4))));
         let mut page = FirstPageRecall::new(2);

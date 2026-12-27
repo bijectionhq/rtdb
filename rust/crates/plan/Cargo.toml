@@ -10,9 +10,12 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-schema-vocab/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-index/verus", "rtdb-schema-vocab/verus", "rtdb-value/verus"]
 
 [dependencies]
+async-trait.workspace = true
+futures.workspace = true
+rtdb-index.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 rtdb-budget.workspace = true

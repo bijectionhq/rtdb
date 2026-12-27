@@ -12,7 +12,7 @@ mod maintenance_step;
 mod refresh_step;
 #[path = "../../../rust/crates/maintenance/src/jobs/untaken_step.rs"]
 mod untaken_step;
-#[path = "../../../rust/crates/query-scan/src/side_index_step.rs"]
+#[path = "../../../rust/crates/plan/src/side_index_step.rs"]
 mod side_index_step;
 
 mod laws;

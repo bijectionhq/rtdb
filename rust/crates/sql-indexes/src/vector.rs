@@ -12,7 +12,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_format::vector_index_spec::{Method, VECTOR_KIND, VectorSpec};
 use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, Expr, ScalarId, SortExpr};
-use rtdb_query_scan::side_index::{RouterRecords, SideIndexPlugin};
+use rtdb_plan::index_read::SideIndexPlugin;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
 
 pub struct VectorSpecCodec;
@@ -125,11 +125,11 @@ fn nearest_first<'a>(context: &ClaimContext<'a>) -> Option<(&'a SortExpr, &'a st
     context.column_name(*id).filter(|_| fixed).map(|column| (first, column))
 }
 
-pub fn vector_plugin(routers: Arc<dyn RouterRecords>) -> SideIndexPlugin {
+pub fn vector_plugin() -> SideIndexPlugin {
     SideIndexPlugin {
         spec: Arc::new(VectorSpecCodec),
         claims: Arc::new(VectorClaimProvider),
-        reader: Arc::new(VectorReader(routers)),
+        reader: Arc::new(VectorReader),
     }
 }
 

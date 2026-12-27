@@ -3576,7 +3576,7 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
- "sha2 0.11.1",
+ "sha2 0.10.9",
  "tokio",
  "tokio-util",
  "tracing",
@@ -4517,9 +4517,7 @@ dependencies = [
 name = "rtdb-engine"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "rtdb-budget",
- "rtdb-catalog",
  "rtdb-database",
  "rtdb-effects",
  "rtdb-fold-persisted",
@@ -4528,8 +4526,8 @@ dependencies = [
  "rtdb-lang",
  "rtdb-maintenance",
  "rtdb-observe",
+ "rtdb-plan",
  "rtdb-query",
- "rtdb-query-scan",
  "rtdb-resolve",
  "rtdb-schema-vocab",
  "rtdb-scratch",
@@ -5758,10 +5756,13 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
+ "async-trait",
+ "futures",
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-columnar",
  "rtdb-domain",
+ "rtdb-index",
  "rtdb-keys",
  "rtdb-lang",
  "rtdb-schema-vocab",

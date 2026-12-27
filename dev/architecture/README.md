@@ -391,7 +391,8 @@ The control plane implements the port in `rtdb-cell-due`, which names no writer.
 `rtdb-plan` owns logical and physical plan shapes, relational rewrites, plan descriptions and the shared cursor contracts.
 `rtdb-query-operators` owns physical operators, including grouping, aggregation, sort, windows, key extraction, output materialization and spill cursors.
 `rtdb-query-scan` owns scan planning and row visibility resolution.
-`rtdb-query-scan::side_index` owns the passive plug-in contract, and the `SectionCapture` port that gives a plug-in the facts and the signed sections of one captured partition.
+`rtdb-plan::index_read` owns the passive plug-in contract, and the `SectionCapture` port that gives a plug-in the facts and the signed sections of one captured partition.
+`rtdb-query-scan` implements that port over the shared fold and holds the read admission for vector routers and candidates.
 `rtdb-query` owns the registry and opens claims against the active declarations of the captured SQL partition.
 `rtdb-engine` assembles the registry from the installed plug-ins.
 `rtdb-query` executes physical plans over captured snapshots and drives injected scan ports.
@@ -407,7 +408,7 @@ Keep writer orchestration, lifecycle and provider implementations out of query e
 
 **Allowed dependencies.** Every crate in this layer may use Foundation and the contracts, and none uses the Write path.
 The executor, query operators, scans and side-index plug-ins may also use Index and their named storage ports for admitted page access, lineage IDs and always-sealed spill.
-`rtdb-sql-indexes` reads sections through the `rtdb-query-scan::side_index::SectionCapture` port and links neither `rtdb-fold-persisted`, except in its tests, nor `rtdb-catalog` (see [Forbidden edges](#forbidden-edges)).
+`rtdb-sql-indexes` reads sections through the `rtdb-plan::index_read::SectionCapture` port and links neither `rtdb-fold-persisted`, except in its tests, nor `rtdb-catalog` (see [Forbidden edges](#forbidden-edges)).
 Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).

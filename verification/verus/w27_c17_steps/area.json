@@ -6,7 +6,7 @@
     "rust/crates/cell/src/seat/maintenance.rs",
     "rust/crates/s3/src/aws_credentials/refresh.rs",
     "rust/crates/maintenance/src/jobs/untaken.rs",
-    "rust/crates/query-scan/src/side_index.rs"
+    "rust/crates/plan/src/index_read.rs"
   ],
   "flags": [
     "--edition",
@@ -57,14 +57,14 @@
     "proof::untaken_step::cold_sections": "rust/crates/maintenance/src/jobs/untaken_step.rs",
     "proof::untaken_step::cold_erasure": "rust/crates/maintenance/src/jobs/untaken_step.rs",
     "proof::untaken_step::reading": "rust/crates/maintenance/src/jobs/untaken_step.rs",
-    "proof::side_index_step::reversed": "rust/crates/query-scan/src/side_index_step.rs",
-    "proof::side_index_step::same_iid": "rust/crates/query-scan/src/side_index_step.rs",
-    "proof::side_index_step::closed": "rust/crates/query-scan/src/side_index_step.rs",
-    "proof::side_index_step::span": "rust/crates/query-scan/src/side_index_step.rs",
-    "proof::side_index_step::above_floor": "rust/crates/query-scan/src/side_index_step.rs",
-    "proof::side_index_step::below_ceiling": "rust/crates/query-scan/src/side_index_step.rs",
-    "proof::side_index_step::between": "rust/crates/query-scan/src/side_index_step.rs",
-    "proof::side_index_step::may_contain": "rust/crates/query-scan/src/side_index_step.rs",
+    "proof::side_index_step::reversed": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::same_iid": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::closed": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::span": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::above_floor": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::below_ceiling": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::between": "rust/crates/plan/src/side_index_step.rs",
+    "proof::side_index_step::may_contain": "rust/crates/plan/src/side_index_step.rs",
     "proof::laws::only_carry_formats_select_through_the_carry_path": "verification/verus/w27_c17_steps/laws.rs",
     "proof::laws::a_probe_cannot_restore_an_unbound_column": "verification/verus/w27_c17_steps/laws.rs",
     "proof::laws::sections_use_the_changed_root": "verification/verus/w27_c17_steps/laws.rs",
@@ -777,14 +777,14 @@
       "defect": "Discards a singleton range.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "    first > last",
           "replace": "    first >= last"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "reversed",
           "category": "postcondition not satisfied"
         }
@@ -794,14 +794,14 @@
       "defect": "Matches a different IID.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "    left == right",
           "replace": "    left != right"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "same_iid",
           "category": "postcondition not satisfied"
         }
@@ -811,14 +811,14 @@
       "defect": "Treats reversed endpoints as unrestricted.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "if reversed(first, last) { Span::Empty }",
           "replace": "if reversed(first, last) { Span::All }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "closed",
           "category": "postcondition not satisfied"
         }
@@ -828,14 +828,14 @@
       "defect": "Reverses the captured interval.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "Some((first, last)) => closed(first, last),",
           "replace": "Some((first, last)) => closed(last, first),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "span",
           "category": "postcondition not satisfied"
         }
@@ -845,14 +845,14 @@
       "defect": "Excludes the first IID.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "    iid >= first",
           "replace": "    iid > first"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "above_floor",
           "category": "postcondition not satisfied"
         }
@@ -862,14 +862,14 @@
       "defect": "Excludes the final IID.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "    iid <= last",
           "replace": "    iid < last"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "below_ceiling",
           "category": "postcondition not satisfied"
         }
@@ -879,14 +879,14 @@
       "defect": "Accepts an IID outside one endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "above_floor(first, iid) && below_ceiling(last, iid)",
           "replace": "above_floor(first, iid) || below_ceiling(last, iid)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "between",
           "category": "postcondition not satisfied"
         }
@@ -896,14 +896,14 @@
       "defect": "Allows every IID for a single-point population.",
       "mutate": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "find": "Span::Point(at) => same_iid(iid, at),",
           "replace": "Span::Point(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
+          "file": "rust/crates/plan/src/side_index_step.rs",
           "function": "may_contain",
           "category": "postcondition not satisfied"
         }

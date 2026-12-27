@@ -14,7 +14,8 @@ use rtdb_plan::CandidateIids;
 use rtdb_query_scan::{BoundMerge, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound, OrderKey}, time::TemporalBounds};
 
-use rtdb_query_scan::side_index::{IndexAnswer, IndexPopulation, OrderedStep, OrderedSteps, PartitionCapture, PartitionReadContext};
+use rtdb_plan::index_read::{IndexAnswer, IndexPopulation, OrderedStep, OrderedSteps, PartitionReadContext};
+use rtdb_query_scan::side_index::PartitionCapture;
 
 use crate::{
     point_read::{
@@ -142,7 +143,10 @@ impl ScanCursor {
                     bounds,
                     parameters,
                     memory: &execution.context.memory,
-                    cancellation: &execution.context.cancellation,
+                    cancelled: {
+                        let token = execution.context.cancellation.clone();
+                        Arc::new(move || token.is_cancelled())
+                    },
                     text_scorer: ordered_text_scorer(claim, &execution)?,
                 };
                 let (stream, sparse) = match reader.read(claim, &declaration, &read_context).await? {

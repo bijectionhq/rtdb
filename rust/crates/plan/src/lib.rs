@@ -44,6 +44,7 @@ mod embedded;
 mod patch;
 pub mod parameters;
 pub mod side_index;
+pub mod index_read;
 mod explain;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod explain_step;

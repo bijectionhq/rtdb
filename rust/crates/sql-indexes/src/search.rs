@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use async_trait::async_trait;
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, IndexSpec, KindId, SEARCH_KIND};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ScalarId};
-use rtdb_query_scan::side_index::{HeldSections, IndexAnswer, IndexReader, PartitionReadContext, ReadCharge, SideIndexPlugin};
+use rtdb_plan::index_read::{HeldSections, IndexAnswer, IndexReader, PartitionReadContext, ReadCharge, SideIndexPlugin};
 use rtdb_index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, SignedEntry}};
 use rtdb_text::{Analyzer, query::Query, score::weights::stored_length, spec::SearchSpec};
 use rtdb_value::{
@@ -217,7 +217,7 @@ fn document_candidates(
     read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
 ) -> Result<IndexAnswer> {
     let entries = document_entries(read, places, partition.bounds, now);
-    Candidates::from_entries(entries, partition.memory, || check_cancellation(partition))
+    Candidates::from_entries(entries, partition.partition.admission()?, || check_cancellation(partition))
 }
 
 /// SQL projections store raw token counts. The scalar uses the BM25 length grid.
@@ -254,7 +254,7 @@ impl VersionScore {
 
 /// The candidates of a narrowing query, by the postings where these say which versions can match.
 fn narrow_candidates(
-    held: &dyn HeldSections, partition: &PartitionReadContext<'_>, now: i64, admission: ReadCharge, analyzer: Analyzer,
+    held: &dyn HeldSections, partition: &PartitionReadContext<'_>, now: i64, admission: Box<dyn ReadCharge>, analyzer: Analyzer,
     query: &Fixed<String>,
 ) -> Result<IndexAnswer> {
     let read = held.read();
@@ -262,7 +262,7 @@ fn narrow_candidates(
     let query = asked.text().and_then(|text| Query::analyzed(analyzer, text).ok());
     let required = query.as_ref().and_then(Query::posting_requirements);
     match (search_step::narrowing(asked == NarrowQuery::Null, required.is_some()), required) {
-        (Narrowing::Nothing, _) => Candidates::new(partition.memory)?.finish(),
+        (Narrowing::Nothing, _) => Candidates::new(partition.partition.admission()?).finish(),
         (Narrowing::Postings, Some(required)) =>
             posting_candidates(&read, held.places(), partition, now, admission, required),
         (Narrowing::Postings | Narrowing::Documents, _) => document_candidates(&read, held.places(), partition, now),
@@ -271,7 +271,7 @@ fn narrow_candidates(
 
 /// The versions that hold each of the `required` terms as often as the query needs it.
 fn posting_candidates<'query>(
-    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64, mut admission: ReadCharge,
+    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64, mut admission: Box<dyn ReadCharge>,
     required: impl ExactSizeIterator<Item = (&'query str, u32)>,
 ) -> Result<IndexAnswer> {
     let width = required.len();
@@ -280,11 +280,11 @@ fn posting_candidates<'query>(
         for entry in term_entries(read, places, term, partition.bounds, now) {
             check_cancellation(partition)?;
             if search_step::often_enough(term_counts(entry)?.0, minimum) {
-                meet_term(&mut hits, entry.version, offset, &mut admission)?;
+                meet_term(&mut hits, entry.version, offset, admission.as_mut())?;
             }
         }
     }
-    let mut candidates = Candidates::new(partition.memory)?;
+    let mut candidates = Candidates::new(partition.partition.admission()?);
     for (version, count) in hits {
         check_cancellation(partition)?;
         if search_step::met_all(count, width) {
@@ -295,7 +295,7 @@ fn posting_candidates<'query>(
 }
 
 /// Counts the term at `offset` for a version, which is charged when it is first met.
-fn meet_term(hits: &mut BTreeMap<VersionId, usize>, version: VersionId, offset: usize, admission: &mut ReadCharge) -> Result<()> {
+fn meet_term(hits: &mut BTreeMap<VersionId, usize>, version: VersionId, offset: usize, admission: &mut dyn ReadCharge) -> Result<()> {
     let held = hits.get_mut(&version);
     match (terms_met(held.as_deref().copied(), offset), held) {
         (Some(met), Some(held)) => *held = met,
@@ -310,14 +310,14 @@ fn meet_term(hits: &mut BTreeMap<VersionId, usize>, version: VersionId, offset: 
 
 /// The documents in the order of their scores, or all of them where the postings do not give each its score.
 fn ordered_candidates(
-    held: &dyn HeldSections, partition: &PartitionReadContext<'_>, now: i64, mut admission: ReadCharge, nulls_first: bool,
+    held: &dyn HeldSections, partition: &PartitionReadContext<'_>, now: i64, mut admission: Box<dyn ReadCharge>, nulls_first: bool,
 ) -> Result<IndexAnswer> {
     let (read, places) = (held.read(), held.places());
     let Some(rank) = partition.text_scorer.filter(|scorer| !scorer.query().has_patterns()) else {
         return document_candidates(&read, places, partition, now);
     };
-    let scores = version_scores(&read, places, partition, now, &mut admission, rank)?;
-    let mut candidates = OrderedCandidates::new(Direction::new(true, nulls_first), partition.memory)?;
+    let scores = version_scores(&read, places, partition, now, admission.as_mut(), rank)?;
+    let mut candidates = OrderedCandidates::new(Direction::new(true, nulls_first), partition.partition.admission()?);
     for document in document_entries(&read, places, partition.bounds, now) {
         check_cancellation(partition)?;
         let score = scores.get(&document.version).map_or(0.0, |score| score.total);
@@ -336,7 +336,7 @@ fn ordered_candidates(
 /// The score of each version that holds a term of the query, charged to `admission`.
 fn version_scores(
     read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
-    admission: &mut ReadCharge, rank: &rtdb_text::score::Scorer,
+    admission: &mut dyn ReadCharge, rank: &rtdb_text::score::Scorer,
 ) -> Result<BTreeMap<VersionId, VersionScore>> {
     let mut scores = BTreeMap::<VersionId, VersionScore>::new();
     for (offset, term) in rank.query().terms().iter().enumerate() {
@@ -377,7 +377,7 @@ impl IndexReader for SearchReader {
         let range = prefix_range(ordered_place(b""));
         let held = capture(partition, declaration, ordinal, &range).await?;
         let now = partition.index_clock();
-        let admission = ReadCharge::new(partition.memory)?;
+        let admission = partition.partition.admission()?;
         match &claim.shape {
             ClaimShape::Narrow => narrow_candidates(&*held, partition, now, admission, spec.analyzer, &payload.query),
             ClaimShape::Ordered { descending: true, nulls_first, .. } =>

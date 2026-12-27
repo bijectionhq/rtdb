@@ -79877,6 +79877,14 @@
         "rtdb_plan::filter_carry::source_column": "rust/crates/plan/src/filter_carry.rs",
         "rtdb_plan::group_filter::answers_alike": "rust/crates/plan/src/group_filter.rs",
         "rtdb_plan::implied_constants::implied": "rust/crates/plan/src/implied_constants.rs",
+        "rtdb_plan::index_read::side_index_step::above_floor": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::below_ceiling": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::between": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::closed": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::may_contain": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::reversed": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::same_iid": "rust/crates/plan/src/side_index_step.rs",
+        "rtdb_plan::index_read::side_index_step::span": "rust/crates/plan/src/side_index_step.rs",
         "rtdb_plan::join_order::besides": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::further_tests": "rust/crates/plan/src/join_order.rs",
         "rtdb_plan::join_order::place_of": "rust/crates/plan/src/join_order.rs",
@@ -81957,6 +81965,54 @@
           "file": "rust/crates/plan/src/allocation_step.rs",
           "find": "    value.checked_add(2048)\n",
           "replace": "    value.checked_add(2047)\n"
+        },
+        "w27_c17_side_index_above_floor": {
+          "function": "rtdb_plan::index_read::side_index_step::above_floor",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "    iid >= first",
+          "replace": "    iid > first"
+        },
+        "w27_c17_side_index_below_ceiling": {
+          "function": "rtdb_plan::index_read::side_index_step::below_ceiling",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "    iid <= last",
+          "replace": "    iid < last"
+        },
+        "w27_c17_side_index_between": {
+          "function": "rtdb_plan::index_read::side_index_step::between",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "above_floor(first, iid) && below_ceiling(last, iid)",
+          "replace": "above_floor(first, iid) || below_ceiling(last, iid)"
+        },
+        "w27_c17_side_index_closed": {
+          "function": "rtdb_plan::index_read::side_index_step::closed",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "if reversed(first, last) { Span::Empty }",
+          "replace": "if reversed(first, last) { Span::All }"
+        },
+        "w27_c17_side_index_may_contain": {
+          "function": "rtdb_plan::index_read::side_index_step::may_contain",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "Span::Point(at) => same_iid(iid, at),",
+          "replace": "Span::Point(_) => true,"
+        },
+        "w27_c17_side_index_reversed": {
+          "function": "rtdb_plan::index_read::side_index_step::reversed",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "    first > last",
+          "replace": "    first >= last"
+        },
+        "w27_c17_side_index_same_iid": {
+          "function": "rtdb_plan::index_read::side_index_step::same_iid",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "    left == right",
+          "replace": "    left != right"
+        },
+        "w27_c17_side_index_span": {
+          "function": "rtdb_plan::index_read::side_index_step::span",
+          "file": "rust/crates/plan/src/side_index_step.rs",
+          "find": "Some((first, last)) => closed(first, last),",
+          "replace": "Some((first, last)) => closed(last, first),"
         },
         "window_mark_ignores_one_argument": {
           "function": "rtdb_plan::physical_step::correlated_mark",
@@ -89411,14 +89467,6 @@
         "rtdb_query_scan::scan_tasks::scan_tasks_step::plan_overhead": "rust/crates/query-scan/src/scan_tasks_step.rs",
         "rtdb_query_scan::scan_tasks::scan_tasks_step::stack_buckets": "rust/crates/query-scan/src/scan_tasks_step.rs",
         "rtdb_query_scan::scan_tasks::scan_tasks_step::stack_capacity": "rust/crates/query-scan/src/scan_tasks_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::above_floor": "rust/crates/query-scan/src/side_index_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::below_ceiling": "rust/crates/query-scan/src/side_index_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::between": "rust/crates/query-scan/src/side_index_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::closed": "rust/crates/query-scan/src/side_index_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::may_contain": "rust/crates/query-scan/src/side_index_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::reversed": "rust/crates/query-scan/src/side_index_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::same_iid": "rust/crates/query-scan/src/side_index_step.rs",
-        "rtdb_query_scan::side_index::side_index_step::span": "rust/crates/query-scan/src/side_index_step.rs",
         "rtdb_query_scan::source::source_step::batch_done": "rust/crates/query-scan/src/source_step.rs",
         "rtdb_query_scan::source::source_step::cache_limit": "rust/crates/query-scan/src/source_step.rs",
         "rtdb_query_scan::source::source_step::drain_reads": "rust/crates/query-scan/src/source_step.rs",
@@ -90218,54 +90266,6 @@
           "file": "rust/crates/query-scan/src/bound_merge_step.rs",
           "find": "            Head::Bounded(bound) => Some(bound),\n",
           "replace": "            Head::Bounded(_) => None,\n"
-        },
-        "w27_c17_side_index_above_floor": {
-          "function": "rtdb_query_scan::side_index::side_index_step::above_floor",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "    iid >= first",
-          "replace": "    iid > first"
-        },
-        "w27_c17_side_index_below_ceiling": {
-          "function": "rtdb_query_scan::side_index::side_index_step::below_ceiling",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "    iid <= last",
-          "replace": "    iid < last"
-        },
-        "w27_c17_side_index_between": {
-          "function": "rtdb_query_scan::side_index::side_index_step::between",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "above_floor(first, iid) && below_ceiling(last, iid)",
-          "replace": "above_floor(first, iid) || below_ceiling(last, iid)"
-        },
-        "w27_c17_side_index_closed": {
-          "function": "rtdb_query_scan::side_index::side_index_step::closed",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "if reversed(first, last) { Span::Empty }",
-          "replace": "if reversed(first, last) { Span::All }"
-        },
-        "w27_c17_side_index_may_contain": {
-          "function": "rtdb_query_scan::side_index::side_index_step::may_contain",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "Span::Point(at) => same_iid(iid, at),",
-          "replace": "Span::Point(_) => true,"
-        },
-        "w27_c17_side_index_reversed": {
-          "function": "rtdb_query_scan::side_index::side_index_step::reversed",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "    first > last",
-          "replace": "    first >= last"
-        },
-        "w27_c17_side_index_same_iid": {
-          "function": "rtdb_query_scan::side_index::side_index_step::same_iid",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "    left == right",
-          "replace": "    left != right"
-        },
-        "w27_c17_side_index_span": {
-          "function": "rtdb_query_scan::side_index::side_index_step::span",
-          "file": "rust/crates/query-scan/src/side_index_step.rs",
-          "find": "Some((first, last)) => closed(first, last),",
-          "replace": "Some((first, last)) => closed(last, first),"
         },
         "w27_c18_basis_clock": {
           "function": "rtdb_query_scan::basis::basis_step::clock",

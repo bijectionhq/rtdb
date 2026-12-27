@@ -1314,9 +1314,9 @@ mod tests {
         }
         struct Reader;
         #[async_trait]
-        impl rtdb_query_scan::side_index::IndexReader for Reader {
+        impl rtdb_plan::index_read::IndexReader for Reader {
             fn kind(&self) -> KindId { KindId::literal("search") }
-            async fn read(&self, _: &AccessClaim, _: &IndexDeclaration, _: &rtdb_query_scan::side_index::PartitionReadContext<'_>) -> Result<rtdb_query_scan::side_index::IndexAnswer> {
+            async fn read(&self, _: &AccessClaim, _: &IndexDeclaration, _: &rtdb_plan::index_read::PartitionReadContext<'_>) -> Result<rtdb_plan::index_read::IndexAnswer> {
                 unreachable!("catalog tests do not execute scans")
             }
         }
@@ -1350,7 +1350,7 @@ mod tests {
         let database = DatabaseSnapshot::from_read(read(&head, None, cut).unwrap(), pool, crate::open_source);
         let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
         let registry = Arc::new(
-            crate::SideIndexes::new([rtdb_query_scan::side_index::SideIndexPlugin {
+            crate::SideIndexes::new([rtdb_plan::index_read::SideIndexPlugin {
                 spec: Arc::new(SpecCodec),
                 claims: Arc::new(Claims),
                 reader: Arc::new(Reader),

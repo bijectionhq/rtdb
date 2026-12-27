@@ -5,7 +5,7 @@ use rtdb_format::spatial_index_spec::SPATIAL_KIND;
 use rtdb_schema_vocab::index_declaration::{IndexSpec, KindId};
 use rtdb_lang::FunctionCatalog;
 use rtdb_plan::ClaimProvider;
-use rtdb_query_scan::side_index::{IndexReader, SideIndexPlugin};
+use rtdb_plan::index_read::{IndexReader, SideIndexPlugin};
 use rtdb_value::error::{Anomaly, Result};
 
 #[path = "side_indexes_step.rs"]
@@ -118,7 +118,7 @@ mod tests {
     use async_trait::async_trait;
     use rtdb_schema_vocab::index_declaration::IndexDeclaration;
     use rtdb_plan::{AccessClaim, ClaimContext};
-    use rtdb_query_scan::side_index::{IndexAnswer, PartitionReadContext};
+    use rtdb_plan::index_read::{IndexAnswer, PartitionReadContext};
     use rtdb_value::{id::TableRef, value::Value};
 
     struct StubSpec(KindId);

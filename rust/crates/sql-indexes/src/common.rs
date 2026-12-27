@@ -1,13 +1,11 @@
 //! Shared planning and read operations for the passive SQL index plugins.
 
-use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync::Arc};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
-use rtdb_budget::memory::MemoryBudget;
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_index::{derive::sliced_entry_key, section::{IndexRead, ScanDirection, SignedEntry}};
-use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimShape, Expr, Fixed, ParameterIndex, SortExpr};
-use rtdb_plan::CandidateIids;
-use rtdb_query_scan::side_index::{HeldSections, IndexAnswer, OrderedEntry, PartitionReadContext, ReadCharge};
+use rtdb_plan::{AccessClaim, BinaryOp, CandidateIids, ClaimContext, ClaimShape, Expr, Fixed, ParameterIndex, SortExpr};
+use rtdb_plan::index_read::{HeldSections, IndexAnswer, OrderedEntry, PartitionReadContext, ReadCharge};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::Iid,
@@ -121,7 +119,7 @@ pub(crate) fn invalid_claim() -> Anomaly {
 }
 
 pub(crate) fn check_cancellation(partition: &PartitionReadContext<'_>) -> Result<()> {
-    if partition.cancellation.is_cancelled() {
+    if (partition.cancelled)() {
         return Err(Anomaly::from_code(crate::errors::CANCELLED, "SQL side-index read cancelled"));
     }
     Ok(())
@@ -166,15 +164,15 @@ pub(crate) fn posting_key(entry: &SignedEntry) -> Result<&[u8]> {
 }
 
 pub(crate) struct Candidates {
-    admission: ReadCharge,
+    admission: Box<dyn ReadCharge>,
     iids: BTreeSet<Iid>,
 }
 
 impl Candidates {
     pub(crate) fn from_entries<'a>(
-        entries: impl Iterator<Item = &'a SignedEntry>, memory: &Arc<MemoryBudget>, check: impl Fn() -> Result<()>,
+        entries: impl Iterator<Item = &'a SignedEntry>, admission: Box<dyn ReadCharge>, check: impl Fn() -> Result<()>,
     ) -> Result<IndexAnswer> {
-        let mut candidates = Self::new(memory)?;
+        let mut candidates = Self::new(admission);
         for entry in entries {
             check()?;
             candidates.insert(Iid(entry.version.iid))?;
@@ -182,8 +180,8 @@ impl Candidates {
         candidates.finish()
     }
 
-    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { admission: ReadCharge::new(memory)?, iids: BTreeSet::new() })
+    pub(crate) fn new(admission: Box<dyn ReadCharge>) -> Self {
+        Self { admission, iids: BTreeSet::new() }
     }
 
     pub(crate) fn contains(&self, iid: Iid) -> bool { self.iids.contains(&iid) }
@@ -207,13 +205,13 @@ impl Candidates {
 
 pub(crate) struct OrderedCandidates {
     pub(crate) direction: Direction,
-    pub(crate) admission: ReadCharge,
+    pub(crate) admission: Box<dyn ReadCharge>,
     keys: BTreeMap<Iid, (OwnedOrderKey, u64)>,
 }
 
 impl OrderedCandidates {
-    pub(crate) fn new(direction: Direction, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { direction, admission: ReadCharge::new(memory)?, keys: BTreeMap::new() })
+    pub(crate) fn new(direction: Direction, admission: Box<dyn ReadCharge>) -> Self {
+        Self { direction, admission, keys: BTreeMap::new() }
     }
 
     pub(crate) fn len(&self) -> usize { self.keys.len() }

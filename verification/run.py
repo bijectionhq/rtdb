@@ -1089,7 +1089,7 @@ def main():
         "rust/crates/eval/src/run.rs",
         "rust/crates/query/src/point_read.rs",
         "rust/crates/query/src/side_indexes.rs",
-        "rust/crates/query-scan/src/side_index.rs",
+        "rust/crates/plan/src/index_read.rs",
         "rust/crates/value/src/object.rs",
         "rust/crates/format/src/table_keys.rs",
         "rust/crates/catalog/src/trie_catalog.rs",

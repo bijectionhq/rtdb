@@ -9,22 +9,6 @@ mod node_assembly_step;
 
 use node_assembly_step::BuiltIn;
 
-struct VectorRouterRecords;
-
-#[async_trait::async_trait]
-impl rtdb_query_scan::side_index::RouterRecords for VectorRouterRecords {
-    async fn committed(
-        &self, capture: &rtdb_query_scan::side_index::PartitionCapture<'_>,
-        admission: &mut rtdb_catalog::Admission,
-    ) -> Result<Vec<rtdb_index::router::CommittedRouter>> {
-        let read = capture.partition.read();
-        // The routers of the owner's pinned head, read at the cut's version and its one time (SHARD-v2 ix-routers).
-        let Some(cut) = capture.partition.cut().timed() else { return Ok(Vec::new()) };
-        let cut = rtdb_value::coord::TimedCut { basis: read.cut().basis, ..cut };
-        rtdb_fold_persisted::router_rows::committed_vector_routers(read.head(), capture.storage, cut, admission).await
-    }
-}
-
 /// The immutable row-local function catalog assembled at the start of a process with built-ins and side-index scalars.
 pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
     let catalog = (0..)
@@ -43,10 +27,10 @@ fn scalars(kind: BuiltIn) -> Vec<rtdb_lang::FunctionDef> {
     }
 }
 
-fn plugin(kind: BuiltIn) -> rtdb_query_scan::side_index::SideIndexPlugin {
+fn plugin(kind: BuiltIn) -> rtdb_plan::index_read::SideIndexPlugin {
     match kind {
         BuiltIn::Search => rtdb_sql_indexes::search::search_plugin(),
-        BuiltIn::Vector => rtdb_sql_indexes::vector::vector_plugin(Arc::new(VectorRouterRecords)),
+        BuiltIn::Vector => rtdb_sql_indexes::vector::vector_plugin(),
         BuiltIn::Spatial => rtdb_sql_indexes::spatial::spatial_plugin(),
         BuiltIn::Ordered => rtdb_sql_indexes::ordered::ordered_index_plugin(),
     }

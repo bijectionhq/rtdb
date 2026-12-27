@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_schema_vocab::index_declaration::{IndexDeclaration, KindId};
 use rtdb_plan::AccessClaim;
 use rtdb_query::SideIndexes;
-use rtdb_query_scan::side_index::{IndexAnswer, IndexReader, PartitionReadContext};
+use rtdb_plan::index_read::{IndexAnswer, IndexReader, PartitionReadContext};
 use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
 
 const MISSING_OBJECT: Code = Code::new("rtdb.storage/missing-object", Kind::NotFound(NotFoundKind::MissingObject));

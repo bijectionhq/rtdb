@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use rtdb_format::ordered_index_key::{Atom, Family, KeyCodec, ORDERED_KIND, family};
 use rtdb_schema_vocab::{SystemColumn, index_declaration::{IndexDeclaration, IndexSpec, KindId}};
 use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
-use rtdb_query_scan::side_index::{
-    IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin,
+use rtdb_plan::index_read::{
+    IndexAnswer, IndexReader, PartitionReadContext, ReadCharge, SideIndexPlugin,
 };
 use rtdb_index::section::SignedEntry;
 use rtdb_value::{
@@ -255,10 +255,10 @@ impl IndexReader for OrderedReader {
         let read = held.read();
         let entries = place_entries(&read, held.places(), partition.bounds, partition.index_clock(), |place| [range(place)]);
         match &claim.shape {
-            ClaimShape::Narrow => Candidates::from_entries(entries, partition.memory, || check_cancellation(partition)),
+            ClaimShape::Narrow => Candidates::from_entries(entries, partition.partition.admission()?, || check_cancellation(partition)),
             ClaimShape::Ordered { descending, nulls_first, .. } => {
                 let direction = Direction::new(*descending, *nulls_first);
-                ordered_answer(entries, direction, partition.memory, || check_cancellation(partition))
+                ordered_answer(entries, direction, partition.partition.admission()?, || check_cancellation(partition))
             }
         }
     }
@@ -269,10 +269,10 @@ impl IndexReader for OrderedReader {
 fn ordered_answer<'a>(
     entries: impl Iterator<Item = &'a SignedEntry>,
     direction: Direction,
-    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    admission: Box<dyn ReadCharge>,
     check_cancellation: impl Fn() -> Result<()>,
 ) -> Result<IndexAnswer> {
-    let mut candidates = OrderedCandidates::new(direction, memory)?;
+    let mut candidates = OrderedCandidates::new(direction, admission);
     let mut bounded = true;
     for entry in entries {
         check_cancellation()?;
@@ -356,10 +356,10 @@ mod tests {
         let equal = section_range(b"", &[(Comparison::Eq, Atom::Integer(21))]);
         let entries = |range| read.entries_bitemporal(range, ScanDirection::Forward, TemporalBounds::default(), 10);
         let union = entries(&equal).chain(entries(&all));
-        let answer = Candidates::from_entries(union, &memory, || Ok(())).unwrap();
+        let answer = Candidates::from_entries(union, rtdb_query_scan::side_index::read_charge(&memory).unwrap(), || Ok(())).unwrap();
         let IndexAnswer::Candidates(keys) = answer else { panic!("expected nominations") };
         assert_eq!(keys.iter().collect::<Vec<_>>(), [1, 2, 3, 4].map(|i| Iid([i; 16])));
-        assert!(Candidates::from_entries(entries(&all), &memory, || Err(invalid_claim())).is_err());
+        assert!(Candidates::from_entries(entries(&all), rtdb_query_scan::side_index::read_charge(&memory).unwrap(), || Err(invalid_claim())).is_err());
 
         use futures::{TryStreamExt, executor::block_on};
         let later = |iid, score| StoredEvent {
@@ -381,7 +381,7 @@ mod tests {
             };
             let hits = |range| read.entries_bitemporal(range, ScanDirection::Forward, bounds, clock);
             let answer = ordered_answer(
-                hits(&equal).chain(hits(&all)), Direction::new(false, false), &memory, || Ok(()),
+                hits(&equal).chain(hits(&all)), Direction::new(false, false), rtdb_query_scan::side_index::read_charge(&memory).unwrap(), || Ok(()),
             ).unwrap();
             let IndexAnswer::Ordered(stream) = answer else { panic!("expected ordered bounds") };
             block_on(stream.try_collect::<Vec<_>>()).unwrap()
@@ -421,7 +421,7 @@ mod tests {
         for (descending, best) in [(false, 10), (true, 30)] {
             let range = section_range(b"", &[]);
             let entries = read.entries_bitemporal(&range, ScanDirection::Forward, TemporalBounds::default(), 20);
-            let answer = ordered_answer(entries, Direction::new(descending, false), &memory, || Ok(())).unwrap();
+            let answer = ordered_answer(entries, Direction::new(descending, false), rtdb_query_scan::side_index::read_charge(&memory).unwrap(), || Ok(())).unwrap();
             let IndexAnswer::Ordered(stream) = answer else { panic!("expected ordered bounds") };
             let rows = block_on(stream.try_collect::<Vec<_>>()).unwrap();
             assert_eq!(rows.iter().map(|row| row.iid).collect::<Vec<_>>(), [Iid([1; 16]), Iid([2; 16])]);
@@ -478,7 +478,7 @@ mod tests {
             SignedEntry { key, version, at: 1, time: 10, sign: Sign::Plus, payload: i64::MAX.to_be_bytes().to_vec(), summary: Summary::default() }
         };
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let answer = |entries: &[SignedEntry]| ordered_answer(entries.iter(), Direction::new(false, false), &memory, || Ok(())).unwrap();
+        let answer = |entries: &[SignedEntry]| ordered_answer(entries.iter(), Direction::new(false, false), rtdb_query_scan::side_index::read_charge(&memory).unwrap(), || Ok(())).unwrap();
         assert!(matches!(answer(&[posting(1, Atom::Integer(3)), posting(2, Atom::Null)]), IndexAnswer::Ordered(_)));
         let IndexAnswer::Candidates(rows) = answer(&[posting(1, Atom::Integer(3)), posting(2, Atom::Unordered), posting(3, Atom::Null)])
             else { panic!("expected an unordered nomination") };
