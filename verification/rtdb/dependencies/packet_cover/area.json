@@ -255,6 +255,23 @@
     "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "a_signed_batch_is_always_committed": {
+      "defect": "The borrowed seal promises commitment even for a signed batch ahead of the commit position.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "find": "ensures *out == self.value()",
+          "replace": "ensures *out == self.value(), out.commit.0 >= out.last.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/writer_evidence/path.rs",
+          "function": "seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "loose_same_stream": {
       "defect": "Carry a predecessor across a feed change.",
       "mutate": [

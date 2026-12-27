@@ -16,6 +16,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::carried::own_history": "verification/verus/header_image/proof.rs",
+    "proof::carried::unfit_import": "verification/verus/header_image/proof.rs",
+    "proof::carried::unknown_lineage_policy": "verification/verus/header_image/proof.rs",
+    "proof::carried::unset_statement": "verification/verus/header_image/proof.rs",
+    "proof::carried::unread_birth": "verification/verus/header_image/proof.rs",
     "proof::carried::ClockBounds::is_valid": "verification/verus/header_image/proof.rs",
     "proof::carried::Anomaly::from_code": "verification/verus/header_image/proof.rs",
     "proof::refusal::unaligned_cut": "rust/crates/frame-evidence/src/frame_header/refusal.rs",
@@ -59,6 +64,23 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "equal_clock_bounds_are_rejected": {
+      "defect": "The header model rejects equal clock bounds, including the exact clock.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "find": "ensures out == self.valid(),\n        {\n            self.max_behind_us <= self.max_ahead_us",
+          "replace": "ensures out == self.valid(),\n        {\n            self.max_behind_us < self.max_ahead_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/proof.rs",
+          "function": "is_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "clock_accepts_excessive_rate": {
       "defect": "Clock validation accepts an excessive drift rate when both time bounds fit.",
       "mutate": [
