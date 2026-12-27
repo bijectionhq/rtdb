@@ -196,7 +196,7 @@ impl<'a> OrderedRanges<'a> {
             self.head.fold(), self.storage.engine_files(), self.cut, &mut budget.0,
         ).await?;
         for router in &mut routers {
-            if rtdb_effects::buggify!("database.vector.probe_all_leaves", 120_000) {
+            if rtdb_buggify::buggify!("database.vector.probe_all_leaves", 120_000) {
                 router.calibration = router.calibration.take().map(RouterCalibration::without_trials);
             }
         }

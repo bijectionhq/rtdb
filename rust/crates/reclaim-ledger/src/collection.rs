@@ -1332,7 +1332,7 @@ impl<'a> CollectionRecords<'a> {
         let mut creates = CreateDoubt::none();
         loop {
             backoff.wait().await;
-            if rtdb_effects::buggify!("reclaim_ledger::delay_root_edit") {
+            if rtdb_buggify::buggify!("reclaim_ledger::delay_root_edit") {
                 rtdb_effects::yield_now().await;
             }
             let observed = match observe_root(self.store, &key).await {
@@ -1571,7 +1571,7 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            if matches!(edit, DropEdit::Send(_, _)) && rtdb_effects::buggify!("reclaim_ledger::delay_segment_drop_registration") {
+            if matches!(edit, DropEdit::Send(_, _)) && rtdb_buggify::buggify!("reclaim_ledger::delay_segment_drop_registration") {
                 rtdb_effects::yield_now().await;
             }
             let observed = self.store.get_tagged(&key).await?;
@@ -2773,7 +2773,7 @@ impl<'a> CollectionRecords<'a> {
     // --- Tombstone (create-only, one disposal-started fact) ---
 
     pub async fn write_tombstone(&self, database: Uuid, parent: Option<Uuid>, ending: DisposalEnd) -> Result<()> {
-        if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_tombstone", 120_000) {
+        if rtdb_buggify::buggify!("reclaim_ledger.collection.yield_before_tombstone", 120_000) {
             rtdb_effects::yield_now().await;
         }
         self.raise_held_answer_floor(database, u64::MAX).await?;
@@ -2791,7 +2791,7 @@ impl<'a> CollectionRecords<'a> {
 
     /// Reads all tombstones for `database`. Refuses any unknown or malformed key under its tombstone prefix.
     pub async fn tombstones(&self, database: Uuid) -> Result<Vec<Tombstone>> {
-        if rtdb_effects::buggify!("reclaim_ledger.collection.yield_before_tombstones_read", 120_000) {
+        if rtdb_buggify::buggify!("reclaim_ledger.collection.yield_before_tombstones_read", 120_000) {
             rtdb_effects::yield_now().await;
         }
         let prefix = CollectionKind::Tombstone.of(database)?.into_key();
@@ -2897,7 +2897,7 @@ impl<'a> CollectionRecords<'a> {
         let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
-            if rtdb_effects::buggify!("reclaim_ledger::delay_disposal_ready") {
+            if rtdb_buggify::buggify!("reclaim_ledger::delay_disposal_ready") {
                 rtdb_effects::yield_now().await;
             }
             if self.write_disposal_ready_once(&key, record).await? { return Ok(()); }

@@ -39,7 +39,7 @@ pub(crate) struct ScanFilter {
 
 impl ScanFilter {
     fn new(input: &Schema, predicate: &Expr, legacy_range: bool, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        if rtdb_effects::buggify!("query.scan.disable_filter_pushdown", 120_000) {
+        if rtdb_buggify::buggify!("query.scan.disable_filter_pushdown", 120_000) {
             return Ok(None);
         }
         let held = Self::pushable(predicate, legacy_range);

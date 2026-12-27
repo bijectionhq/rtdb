@@ -55,7 +55,8 @@ use arrow_array::{Array, Int32Array, Int64Array, RecordBatch, StringArray, Times
 
 use rtdb_columnar::read_value;
 use logkeeper_effects::WallTime;
-use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
+use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
+use rtdb_effects::{deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Seed};
 use rtdb_log::memory::SimDiskFaults;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_session::{node_runtime::NodeServices, session::AutonomousTxOptions};
@@ -2831,9 +2832,9 @@ fn cold_woken_idle_writer_with_empty_segment_publishes_root_via_beacon() {
         // With zero writes on the woken segment, `retained_root(None)` (including under BUGGIFY
         // `writer.flush.force_catalog_due` or any `publish_current_root` path) and a second cold park
         // must both succeed cleanly without `rtdb/unknown-database`.
-        let _buggify = rtdb_effects::buggify::BuggifyGuard::enter(
+        let _buggify = rtdb_buggify::BuggifyGuard::enter(
             24,
-            rtdb_effects::buggify::BuggifyConfig {
+            rtdb_buggify::BuggifyConfig {
                 activation_ppm: 1_000_000,
                 default_fire_ppm: 1_000_000,
                 fire_scale_ppm: 20_000_000,
@@ -3178,9 +3179,9 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
     eprintln!(
         "sim_model: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, sometimes={sometimes_map:?}",
         seeds.len(),
-        rtdb_effects::buggify::is_compiled(),
+        rtdb_buggify::is_compiled(),
     );
-    if rtdb_effects::buggify::is_compiled() && !buggify_snap.is_empty() {
+    if rtdb_buggify::is_compiled() && !buggify_snap.is_empty() {
         eprintln!("sim_model BUGGIFY stats:\n{}", buggify_sweep.stats().summary());
     }
 
@@ -3243,7 +3244,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             "sometimes_hits": sometimes_map,
             "coverage_min_seeds": 8,
             "required_gates": required,
-            "buggify_compiled": rtdb_effects::buggify::is_compiled(),
+            "buggify_compiled": rtdb_buggify::is_compiled(),
             "buggify_fires": buggify_total_fires,
             "buggify_sites": buggify_sites,
             "failures": [],
@@ -3279,7 +3280,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
             "sim_model Sometimes coverage gate never hit park-wake across {} seeds (observed: {sometimes_map:?})",
             seeds.len()
         );
-        if rtdb_effects::buggify::is_compiled() {
+        if rtdb_buggify::is_compiled() {
             assert!(
                 sometimes_map.get("buggify_fired").copied().unwrap_or(0) > 0,
                 "sim_model BUGGIFY was compiled in but never fired across {} seeds!",

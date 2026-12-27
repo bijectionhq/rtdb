@@ -108,7 +108,7 @@ pub fn take_target(metadata: &mut MetadataMap) -> Result<PoolRoute, Status> {
         SoleHeaderFault::Duplicate => Status::invalid_argument("The request repeats its target pool"),
     })?;
     let bytes = value.to_bytes().map_err(|_| Status::invalid_argument("Invalid target pool metadata"))?;
-    let target = if rtdb_effects::buggify!("wire::fragment_pool_target") {
+    let target = if rtdb_buggify::buggify!("wire::fragment_pool_target") {
         let (first, rest) = bytes.split_at(bytes.len() / 2);
         PoolTarget::decode(bytes::Buf::chain(first, rest))
     } else {

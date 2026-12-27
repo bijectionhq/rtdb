@@ -168,7 +168,7 @@ impl CalibratedProbe<'_> {
         // many cells to open at minimum, never how many rows may be missing.
         let calibration = self.router.calibration.as_ref().ok_or_else(invalid_record)?;
         let leaves = self.router.model.leaves();
-        let budget = if rtdb_effects::buggify!("sql_indexes.vector.probe_all_leaves", 120_000) { leaves }
+        let budget = if rtdb_buggify::buggify!("sql_indexes.vector.probe_all_leaves", 120_000) { leaves }
             else { calibration.cells(self.limit, self.recall, leaves) };
         candidates.admission.charge((self.limit * size_of::<TotalF64>()) as u64)?;
         let mut first_page = FirstPageRecall::new(self.limit);

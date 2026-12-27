@@ -130,7 +130,7 @@ impl ReadCutProgress {
         loop {
             // Mark before capture so an advance racing with the cut check can wake it.
             let can_advance = self.prepare_cut_attempt();
-            if rtdb_effects::buggify!("database::stall_after_progress_mark") {
+            if rtdb_buggify::buggify!("database::stall_after_progress_mark") {
                 rtdb_effects::yield_now().await;
             }
             let result = try_cut().await;

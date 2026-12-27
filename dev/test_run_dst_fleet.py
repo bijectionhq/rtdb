@@ -58,7 +58,7 @@ class FleetTests(unittest.TestCase):
         self.assertTrue(parser.parse_args(["--fast-crypto"]).fast_crypto)
         self.assertEqual(fleet.feature_args(False, False), [])
         self.assertEqual(fleet.feature_args(False, True), ["--features", "dst-fast-crypto"])
-        self.assertEqual(fleet.feature_args(True, True), ["--features", "rtdb-effects/buggify,dst-fast-crypto"])
+        self.assertEqual(fleet.feature_args(True, True), ["--features", "rtdb-buggify/buggify,dst-fast-crypto"])
         binary = fleet.staged_binary(Path("bin"), "sim", "dst", True, True)
         self.assertEqual(binary.name, "sim-dst-buggify-fast-crypto")
 
@@ -92,7 +92,7 @@ class FleetTests(unittest.TestCase):
                 env = popen.call_args.kwargs["env"]
                 self.assertEqual(env.get("RUSTC_WRAPPER"), expected)
                 self.assertEqual(env.get("CARGO_INCREMENTAL"), "0")
-                self.assertEqual(popen.call_args.args[0][-2:], ["--features", "rtdb-effects/buggify"])
+                self.assertEqual(popen.call_args.args[0][-2:], ["--features", "rtdb-buggify/buggify"])
                 self.assertIn("--message-format=json-render-diagnostics", popen.call_args.args[0])
                 if expected and "sccache" in expected:
                     rustflags = env.get("RUSTFLAGS", "") or env.get("CARGO_ENCODED_RUSTFLAGS", "")
@@ -151,7 +151,7 @@ class FleetTests(unittest.TestCase):
                     self.assertEqual([f["seed"] for f in receipt["failures"]], [1, 2, 3])
                     for failure in receipt["failures"]:
                         masked = mode == "inline" or (mode == "unique" and failure["seed"] != 2)
-                        self.assertIn("--features rtdb-effects/buggify,dst-fast-crypto", failure["command"])
+                        self.assertIn("--features rtdb-buggify/buggify,dst-fast-crypto", failure["command"])
                         self.assertEqual("RTDB_DST_MASK=2,4" in failure["command"], masked)
                         self.assertEqual("mask" in failure, masked)
 
@@ -174,7 +174,7 @@ class FleetTests(unittest.TestCase):
         self.assertTrue(parser.parse_args(["--sancov"]).sancov)
         self.assertEqual(
             fleet.feature_args(True, False, True),
-            ["--features", "rtdb-effects/buggify,rtdb-effects/sancov"],
+            ["--features", "rtdb-buggify/buggify,rtdb-effects/sancov"],
         )
         binary = fleet.staged_binary(Path("bin"), "sim_tree", "dst", True, False, True)
         self.assertEqual(binary.name, "sim_tree-dst-buggify-sancov")

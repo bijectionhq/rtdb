@@ -454,7 +454,7 @@ impl ProtocolSession {
     }
 
     async fn dispatch<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Step<()> {
-        if rtdb_effects::buggify!("pgwire.protocol.yield_before_dispatch", 100_000) {
+        if rtdb_buggify::buggify!("pgwire.protocol.yield_before_dispatch", 100_000) {
             rtdb_effects::yield_now().await;
         }
         self.session.reopen_settled().await;

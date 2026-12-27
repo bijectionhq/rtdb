@@ -174,7 +174,7 @@ pub fn encode_error_bytes(native: &Anomaly) -> Vec<u8> {
 }
 
 pub fn decode_error_bytes(bytes: &[u8]) -> Result<Anomaly, prost::DecodeError> {
-    if rtdb_effects::buggify!("wire::fragment_error_detail") {
+    if rtdb_buggify::buggify!("wire::fragment_error_detail") {
         let (first, rest) = bytes.split_at(bytes.len() / 2);
         return Error::decode(bytes::Buf::chain(first, rest)).map(|wire| decode_anomaly(&wire));
     }
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn fragmented_detail_preserves_uncertain_outcomes_and_rejects_truncation() {
-        use rtdb_effects::buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard};
+        use rtdb_buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard};
 
         let kind = Kind::Conflict(ConflictKind::RetryUnverifiable { position: 300 });
         let bytes = encode_error_bytes(&Anomaly::from_code(kind.code(), "receipt history expired"));

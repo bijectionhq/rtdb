@@ -11280,3 +11280,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(budget): grant overdraft turns without a runtime (unverified)**
   Owes `cargo test --locked -p rtdb-budget memory` and the budget in-place proofs. Check FIFO wakeup, cancellation and shared page leases.
+
+- **refactor(buggify): call fault sites directly from their owners (unverified)**
+  Owes `cargo test --locked -p rtdb-wire -p rtdb-reclaim -p rtdb-sql-indexes -p rtdb-query-scan -p rtdb-tx`, DST with `rtdb-buggify/buggify`, and the affected verification shells.

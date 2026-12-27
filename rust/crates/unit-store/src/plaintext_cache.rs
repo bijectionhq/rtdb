@@ -395,7 +395,7 @@ impl PlaintextCache {
     pub(super) fn get(
         &self, key: &ObjectKey, expected: Option<ExpectedDigest<'_>>, lineage: Option<LineageId>,
     ) -> Option<Bytes> {
-        if rtdb_effects::buggify!("cache.plaintext.bypass_hit", 120_000) {
+        if rtdb_buggify::buggify!("cache.plaintext.bypass_hit", 120_000) {
             return None;
         }
         match self.find(key, expected.as_ref(), lineage)? {
@@ -476,7 +476,7 @@ impl PlaintextCache {
         tag: EntryTag,
         lease: RangeLease,
     ) {
-        if rtdb_effects::buggify!("cache.plaintext.skip_insert", 120_000) {
+        if rtdb_buggify::buggify!("cache.plaintext.skip_insert", 120_000) {
             return;
         }
         let Some(room) = step::room_beside(self.capacity, plaintext.len()) else { return };

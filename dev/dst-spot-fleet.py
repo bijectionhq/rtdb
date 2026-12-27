@@ -174,7 +174,7 @@ def shrink_command(worker, failure):
     # Rebuild from typed fields so a replay mask cannot bypass ddmin.
     features = []
     if worker["buggify"]:
-        features.append("rtdb-effects/buggify")
+        features.append("rtdb-buggify/buggify")
     if worker["fast_crypto"]:
         features.append("dst-fast-crypto")
     if worker.get("sancov"):

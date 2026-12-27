@@ -164,7 +164,7 @@ where
     Out: Send,
     F: Fn(usize, &T, &AtomicBool) -> Result<Out> + Sync,
 {
-    let serial = rtdb_effects::buggify!("query_operators::serialize_ordered_morsels");
+    let serial = rtdb_buggify::buggify!("query_operators::serialize_ordered_morsels");
     let config = MorselConfig { max_threads: step::ordered_threads(serial, config.max_threads), ..config };
     let outcome = run_morsel_workers(config, morsels, check_cancelled, |_| Ok(MorselOutcome::Done(Vec::new())),
         |done: &mut Vec<(usize, Out)>, idx, morsel, aborted| {

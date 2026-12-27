@@ -266,7 +266,7 @@ impl SlotRecord {
     }
 
     async fn commit_slot_cas(store: &UnitStore, key: &ObjectKey, tag: Option<&Tag>, slot: &Self) -> Result<bool> {
-        if rtdb_effects::buggify!("lineage::race_slot_cas") {
+        if rtdb_buggify::buggify!("lineage::race_slot_cas") {
             rtdb_effects::yield_now().await;
         }
         Ok(write_fence_record(store, key, tag, SLOT_FORMAT, slot).await?.is_some())
@@ -335,7 +335,7 @@ impl FenceLease {
     }
 
     pub async fn write(&self, store: &UnitStore, family: Uuid, stream: Uuid, expected: Option<&Tag>) -> Result<Option<Tag>> {
-        if rtdb_effects::buggify!("lineage::race_lease_write") {
+        if rtdb_buggify::buggify!("lineage::race_lease_write") {
             rtdb_effects::yield_now().await;
         }
         write_fence_record(store, &lease_key(family, stream)?, expected, LEASE_FORMAT, self).await
@@ -730,7 +730,7 @@ impl ForkFence {
     /// Moves this instance from a phase `from` admits to `to`, by CAS. `false` once the instance is gone or elsewhere.
     pub async fn advance(&self, store: &UnitStore, from: impl Fn(&FencePhase) -> bool, to: FencePhase) -> Result<bool> {
         let identity = self.identity()?;
-        if rtdb_effects::buggify!("lineage::delay_phase_advance") {
+        if rtdb_buggify::buggify!("lineage::delay_phase_advance") {
             rtdb_effects::yield_now().await;
         }
         let (moved, _) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
@@ -751,7 +751,7 @@ impl ForkFence {
 
     /// Commits the capture boundary: the members found by the post-create scan are settled and captured (H.19 G7).
     pub async fn seal_capture(&self, store: &UnitStore) -> Result<()> {
-        if rtdb_effects::buggify!("lineage::delay_capture_seal") {
+        if rtdb_buggify::buggify!("lineage::delay_capture_seal") {
             rtdb_effects::yield_now().await;
         }
         if self.advance(store, |phase| matches!(phase, FencePhase::Arming | FencePhase::Capturing), FencePhase::Captured).await? {

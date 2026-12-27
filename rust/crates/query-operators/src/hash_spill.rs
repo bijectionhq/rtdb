@@ -94,7 +94,7 @@ pub(crate) async fn buffer(
     let mut estimate = 0usize;
     loop {
         work.check_cancelled()?;
-        if rtdb_effects::buggify!("query_operators::pause_hash_input") {
+        if rtdb_buggify::buggify!("query_operators::pause_hash_input") {
             rtdb_effects::yield_now().await;
         }
         let batch = match poll_nested_batch(input.as_mut()).await {
@@ -233,7 +233,7 @@ impl HashWriter {
         self.pages[index].push(selected);
         self.fills[index] = fill;
 
-        if step::fills_frame(fill.rows, FRAME_ROWS) || rtdb_effects::buggify!("query_operators::flush_partial_partition") {
+        if step::fills_frame(fill.rows, FRAME_ROWS) || rtdb_buggify::buggify!("query_operators::flush_partial_partition") {
             self.flush(index, work).await?;
         }
         while let Some(largest) = overfull(&self.fills, self.buffer_limit) {
@@ -268,7 +268,7 @@ impl HashWriter {
         let estimate = self.layout.cost(&batch, memory)?;
         let reservation = crate::sole(&mut self.manifest.reservation)?;
         reservation.extend(2 * size_of::<SpillPosition>())?;
-        if rtdb_effects::buggify!("query_operators::delay_partition_write") {
+        if rtdb_buggify::buggify!("query_operators::delay_partition_write") {
             rtdb_effects::yield_now().await;
         }
         self.writer.write_columns(batch, Arc::clone(&self.layout.schema), memory).await?;
@@ -324,7 +324,7 @@ struct PartitionReader {
 impl BatchCursor for PartitionReader {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let Some(at) = self.input.inventory().offsets.get(self.next).cloned() else { return Ok(None); };
-        if rtdb_effects::buggify!("query_operators::delay_partition_replay") {
+        if rtdb_buggify::buggify!("query_operators::delay_partition_replay") {
             rtdb_effects::yield_now().await;
         }
         let reader = match &mut self.reader {

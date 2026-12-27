@@ -211,7 +211,7 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
     let held = match observed.admission {
         DisposalAdmission::Pending(ending) => {
             let active = retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness);
-            if rtdb_effects::buggify!("reclaim.disposal.recheck_retention_hold", 150_000) {
+            if rtdb_buggify::buggify!("reclaim.disposal.recheck_retention_hold", 150_000) {
                 debug_assert_eq!(
                     active,
                     retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness)

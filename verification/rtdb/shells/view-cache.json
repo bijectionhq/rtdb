@@ -4,7 +4,7 @@
       "paths": ["rust/crates/database/src/view_cache.rs"],
       "require": {
         "ending a refresh gives back the turn before waking all waiters": "(?s)self\\.turns\\.lock\\(\\)\\.unwrap_or_else\\(\\|poisoned\\| poisoned\\.into_inner\\(\\)\\).*?impl<T> Drop for ActiveRoundGuard<'_, T> \\{\\s*fn drop\\(&mut self\\) \\{\\s*self\\.0\\.turns\\(\\)\\.land\\(\\);\\s*self\\.0\\.turn_free\\.notify_waiters\\(\\);\\s*\\}",
-        "both direct and promoted refreshes hold the round guard across the work": "(?s)let Some\\(\\(my_id, mut rx\\)\\) = role else \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*(?:if rtdb_effects::buggify!\\(\"database::delay_refresh_leader\"\\) \\{\\s*rtdb_effects::yield_now\\(\\)\\.await;\\s*\\}\\s*)?return refresh\\(extra\\)\\.await;.*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.channel\\.0\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
+        "both direct and promoted refreshes hold the round guard across the work": "(?s)let Some\\(\\(my_id, mut rx\\)\\) = role else \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*(?:if rtdb_buggify::buggify!\\(\"database::delay_refresh_leader\"\\) \\{\\s*rtdb_effects::yield_now\\(\\)\\.await;\\s*\\}\\s*)?return refresh\\(extra\\)\\.await;.*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.channel\\.0\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
       }
     },
     {

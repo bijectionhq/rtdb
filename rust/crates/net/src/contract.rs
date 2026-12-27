@@ -105,7 +105,7 @@ mod tests {
 
     #[tokio::test]
     async fn short_transfers_preserve_bytes_across_repeated_writes_and_reads() {
-        use rtdb_effects::buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard, is_compiled};
+        use rtdb_buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard, is_compiled};
 
         let (left, right) = tokio::io::duplex(64);
         let clock = rtdb_effects::system::monotonic();

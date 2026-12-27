@@ -12,7 +12,6 @@ verify = true
 [features]
 verus = [
     "rtdb-budget/verus",
-    "rtdb-effects/verus",
     "rtdb-format/verus",
     "rtdb-geometry/verus",
     "rtdb-index/verus",
@@ -25,10 +24,10 @@ verus = [
 ]
 
 [dependencies]
+rtdb-buggify.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 rtdb-budget.workspace = true
-rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-geometry.workspace = true
 rtdb-index.workspace = true

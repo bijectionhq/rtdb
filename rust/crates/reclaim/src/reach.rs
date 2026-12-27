@@ -147,7 +147,7 @@ pub fn reach(
     key: &ObjectKey,
     readers: ReachReaders,
 ) -> Result<Option<Uuid>, MissingEvidence> {
-    let _recheck_lineage = rtdb_effects::buggify!("reclaim.reach.recheck_birth_lineage", 150_000);
+    let _recheck_lineage = rtdb_buggify::buggify!("reclaim.reach.recheck_birth_lineage", 150_000);
     let mut ids = BTreeMap::new();
     let mut members = Vec::new();
     let first = member_id(&mut members, &mut ids, start);

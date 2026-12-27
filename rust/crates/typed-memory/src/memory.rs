@@ -1746,7 +1746,7 @@ impl MemoryDatabase {
         self.reservations.clear();
         self.undo_receipts(cap);
         self.retention.end_undone(cap, cap_time);
-        if rtdb_effects::buggify!("typed_memory.restore.eager_receipt_reclaim", 150_000) {
+        if rtdb_buggify::buggify!("typed_memory.restore.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }
     }

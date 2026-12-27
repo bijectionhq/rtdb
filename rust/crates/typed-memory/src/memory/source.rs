@@ -302,7 +302,7 @@ impl SectionSource for MemorySections<'_> {
     }
 
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut Budget) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
-        if rtdb_effects::buggify!("typed_memory.source.yield_before_rows", 80_000) {
+        if rtdb_buggify::buggify!("typed_memory.source.yield_before_rows", 80_000) {
             rtdb_effects::yield_now().await;
         }
         let table = &self.state.tables[&def.def.table];
@@ -333,7 +333,7 @@ impl SectionSource for MemorySections<'_> {
     async fn primary_rows(
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed::filter::ValidSelect, live_at: Option<Timestamp>, budget: &mut Budget,
     ) -> Result<RowWindow> {
-        if rtdb_effects::buggify!("typed_memory.source.yield_before_primary_rows", 80_000) {
+        if rtdb_buggify::buggify!("typed_memory.source.yield_before_primary_rows", 80_000) {
             rtdb_effects::yield_now().await;
         }
         // A page can read many windows, and the deadline of its read ends it between them.
@@ -405,12 +405,12 @@ impl SectionSource for MemorySections<'_> {
     }
 
     async fn sections(&self, key: &SectionKey, ranges: &KeyRanges, _: &[CommittedRouter], budget: &mut Budget) -> Result<HeldSections> {
-        if rtdb_effects::buggify!("typed_memory.source.yield_before_sections", 80_000) {
+        if rtdb_buggify::buggify!("typed_memory.source.yield_before_sections", 80_000) {
             rtdb_effects::yield_now().await;
         }
         let sections: Vec<_> = self.state.sections.get(key).map(|section| section.selecting(ranges)).into_iter().collect();
         for section in &sections { budget.charge(section.read_bytes())?; }
-        let bypass_cache = rtdb_effects::buggify!("typed_memory.source.bypass_section_mask_cache", 150_000);
+        let bypass_cache = rtdb_buggify::buggify!("typed_memory.source.bypass_section_mask_cache", 150_000);
         let mask = EraseMask::for_sections(&sections, |version| {
             if !source_step::section_mask_needed(self.erased.is_empty()) {
                 return false;

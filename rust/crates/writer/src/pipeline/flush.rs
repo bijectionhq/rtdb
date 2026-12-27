@@ -207,7 +207,7 @@ impl FlushCut {
             trigger == Trigger::Park,
             self.policy.due(live.live_batch_bytes(), oldest),
             self.bytes_due(head),
-            rtdb_effects::buggify!("writer.flush.force_due_on_policy", 60_000),
+            rtdb_buggify::buggify!("writer.flush.force_due_on_policy", 60_000),
         )
     }
 
@@ -215,7 +215,7 @@ impl FlushCut {
         let live = head.live();
         self.flow.bytes_due(self.policy.bytes, live.live_batch_bytes(), self.l0_limit, || {
             live.last_writes().keys().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
-        }) || (live.live_batch_bytes() > 0 && rtdb_effects::buggify!("writer.flush.force_bytes_due", 60_000))
+        }) || (live.live_batch_bytes() > 0 && rtdb_buggify::buggify!("writer.flush.force_bytes_due", 60_000))
     }
 
     pub(super) fn idle_delay(&self, head: &HeadState, now: Timestamp) -> Option<Duration> {
@@ -1970,7 +1970,7 @@ impl FlushWriter<'_> {
         if !owed {
             return;
         }
-        if rtdb_effects::buggify!("writer.flush.delay_boundary_complete", 150_000) {
+        if rtdb_buggify::buggify!("writer.flush.delay_boundary_complete", 150_000) {
             return;
         }
         let completed = async {
@@ -2028,7 +2028,7 @@ impl FlushWriter<'_> {
         drop(port);
         if decision != Decision::Applied { return Ok(decision); }
         let writer_owned = matches!(checkpoint, CheckpointOwner::Writer);
-        let skip_buggify = writer_owned && rtdb_effects::buggify!("writer.flush.skip_eager_catalog_publish", 100_000);
+        let skip_buggify = writer_owned && rtdb_buggify::buggify!("writer.flush.skip_eager_catalog_publish", 100_000);
         if plan_step::should_eager_catalog_publish(true, writer_owned, skip_buggify)
             && let Err(error) = self.publish_catalog(writer_epoch).await
         {
@@ -2260,7 +2260,7 @@ impl FlushWriter<'_> {
         });
         match judged {
             IdleRoot::Behind => return Ok(false),
-            IdleRoot::Stands => return Ok(rtdb_effects::buggify!("writer.flush.force_catalog_due", 50_000)),
+            IdleRoot::Stands => return Ok(rtdb_buggify::buggify!("writer.flush.force_catalog_due", 50_000)),
             IdleRoot::Replace => {}
         }
         Ok(true)
@@ -2603,7 +2603,7 @@ impl DerivedPort<'_, '_> {
             resident.catalog().absorbed_sketches(request.record()).is_some(),
         );
         let decision = if keeps_judgement(exact, horizon.0, compaction_horizon.0)
-            && !rtdb_effects::buggify!("writer.flush.force_redecide_publication", 150_000)
+            && !rtdb_buggify::buggify!("writer.flush.force_redecide_publication", 150_000)
         {
             decision?
         } else {
@@ -2679,7 +2679,7 @@ impl DerivedPort<'_, '_> {
             return Err(misplaced_derived_step());
         };
         let Some(files) = self.writer.database.flush_read().publishable(files).await?
-            .filter(|_| !(expires > 0 && rtdb_effects::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
+            .filter(|_| !(expires > 0 && rtdb_buggify::buggify!("writer.flush.short_upload_lease_margin", 40_000)))
         else {
             return Ok(false);
         };

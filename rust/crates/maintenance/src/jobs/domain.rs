@@ -932,7 +932,7 @@ impl DomainJobs {
     /// [`DomainJobs::cold_offload_requests`] of the tables that can be planned, with those that cannot.
     pub async fn cold_offload_plan(&self, db_id: Uuid, root: JobRoot) -> Result<JobPlan> {
         let Some(policy) = self.merge_config.cold_tier else { return Ok(JobPlan::default()); };
-        if rtdb_effects::buggify!("maintenance.cold.yield_before_offload_scan", 150_000) {
+        if rtdb_buggify::buggify!("maintenance.cold.yield_before_offload_scan", 150_000) {
             self.monotonic.yield_now().await;
         }
         // The worker selects over every closed unit, whether or not it is due. So does the plan, or it offers a job that the worker

@@ -219,7 +219,7 @@ impl LineageSuccessors {
     /// of a lost database follows the successors its declared successor's erases scope to it.
     pub(crate) fn of(store: Arc<UnitStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold_persisted::history::DbHead) -> Self {
         let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let read = if rtdb_effects::buggify!("erasure.pass.force_fresh_lineage_read", 150_000) {
+        let read = if rtdb_buggify::buggify!("erasure.pass.force_fresh_lineage_read", 150_000) {
             KeyringRead::Fresh
         } else {
             KeyringRead::Leased

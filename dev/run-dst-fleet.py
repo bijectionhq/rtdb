@@ -111,7 +111,7 @@ def failure_signature(output: str) -> str:
 def feature_args(buggify: bool, fast_crypto: bool, sancov: bool = False) -> list[str]:
     features = []
     if buggify:
-        features.append("rtdb-effects/buggify")
+        features.append("rtdb-buggify/buggify")
     if fast_crypto:
         features.append("dst-fast-crypto")
     if sancov:
@@ -1066,7 +1066,7 @@ def summarize_suite(
     >>> command in log.getvalue()
     True
     >>> print(command)
-    RUST_LOG=debug RTDB_DST_SEED=3 RTDB_DST_MASK=2,4 cargo test --locked --profile dst-farm --features rtdb-effects/buggify -p rtdb-host --test sim -- --exact sweep --nocapture
+    RUST_LOG=debug RTDB_DST_SEED=3 RTDB_DST_MASK=2,4 cargo test --locked --profile dst-farm --features rtdb-buggify/buggify -p rtdb-host --test sim -- --exact sweep --nocapture
     """
     elapsed = max(r.finished for r in results) - min(r.started for r in results)
     hits: Counter[str] = Counter()
@@ -1218,10 +1218,10 @@ def argument_parser() -> argparse.ArgumentParser:
     build = parser.add_mutually_exclusive_group()
     build.add_argument("--build-only", type=Path, metavar="DIR", help="Stage all DST binaries in DIR and exit")
     build.add_argument("--binaries-dir", type=Path, metavar="DIR", help="Run binaries staged by --build-only without building")
-    parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-effects/buggify (default)")
+    parser.add_argument("--buggify", dest="buggify", action="store_true", default=True, help="Enable rtdb-buggify/buggify (default)")
     parser.add_argument("--fast-crypto", action="store_true", help="Enable dst-fast-crypto for eligible sweep seeds")
     parser.add_argument("--sancov", action="store_true", help="Enable rtdb-effects/sancov and LLVM PC-guard coverage instrumentation")
-    parser.add_argument("--no-buggify", dest="buggify", action="store_false", help="Disable rtdb-effects/buggify")
+    parser.add_argument("--no-buggify", dest="buggify", action="store_false", help="Disable rtdb-buggify/buggify")
     parser.add_argument("--regression-corpus", action="store_true", help="Run pinned regression & RAW replay corpus")
     parser.add_argument("--receipt", type=Path, default=None, help="Write aggregated fleet receipt JSON to PATH")
     parser.add_argument("--artifacts-dir", type=Path, default=None, help="Write per-shard JSON receipts and ddmin failure reproducers to DIR")

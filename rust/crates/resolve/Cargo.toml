@@ -30,6 +30,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-budget.workspace = true

@@ -174,7 +174,7 @@ pub async fn build_derived_job(
     let read_ctx = ReadContext::foreground().with_held_view(view);
     let store = Arc::new(store.with_read_context(&read_ctx));
     let (file, receipt) = stage_owner_history(job, &snapshot, &store, &memory, monotonic, cancellation).await?;
-    if rtdb_effects::buggify!("maintenance.derived.yield_before_publish", 150_000) {
+    if rtdb_buggify::buggify!("maintenance.derived.yield_before_publish", 150_000) {
         monotonic.yield_now().await;
     }
 

@@ -29,6 +29,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-buggify.workspace = true
 bincode = "1"
 imbl.workspace = true
 logkeeper-durable.workspace = true

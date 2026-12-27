@@ -76,7 +76,7 @@ impl DatabaseKeys {
                 Told::Done
             }
             Call::Destroy(generation, retirement) => {
-                if rtdb_effects::buggify!("keys::delay_generation_retirement") {
+                if rtdb_buggify::buggify!("keys::delay_generation_retirement") {
                     rtdb_effects::yield_now().await;
                 }
                 retirement.destroy_generation(self.name(generation)).await?;
@@ -101,7 +101,7 @@ impl DatabaseKeys {
                     })?;
                 }
                 GenerationState::Absent => {
-                    if rtdb_effects::buggify!("keys::race_generation_mint") {
+                    if rtdb_buggify::buggify!("keys::race_generation_mint") {
                         rtdb_effects::yield_now().await;
                     }
                     self.create(generation).await?;

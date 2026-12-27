@@ -374,7 +374,7 @@ async fn stage_record(store: &UnitStore, domain: &str, issuer: Uuid, record: Ret
 
 /// Publishes a record for the next eligible entry. Readers begin refusing it as soon as the record lands.
 pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetirement) -> Result<Retirement> {
-    if rtdb_effects::buggify!("erase_ledger.retirement.yield_before_publish", 120_000) {
+    if rtdb_buggify::buggify!("erase_ledger.retirement.yield_before_publish", 120_000) {
         rtdb_effects::yield_now().await;
     }
     let EligibleRetirement { issuer, previous, record, mut generations, mut windows, keeper_lower } = eligible;

@@ -16,6 +16,7 @@ test-support = ["dep:logkeeper-net", "logkeeper-net/sim-wire"]
 verus = ["logkeeper-effects/verus", "rtdb-crypto/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-buggify.workspace = true
 # `wire` is the byte-stream seam (`WireStream`).
 logkeeper-effects = { workspace = true, features = ["wire"] }
 webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }

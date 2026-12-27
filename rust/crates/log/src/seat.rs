@@ -1265,7 +1265,7 @@ impl Seat {
         let Ok(held) = self.held.try_read() else { return false };
         held.as_ref().is_some_and(|writer| {
             turn::must_leave(self.stand().standing(false), writer.needs_reseal())
-                || rtdb_effects::buggify!("log.seat.force_reseal_due", 30_000)
+                || rtdb_buggify::buggify!("log.seat.force_reseal_due", 30_000)
         })
     }
 
@@ -1315,7 +1315,7 @@ impl Seat {
     }
 
     async fn roll_from(&self, from: SegmentId, checkpoint: Option<RootedCheckpoint>) -> Result<Lsn, RecoveryError> {
-        if rtdb_effects::buggify!("log.seat.yield_before_roll", 150_000) {
+        if rtdb_buggify::buggify!("log.seat.yield_before_roll", 150_000) {
             rtdb_effects::yield_now().await;
         }
         let mut held = self.exclusive().await;

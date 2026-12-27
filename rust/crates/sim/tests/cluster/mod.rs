@@ -1105,7 +1105,7 @@ impl Cluster {
 
         let step_features = self.cell.block_on(async {
             // The search decides which fault sites fire, but only under the load below.
-            rtdb_effects::buggify::set_enabled(false);
+            rtdb_buggify::set_enabled(false);
             let mut features = 0u32;
             let members = self.cell.keepers().members();
             assert_eq!(members.len(), 6);
@@ -1244,7 +1244,7 @@ impl Cluster {
 
             // Enable dynamic faults & BUGGIFY for the live workload burst.
             consultation.set_dynamic_enabled(true);
-            rtdb_effects::buggify::set_enabled(true);
+            rtdb_buggify::set_enabled(true);
 
             let part_filter = SiteFilter::for_domain("keeper")
                 .with_process(ProcessIdentity::new(node_a_name.clone()))

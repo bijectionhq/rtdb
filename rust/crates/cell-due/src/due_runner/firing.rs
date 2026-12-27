@@ -153,7 +153,7 @@ impl DueRunner {
     /// The indexed successor survives interruption and may need announcement repair.
     /// A returned outcome still needs the move check and conditional settlement.
     pub(crate) async fn fire_work(&self, work: &DueWork, split: bool) -> Result<()> {
-        if rtdb_effects::buggify!("cell_due.runner.yield_before_fire", 120_000) {
+        if rtdb_buggify::buggify!("cell_due.runner.yield_before_fire", 120_000) {
             rtdb_effects::yield_now().await;
         }
         let timers = self.registers.timers();
@@ -192,7 +192,7 @@ impl DueRunner {
             }
             return Ok(());
         }
-        if rtdb_effects::buggify!("cell_due.runner.yield_before_claim", 100_000) {
+        if rtdb_buggify::buggify!("cell_due.runner.yield_before_claim", 100_000) {
             rtdb_effects::yield_now().await;
         }
         let Some(_counted) = self.claims.take() else { return Ok(()) };
@@ -367,7 +367,7 @@ impl DueRunner {
     /// A renewal can move the claimed key before a body is read. So an absent body answers [`FireOutcome::NotYet`]: the item
     /// stands under its successor, and only its act discharges it.
     pub(super) async fn fire_marker(&self, marker: &DueMarker, claimed: &DueMarker) -> Result<FireOutcome> {
-        if rtdb_effects::buggify!("cell_due.runner.yield_before_marker", 100_000) {
+        if rtdb_buggify::buggify!("cell_due.runner.yield_before_marker", 100_000) {
             rtdb_effects::yield_now().await;
         }
         match self.due_place(marker).await? {

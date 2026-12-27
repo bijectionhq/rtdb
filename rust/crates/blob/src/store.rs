@@ -260,7 +260,7 @@ pub async fn list_all(
     page_limit: usize,
     ctx: &ReadContext,
 ) -> Result<Vec<BlobMeta>> {
-    let limit = store_step::page_limit(rtdb_effects::buggify!("blob::single_entry_pages"), page_limit);
+    let limit = store_step::page_limit(rtdb_buggify::buggify!("blob::single_entry_pages"), page_limit);
     let mut entries = Vec::new();
     let mut walk = crate::object::ListingWalk::begin();
     while let Some(after) = walk.asks() {

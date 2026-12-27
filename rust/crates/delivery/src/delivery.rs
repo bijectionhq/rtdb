@@ -250,7 +250,7 @@ impl DeliveryDeadline {
         handoff: &AnswerHandoff,
         work: impl Future<Output = io::Result<T>>,
     ) -> io::Result<T> {
-        if rtdb_effects::buggify!("delivery::delay_socket_write") {
+        if rtdb_buggify::buggify!("delivery::delay_socket_write") {
             rtdb_effects::yield_now().await;
         }
         if !self.is_live() {
@@ -473,7 +473,7 @@ impl PlaintextDelivery {
         handoff_slot: &AnswerHandoff,
         work: impl Future<Output = rtdb_value::error::Result<T>>,
     ) -> rtdb_value::error::Result<T> {
-        if rtdb_effects::buggify!("delivery::delay_handoff") {
+        if rtdb_buggify::buggify!("delivery::delay_handoff") {
             rtdb_effects::yield_now().await;
         }
         self.check()?;

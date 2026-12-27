@@ -69,7 +69,7 @@ impl BoundListener for MemoryBoundListener {
     }
 
     async fn accept(&mut self) -> Result<NetStream> {
-        if rtdb_effects::buggify!("net::delay_accept") {
+        if rtdb_buggify::buggify!("net::delay_accept") {
             rtdb_effects::yield_now().await;
         }
         let incoming = self.incoming.recv().await.ok_or_else(|| {
@@ -112,7 +112,7 @@ impl Network for MemoryNetwork {
     }
 
     async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream> {
-        if !crate::net_step::may_dial(within.as_nanos()) || rtdb_effects::buggify!("net::memory_dial_timeout") {
+        if !crate::net_step::may_dial(within.as_nanos()) || rtdb_buggify::buggify!("net::memory_dial_timeout") {
             return Err(Anomaly::from_code(crate::errors::DIAL_FAILED, format!("Dial to {addr} timed out")));
         }
         let name = match addr {
@@ -122,11 +122,11 @@ impl Network for MemoryNetwork {
         let tx = self.board.listeners.lock().get(&name).cloned().ok_or_else(|| {
             Anomaly::from_code(crate::errors::CONNECTION_REFUSED, format!("No memory listener bound at {addr}"))
         })?;
-        let capacity = crate::net_step::duplex_window(rtdb_effects::buggify!("net::tight_duplex_window"));
+        let capacity = crate::net_step::duplex_window(rtdb_buggify::buggify!("net::tight_duplex_window"));
         let (client_stream, server_stream) = tokio::io::duplex(capacity);
         let client_id = self.board.next_client.fetch_add(1, Ordering::Relaxed);
         let peer = NetAddress::Memory(format!("client-{client_id}"));
-        if rtdb_effects::buggify!("net::delay_dial_delivery") {
+        if rtdb_buggify::buggify!("net::delay_dial_delivery") {
             rtdb_effects::yield_now().await;
         }
         tx.send(Incoming {

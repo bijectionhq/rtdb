@@ -11,11 +11,11 @@ verify = true
 
 [features]
 grpc = ["dep:tonic"]
-verus = ["rtdb-domain/verus", "rtdb-effects/verus", "rtdb-value/verus"]
+verus = ["rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-buggify.workspace = true
 rtdb-domain.workspace = true
-rtdb-effects.workspace = true
 bytes.workspace = true
 prost.workspace = true
 prost-types.workspace = true

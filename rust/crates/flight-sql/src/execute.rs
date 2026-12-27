@@ -982,7 +982,7 @@ impl Service {
     ) -> Result<Option<FirstBatch>, Status> {
         let work = async {
             let _decoded = decoded;
-            if rtdb_effects::buggify!("flight_sql::delay_ticket_redemption") {
+            if rtdb_buggify::buggify!("flight_sql::delay_ticket_redemption") {
                 rtdb_effects::yield_now().await;
             }
             let redeemed = self.redeem_first_batch(call, ticket).await?;
@@ -1107,7 +1107,7 @@ async fn next_data(
     service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, encoder: &mut wire::Encoder,
     schema: &wire::OwnedSchema, stream_memory: &Arc<MemoryBudget>, first: &mut Option<Option<FundedBatch>>,
 ) -> Result<Option<Vec<FlightData>>, Status> {
-    if rtdb_effects::buggify!("flight_sql::pause_batch_fetch") {
+    if rtdb_buggify::buggify!("flight_sql::pause_batch_fetch") {
         rtdb_effects::yield_now().await;
     }
     drop(read.admit(service, call).await?);
@@ -1134,7 +1134,7 @@ async fn next_data(
 async fn handoff_frame(
     service: &Service, call: &Call, read: &Redemption, cursor: &mut ResultCursor, cutoff: Option<&rtdb_database::delivery::DeliveryCutoff>,
 ) -> Result<(), Status> {
-    if rtdb_effects::buggify!("flight_sql::frame_backpressure") {
+    if rtdb_buggify::buggify!("flight_sql::frame_backpressure") {
         rtdb_effects::yield_now().await;
     }
     let grant = cursor.delivery_grant().await.map_err(|error| read.told(error))?;
@@ -1146,7 +1146,7 @@ async fn handoff_frame(
 
 async fn finish_answer(service: &Service, call: &Call, read: &Redemption) -> Result<(), Status> {
     // An empty final fetch can also race revocation.
-    if rtdb_effects::buggify!("flight_sql::delay_final_admission") {
+    if rtdb_buggify::buggify!("flight_sql::delay_final_admission") {
         rtdb_effects::yield_now().await;
     }
     drop(read.admit(service, call).await?);

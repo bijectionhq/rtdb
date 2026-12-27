@@ -73,7 +73,7 @@ async fn load(
     let charge = memory
         .map(|memory| memory.reserve(cow_tree_step::load_reserve_bytes(root.length as usize)))
         .transpose()?;
-    if rtdb_effects::buggify!("cow_tree::delay_reserved_page_read") {
+    if rtdb_buggify::buggify!("cow_tree::delay_reserved_page_read") {
         rtdb_effects::yield_now().await;
     }
     let page = decode_referenced(store.get_page(root).await?, root)?;
@@ -152,7 +152,7 @@ impl Writer<'_> {
         }
         let _charge = self.memory.reserve(cow_tree_step::write_reserve_bytes(estimated))?;
         let (descriptor, bytes) = encode(&page, height)?;
-        if rtdb_effects::buggify!("cow_tree::delay_page_publish") {
+        if rtdb_buggify::buggify!("cow_tree::delay_page_publish") {
             rtdb_effects::yield_now().await;
         }
         let address = self.store.put_allocated(descriptor, bytes).await?;
@@ -584,7 +584,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
             DecodedPage::Branch(children) => {
                 // Child fetches may need the cache reservation released by consuming the branch.
                 let children = keys.edges(children);
-                if rtdb_effects::buggify!("cow_tree::pause_branch_descent") {
+                if rtdb_buggify::buggify!("cow_tree::pause_branch_descent") {
                     rtdb_effects::yield_now().await;
                 }
                 for child in &children {
@@ -823,7 +823,7 @@ async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Item = 
         else {
             continue;
         };
-        if rtdb_effects::buggify!("cow_tree::pause_reachability_walk") {
+        if rtdb_buggify::buggify!("cow_tree::pause_reachability_walk") {
             rtdb_effects::yield_now().await;
         }
         let (page, _) = load(store, &reference, edge.as_ref(), None).await?;

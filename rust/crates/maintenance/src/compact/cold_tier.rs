@@ -193,11 +193,11 @@ impl ColdTierPolicy {
         let warm_micros = self.warm_window_micros()?;
         let aged = max_recency.is_some_and(|recency| cold_eligible(recency.0, now.0, warm_micros));
         if cold_tier_step::cold_output(class == FileClass::Historical, level, aged) {
-            let small = rtdb_effects::buggify!("maintenance.cold.small_row_group", 200_000);
+            let small = rtdb_buggify::buggify!("maintenance.cold.small_row_group", 200_000);
             let row_group_rows = cold_tier_step::cold_rows(self.row_group_rows(profile), small);
             Ok(ColdTarget { format: DataFormat::Parquet, row_group_rows })
         } else {
-            let small = rtdb_effects::buggify!("maintenance.cold.small_warm_page", 150_000);
+            let small = rtdb_buggify::buggify!("maintenance.cold.small_warm_page", 150_000);
             Ok(ColdTarget::arrow(cold_tier_step::warm_rows(warm_page_size, small)))
         }
     }

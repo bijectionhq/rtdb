@@ -732,7 +732,7 @@ impl PoolFeed {
             tokio::time::sleep(bound).await;
             return Ok(AdvanceWait::Elapsed);
         }
-        if rtdb_effects::buggify!("pool_feed::delay_advance_subscription") {
+        if rtdb_buggify::buggify!("pool_feed::delay_advance_subscription") {
             rtdb_effects::yield_now().await;
         }
         let waits = position.cursors.iter().map(|cursor| self.source.await_advance(cursor, bound));
@@ -786,9 +786,9 @@ impl PoolFeed {
                 return Err(FeedPollError::MalformedFrame { detail: "The range to read is gone from its position".into() });
             };
 
-            let read_limit = page_step::range_limit(rtdb_effects::buggify!("pool_feed::short_range_read"), remaining);
+            let read_limit = page_step::range_limit(rtdb_buggify::buggify!("pool_feed::short_range_read"), remaining);
             let read_result = self.source.read(cursor, read_limit).await;
-            if rtdb_effects::buggify!("pool_feed::delay_range_reply") {
+            if rtdb_buggify::buggify!("pool_feed::delay_range_reply") {
                 rtdb_effects::yield_now().await;
             }
             let (page, examined, from_replay) = match read_result {

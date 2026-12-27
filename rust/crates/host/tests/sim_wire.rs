@@ -46,8 +46,8 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::seat::Seat;
 use rtdb_attachment::placement::AttachmentGeneration;
 use logkeeper_effects::{WallClock, WallTime};
+use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
 use rtdb_effects::{
-    buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats},
     deterministic::{DeterministicEffects, FaultPlan, Seed},
 };
 use rtdb_net::{NetAddress, NetStream};
@@ -1180,7 +1180,7 @@ fn write_wire_receipt(
             "sometimes_hits": sometimes_map,
             "coverage_min_seeds": 1,
             "required_gates": required,
-            "buggify_compiled": rtdb_effects::buggify::is_compiled(),
+            "buggify_compiled": rtdb_buggify::is_compiled(),
             "buggify_fires": buggify_sweep.stats().total_fires(),
             "buggify_sites": buggify_sites,
             "failures": [],
@@ -1266,7 +1266,7 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
     eprintln!(
         "sim_wire(pgwire): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
         seeds.len(),
-        rtdb_effects::buggify::is_compiled(),
+        rtdb_buggify::is_compiled(),
         buggify_sweep.stats().total_fires(),
     );
     write_wire_receipt(
@@ -1299,7 +1299,7 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
             "sim_wire(pgwire) Sometimes coverage gate never hit: {required}"
         );
     }
-    if seeds.len() >= 8 && rtdb_effects::buggify::is_compiled() {
+    if seeds.len() >= 8 && rtdb_buggify::is_compiled() {
         assert!(
             all_sometimes.get("buggify_fired").copied().unwrap_or(0) > 0,
             "sim_wire(pgwire) BUGGIFY was compiled in but never fired across {} seeds!",
@@ -1573,7 +1573,7 @@ fn grpc_connect_redials_a_stream_closed_before_handshake() {
             64, u64::MAX, WireFaultProfile::one_byte_fragmented(), WireFaultProfile::clean(),
             Arc::new(StreamStats::default()),
         ));
-        let injected = rtdb_effects::buggify::is_compiled();
+        let injected = rtdb_buggify::is_compiled();
         if injected {
             let guard = BuggifyGuard::enter(7, BuggifyConfig::always_active(1_000_000));
             assert!(futures::poll!(connect.as_mut()).is_pending());
@@ -2262,7 +2262,7 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
     eprintln!(
         "sim_wire(adapter+flight): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
         seeds.len(),
-        rtdb_effects::buggify::is_compiled(),
+        rtdb_buggify::is_compiled(),
         buggify_sweep.stats().total_fires(),
     );
     write_wire_receipt(
@@ -2293,7 +2293,7 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
             "sim_wire(adapter+flight) Sometimes coverage gate never hit: {required}"
         );
     }
-    if seeds.len() >= 8 && rtdb_effects::buggify::is_compiled() {
+    if seeds.len() >= 8 && rtdb_buggify::is_compiled() {
         assert!(
             all_sometimes.get("buggify_fired").copied().unwrap_or(0) > 0,
             "sim_wire(adapter+flight) BUGGIFY was compiled in but never fired across {} seeds!",

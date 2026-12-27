@@ -3030,7 +3030,7 @@ impl Reclamation<'_> {
         // writer can pass its pre-append lease margin check afterwards to commit a `Publish` or hand
         // custody to a new `LogTail` claim that the listing missed.
         let witnessed_lower = self.witnessed_lower(db).await;
-        if rtdb_effects::buggify!("erasure.collector.yield_before_orphans", 150_000) {
+        if rtdb_buggify::buggify!("erasure.collector.yield_before_orphans", 150_000) {
             rtdb_effects::yield_now().await;
         }
         let tags = ClaimsAfter::list(&collection, db, witnessed_lower).await?;

@@ -227,7 +227,7 @@ impl MemoryDatabase {
             None
         };
         let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
-        if rtdb_effects::buggify!("typed_memory.reads.yield_before_eval", 80_000) {
+        if rtdb_buggify::buggify!("typed_memory.reads.yield_before_eval", 80_000) {
             rtdb_effects::yield_now().await;
         }
         let mut result = read::TypedPages::plan(queries)
@@ -236,7 +236,7 @@ impl MemoryDatabase {
                 &mut source, &mut budget, definitions, cut, scope,
                 erasures, self.state.incarnation, clock, report,
             ).await?;
-        if rtdb_effects::buggify!("typed_memory.reads.yield_after_eval", 80_000) {
+        if rtdb_buggify::buggify!("typed_memory.reads.yield_after_eval", 80_000) {
             rtdb_effects::yield_now().await;
         }
         if let Some(([query], observation, request)) = &redemption {

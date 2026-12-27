@@ -109,7 +109,7 @@ impl<R: AsyncRead + Unpin> Reader<R> {
     }
     pub async fn startup(&mut self, extra: usize) -> Result<Frame> { self.body(0, STARTUP_LIMIT + extra).await }
     async fn body(&mut self, tag: u8, limit: usize) -> Result<Frame> {
-        if rtdb_effects::buggify!("pgwire.wire.yield_before_read", 100_000) {
+        if rtdb_buggify::buggify!("pgwire.wire.yield_before_read", 100_000) {
             rtdb_effects::yield_now().await;
         }
         let length = self.input.read_i32().await.map_err(network)?;
@@ -165,7 +165,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     pub async fn send(&mut self, tag: u8, body: &[u8]) -> Step<()> {
         self.send_header(tag, body.len()).await?;
         self.output.write_all(body).await.map_err(delivery)?;
-        if rtdb_effects::buggify!("pgwire.wire.flush_after_frame", 120_000) {
+        if rtdb_buggify::buggify!("pgwire.wire.flush_after_frame", 120_000) {
             self.flush().await?;
         }
         Ok(())

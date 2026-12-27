@@ -26,7 +26,8 @@ use bytes::Bytes;
 use rtdb_auth::{AuthConfig, Secret};
 use rtdb_columnar::read_value;
 use logkeeper_effects::{Skew, Skewed, WallClock, WallTime};
-use rtdb_effects::{buggify::BuggifyConfig, buggify::BuggifyGuard, buggify::BuggifyReport, buggify::BuggifySweepStats, deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome, deterministic::replay};
+use rtdb_buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats};
+use rtdb_effects::{deterministic::CallFault, deterministic::CallPolicy, deterministic::CallRule, deterministic::DeterministicEffects, deterministic::FaultPlan, deterministic::Occurrence, deterministic::ProcessIdentity, deterministic::Seed, deterministic::SiteFilter, deterministic::StreamPolicy, deterministic::TraceEntry, deterministic::TraceKind, deterministic::TraceOutcome, deterministic::replay};
 use rtdb_host::{
     assemble::assemble,
     config::NodeConfiguration,
@@ -1239,7 +1240,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
     let buggify_cfg = BuggifyConfig::swarm_for_seed(seed);
     let (writes, reads, final_rows, mut sometimes_hits, buggify) = cell.block_on(async {
         let buggify_guard = BuggifyGuard::enter(seed, buggify_cfg);
-        rtdb_effects::buggify::set_enabled(false);
+        rtdb_buggify::set_enabled(false);
         let mut sometimes_hits = BTreeSet::new();
         let members = cell.keepers().members();
         assert_eq!(members.len(), 6, "expected 6-keeper 3-zone cluster");
@@ -1387,7 +1388,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
             });
         }
         consultation.set_dynamic_enabled(true);
-        rtdb_effects::buggify::set_enabled(buggify);
+        rtdb_buggify::set_enabled(buggify);
 
         let wall_ahead_zone_idx = (rng.next_u64() % 3) as usize;
         let wall_ahead_keeper = members[wall_ahead_zone_idx].keeper;
@@ -1777,7 +1778,7 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh_disk: bool, mask: shrink
         consultation.heal_all();
         consultation.set_dynamic_enabled(false);
         cell.keepers().set_disk_faults_enabled(false);
-        rtdb_effects::buggify::set_enabled(false);
+        rtdb_buggify::set_enabled(false);
         // Let any keeper that crashed on a Phase-3 SimDisk fault finish its quiet_ms (1s) silence
         // window and re-establish quorum before quiescent Phase-4 settlement.
         effects.monotonic().sleep(Duration::from_secs(2)).await;
@@ -2148,9 +2149,9 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
     eprintln!(
         "sim: swept {} seeds across {workers} workers in {elapsed_secs:.2}s ({seeds_per_sec:.2} seeds/s), buggify_compiled={} fires={buggify_total_fires}, simdisk={disk_stats:?}, sometimes={sometimes_map:?}",
         seeds.len(),
-        rtdb_effects::buggify::is_compiled(),
+        rtdb_buggify::is_compiled(),
     );
-    if rtdb_effects::buggify::is_compiled() && !buggify_snap.is_empty() {
+    if rtdb_buggify::is_compiled() && !buggify_snap.is_empty() {
         eprintln!("sim BUGGIFY stats:\n{}", buggify_sweep.stats().summary());
     }
 
@@ -2219,7 +2220,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                 "pending_dir_ops_dropped": disk_stats.pending_dir_ops_dropped,
                 "gray_slow_ios": disk_stats.gray_slow_ios,
             },
-            "buggify_compiled": rtdb_effects::buggify::is_compiled(),
+            "buggify_compiled": rtdb_buggify::is_compiled(),
             "buggify_fires": buggify_total_fires,
             "buggify_sites": buggify_sites,
             "failures": [],
@@ -2241,7 +2242,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
                 seeds.len()
             );
         }
-        if rtdb_effects::buggify::is_compiled() {
+        if rtdb_buggify::is_compiled() {
             assert!(
                 sometimes_map.get("buggify_fired").copied().unwrap_or(0) > 0,
                 "sim BUGGIFY was compiled in but never fired across {} seeds!",

@@ -223,7 +223,7 @@ impl MemoryDatabase {
         let request = prepared.request();
         let time = at.stamp;
         let route = self.retry_route(principal, &request.retry_key, Some(at.lower));
-        if rtdb_effects::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
+        if rtdb_buggify::buggify!("typed_memory.submissions.recheck_retry_route", 150_000) {
             let recheck = self.retry_route(principal, &request.retry_key, Some(at.lower));
             debug_assert_eq!(route, recheck);
         }
@@ -424,7 +424,7 @@ impl MemoryDatabase {
 
     /// The carries of this member with the erases of its lineage taken into account.
     fn reflected_carries(&self, family: &purge::Family) -> Result<Cow<'_, CarryBook>, Refusal> {
-        let force_reflect = rtdb_effects::buggify!("typed_memory.submissions.force_reflect_carries", 150_000);
+        let force_reflect = rtdb_buggify::buggify!("typed_memory.submissions.force_reflect_carries", 150_000);
         let reflected = family.reflect(DatabaseId(self.id), &self.state).map_err(|_| Refusal::EvidenceUnavailable)?;
         Ok(if force_reflect { Cow::Owned(reflected.into_owned()) } else { reflected })
     }

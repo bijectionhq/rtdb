@@ -145,7 +145,7 @@ impl RowVisibility {
 
     /// Called only on winning versions after bitemporal resolution.
     pub fn admits_winner(&self, batch: &IndexBatch, row: usize) -> Result<bool> {
-        let _recheck = rtdb_effects::buggify!("query_scan.visibility.recheck_winner", 100_000);
+        let _recheck = rtdb_buggify::buggify!("query_scan.visibility.recheck_winner", 100_000);
         if !self.shown.admits(&batch.header(row)?) { return Ok(false); }
         let label = match self.label_column() {
             Some(column) => batch.view().put_binary_cell(row, column)?,

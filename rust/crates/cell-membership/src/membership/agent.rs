@@ -115,7 +115,7 @@ impl MembershipConfig {
     }
 
     pub fn heartbeat_interval(self) -> Duration {
-        let early = rtdb_effects::buggify!("cell_membership.agent.early_heartbeat_renew", 120_000);
+        let early = rtdb_buggify::buggify!("cell_membership.agent.early_heartbeat_renew", 120_000);
         let (seconds, nanos) = step::duration_parts(step::heartbeat_ns(self.ttl.as_nanos(), early));
         Duration::new(seconds, nanos)
     }
@@ -275,7 +275,7 @@ impl MembershipAgent {
 
     /// [`Self::renew_once`], with the error that kept the registers from answering.
     async fn renew(&self) -> (PresenceState, Option<Anomaly>) {
-        if rtdb_effects::buggify!("cell_membership.agent.yield_before_renew", 100_000) {
+        if rtdb_buggify::buggify!("cell_membership.agent.yield_before_renew", 100_000) {
             rtdb_effects::yield_now().await;
         }
         let withdrawn = self.withdrawn.lock().await;

@@ -744,7 +744,7 @@ fn lookup_cached_definitions(
     tries_empty: bool,
     memoizable: bool,
 ) -> Option<CachedTypedDefinitions> {
-    if !adapter_read_step::definitions_cache_admitted(memoizable, rtdb_effects::buggify!("database::definitions_cache_miss")) {
+    if !adapter_read_step::definitions_cache_admitted(memoizable, rtdb_buggify::buggify!("database::definitions_cache_miss")) {
         return None;
     }
     let memo = snap.memo(TypedDefinitionsMemo::default);
@@ -3543,7 +3543,7 @@ fn zone_pruned<'a>(
     read: rtdb_index::section::IndexRead<'a>, maps: &'a [rtdb_index::zone_map::SectionZoneMap],
     scope_mask: Option<u64>, valid_window: Option<rtdb_index::section::ValidSlice>,
 ) -> rtdb_index::section::IndexRead<'a> {
-    if rtdb_effects::buggify!("database.index.bypass_zone_maps", 120_000) { return read; }
+    if rtdb_buggify::buggify!("database.index.bypass_zone_maps", 120_000) { return read; }
     read.with_zone_maps(maps, scope_mask, valid_window)
 }
 

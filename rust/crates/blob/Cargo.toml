@@ -14,6 +14,7 @@ test-support = []
 verus = ["logkeeper-effects/verus", "logkeeper-proto/verus", "rtdb-budget/verus", "rtdb-effects/verus", "rtdb-value/verus"]
 
 [dependencies]
+rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 logkeeper-proto.workspace = true
 async-trait.workspace = true

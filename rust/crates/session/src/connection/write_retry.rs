@@ -188,7 +188,7 @@ async fn decide(
         if submitting.key().resumable() {
             // Status names a slot, not the submitted intent. Only the writer's
             // comparison can attribute its outcome to this request.
-            if rtdb_effects::buggify!("session::delay_retry_status") {
+            if rtdb_buggify::buggify!("session::delay_retry_status") {
                 rtdb_effects::yield_now().await;
             }
             let status = writer.tx_status_at(&key, *namespace, anchor, cancellation).await;
@@ -214,7 +214,7 @@ async fn decide(
             .with_visibility(resolved.visibility)
             .with_permit_provenance(admitted.cloned())?;
         let resolved_at = clocks.monotonic.now();
-        if rtdb_effects::buggify!("session::race_guarded_submit") {
+        if rtdb_buggify::buggify!("session::race_guarded_submit") {
             rtdb_effects::yield_now().await;
         }
         let outcome = submit(writer, submitting, &key, request, clocks, cancellation).await;
@@ -296,7 +296,7 @@ fn attributed(receipt: Receipt, key: &RetryIdentity) -> Fated<Receipt, Anomaly> 
 
 /// Lets a simulated run delay the send that follows one of unknown fate.
 async fn pause_in_doubt() {
-    if rtdb_effects::buggify!("session::delay_uncertain_retry") {
+    if rtdb_buggify::buggify!("session::delay_uncertain_retry") {
         rtdb_effects::yield_now().await;
     }
 }

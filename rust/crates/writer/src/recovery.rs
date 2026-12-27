@@ -259,7 +259,7 @@ pub async fn walk_through(
 async fn walk_by(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>, way: Option<&Way>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
-    if rtdb_effects::buggify!("writer.recovery.yield_before_walk", 150_000) {
+    if rtdb_buggify::buggify!("writer.recovery.yield_before_walk", 150_000) {
         rtdb_effects::yield_now().await;
     }
     walk_through_mode(log, store, current, through, WalkMode::WriterRecovery, way).await

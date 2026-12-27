@@ -1529,7 +1529,7 @@ class TrustShellTests(ShellCase):
             ("short reads advance by the received bytes within the offered room",
              "buf.advance(read);", "buf.advance(limit);"),
             ("short writes offer the selected prefix and return the actual count",
-             'step::write_prefix(buf, rtdb_effects::buggify!("net::short_write"))', "buf"),
+             'step::write_prefix(buf, rtdb_buggify::buggify!("net::short_write"))', "buf"),
             ("short writes offer the selected prefix and return the actual count",
              "Pin::new(&mut *self.inner).poll_write(cx, buf)", "Poll::Ready(Ok(buf.len()))"),
             ("the resolver receives the whole checked host and parsed port",

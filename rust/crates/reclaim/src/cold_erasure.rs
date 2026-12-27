@@ -131,7 +131,7 @@ pub fn reach_with_cold(
     key: &ObjectKey,
     readers: ReachReaders,
 ) -> Result<Option<Uuid>, MissingColdEvidence> {
-    let _recheck = rtdb_effects::buggify!("reclaim.cold_erasure.recheck_reach", 150_000);
+    let _recheck = rtdb_buggify::buggify!("reclaim.cold_erasure.recheck_reach", 150_000);
     let projected = cold.projected(evidence)?;
     reach(&projected, start, key, readers).map_err(MissingColdEvidence::Base)
 }

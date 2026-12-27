@@ -90,11 +90,11 @@ impl CellRouter {
     }
 
     async fn routed_name(&self, name: &str) -> Result<RouteRecord> {
-        if rtdb_effects::buggify!("cell_membership.routing.yield_before_resolve", 100_000) {
+        if rtdb_buggify::buggify!("cell_membership.routing.yield_before_resolve", 100_000) {
             rtdb_effects::yield_now().await;
         }
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        if routing_step::read_cache(rtdb_effects::buggify!("cell_membership.routing.bypass_route_cache", 120_000))
+        if routing_step::read_cache(rtdb_buggify::buggify!("cell_membership.routing.bypass_route_cache", 120_000))
             && let Some(route) = self.fresh(self.routes.lock().get_mut(name), now)
         {
             return Ok(route);
@@ -113,7 +113,7 @@ impl CellRouter {
     pub async fn home(&self, database: DatabaseId, told: Option<u64>) -> Result<Option<Pool>> {
         let database = Db(database.uuid());
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        if routing_step::read_cache(rtdb_effects::buggify!("cell_membership.routing.bypass_home_cache", 120_000))
+        if routing_step::read_cache(rtdb_buggify::buggify!("cell_membership.routing.bypass_home_cache", 120_000))
             && let Some(route) = self.fresh(self.homes.lock().get_mut(&database), now)
             && routing_step::reaches(route.generation.0, told)
         {

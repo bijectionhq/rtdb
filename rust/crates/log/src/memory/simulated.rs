@@ -792,7 +792,7 @@ impl KeeperPort for SimulatedKeeperPort {
             // Admission precedes the scheduling point. Retained restarts
             // replace the process even when the store identity is unchanged.
             let process = self.shared.admit_process(keeper)?;
-            if rtdb_effects::buggify!("log.memory.yield_on_keeper_step", 60_000) {
+            if rtdb_buggify::buggify!("log.memory.yield_on_keeper_step", 60_000) {
                 self.shared.monotonic.yield_now().await;
             }
             let clock = self.shared.monotonic.as_ref();

@@ -181,7 +181,7 @@ impl WritingForkStaging {
     /// Checks that this attempt is still open in [`ForkStagingPhase::Writing`] without modifying
     /// the register. Used before immutable dedup fast paths so closed attempts never succeed.
     pub async fn ensure_open(&self) -> Result<()> {
-        if rtdb_effects::buggify!("store::race_staging_close") {
+        if rtdb_buggify::buggify!("store::race_staging_close") {
             rtdb_effects::yield_now().await;
         }
         match self.staging.observe(self.attempt).await? {
@@ -322,7 +322,7 @@ impl ForkStaging {
 
     pub async fn start(&self, prepared: PendingForkStaging) -> Result<WritingForkStaging> {
         let next = ForkStagingPhase::Writing { deadline: prepared.deadline, uploads: BTreeMap::new() };
-        if rtdb_effects::buggify!("store::delay_staging_start") {
+        if rtdb_buggify::buggify!("store::delay_staging_start") {
             rtdb_effects::yield_now().await;
         }
         let CasOutcome::Applied(_) = self.register.cas(Expected::held(&prepared.tag), &next).await? else {

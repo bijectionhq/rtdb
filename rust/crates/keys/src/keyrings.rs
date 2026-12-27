@@ -326,7 +326,7 @@ impl UnitKeyrings {
     pub async fn confirm_swaps(&self, closed: &ClosedSwaps) -> Result<bool> {
         let &ClosedSwaps { ring, through, closure } = closed;
         if closure == SwapClosure::Gone { return Ok(true); }
-        if rtdb_effects::buggify!("keys::delay_swap_confirmation") {
+        if rtdb_buggify::buggify!("keys::delay_swap_confirmation") {
             rtdb_effects::yield_now().await;
         }
         let result = self.keyrings.confirm_swaps(ring.lineage, &keyring_name(ring.keyring), through).await;
@@ -379,7 +379,7 @@ impl UnitKeyrings {
     }
 
     pub async fn range_lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
-        if rtdb_effects::buggify!("keys::delay_lease_lookup") {
+        if rtdb_buggify::buggify!("keys::delay_lease_lookup") {
             rtdb_effects::yield_now().await;
         }
         if let Some((held, until)) = self.leases.live_cached(&seal.ring()) {
@@ -393,7 +393,7 @@ impl UnitKeyrings {
         if let Some((held, until)) = slot.live() {
             return Ok(held.open(&self.clock, until));
         }
-        if rtdb_effects::buggify!("keys::delay_fresh_keyring") {
+        if rtdb_buggify::buggify!("keys::delay_fresh_keyring") {
             rtdb_effects::yield_now().await;
         }
         for _ in 0..2 {

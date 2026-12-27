@@ -332,7 +332,7 @@ impl Authority {
         use rtdb_value::schema::Schema;
 
         let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
-        if rtdb_effects::buggify!("writer.append.yield_before_prepare", 80_000) {
+        if rtdb_buggify::buggify!("writer.append.yield_before_prepare", 80_000) {
             self.runtime.yield_now().await;
         }
         self.require_segment_start(&writes)?;

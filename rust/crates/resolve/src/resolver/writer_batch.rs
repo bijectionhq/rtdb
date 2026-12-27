@@ -81,7 +81,7 @@ impl ResolutionBatch for WriterBatch {
 
     async fn apply(&mut self, operation: TxOp) -> Result<()> {
         let mut tx = self.operation()?;
-        if rtdb_effects::buggify!("resolve::delay_batch_operation") {
+        if rtdb_buggify::buggify!("resolve::delay_batch_operation") {
             rtdb_effects::yield_now().await;
         }
         let result = tx.apply(&operation).await;
@@ -93,7 +93,7 @@ impl ResolutionBatch for WriterBatch {
 
     async fn apply_returning(&mut self, sql: &str, binding: &rtdb_tx_contract::values::SqlBinding, arguments: Option<&rtdb_tx_contract::values::SqlArguments>) -> Result<ReturnedRows> {
         let mut tx = self.operation()?;
-        if rtdb_effects::buggify!("resolve::delay_returning") {
+        if rtdb_buggify::buggify!("resolve::delay_returning") {
             rtdb_effects::yield_now().await;
         }
         let result = tx.sql().execute_returning(super::transaction_sql::BoundSql { text: sql, binding }, arguments).await;
@@ -116,7 +116,7 @@ impl ResolutionBatch for WriterBatch {
         let mut localities = put_localities(&staged, |table| base.snapshot().placement(table).clone())?;
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
-            if rtdb_effects::buggify!("resolve::delay_entity_lookup") {
+            if rtdb_buggify::buggify!("resolve::delay_entity_lookup") {
                 rtdb_effects::yield_now().await;
             }
             let mut admission = Admission::read(memory)?;

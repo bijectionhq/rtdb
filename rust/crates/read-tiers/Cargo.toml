@@ -16,6 +16,7 @@ peer-server = ["dep:rtdb-identity", "dep:rtdb-net"]
 verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-identity?/verus", "rtdb-net?/verus"]
 
 [dependencies]
+rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 async-trait.workspace = true

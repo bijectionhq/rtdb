@@ -699,21 +699,21 @@ impl DiskCache {
     }
 
     pub async fn cached_object(&self, key: &ObjectKey) -> Option<Bytes> {
-        if rtdb_effects::buggify!("cache.disk.bypass_read", 120_000) {
+        if rtdb_buggify::buggify!("cache.disk.bypass_read", 120_000) {
             return None;
         }
         self.read_cached(key, None, u64::MAX, None).await
     }
 
     pub async fn cached_object_within(&self, key: &ObjectKey, maximum_bytes: u64) -> Option<Bytes> {
-        if rtdb_effects::buggify!("cache.disk.bypass_bounded_read", 120_000) {
+        if rtdb_buggify::buggify!("cache.disk.bypass_bounded_read", 120_000) {
             return None;
         }
         self.read_cached(key, None, maximum_bytes, None).await
     }
 
     pub async fn cached(&self, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
-        if rtdb_effects::buggify!("cache.disk.bypass_range_read", 120_000) {
+        if rtdb_buggify::buggify!("cache.disk.bypass_range_read", 120_000) {
             return None;
         }
         self.read_cached(key, Some(range), u64::MAX, None).await
@@ -765,7 +765,7 @@ impl DiskCache {
     }
 
     fn try_keep_object(&self, key: &ObjectKey, bytes: &Bytes) -> bool {
-        if rtdb_effects::buggify!("cache.disk.skip_keep", 120_000) {
+        if rtdb_buggify::buggify!("cache.disk.skip_keep", 120_000) {
             return false;
         }
         self.buffer_object(key, bytes).is_some()

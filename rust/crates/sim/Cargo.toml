@@ -24,6 +24,7 @@ rtdb-value.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
+rtdb-buggify.workspace = true
 dst-engine.workspace = true
 logkeeper-contract.workspace = true
 mimalloc.workspace = true

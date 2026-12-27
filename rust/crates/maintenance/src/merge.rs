@@ -460,7 +460,7 @@ impl SegmentCompactor {
         }
         let basis = snapshot.snapshot();
         let merged = self.merge_retaining(job, &basis, cancellation).await?;
-        if rtdb_effects::buggify!("maintenance.merge.yield_before_publish", 120_000) {
+        if rtdb_buggify::buggify!("maintenance.merge.yield_before_publish", 120_000) {
             self.monotonic.yield_now().await;
         }
         self.publish_outputs(job, &entry, merged, basis.stats_seed(), cancellation).await
@@ -469,7 +469,7 @@ impl SegmentCompactor {
     /// Merges the inputs with what the memory holds of them, and once more with none of it held where that runs out.
     async fn merge_retaining(&self, job: &CompactionJob, basis: &Snapshot, cancellation: &CancellationToken) -> Result<Merged> {
         let label_column = basis.label_column(&job.table).map(str::to_owned);
-        let mut retained_data = if rtdb_effects::buggify!("maintenance.merge.zero_retained_budget", 120_000) {
+        let mut retained_data = if rtdb_buggify::buggify!("maintenance.merge.zero_retained_budget", 120_000) {
             self.memory.scope_with_limit(0)
         } else {
             primary_data_budget(&self.memory)

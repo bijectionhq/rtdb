@@ -58,7 +58,7 @@ impl Upload {
             let UploadFrame { data, _transport } = match self.first.take() {
                 Some(frame) => frame,
                 None => {
-                    if rtdb_effects::buggify!("flight_sql::upload_backpressure") {
+                    if rtdb_buggify::buggify!("flight_sql::upload_backpressure") {
                         rtdb_effects::yield_now().await;
                     }
                     let Some(data) = self.input.message().await? else { return Ok(None); };
@@ -204,7 +204,7 @@ impl Service {
             rows = total_rows(rows, batch.as_record_batch().num_rows() as u64).ok_or_else(|| invalid("Flight upload has too many rows"))?;
             let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
             let operation = PutDocuments::arrow(table.clone(), documents);
-            if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
+            if rtdb_buggify::buggify!("flight_sql::delay_ingest_batch") {
                 rtdb_effects::yield_now().await;
             }
             if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {

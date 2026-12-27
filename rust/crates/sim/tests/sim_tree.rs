@@ -311,7 +311,7 @@ fn sim_tree_seeded_fleet_sweep() {
                 "torn_writes_on_crash": disks.torn_writes_on_crash,
                 "sector_tears_on_crash": disks.sector_tears_on_crash,
             },
-            "buggify_compiled": rtdb_effects::buggify::is_compiled(),
+            "buggify_compiled": rtdb_buggify::is_compiled(),
             "buggify_fires": buggify_fires,
             "buggify_sites": sites,
             "failures": failures,

@@ -26,6 +26,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 arrow-array.workspace = true

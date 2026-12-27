@@ -606,7 +606,7 @@ impl Family {
 
     pub(super) fn reflect<'s>(&self, id: DatabaseId, state: &'s State) -> Result<Cow<'s, CarryBook>> {
         if self.members[&id].parent.is_none() { return Ok(Cow::Borrowed(&state.carries)); }
-        let force_reflect = rtdb_effects::buggify!("typed_memory.purge.force_reflect_lineage", 150_000);
+        let force_reflect = rtdb_buggify::buggify!("typed_memory.purge.force_reflect_lineage", 150_000);
         if purge_step::reflect_skip_up_to_date(force_reflect, state.carries.reflected_erases, self.epoch) {
             return Ok(Cow::Borrowed(&state.carries));
         }

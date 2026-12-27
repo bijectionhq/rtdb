@@ -625,7 +625,7 @@ impl Replica {
     }
 
     async fn publish(&mut self) {
-        if rtdb_effects::buggify!("database::stall_read_progress") {
+        if rtdb_buggify::buggify!("database::stall_read_progress") {
             rtdb_effects::yield_now().await;
         }
         // A head that is held back leaves the one before it published. Its claim is renewed as for any other head, so readers
@@ -819,7 +819,7 @@ impl Replica {
         let started = HeldSince::now(self.monotonic.as_ref());
         // A fetch up to a pushed position says nothing of what the log holds past it, such as a later erase.
         if let Some(lsn) = target.filter(|_| self.last_seen.within(HEAD_READ_EVERY, self.monotonic.as_ref())) {
-            if rtdb_effects::buggify!("database::delay_target_fetch") {
+            if rtdb_buggify::buggify!("database::delay_target_fetch") {
                 rtdb_effects::yield_now().await;
             }
             let targeted = self.follower.catch_up_to(lsn).await.map(drop);
@@ -995,7 +995,7 @@ impl ReplicaHandle {
     /// mask yet.
     pub async fn progress(&self) -> Result<ReplicaProgress> {
         let (tx, rx) = oneshot::channel();
-        if rtdb_effects::buggify!("database::delay_progress_request") {
+        if rtdb_buggify::buggify!("database::delay_progress_request") {
             rtdb_effects::yield_now().await;
         }
         self.commands.send(ReplicaCommand::Progress(tx)).await.map_err(|_| replica_closed())?;

@@ -230,7 +230,7 @@ impl PunctureIntent<'_> {
     /// No retry may select a base until the entire target set is discoverable.
     /// A cancelled registration can add debt, but cannot leave an authorized partial set.
     async fn record(&self, send_until: NonZeroU64, rings: BTreeSet<KeyringId>) -> Result<()> {
-        if rtdb_effects::buggify!("erasure.swap.yield_before_intent", 150_000) {
+        if rtdb_buggify::buggify!("erasure.swap.yield_before_intent", 150_000) {
             rtdb_effects::yield_now().await;
         }
         let intent = EraseProgress::SwapIntent {
@@ -353,7 +353,7 @@ impl<'a> EraseSwap<'a> {
         let now = self.time.witness_scope().await?;
         let lease_secs = swap_step::lease_duration_select(outlasted, ERASE_ATTEMPT_LEASE.as_secs(), LONG_ATTEMPT_LEASE.as_secs());
         let lease = std::time::Duration::from_secs(lease_secs);
-        let lease_duration = if rtdb_effects::buggify!("erasure.swap.tight_lease_margin", 150_000) {
+        let lease_duration = if rtdb_buggify::buggify!("erasure.swap.tight_lease_margin", 150_000) {
             let tight_secs = SWAP_LEASE_MARGIN.as_secs() + 30;
             std::time::Duration::from_secs(swap_step::tight_lease_clamp(tight_secs, lease_secs))
         } else {

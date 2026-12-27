@@ -60,7 +60,7 @@ impl<T: Clone> FreshViewCoalescer<T> {
 
             let Role::Join(my_id, mut rx) = refresh_step::role(role) else {
                 let _guard = ActiveRoundGuard(self);
-                if rtdb_effects::buggify!("database::delay_refresh_leader") {
+                if rtdb_buggify::buggify!("database::delay_refresh_leader") {
                     rtdb_effects::yield_now().await;
                 }
                 return refresh(extra).await;
@@ -75,7 +75,7 @@ impl<T: Clone> FreshViewCoalescer<T> {
                     return result;
                 }
 
-                if rtdb_effects::buggify!("database::race_refresh_promotion") {
+                if rtdb_buggify::buggify!("database::race_refresh_promotion") {
                     rtdb_effects::yield_now().await;
                 }
                 let promoted = {
@@ -120,7 +120,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancelling_a_delayed_refresh_leader_releases_the_next_round() {
-        use rtdb_effects::buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard};
+        use rtdb_buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard};
 
         let heads = FreshViewCoalescer::<bool>::default();
         let _guard = BuggifyGuard::enter(33, BuggifyConfig::always_active(BUGGIFY_PPM_SCALE));

@@ -642,7 +642,7 @@ impl MemoryDatabase {
         &mut self, cursor: ChangeCursor, client_id: u64, principal: &[u8], time: Timestamp, account: Option<PinAccount>,
     ) -> Result<CursorPin> {
         self.require_open_register()?;
-        if rtdb_effects::buggify!("typed_memory.retention.eager_expire_pins", 150_000) {
+        if rtdb_buggify::buggify!("typed_memory.retention.eager_expire_pins", 150_000) {
             self.retention.expire();
         }
         let name = format!("cursor:{}", feed_pin_name(principal, client_id));
@@ -655,7 +655,7 @@ impl MemoryDatabase {
             Err(account) => account,
         };
         let cut_time = self.cursor_pin_cut(cursor)?;
-        if rtdb_effects::buggify!("typed_memory.retention.recheck_cursor_cut", 150_000) {
+        if rtdb_buggify::buggify!("typed_memory.retention.recheck_cursor_cut", 150_000) {
             let recheck = self.cursor_pin_cut(cursor)?;
             debug_assert_eq!(cut_time, recheck);
         }
@@ -940,7 +940,7 @@ impl MemoryDatabase {
         if retention_w29_step::raises_frozen_floor(self.is_terminal(), requested.0, self.retention.floor) {
             return Err(Anomaly::gone("A terminal image has a frozen floor"));
         }
-        if rtdb_effects::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
+        if rtdb_buggify::buggify!("typed_memory.retention.eager_receipt_reclaim", 150_000) {
             let _ = self.reclaim_expired_receipts();
         }
         if self.birth.excludes(requested.0) || !retention_step::reclaim_requested_valid(requested.0, self.head) {

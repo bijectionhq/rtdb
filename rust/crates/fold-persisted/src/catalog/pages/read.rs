@@ -232,7 +232,7 @@ impl Default for CacheInner {
 
 impl CacheInner {
     fn get(&mut self, reference: &CacheKey) -> Option<DecodedPage> {
-        if rtdb_effects::buggify!("cache.catalog.bypass_hit", 120_000) {
+        if rtdb_buggify::buggify!("cache.catalog.bypass_hit", 120_000) {
             return None;
         }
         let entry = self.entries.get_mut(reference)?;

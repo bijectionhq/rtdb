@@ -202,7 +202,7 @@ impl LocalRead {
         let Some(reply) = next_until(
             &self.admitted, service.0.monotonic.as_ref(), self.deadline, replies, RefusalEffect::NotApplied,
         ).await? else { return Ok(None) };
-        if rtdb_effects::buggify!("adapter_server.data.yield_between_pages", 100_000) {
+        if rtdb_buggify::buggify!("adapter_server.data.yield_between_pages", 100_000) {
             rtdb_effects::yield_now().await;
         }
         let view = self.delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
@@ -1462,7 +1462,7 @@ impl DataService {
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         use call_step::{Handoff, read_handoff};
         let bound = reading.database_id();
-        if rtdb_effects::buggify!("adapter_server.data.yield_before_read", 100_000) {
+        if rtdb_buggify::buggify!("adapter_server.data.yield_before_read", 100_000) {
             rtdb_effects::yield_now().await;
         }
         // The verb yields one checked page per reply. Its custody view goes to the same reply.
@@ -1954,7 +1954,7 @@ impl DataService {
     /// The serving writer compares retained receipts before admitting that epoch for fresh work.
     /// The outer error precedes every handoff of a request; the inner one is a relayed session's own.
     async fn submit_session(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Result<Response<SubmitReplies>, WriteStatus>, Status> {
-        if rtdb_effects::buggify!("adapter_server.data.yield_before_submit", 100_000) {
+        if rtdb_buggify::buggify!("adapter_server.data.yield_before_submit", 100_000) {
             rtdb_effects::yield_now().await;
         }
         self.require_features(request.metadata())?;

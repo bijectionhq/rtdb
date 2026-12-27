@@ -551,7 +551,7 @@
         "rust/crates/grpc/src/client.rs"
       ],
       "require": {
-        "a gRPC channel takes its one authenticated stream once and never redials": "let\\s+stream\\s+=\\s+Mutex::new\\(Some\\(stream\\)\\.filter\\(\\|_\\|\\s+!rtdb_effects::buggify!\\(\"grpc::closed_channel_on_connect\"\\)\\)\\);\\s+endpoint\\s+\\.connect_with_connector\\(tower::service_fn\\(move\\s+\\|_:\\s+http::Uri\\|\\s+\\{\\s+let\\s+stream\\s+=\\s+stream\\.lock\\(\\)\\.unwrap_or_else\\(PoisonError::into_inner\\)\\.take\\(\\);\\s+std::future::ready\\(stream\\.map\\(TokioIo::new\\)\\.ok_or_else\\(\\|\\|\\s+\\{"
+        "a gRPC channel takes its one authenticated stream once and never redials": "let\\s+stream\\s+=\\s+Mutex::new\\(Some\\(stream\\)\\.filter\\(\\|_\\|\\s+!rtdb_buggify::buggify!\\(\"grpc::closed_channel_on_connect\"\\)\\)\\);\\s+endpoint\\s+\\.connect_with_connector\\(tower::service_fn\\(move\\s+\\|_:\\s+http::Uri\\|\\s+\\{\\s+let\\s+stream\\s+=\\s+stream\\.lock\\(\\)\\.unwrap_or_else\\(PoisonError::into_inner\\)\\.take\\(\\);\\s+std::future::ready\\(stream\\.map\\(TokioIo::new\\)\\.ok_or_else\\(\\|\\|\\s+\\{"
       }
     },
     {

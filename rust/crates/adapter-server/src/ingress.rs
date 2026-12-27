@@ -122,7 +122,7 @@ impl RoutedIngress {
         remote: Option<SocketAddr>, fence: Arc<StreamEgress>, sent: Arc<AtomicBool>,
     ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
         Box::pin(async move {
-            if rtdb_effects::buggify!("adapter_server.ingress.yield_before_forward", 100_000) {
+            if rtdb_buggify::buggify!("adapter_server.ingress.yield_before_forward", 100_000) {
                 rtdb_effects::yield_now().await;
             }
             refuse_family_exchange(request.uri().path())?;

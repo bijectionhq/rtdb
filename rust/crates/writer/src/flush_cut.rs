@@ -56,7 +56,7 @@ impl FlushPolicy {
 
     pub fn due(&self, live_bytes: u64, oldest: Option<Duration>) -> bool {
         cut_step::is_due(live_bytes, self.bytes, oldest.is_some_and(|age| age >= self.max_age))
-            || (live_bytes > 0 && rtdb_effects::buggify!("writer.flush.tiny_threshold", 80_000))
+            || (live_bytes > 0 && rtdb_buggify::buggify!("writer.flush.tiny_threshold", 80_000))
     }
 }
 
@@ -114,7 +114,7 @@ pub async fn flush_cut(
     for (table, live) in tables {
         let place = Place::of(table, catalog, stores, &mut producers)?;
         // Reserve the next file before polling the first, even on the serial fault path.
-        if !pending.is_empty() && rtdb_effects::buggify!("writer.flush.serial_table_upload", 250_000) {
+        if !pending.is_empty() && rtdb_buggify::buggify!("writer.flush.serial_table_upload", 250_000) {
             settle_first(&mut pending, &mut publications).await?;
         }
         pending.push_back(flush.file(table, live, place));

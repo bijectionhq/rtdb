@@ -51,7 +51,7 @@ impl ScanTaskPlan {
 
     pub fn look_ahead(&mut self, offset: usize) -> Option<&ScanTask> {
         if !scan_tasks_step::in_window(offset, SCAN_LOOK_AHEAD_TASKS) { return None; }
-        if rtdb_effects::buggify!("query_scan.scan_tasks.disable_lookahead", 120_000) {
+        if rtdb_buggify::buggify!("query_scan.scan_tasks.disable_lookahead", 120_000) {
             return None;
         }
         let queued = self.ready.as_ref().map_or(0, |ready| ready.tasks.len());

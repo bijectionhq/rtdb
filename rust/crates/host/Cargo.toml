@@ -185,6 +185,7 @@ tracing.workspace = true
 rtdb-crypto.workspace = true
 
 [dev-dependencies]
+rtdb-buggify.workspace = true
 prost.workspace = true
 rtdb-principal.workspace = true
 rtdb-query = { workspace = true, features = ["test-support"] }

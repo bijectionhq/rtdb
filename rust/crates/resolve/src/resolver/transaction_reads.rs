@@ -62,7 +62,7 @@ impl<'a> TransactionReads<'a> {
 
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let context = self.statement_context(writes, time, step::QueryKind::Statement).await?;
-        if rtdb_effects::buggify!("resolve::delay_claim_read") {
+        if rtdb_buggify::buggify!("resolve::delay_claim_read") {
             rtdb_effects::yield_now().await;
         }
         open_read_query(self.context.embedded, context, sql, arguments, self.claim_reads.as_deref()).await
@@ -81,7 +81,7 @@ impl<'a> TransactionReads<'a> {
         if let Some(reads) = claims {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&[])));
         }
-        if rtdb_effects::buggify!("resolve::delay_interval_scan") {
+        if rtdb_buggify::buggify!("resolve::delay_interval_scan") {
             rtdb_effects::yield_now().await;
         }
         step::scan_result(query.execute_columns(context, Vec::new()).await)

@@ -230,7 +230,7 @@ fn write_stage(root: &Path, generation: Uuid, payload: StagePayload) -> Result<(
     let mut staged = tempfile::NamedTempFile::new_in(&directory).map_err(|error| Error::io(&directory, error))?;
     let (digest, size) = match payload {
         StagePayload::Bytes(bytes) => {
-            if rtdb_effects::buggify!("store_fs::flush_stage_prefix") && bytes.len() > 1 {
+            if rtdb_buggify::buggify!("store_fs::flush_stage_prefix") && bytes.len() > 1 {
                 let (prefix, tail) = bytes.split_at(bytes.len() / 2);
                 staged.write_all(prefix).map_err(|error| Error::io(staged.path(), error))?;
                 staged.as_file().sync_data().map_err(|error| Error::io(staged.path(), error))?;
@@ -498,7 +498,7 @@ fn read_file_range(file: &mut File, path: &Path, key: &ObjectKey, range: Range<u
         .ok_or_else(invalid)?;
     file.seek(SeekFrom::Start(range.start)).map_err(|error| Error::io(path, error))?;
     let mut buf = vec![0u8; count];
-    if rtdb_effects::buggify!("store_fs::split_range_read") && count > 1 {
+    if rtdb_buggify::buggify!("store_fs::split_range_read") && count > 1 {
         let (first, rest) = buf.split_at_mut(count / 2);
         file.read_exact(first).map_err(|error| Error::io(path, error))?;
         file.read_exact(rest).map_err(|error| Error::io(path, error))?;
@@ -511,7 +511,7 @@ fn read_file_range(file: &mut File, path: &Path, key: &ObjectKey, range: Range<u
 fn read_all_interruptible(file: &mut File, path: &Path, worker: &Weak<()>) -> Result<Bytes> {
     let mut bytes = Vec::new();
     let mut chunk = [0; 16 * 1024];
-    let mut interrupt = rtdb_effects::buggify!("store_fs::interrupt_tagged_read");
+    let mut interrupt = rtdb_buggify::buggify!("store_fs::interrupt_tagged_read");
     loop {
         require_read_caller(worker)?;
         let read = if std::mem::take(&mut interrupt) {
@@ -638,7 +638,7 @@ impl BlobStore for FsBlobStore {
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        if rtdb_effects::buggify!("store_fs::delay_replace") {
+        if rtdb_buggify::buggify!("store_fs::delay_replace") {
             rtdb_effects::yield_now().await;
         }
         let root = self.root.clone();
@@ -699,7 +699,7 @@ impl BlobStore for FsBlobStore {
         range: Option<Range<u64>>,
         ctx: &ReadContext,
     ) -> Result<Bytes> {
-        if rtdb_effects::buggify!("store_fs::delay_read_open") {
+        if rtdb_buggify::buggify!("store_fs::delay_read_open") {
             rtdb_effects::yield_now().await;
         }
         let root = Arc::clone(&self.root);
@@ -842,7 +842,7 @@ impl BlobStore for FsBlobStore {
         let key = key.clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
-        if rtdb_effects::buggify!("store_fs::delay_stage_flush") {
+        if rtdb_buggify::buggify!("store_fs::delay_stage_flush") {
             rtdb_effects::yield_now().await;
         }
         let generation = drawn(self.entropy.as_ref())?;
@@ -864,7 +864,7 @@ impl BlobStore for FsBlobStore {
         let key = token.key().clone();
         let apple_sync = self.apple_sync;
         let lock = self.cas_lock.clone();
-        if rtdb_effects::buggify!("store_fs::delay_stage_link") {
+        if rtdb_buggify::buggify!("store_fs::delay_stage_link") {
             rtdb_effects::yield_now().await;
         }
         self.io.run(&ReadContext::foreground(), move || {
@@ -1074,7 +1074,7 @@ mod tests {
 
     #[test]
     fn partial_stage_flush_and_interrupted_reads_preserve_payload_and_tag() {
-        use rtdb_effects::buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard, is_compiled};
+        use rtdb_buggify::{BUGGIFY_PPM_SCALE, BuggifyConfig, BuggifyGuard, is_compiled};
 
         let directory = tempfile::tempdir().unwrap();
         let effects = DeterministicEffects::new(Seed(33), FaultPlan::empty()).unwrap();

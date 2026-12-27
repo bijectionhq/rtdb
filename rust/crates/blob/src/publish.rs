@@ -51,7 +51,7 @@ pub(crate) async fn create_content(store: &dyn BlobStore, key: &ObjectKey, bytes
         };
         let Some(next) = step::next_send(attempts, sends_limit) else { return Err(error); };
         prior = Some(error);
-        if rtdb_effects::buggify!("blob::delay_resend") {
+        if rtdb_buggify::buggify!("blob::delay_resend") {
             rtdb_effects::yield_now().await;
         }
         tokio::time::sleep(pause).await;
@@ -71,7 +71,7 @@ async fn send_content(
 ) -> CreateSend {
     let size = bytes.len() as u64;
     let pending = sends.begin();
-    if rtdb_effects::buggify!("blob::race_content_create") {
+    if rtdb_buggify::buggify!("blob::race_content_create") {
         rtdb_effects::yield_now().await;
     }
     let result = match store.create(key, bytes).await {
@@ -99,7 +99,7 @@ async fn settle_occupied(
     store: &dyn BlobStore, key: &ObjectKey, digest: [u8; 32], size: u64,
     attempt: Attempt, prior: Option<Error>,
 ) -> Result<Published> {
-    if rtdb_effects::buggify!("blob::delay_occupied_check") {
+    if rtdb_buggify::buggify!("blob::delay_occupied_check") {
         rtdb_effects::yield_now().await;
     }
     verify_occupied(store, key, digest, size).await.map_err(|error| {
@@ -208,7 +208,7 @@ pub async fn publish_staged(
     expected_size: u64,
 ) -> Result<Published> {
     token.verify_namespace(store.namespace())?;
-    if rtdb_effects::buggify!("blob::race_stage_completion") {
+    if rtdb_buggify::buggify!("blob::race_stage_completion") {
         rtdb_effects::yield_now().await;
     }
     match store.complete(token).await {
@@ -308,7 +308,7 @@ async fn occupied_evidence(
     };
     let evidence = match by_head(&digest, Some(size), meta.sha256.as_ref(), meta.size) {
         ByHead::Other => Some(false),
-        ByHead::Same if !rtdb_effects::buggify!("blob::verify_occupied_by_read") => Some(true),
+        ByHead::Same if !rtdb_buggify::buggify!("blob::verify_occupied_by_read") => Some(true),
         ByHead::Same | ByHead::Unsaid => read_evidence(store, key, digest, size, &meta, &ctx).await?,
     };
     let (present, same) = step::observed(evidence);

@@ -345,7 +345,7 @@ impl MaskingMarks {
 
     /// `db`'s mark as read within [`L_KEY`], else read afresh: what a descendant reads of an ancestor's masking.
     pub async fn leased(&self, db: Uuid) -> Result<MaskingMark> {
-        if rtdb_effects::buggify!("erase_ledger.mask.bypass_lease_cache", 120_000) {
+        if rtdb_buggify::buggify!("erase_ledger.mask.bypass_lease_cache", 120_000) {
             return self.fresh(db).await;
         }
         let held = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&db).copied();
@@ -400,7 +400,7 @@ impl MaskingMarks {
     /// [`Self::purge_positions`] with the newest erase that the ledger accounts for: each erase of the log through there is
     /// listed or retired. Take the mark before listing, so a concurrent preparation cannot become a purge target.
     async fn accounted_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Option<u64>, Vec<u64>, bool)> {
-        if rtdb_effects::buggify!("erase_ledger.purge.yield_before_scan", 120_000) {
+        if rtdb_buggify::buggify!("erase_ledger.purge.yield_before_scan", 120_000) {
             rtdb_effects::yield_now().await;
         }
         let mark = self.read(issuer).await?;

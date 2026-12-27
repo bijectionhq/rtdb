@@ -959,7 +959,7 @@ impl RegisterStore {
     /// Reads the register of `known` again, unless it still holds that write.
     pub async fn read_tagged(&self, known: &Tag) -> Result<RegisterRead<Bytes>> {
         let key = known.key();
-        if rtdb_effects::buggify!("store::revalidate_without_conditional_get") {
+        if rtdb_buggify::buggify!("store::revalidate_without_conditional_get") {
             return Ok(match self.get_tagged(key).await? {
                 Some((_, tag)) if &tag == known => RegisterRead::Unchanged,
                 Some((value, tag)) => RegisterRead::Changed(Tagged { value, tag }),
@@ -1032,7 +1032,7 @@ impl RegisterStore {
             Judged::Write(proposal) => proposal,
         };
         let offer = Offer::of(place, &proposal)?;
-        if rtdb_effects::buggify!("store::race_prepared_cas") {
+        if rtdb_buggify::buggify!("store::race_prepared_cas") {
             rtdb_effects::yield_now().await;
         }
         let landing = self.offer::<T>(place, offer).await?;
@@ -1061,7 +1061,7 @@ impl RegisterStore {
             WritePrecondition::Absent => self.create(place.key, bytes).await,
             WritePrecondition::Matches { tag, .. } => self.replace(tag, bytes).await,
         };
-        if rtdb_effects::buggify!("store::delay_cas_ack") {
+        if rtdb_buggify::buggify!("store::delay_cas_ack") {
             rtdb_effects::yield_now().await;
         }
         // An offer is sent once, so no earlier send is in doubt.
@@ -1076,7 +1076,7 @@ impl RegisterStore {
     async fn settle_unknown_offer<T: DeserializeOwned>(
         &self, place: RecordPlace<'_>, precondition: &WritePrecondition, write: WriteId,
     ) -> Landing<Tag> {
-        if rtdb_effects::buggify!("store::delay_write_settlement") {
+        if rtdb_buggify::buggify!("store::delay_write_settlement") {
             rtdb_effects::yield_now().await;
         }
         // A read-back that fails leaves the write as unknown as it was.
@@ -1097,7 +1097,7 @@ impl RegisterStore {
 
     async fn remove(&self, key: &str) -> Result<()> {
         if let Some((_, tag)) = self.get_tagged(key).await? {
-            if rtdb_effects::buggify!("store::race_tagged_delete") {
+            if rtdb_buggify::buggify!("store::race_tagged_delete") {
                 rtdb_effects::yield_now().await;
             }
             self.remove_tagged(&tag).await?;
@@ -1168,7 +1168,7 @@ impl RegisterStore {
         let mut names = BTreeSet::new();
         let mut walk = ListingWalk::begin();
         let context = self.context.current();
-        let page_limit = if rtdb_effects::buggify!("store::short_register_pages") {
+        let page_limit = if rtdb_buggify::buggify!("store::short_register_pages") {
             1
         } else {
             rtdb_blob::DEFAULT_LIST_PAGE_LIMIT
@@ -1346,7 +1346,7 @@ impl<T: DeserializeOwned> Register<T> {
     /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
     pub async fn settle(&self, prepared: &PreparedWrite<T>) -> Result<WriteSettlement<T>> {
         self.check_family(prepared.key.1)?;
-        if rtdb_effects::buggify!("store::delay_write_settlement") {
+        if rtdb_buggify::buggify!("store::delay_write_settlement") {
             rtdb_effects::yield_now().await;
         }
         let observed = self.read_identified(&prepared.key).await
@@ -1584,7 +1584,7 @@ impl<T: Serialize> Register<T> {
             WritePrecondition::Absent => self.store.create(key.as_str(), bytes.clone()).await,
             WritePrecondition::Matches { tag, .. } => self.store.replace(tag, bytes.clone()).await,
         };
-        if rtdb_effects::buggify!("store::delay_cas_ack") {
+        if rtdb_buggify::buggify!("store::delay_cas_ack") {
             rtdb_effects::yield_now().await;
         }
         reply

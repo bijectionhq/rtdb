@@ -173,7 +173,7 @@ impl ScanTiming {
     }
 
     fn merge_gap(&self) -> u64 {
-        if rtdb_effects::buggify!("unit_store.scan.tiny_merge_gap", 150_000) {
+        if rtdb_buggify::buggify!("unit_store.scan.tiny_merge_gap", 150_000) {
             return 1;
         }
         let latency = self.latency_micros.load(Ordering::Relaxed);
@@ -511,7 +511,7 @@ impl BufferPool {
     /// Its length is the provider's. The bytes end where the length says, and nothing that opens could tell that a copy's
     /// damaged header had named an earlier end.
     pub async fn get(&self, key: &ObjectKey) -> Result<CacheLease> {
-        if rtdb_effects::buggify!("unit_store.pool.yield_before_get", 80_000) {
+        if rtdb_buggify::buggify!("unit_store.pool.yield_before_get", 80_000) {
             rtdb_effects::yield_now().await;
         }
         let size = self.store.head_fresh(key).await?.size;

@@ -153,7 +153,7 @@ pub fn read_keys(
 ) -> Result<BTreeSet<ReadKey>> {
     let key = match decide_step::first_reads(read_source(request)) {
         First::Write(write) => {
-            let deferred = rtdb_effects::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000);
+            let deferred = rtdb_buggify::buggify!("tx.decide.defer_prefetch_to_need_reads", 100_000);
             let Some(write) = decide_step::prefetch_write(write, deferred) else { return Ok(BTreeSet::new()); };
             return Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority));
         }
