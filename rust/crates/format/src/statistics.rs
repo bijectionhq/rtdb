@@ -24,7 +24,7 @@ use rtdb_columnar::{Cells, Raw};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, timestamp::Timestamp, value::Value};
 
 use crate::{
-    batch::event_columns::{checks_time, column_named, marks_redaction, optional_summary},
+    batch::event_columns::{EventColumn, checks_time, column_named, marks_redaction, optional_summary},
     bloom::BloomFilter, list_ends::ListEnds, metadata::element_place::{file_place, moved_child, summary_index},
 };
 
@@ -201,33 +201,48 @@ fn event_statistics(batch: &RecordBatch, blooms: Blooms, base: i32) -> Result<Ve
     let has_redacted = fields.iter().find(|(_, field)| field.name() == "redacted")
         .is_some_and(|(id, _)| op.type_ids().contains(&id));
     let mut output = Vec::new();
-    for name in ["_iid", "_valid_from", "_valid_to", "_system_from", "_recency"] {
-        let role = column_named(name);
-        match schema.index_of(name) {
-            Ok(index) => {
-                let column = write_column(schema.field(index), batch.column(index).as_ref(), true, blooms, &Mask::All, &mut output, base, 0)?;
-                let summary = summary_index(column, base).and_then(|at| output.get_mut(at))
-                    .ok_or_else(|| invalid("Statistics lost an event column"))?;
-                if checks_time(role) {
-                    let times = downcast::<TimestampMicrosecondArray>(batch.column(index).as_ref())?;
-                    if !summary.encloses(times.values()) {
-                        return Err(invalid(format!("The bounds of {name} do not enclose the times of the page")));
-                    }
-                }
-                if marks_redaction(role, has_redacted) {
-                    summary.flavours.insert("redacted?".into(), Flavour::Presence);
-                }
-            }
-            Err(_) if optional_summary(role) => {}
-            Err(error) => return Err(invalid(error)),
-        }
-    }
+    write_event_headers(batch, blooms, base, has_redacted, &mut output)?;
     if let Some((id, field)) = fields.iter().find(|(_, field)| field.name() == "put") {
         let put = downcast::<StructArray>(op.child(id).as_ref())?;
         let DataType::Struct(fields) = field.data_type() else { return Err(invalid("Put operation must be a struct")); };
         for (index, field) in fields.iter().enumerate() { write_column(field, put.column(index).as_ref(), true, blooms, &Mask::All, &mut output, base, 0)?; }
     }
     Ok(output)
+}
+
+fn write_event_headers(
+    batch: &RecordBatch, blooms: Blooms, base: i32, has_redacted: bool, output: &mut Vec<ColumnSummary>,
+) -> Result<()> {
+    let schema = batch.schema();
+    for name in ["_iid", "_valid_from", "_valid_to", "_system_from", "_recency"] {
+        let role = column_named(name);
+        match schema.index_of(name) {
+            Ok(index) => {
+                let column = write_column(schema.field(index), batch.column(index).as_ref(), true, blooms, &Mask::All, output, base, 0)?;
+                let summary = summary_index(column, base).and_then(|at| output.get_mut(at))
+                    .ok_or_else(|| invalid("Statistics lost an event column"))?;
+                check_event_summary(name, role, batch.column(index).as_ref(), summary, has_redacted)?;
+            }
+            Err(_) if optional_summary(role) => {}
+            Err(error) => return Err(invalid(error)),
+        }
+    }
+    Ok(())
+}
+
+fn check_event_summary(
+    name: &str, role: EventColumn, array: &dyn Array, summary: &mut ColumnSummary, has_redacted: bool,
+) -> Result<()> {
+    if checks_time(role) {
+        let times = downcast::<TimestampMicrosecondArray>(array)?;
+        if !summary.encloses(times.values()) {
+            return Err(invalid(format!("The bounds of {name} do not enclose the times of the page")));
+        }
+    }
+    if marks_redaction(role, has_redacted) {
+        summary.flavours.insert("redacted?".into(), Flavour::Presence);
+    }
+    Ok(())
 }
 
 pub fn column_metadata(field: &Field, array: &dyn Array, root: bool, calculate_blooms: bool, seed: StatsSeed, output: &mut Vec<Value>) -> Result<usize> {
@@ -239,6 +254,25 @@ pub fn column_metadata(field: &Field, array: &dyn Array, root: bool, calculate_b
     Ok(index as usize)
 }
 
+fn stored_count(field: &Field, array: &dyn Array, mask: &Mask) -> Result<i64> {
+    let reader = rtdb_columnar::ColumnPresence::new(field)?;
+    let ends = match field.data_type() { DataType::RunEndEncoded(ends, _) => Some(ends.data_type()), _ => None };
+    Ok(match statistics_step::count_by(field.data_type() == array.data_type(), reader.uses_parent_validity(), ends) {
+        Count::Validity => i64::try_from(validity_count(array, mask)).map_err(invalid)?,
+        Count::Runs(width) => match width {
+            DataType::Int16 => run_presence_count(downcast::<RunArray<Int16Type>>(array)?, mask, &reader)?,
+            DataType::Int32 => run_presence_count(downcast::<RunArray<Int32Type>>(array)?, mask, &reader)?,
+            DataType::Int64 => run_presence_count(downcast::<RunArray<Int64Type>>(array)?, mask, &reader)?,
+            _ => return Err(invalid("Invalid run-end index width")),
+        },
+        Count::Cells => {
+            let span = mask.span(array.len());
+            let present = |row: usize| -> Result<bool> { Ok(mask.keeps(row) && reader.stored(array, row)? != rtdb_columnar::StoredCell::Absent) };
+            i64::try_from(crate::page_bounds::count_present(span.start, span.end, present)?).map_err(invalid)?
+        }
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, mask: &Mask,
     output: &mut Vec<ColumnSummary>, base: i32, depth: usize) -> Result<i32> {
@@ -248,24 +282,7 @@ fn write_column(field: &Field, array: &dyn Array, root: bool, blooms: Blooms, ma
     fold(field, array, mask, with_bloom, blooms, output, &mut statistics, base, depth)?;
     let count = match present_cells(field, array, mask) {
         Some(count) => i64::try_from(count).map_err(invalid)?,
-        None => {
-            let reader = rtdb_columnar::ColumnPresence::new(field)?;
-            let ends = match field.data_type() { DataType::RunEndEncoded(ends, _) => Some(ends.data_type()), _ => None };
-            match statistics_step::count_by(field.data_type() == array.data_type(), reader.uses_parent_validity(), ends) {
-                Count::Validity => i64::try_from(validity_count(array, mask)).map_err(invalid)?,
-                Count::Runs(width) => match width {
-                    DataType::Int16 => run_presence_count(downcast::<RunArray<Int16Type>>(array)?, mask, &reader)?,
-                    DataType::Int32 => run_presence_count(downcast::<RunArray<Int32Type>>(array)?, mask, &reader)?,
-                    DataType::Int64 => run_presence_count(downcast::<RunArray<Int64Type>>(array)?, mask, &reader)?,
-                    _ => return Err(invalid("Invalid run-end index width")),
-                },
-                Count::Cells => {
-                    let span = mask.span(array.len());
-                    let present = |row: usize| -> Result<bool> { Ok(mask.keeps(row) && reader.stored(array, row)? != rtdb_columnar::StoredCell::Absent) };
-                    i64::try_from(crate::page_bounds::count_present(span.start, span.end, present)?).map_err(invalid)?
-                }
-            }
-        }
+        None => stored_count(field, array, mask)?,
     };
     for (name, ends) in statistics.numeric {
         let (least, most) = ends.map(|(least, most)| (f64::from_bits(least), f64::from_bits(most))).unzip();

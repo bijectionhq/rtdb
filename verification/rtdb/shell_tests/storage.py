@@ -1353,6 +1353,8 @@ class StorageShellTests(ShellCase):
             ("the reservation counts the flag byte for the same maps",
              'section_flags(bytes, self.zone_maps.is_some())', 'section_flags(bytes, self.audit.is_some())'),
             ("a page directory is written with the byte of its own sections, and only in the third format",
+             'self.encode_sections(bytes)', 'Ok(())'),
+            ("a page directory is written with the byte of its own sections, and only in the third format",
              'if let Some(flags) = encoded_flags(sections) { bytes.push(flags); }',
              'bytes.push(0);'),
             ("a page directory is written with the byte of its own sections, and only in the third format",

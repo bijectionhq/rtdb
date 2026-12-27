@@ -18199,7 +18199,8 @@ rust/crates/format/src/page_directory.rs	decode_bytes	shell	reads the head and p
 rust/crates/format/src/page_directory.rs	decoder	shell	opens an independent frame decoder and validates page ranges
 rust/crates/format/src/page_directory.rs	digest	shell	reads the requested directory property
 rust/crates/format/src/page_directory.rs	encode	shell	serializes the directory into a base64 string
-rust/crates/format/src/page_directory.rs	encode_into	shell	writes the header and per-page bytes in order, using format_of, encoded_flags and entries_cover_pages before each optional payload
+rust/crates/format/src/page_directory.rs	encode_into	shell	Writes the directory header, digests and encoded_flags for format_of(sections) before appending the sections.
+rust/crates/format/src/page_directory.rs	encode_sections	shell	Writes the audit and zone-map payloads in wire order after entries_cover_pages checks each length against the digests.
 rust/crates/format/src/page_directory.rs	encoded_len	shell	combines checked section sizes and the optional lattice length
 rust/crates/format/src/page_directory.rs	encoded_page_count	shell	reads the Arrow block vector length from the validated directory head
 rust/crates/format/src/page_directory.rs	evaluate_compiled_zone_map_query	shell	delegates filtering to available maps and keeps unindexed pages
@@ -18472,6 +18473,7 @@ rust/crates/format/src/statistics.rs	build_statistics	shell	assembles named flav
 rust/crates/format/src/statistics.rs	byte_cell	shell	borrows the raw bytes of an Arrow cell
 rust/crates/format/src/statistics.rs	byte_metadata	shell	builds the binary Bloom and byte bound columns
 rust/crates/format/src/statistics.rs	byte_value	shell	renders summary fields as nested values
+rust/crates/format/src/statistics.rs	check_event_summary	shell	Uses checks_time and marks_redaction to validate the Arrow clock bounds and attach the presence flavour.
 rust/crates/format/src/statistics.rs	child_lists	shell	assembles list offsets and child index arrays
 rust/crates/format/src/statistics.rs	column_metadata	shell	appends rendered summaries at the file base
 rust/crates/format/src/statistics.rs	column_value	shell	renders summary fields as nested values
@@ -18479,7 +18481,7 @@ rust/crates/format/src/statistics.rs	columns_for_event_page	shell	builds the req
 rust/crates/format/src/statistics.rs	count_in	shell	translates mask coordinates to Arrow selection and bit operations
 rust/crates/format/src/statistics.rs	downcast	shell	adapts Arrow type mismatches to metadata errors
 rust/crates/format/src/statistics.rs	encloses	shell	supplies timestamp bounds to the enclosure check
-rust/crates/format/src/statistics.rs	event_statistics	shell	Reads Arrow fields and operation tags, follows the event column checks at the page-local summary slot and visits each put child.
+rust/crates/format/src/statistics.rs	event_statistics	shell	Reads Arrow operation tags, passes observed redaction to write_event_headers and visits the put children.
 rust/crates/format/src/statistics.rs	flavour_array	shell	dispatches each stored flavour to its Arrow array builder
 rust/crates/format/src/statistics.rs	flavour_nulls	shell	constructs validity bits for missing summaries
 rust/crates/format/src/statistics.rs	fold	shell	Checks the nesting limit and dispatches the Arrow layout to the matching column reader.
@@ -18504,12 +18506,14 @@ rust/crates/format/src/statistics.rs	rows	shell	translates mask coordinates to A
 rust/crates/format/src/statistics.rs	run_presence_count	shell	accumulates selected counts for runs with stored values
 rust/crates/format/src/statistics.rs	single_cells	shell	adapts Arrow type mismatches to metadata errors
 rust/crates/format/src/statistics.rs	span	shell	translates mask coordinates to Arrow selection and bit operations
+rust/crates/format/src/statistics.rs	stored_count	shell	Dispatches the count_by plan to the validity buffer, the typed Arrow run reader or the masked stored-cell reader.
 rust/crates/format/src/statistics.rs	summary_place	shell	maps file_place overflow to the metadata anomaly
 rust/crates/format/src/statistics.rs	times	shell	reads time extrema from root columns
 rust/crates/format/src/statistics.rs	validity_count	shell	supplies validity and mask evidence to the counting steps
 rust/crates/format/src/statistics.rs	visible_run_spans	shell	clips Arrow physical run ends to the selected rows
 rust/crates/format/src/statistics.rs	with_parent_validity	shell	intersects the selected rows with parent validity
-rust/crates/format/src/statistics.rs	write_column	shell	Forwards nesting, Bloom policy and layout evidence to statistics_step, dispatches the returned count plan and records the folded summaries at summary_place.
+rust/crates/format/src/statistics.rs	write_column	shell	Passes nesting and Bloom policy to statistics_step, folds the column and records its count and flavours at summary_place.
+rust/crates/format/src/statistics.rs	write_event_headers	shell	Looks up Arrow headers, skips only optional_summary roles and retrieves each written summary at summary_index for checking.
 rust/crates/format/src/table_keys.rs	after_epoch	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format/src/table_keys.rs	artefact_id	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file
 rust/crates/format/src/table_keys.rs	artefact_key	shell	thin table-keys wrapper delegating pure format, path-component, trie/pack, owner-parse, and ObjectId-hex decisions to table_keys_step/trie_place/table_name/dated_file

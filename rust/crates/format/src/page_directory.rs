@@ -277,6 +277,10 @@ impl PageDirectory {
         bytes.extend_from_slice(&self.footer);
         for digest in &self.digests { bytes.extend_from_slice(digest); }
         if let Some(flags) = encoded_flags(sections) { bytes.push(flags); }
+        self.encode_sections(bytes)
+    }
+
+    fn encode_sections(&self, bytes: &mut Vec<u8>) -> Result<()> {
         if let Some(audit) = &self.audit {
             if !page_directory_step::entries_cover_pages(audit.pages.len(), self.digests.len()) {
                 return Err(invalid("Page audit entry count differs from page count"));
