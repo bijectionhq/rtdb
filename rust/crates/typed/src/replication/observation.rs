@@ -164,6 +164,18 @@ async fn selected(
 }
 
 
+/// After a guarded reconciliation a replacement population may advance,
+/// never move to a different source or splice a sibling at the same cut.
+/// The caller separately retains the set of units still owed.
+pub fn continues(prior: &SourceTip, next: &SourceTip, minimum: u64) -> bool {
+    prior.writer == next.writer && prior.database == next.database
+        && prior.incarnation == next.incarnation && prior.relations == next.relations
+        && next.position >= minimum.max(prior.position)
+        && next.timestamp_us >= prior.timestamp_us
+        && (next.position != prior.position
+            || (next.ancestry == prior.ancestry && next.timestamp_us == prior.timestamp_us))
+}
+
 /// A private custody request. A resumed observation targets the head by
 /// default. A budget retry may explicitly ask for a smaller exact prefix.
 #[derive(Clone, Serialize, Deserialize)]
@@ -182,6 +194,86 @@ pub enum Observation {
     Baseline { tip: SourceTip, baseline: Baseline },
     Resumed(Advancement),
     Reconciled { position: u64, closed: BTreeSet<Digest> },
+}
+
+/// The current head and the requested view of history are sampled together.
+/// In particular the end of a bounded prefix need not be the current head.
+/// These are facts about one capture. A decoded capture alone grants no
+/// continuing right to publish its contents.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Captured {
+    pub head: TimedCut,
+    pub observation: Observation,
+}
+
+impl Captured {
+    /// Check the authenticated answer against the request before handing
+    /// it to a reducer. The caller separately verifies the pool signature
+    /// and holds the authority to publish.
+    pub fn check(&self, request: &Request) -> Result<(), Refusal> {
+        let head = self.head.basis.position();
+        let database = self.head.basis.database_id();
+        let timestamp = u64::try_from(self.head.system_time.0).map_err(|_| Refusal::Corrupt)?;
+        let at_head = |tip: &SourceTip| tip.database == database && tip.position == head
+            && timestamp == tip.timestamp_us;
+        let matches = match (request, &self.observation) {
+            (Request::Baseline { relations, dependencies }, Observation::Baseline { tip, .. }) => {
+                let mut selected = relations.clone();
+                selected.sort_unstable();
+                at_head(tip) && tip.relations == selected && dependencies.is_subset(&tip.dependencies)
+            }
+            (Request::Resume { prior, through }, Observation::Resumed(plan)) => {
+                let target = through.unwrap_or(head);
+                if !matches!(plan, Continuation::Replaced) && (prior.database != database
+                    || prior.position > target || target > head || prior.timestamp_us > timestamp) {
+                    return Err(Refusal::Corrupt);
+                }
+                match plan {
+                    Continuation::Replaced => true,
+                    Continuation::Current(tip) => target == head && tip == prior && at_head(tip),
+                    Continuation::Collected { floor } => *floor > prior.position && *floor <= head,
+                    Continuation::Invalidated { closed } => !closed.is_empty(),
+                    Continuation::BudgetExceeded { through } => *through >= prior.position && *through < target,
+                    Continuation::Changes((tip, turns)) => {
+                        let mut last = (prior.position, prior.timestamp_us);
+                        for turn in turns {
+                            if last.0.checked_add(1) != Some(turn.position) || last.1 > turn.timestamp_us {
+                                return Err(Refusal::Corrupt);
+                            }
+                            last = (turn.position, turn.timestamp_us);
+                        }
+                        !turns.is_empty() && tip.database == database && tip.position == target
+                            && tip.timestamp_us <= timestamp && (target != head || at_head(tip))
+                            && last == (tip.position, tip.timestamp_us) && continues(prior, tip, target)
+                            && prior.dependencies.is_subset(&tip.dependencies)
+                    }
+                }
+            }
+            (Request::Reconcile { prior }, Observation::Reconciled { position, closed }) =>
+                prior.database == database && prior.position <= head && *position == head
+                    && closed.is_subset(&prior.dependencies),
+            _ => false,
+        };
+        if matches { Ok(()) } else { Err(Refusal::Corrupt) }
+    }
+}
+
+/// A trusted installation may use the same release operation under either an
+/// embedded answer guard or an authenticated hosted observation and host
+/// publication fence. Acquire current authority before invoking the callback.
+/// Keep the hold until synchronous copy-out or checkpoint publication
+/// finishes. Never return a deferred release or re-enter the owner in it.
+pub trait PublicationSource {
+    fn with_capture<T>(
+        &self, request: Request, publish: impl FnOnce(Captured) -> T,
+    ) -> impl Future<Output = Result<T, Refusal>>;
+
+    fn with_observation<T>(
+        &self, request: Request, publish: impl FnOnce(Observation) -> T,
+    ) -> impl Future<Output = Result<T, Refusal>> {
+        self.with_capture(request, move |captured| publish(captured.observation))
+    }
 }
 
 pub const MAX_WIRE_BYTES: usize = 2 << 20;
@@ -353,6 +445,36 @@ pub async fn resume(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_prefix_keeps_its_admitting_head_and_cannot_skip_a_quiet_turn() {
+        use rtdb_value::{coord::Cut, timestamp::Timestamp};
+        let database = [7; 16];
+        let prior = SourceTip {
+            writer: [1; 32], database, incarnation: Some([2; 16]), ancestry: [3; 32],
+            dependencies: BTreeSet::new(), relations: vec![Relation {
+                table: "app.orders".to_owned(), place: vec![5],
+            }], position: 10, timestamp_us: 90, digest: [4; 32],
+        };
+        let request = Request::Resume { prior: prior.clone(), through: Some(12) };
+        let mut tip = SourceTip { position: 12, timestamp_us: 95, ancestry: [8; 32], ..prior.clone() };
+        assert!(continues(&prior, &tip, 11));
+        assert!(!continues(&prior, &tip, 13));
+        tip.incarnation = Some([9; 16]);
+        assert!(!continues(&prior, &tip, 10));
+        tip.incarnation = prior.incarnation;
+        let turn = |position| Turn { position, timestamp_us: 95, schema: None, edits: vec![] };
+        let sample = |turns| Captured {
+            head: TimedCut { basis: Cut::new(database, 16), system_time: Timestamp(100) },
+            observation: Observation::Resumed(Continuation::Changes((tip.clone(), turns))),
+        };
+        let encoded = encode(&sample(vec![turn(11), turn(12)])).unwrap();
+        let recovered = from_wire::<Captured>(&encoded).unwrap();
+        recovered.check(&request).unwrap();
+        assert_eq!(recovered.head.basis.position(), 16);
+        assert_eq!(sample(vec![turn(12)]).check(&request), Err(Refusal::Corrupt));
+        assert_eq!(recovered.check(&Request::Resume { prior, through: None }), Err(Refusal::Corrupt));
+    }
+
     #[test]
     fn transitions_preserve_both_sides_without_repeating_unchanged_values() {
         let prior = Rows::from([([1; 32], vec![1]), ([2; 32], vec![2])]);

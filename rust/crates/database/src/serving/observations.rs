@@ -10,7 +10,7 @@ use rtdb_typed::{
     model::{PLACE, Row, TableDef, TableName},
     query::{Answer, Query},
     read::{Read, ReadReport, TypedAnswer},
-    replication::{Frontier, observation::{Capture, Observation, Request}},
+    replication::{Frontier, observation::{Capture, Captured, Request}},
 };
 use rtdb_value::{
     coord::TimedCut as Cut,
@@ -105,7 +105,7 @@ impl HostedDatabase {
     /// this exact birth and retain delivery authority through serialization.
     pub async fn observe_transitions(
         &self, request: &Request, scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<crate::delivery::cleared::Answer<Observation>> {
+    ) -> Result<crate::delivery::cleared::Answer<Captured>> {
         let denied = || Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
             "Transition export requires an unrestricted database birth");
         if *scope != ReaderScope::Unrestricted { return Err(denied()); }
@@ -132,12 +132,14 @@ impl HostedDatabase {
                     let db = ObservationCapture {
                         db: self, head: &head, files: &files, admission, report, frontier, pages: AtomicUsize::new(0),
                     };
-                    request.clone().execute(&db, 256 << 10, 64).await.map_err(|reason| match reason {
-                        Refusal::OutsideArchive => Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE,
-                            "Transition evidence unavailable at this cut"),
-                        _ => Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                            "Invalid or oversized transition observation"),
-                    })
+                    request.clone().execute(&db, 256 << 10, 64).await
+                        .map(|observation| Captured { head: head.cut(), observation })
+                        .map_err(|reason| match reason {
+                            Refusal::OutsideArchive => Anomaly::from_code(rtdb_writer::errors::SEAL_UNAVAILABLE,
+                                "Transition evidence unavailable at this cut"),
+                            _ => Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                                "Invalid or oversized transition observation"),
+                        })
                 }).await?;
             Ok(crate::delivery::cleared::Answer::captured(value, delivery))
         })).await.ok_or_else(interrupted)?

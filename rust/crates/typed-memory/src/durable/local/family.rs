@@ -1438,6 +1438,10 @@ mod tests {
         store.observe_source(child, |source| {
             for n in ordered {
                 registry.bind(source, candidate(n, 0), [n; 32], vec![n], None).unwrap();
+                assert!(!registry.obligations(source).unwrap()[&candidate(n, 0).id()].pending());
+                let op = registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).unwrap();
+                assert_eq!(registry.publisher(source).unwrap().prepare(candidate(n, 0), [n; 32]).unwrap(), op);
+                assert!(registry.publisher(source).unwrap().prepare(candidate(n, 0), [77; 32]).is_err());
             }
             assert!(registry.bind(source, candidate(3, 0), [first; 32], vec![first], None).is_err());
             let visit = registry.reconcile(source, 1, true, |id, _| {
@@ -1470,30 +1474,34 @@ mod tests {
         next.observe_source(child, |source| {
             assert_eq!(source.incarnation(), Some(birth));
             assert_eq!(registry.obligations(source).unwrap().len(), 2);
-            let host = registry.reconcile(source, 1, true, |_, _| panic!("must yield across restart")).unwrap();
-            assert_eq!(host.visited, 0);
-            let second_visit = registry.reconcile(source, 1, true, |id, _| {
-                assert_eq!(id, candidate(second, 0).id());
-                Some(candidate(second, 5).live())
-            }).unwrap();
-            assert_eq!(second_visit.pending, 1);
             let b = candidate(second, 0).id();
-            assert_eq!(registry.obligations(source).unwrap()[&b].reconciled_at, Some(applied.basis.position()));
+            assert_eq!(registry.next_pending(source).unwrap().unwrap().0, b);
+            assert!(registry.publisher(source).unwrap().resolve(Destination::external([second; 32], 1, [88; 32])).is_err());
+            assert!(registry.publisher(source).unwrap().resolve(candidate(second, 2)).is_err());
+            let partial = registry.reconcile(source, 1, true, |id, _| {
+                assert_eq!(id, b);
+                Some(candidate(second, 1).pending(vec![9]))
+            }).unwrap();
+            assert_eq!(partial.deferred, 1);
+            assert_eq!(partial.pending, 2);
+            assert_eq!(registry.obligations(source).unwrap()[&b].progress, vec![9]);
             assert!(registry.release(source, b, [9; 32]).is_err());
-            assert!(registry.bind(source, candidate(second, 4), [second; 32], vec![second], None).is_err());
-            assert!(registry.published(source, Destination::external([second; 32], 5, [88; 32])).is_err());
-            registry.published(source, candidate(second, 6)).unwrap();
-            assert!(registry.obligations(source).unwrap()[&b].pending());
-            assert!(registry.published(source, candidate(second, 5)).is_err());
+            assert!(registry.bind(source, candidate(second, 0), [second; 32], vec![second], None).is_err());
+            registry.publisher(source).unwrap().prepare(candidate(second, 1), [second; 32]).unwrap();
+            registry.publisher(source).unwrap().resolve(candidate(second, 1)).unwrap(); // predecessor won
+            assert!(registry.publisher(source).unwrap().resolve(candidate(second, 2)).is_err());
+            registry.publisher(source).unwrap().prepare(candidate(second, 1), [second; 32]).unwrap();
+            registry.publisher(source).unwrap().resolve(candidate(second, 2)).unwrap(); // successor won
+            assert!(registry.publisher(source).unwrap().resolve(candidate(second, 1)).is_err());
             let both = registry.reconcile(source, 2, false, |id, _| {
-                if id == b { Some(candidate(second, 6).retired([9; 32])) }
+                if id == b { Some(candidate(second, 2).retired([9; 32])) }
                 else { Some(candidate(first, 1).live()) }
             }).unwrap();
             assert_eq!(both.pending, 0);
             assert!(registry.release(source, b, [8; 32]).is_err());
             registry.release(source, b, [9; 32]).unwrap();
             registry.bind(source, candidate(first, 1), [first; 32], vec![first], None).unwrap();
-            assert!(registry.obligations(source).unwrap()[&candidate(first, 0).id()].pending());
+            assert!(!registry.obligations(source).unwrap()[&candidate(first, 0).id()].pending());
         })?;
         drop(registry);
         fs::remove_dir_all(inventory_path)?;

@@ -149,11 +149,16 @@
 -- An attachment decision must fit alongside the separate bound on the resulting full checkpoint and its framing.
 -- An uncertain attachment returns the keeper expectation for settlement after complete replay. Physical settlement cannot release a host reply.
 -- Derivation custody binds a source birth and one immutable output birth before publication.
--- A locator is exclusive until a move or a release. A move requires the former locator and identical birth.
--- Neither an empty image, a different birth nor a generation below the observed generation discharges a visit.
--- A change to the cut or linked closure ledger invalidates live acknowledgements. Terminal evidence survives.
--- Only the terminal evidence held for that exact birth permits release. A failed visit advances the fair cursor.
--- The cursor and yield to ordinary work survive reopening, including after a one-step interrupted sweep.
+-- An empty reservation is dormant and only the authenticated original empty destination permits cancellation.
+-- A locator is exclusive until a move, cancellation or release.
+-- A move requires the former locator and identical birth with no outstanding preparation.
+-- Preparation precedes conditional send and names the exact predecessor and one exact next generation and digest.
+-- Once the custodian excludes further sends, only an authoritative observation of either endpoint can resolve the attempt.
+-- A change to the cut or linked closure ledger invalidates live acknowledgements.
+-- Terminal evidence survives and only its exact receipt permits release.
+-- A failed or partial visit advances the fair cursor without acknowledging coverage.
+-- RTDB preserves bounded continuation bytes and the cursor across reopening.
+-- The host decides when to schedule work and how much to spend.
 -- An uncertain publication stops the attachment until reopening. An unselected staging file cannot advance its state.
 -- Logkeeper classifies each physical append or replacement as held, refused or unknown independently of earlier attempts, on real and simulated media.
 -- RTDB preserves the exact installation, incarnation, position and digest for settlement after recovery, including when a held reply could not be delivered.

@@ -1179,24 +1179,29 @@ checkpoints the predecessor with the opaque application image. Incremental
 replacement requires the exact predecessor and retains its dependencies.
 A host can reconcile an idle journal without decoding the image. Retirement
 publishes a tombstone with the predecessor digest and observation position.
-An inventory binds the source birth and each destination birth independently.
-An attachment takes its birth from its keeper. A host authenticates the
-identity and increasing revision of an external object. An exclusive locator
-routes work and can change on an explicit move of the original object.
-Reserve an empty destination before the first publication. Bind again before
-an update. Record the published generation and head digest before returning
-the result. This leaves coverage outstanding until a successful visit.
-A head at the same generation must match the recorded digest. A visit must return the same birth, a populated image and at least
-the last observed generation. A failed visit remains pending. A linked erase
-invalidates a live acknowledgement even when this member did not advance.
+The [inventory](../../rust/crates/typed/src/replication/custody.rs) binds
+the database, writer, source birth and each destination birth. A keeper
+identifies an attachment. The custodian authenticates an external birth and
+its authoritative head. A locator routes work and can move only with the
+original destination and no unresolved attempt. An empty reservation is
+dormant. Cancellation requires that exact unused destination under exclusive
+custody. A missing file proves nothing.
 
-An ordinary success cannot release an obligation. A custodian first verifies
-terminal evidence for the original destination. The host can then release it
-by that exact receipt. The host owns the meaning of terminal evidence, the
-independent custody of other copies and the schedule. The registry checkpoints
-the cursor even on failure and yields to the host on alternate scheduled calls.
-Explicit sweeps also revisit already acknowledged live destinations. The index
-admits 4096 routes of up to 16 KiB within an 8 MiB image.
+Admit the publisher before entering the source guard. While holding current
+release authority, record the operation, predecessor and proposed successor
+before the conditional write. The publisher touches only the inventory and
+destination during that callback. Reopen after uncertainty, exclude further
+sends and observe the destination. Only the exact predecessor or the next
+generation with the prepared digest can settle. A different head, skipped
+generation or different birth leaves the obligation unresolved.
+
+A linked erase invalidates coverage even at a stationary position. A live
+acknowledgement never releases custody. Release requires the exact receipt
+of a custodian-verified terminal outcome. RTDB persists a fair cursor and
+up to 1 KiB of opaque progress per route. Failed and partial visits advance
+the cursor without acknowledging coverage. The host sets the cadence and
+budget. The fresh `RTDBIDX3` image admits at most 4096 routes of up to
+16 KiB within 8 MiB including reserved room for progress and settlement.
 
 ## Opaque committed images
 

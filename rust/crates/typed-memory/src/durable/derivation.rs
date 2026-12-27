@@ -51,9 +51,9 @@ pub fn inspect(journal: &AttachmentJournal) -> io::Result<Registration<'_>> {
 /// Call within the source's publication guard. A blind overwrite of a
 /// different population is refused, including after a lost response.
 pub fn checkpoint(
-    journal: &mut AttachmentJournal, predecessor: Option<&SourceTip>, tip: &SourceTip, image: &[u8],
+    journal: &mut dyn PublicationJournal, predecessor: Option<&SourceTip>, tip: &SourceTip, image: &[u8],
 ) -> Result<Expectation, CommitError> {
-    let accepted = match (inspect(journal).map_err(CommitError::Refused)?, predecessor) {
+    let accepted = match (inspect(journal.journal()).map_err(CommitError::Refused)?, predecessor) {
         (Registration::Empty | Registration::Retired(_), None) => true,
         (Registration::Active { tip: held, .. }, Some(expected)) => &held == expected
             && tip.writer == held.writer && tip.database == held.database && tip.incarnation == held.incarnation
@@ -78,24 +78,24 @@ pub fn checkpoint(
 /// An explicit retirement requires the exact private predecessor. No
 /// pre-retirement bytes survive in the selected image on success.
 pub fn retire(
-    journal: &mut AttachmentJournal, expected: &SourceTip, at: u64,
+    journal: &mut dyn PublicationJournal, expected: &SourceTip, at: u64,
 ) -> Result<Retirement, CommitError> {
-    match inspect(journal).map_err(CommitError::Refused)? {
+    match inspect(journal.journal()).map_err(CommitError::Refused)? {
         Registration::Retired(evidence) if evidence.predecessor == expected.digest => return Ok(evidence),
         Registration::Active { tip, .. } if tip == *expected && at >= tip.position => {}
         _ => return Err(CommitError::Refused(invalid())),
     }
     let bytes = [RETIRED.as_slice(), &expected.digest, &at.to_be_bytes()].concat();
     journal.checkpoint(&bytes)?;
-    Ok(Retirement { predecessor: expected.digest, observed_at: at, generation: journal.generation() })
+    Ok(Retirement { predecessor: expected.digest, observed_at: at, generation: journal.journal().generation() })
 }
 
 /// Call on the owner's schedule, including for views with no readers.
 /// An unavailable or substituted source cannot certify retirement.
 pub fn reconcile(
-    owner: &dyn Source, journal: &mut AttachmentJournal,
+    owner: &dyn Source, journal: &mut dyn PublicationJournal,
 ) -> Result<Option<Retirement>, CommitError> {
-    let tip = match inspect(journal).map_err(CommitError::Refused)? {
+    let tip = match inspect(journal.journal()).map_err(CommitError::Refused)? {
         Registration::Empty => return Ok(None),
         Registration::Retired(evidence) => return Ok(Some(evidence)),
         Registration::Active { tip, .. } => tip,
@@ -139,31 +139,92 @@ impl Destination {
     pub fn id(self) -> RegistrationId { self.id }
 
     pub fn admits(self, id: RegistrationId, entry: &Obligation) -> bool {
-        self.id == id && self.generation >= entry.generation
-            && (self.generation > entry.generation || self.head == entry.head)
-            && (self.populated || matches!(entry.phase, Phase::Bound))
+        self.id == id && entry.accepts(self.generation, self.head, self.populated)
     }
 
-    pub fn live(self) -> Visit { Visit { destination: self, terminal: None } }
+    pub fn live(self) -> Visit { Visit { destination: self, result: Outcome::Live } }
 
-    /// The custodian has verified a terminal checkpoint or signed handoff.
+    pub fn pending(self, progress: Vec<u8>) -> Visit {
+        Visit { destination: self, result: Outcome::Deferred(progress) }
+    }
+
+    /// The custodian authenticated a terminal checkpoint or signed handoff.
     pub fn retired(self, evidence: [u8; 32]) -> Visit {
-        Visit { destination: self, terminal: Some(evidence) }
+        Visit { destination: self, result: Outcome::Retired(evidence) }
     }
+}
+
+enum Outcome {
+    Live,
+    Deferred(Vec<u8>),
+    Retired([u8; 32]),
+    Derivation(AttachmentJournal),
 }
 
 pub struct Visit {
     destination: Destination,
-    terminal: Option<[u8; 32]>,
+    result: Outcome,
+}
+
+impl Visit {
+    /// Let the registry fence an automatic retirement before writing it.
+    pub fn derivation(journal: AttachmentJournal) -> io::Result<Self> {
+        Ok(Self { destination: Destination::attachment(&journal)?, result: Outcome::Derivation(journal) })
+    }
+}
+
+/// A tracked checkpoint cannot be issued without first reserving the
+/// exact bytes. Standalone journals have no installation inventory.
+pub trait PublicationJournal {
+    fn journal(&self) -> &AttachmentJournal;
+    fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError>;
+}
+
+impl PublicationJournal for AttachmentJournal {
+    fn journal(&self) -> &AttachmentJournal { self }
+    fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
+        AttachmentJournal::checkpoint(self, image)
+    }
+}
+
+/// The inventory was admitted before entering the source release callback.
+/// Only the destination and inventory are touched while publishing. The
+/// caller must hold the matching source authority through conditional send.
+pub struct Publisher<'a> {
+    registry: &'a mut Registry,
+}
+
+pub struct Tracked<'a> {
+    publisher: Publisher<'a>,
+    journal: &'a mut AttachmentJournal,
+}
+
+impl PublicationJournal for Tracked<'_> {
+    fn journal(&self) -> &AttachmentJournal { self.journal }
+    fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
+        if image.is_empty() { return Err(refused()); }
+        self.journal.check_append(0, image.len())?;
+        let prior = Destination::attachment(self.journal).map_err(CommitError::Refused)?;
+        self.publisher.prepare(prior, Sha256::digest(image).into())?;
+        let expectation = self.journal.checkpoint(image)?;
+        let observed = Destination::attachment(self.journal)
+            .map_err(|error| CommitError::Unknown(expectation, error))?;
+        self.publisher.resolve(observed)
+            .map_err(|error| CommitError::Unknown(expectation, io::Error::other(error)))?;
+        Ok(expectation)
+    }
 }
 
 pub struct Registry {
     journal: AttachmentJournal,
 }
 
-const INDEX: &[u8; 8] = b"RTDBIDX2";
+const INDEX: &[u8; 8] = b"RTDBIDX3";
 const INDEX_LIMIT: u64 = 8 << 20;
 const MAX_ROUTES: usize = 4096;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+pub enum Rejection { Unavailable, WrongBirth, UnexpectedHead, InvalidProgress, RetirementFailed }
 
 #[derive(Default, Debug)]
 pub struct Progress {
@@ -171,6 +232,8 @@ pub struct Progress {
     pub visited: usize,
     pub pending: usize,
     pub failed: Vec<RegistrationId>,
+    pub rejections: std::collections::BTreeMap<RegistrationId, Rejection>,
+    pub deferred: usize,
 }
 
 fn refused() -> CommitError { CommitError::Refused(invalid()) }
@@ -185,7 +248,7 @@ impl Registry {
 
     pub fn incarnation(&self) -> [u8; 16] { self.journal.incarnation() }
 
-    pub fn is_empty(&self) -> io::Result<bool> { Ok(self.journal.root()?.is_empty()) }
+    pub fn is_empty(&self) -> io::Result<bool> { Ok(self.index()?.is_none_or(|i| i.entries.is_empty())) }
 
     fn index(&self) -> io::Result<Option<Inventory>> {
         let root = self.journal.root()?;
@@ -194,7 +257,7 @@ impl Registry {
         let index: Inventory = codec().with_limit(INDEX_LIMIT).deserialize(body).map_err(|_| invalid())?;
         let mut locators = std::collections::BTreeSet::new();
         if index.entries.len() > MAX_ROUTES || index.entries.values().any(|e|
-            e.route.is_empty() || e.route.len() > 16384 || !locators.insert(e.locator)
+            e.progress.len() > 1024 || e.route.is_empty() || e.route.len() > 16384 || !locators.insert(e.locator)
         ) { return Err(invalid()); }
         Ok(Some(index))
     }
@@ -213,7 +276,7 @@ impl Registry {
         for unit in db.transition_closures() { stamp.update(unit); }
         let coverage = stamp.finalize().into();
         let mut index = self.index()?.unwrap_or_else(|| Inventory {
-            database, writer, incarnation, coverage, entries: Default::default(), after: None, yield_to_host: false,
+            database, writer, incarnation, coverage, entries: Default::default(), after: None,
         });
         if index.database != database || index.writer != writer || index.incarnation != incarnation {
             return Err(invalid());
@@ -235,9 +298,8 @@ impl Registry {
         Ok(())
     }
 
-    /// An empty attachment or a reserved external identity binds before the
-    /// first write. Each new publication clears an earlier acknowledgement.
-    /// A move requires the original birth and the old locator as a fence.
+    /// Reserve, inspect or explicitly relocate the same birth. A matching
+    /// open does not write or clear an earlier acknowledgement.
     pub fn bind(
         &mut self, source: &dyn Source, target: Destination, locator: [u8; 32],
         route: Vec<u8>, moved_from: Option<[u8; 32]>,
@@ -246,34 +308,61 @@ impl Registry {
         if route.is_empty() || route.len() > 16384 || index.entries.iter().any(|(id, entry)|
             *id != target.id && entry.locator == locator
         ) { return Err(refused()); }
-        match index.entries.get(&target.id) {
-            Some(old) if target.admits(target.id, old) && !matches!(old.phase, Phase::Retired { .. })
-                && match moved_from {
-                    Some(previous) => previous == old.locator && previous != locator,
-                    None => old.locator == locator && old.route == route,
-                } => {}
-            None if index.entries.len() < MAX_ROUTES && moved_from.is_none() && !target.populated => {}
+        let count = index.entries.len();
+        match index.entries.get_mut(&target.id) {
+            Some(old) if target.admits(target.id, old) => {
+                if let Some(previous) = moved_from {
+                    if previous != old.locator || previous == locator ||
+                        matches!(old.phase, Phase::Retired { .. } | Phase::Prepared { .. }) { return Err(refused()); }
+                    old.route = route;
+                    old.locator = locator;
+                    old.reconciled_at = None;
+                } else if old.locator != locator || old.route != route {
+                    return Err(refused());
+                } else if matches!(old.phase, Phase::Prepared { .. }) {
+                    settle(old, target);
+                    return self.save(&index);
+                } else if matches!(old.phase, Phase::Retired { .. }) {
+                    return Err(refused());
+                } else { return Ok(()); }
+            }
+            None if count < MAX_ROUTES && moved_from.is_none() && !target.populated => {
+                index.entries.insert(target.id, Obligation {
+                    locator, route, generation: target.generation, head: target.head,
+                    reconciled_at: None, phase: Phase::Bound, progress: Vec::new(),
+                });
+            }
             _ => return Err(refused()),
         }
-        index.entries.insert(target.id, Obligation {
-            locator, route, generation: target.generation, head: target.head, reconciled_at: None,
-            phase: if target.populated { Phase::Published } else { Phase::Bound },
-        });
+        // Reserve room for every admitted route to transition to Prepared,
+        // record a full cursor and a receipt, and advance the queue.
+        let used = codec().serialized_size(&index).map_err(|_| refused())?;
+        let slack: u64 = index.entries.values().map(|e|
+            128 + (1024 - e.progress.len()) as u64
+        ).sum();
+        if used.saturating_add(slack + 64) > INDEX_LIMIT { return Err(refused()); }
         self.save(&index)
     }
 
-    /// Fence a published head before delivering its result. A publication
-    /// does not by itself discharge the source closure obligation.
-    pub fn published(&mut self, source: &dyn Source, target: Destination) -> Result<(), CommitError> {
+    pub fn publisher<'a>(&'a mut self, source: &'a dyn Source) -> Result<Publisher<'a>, CommitError> {
+        self.admitted(source).map_err(CommitError::Refused)?;
+        Ok(Publisher { registry: self })
+    }
+
+    pub fn track<'a>(&'a mut self, source: &'a dyn Source, journal: &'a mut AttachmentJournal)
+        -> Result<Tracked<'a>, CommitError> {
+        let mut publisher = self.publisher(source)?;
+        publisher.resolve(Destination::attachment(journal).map_err(CommitError::Refused)?)?;
+        Ok(Tracked { publisher, journal })
+    }
+
+    /// The custodian must authenticate the original empty destination under
+    /// exclusive custody. A missing object or path is never a cancellation.
+    pub fn cancel_unused(&mut self, source: &dyn Source, target: Destination) -> Result<(), CommitError> {
         let (mut index, _, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
-        let entry = index.entries.get_mut(&target.id).ok_or_else(refused)?;
-        if !target.populated || !target.admits(target.id, entry) || matches!(entry.phase, Phase::Retired { .. }) {
-            return Err(refused());
-        }
-        entry.phase = Phase::Published;
-        entry.generation = target.generation;
-        entry.head = target.head;
-        entry.reconciled_at = None;
+        let entry = index.entries.get(&target.id).ok_or_else(refused)?;
+        if entry.phase != Phase::Bound || target.populated || !target.admits(target.id, entry) { return Err(refused()); }
+        index.entries.remove(&target.id);
         self.save(&index)
     }
 
@@ -295,51 +384,181 @@ impl Registry {
         self.save(&index)
     }
 
-    /// Rotate after failures as well as successes. A host turn after a
-    /// custody visit survives process restart. Explicit sweeps ignore the turn.
+    pub fn next_pending(&self, source: &dyn Source) -> io::Result<Option<(RegistrationId, Obligation)>> {
+        let (index, _, _guard) = self.admitted(source)?;
+        Ok(queue(&index, true).first().and_then(|id| index.entries.get(id).map(|entry| (*id, entry.clone()))))
+    }
+
+    /// The caller sets both budget and eligibility. Rotation and progress
+    /// survive reopen, including after a rejected destination.
     pub fn reconcile(
-        &mut self, source: &dyn Source, limit: usize, scheduled: bool,
+        &mut self, source: &dyn Source, limit: usize, pending_only: bool,
+        visit: impl FnMut(RegistrationId, &Obligation) -> Option<Visit>,
+    ) -> Result<Progress, CommitError> {
+        let db = source.snapshot().map_err(CommitError::Refused)?;
+        let (cut, _guard) = source.guard_cut().map_err(CommitError::Refused)?;
+        if cut != db.cut() { return Err(refused()); }
+        let incarnation = source.incarnation().ok_or_else(refused)?;
+        super::transitions::with_installation(&db, incarnation, |member|
+            self.reconcile_held(member, limit, pending_only, visit))
+    }
+
+    fn reconcile_held(
+        &mut self, source: &dyn Source, limit: usize, pending_only: bool,
         mut visit: impl FnMut(RegistrationId, &Obligation) -> Option<Visit>,
     ) -> Result<Progress, CommitError> {
         let (mut index, at, _guard) = self.admitted(source).map_err(CommitError::Refused)?;
         let mut result = Progress { at, ..Default::default() };
-        let pending = |index: &Inventory| index.entries.values().filter(|e| e.pending()).count();
-        let mut queue: Vec<_> = index.entries.iter().filter_map(|(&id, e)| {
-            (e.pending() || (!scheduled && !matches!(e.phase, Phase::Retired { .. }))).then_some(id)
-        }).collect();
-        if limit == 0 || queue.is_empty() || (scheduled && index.yield_to_host) {
-            if limit != 0 && scheduled && index.yield_to_host {
-                index.yield_to_host = false;
-                self.save(&index)?;
-            }
-            result.pending = pending(&index);
-            return Ok(result);
-        }
-        if let Some(after) = index.after {
-            let start = queue.partition_point(|id| *id <= after);
-            queue.rotate_left(start);
-        }
-        for id in queue.into_iter().take(limit) {
+        for id in queue(&index, pending_only).into_iter().take(limit) {
+            let entry = index.entries.get(&id).ok_or_else(refused)?;
+            let evidence = visit(id, entry);
+            let accepted = match evidence {
+                None => Err(Rejection::Unavailable),
+                Some(v) if v.destination.id != id => Err(Rejection::WrongBirth),
+                Some(v) if !v.destination.admits(id, entry) => Err(Rejection::UnexpectedHead),
+                Some(Visit { result: Outcome::Derivation(mut journal), .. }) => {
+                    // Preserve earlier visits before a nested checkpoint. An
+                    // uncertain write leaves its preparation in the inventory.
+                    if result.visited != 0 { self.save(&index)?; }
+                    let action = self.track(source, &mut journal).and_then(|mut tracked| reconcile(source, &mut tracked));
+                    index = self.admitted(source).map_err(CommitError::Refused)?.0;
+                    match action {
+                        Ok(retired) => {
+                            let target = Destination::attachment(&journal).map_err(CommitError::Refused)?;
+                            Ok(if retired.is_some() {
+                                let receipt = Sha256::new_with_prefix(b"rtdb/derivation/terminal/v1")
+                                    .chain_update(id).chain_update(target.generation.to_be_bytes())
+                                    .chain_update(target.head).finalize().into();
+                                target.retired(receipt)
+                            } else { target.live() })
+                        }
+                        Err(_) => Err(Rejection::RetirementFailed),
+                    }
+                }
+                Some(v) => Ok(v),
+            };
             let entry = index.entries.get_mut(&id).ok_or_else(refused)?;
-            let evidence = visit(id, entry).filter(|v| v.destination.admits(id, entry) && v.destination.populated);
-            if let Some(Visit { destination, terminal }) = evidence {
-                entry.generation = destination.generation;
-                entry.head = destination.head;
-                entry.phase = match terminal {
-                    None => Phase::Published,
-                    Some(receipt) => Phase::Retired { receipt },
-                };
-                entry.reconciled_at = Some(at);
-            } else {
+            let outcome = accepted.and_then(|v| {
+                let target = v.destination;
+                if !target.admits(id, entry) { return Err(Rejection::UnexpectedHead); }
+                match v.result {
+                    Outcome::Deferred(progress) if target.populated && !progress.is_empty() && progress.len() <= 1024 => {
+                        settle(entry, target);
+                        entry.progress = progress;
+                        result.deferred += 1;
+                    }
+                    Outcome::Live => {
+                        settle(entry, target);
+                        if target.populated { entry.reconciled_at = Some(at); }
+                    }
+                    Outcome::Retired(receipt) if target.populated => {
+                        settle(entry, target);
+                        entry.phase = Phase::Retired { receipt };
+                        entry.reconciled_at = Some(at);
+                    }
+                    _ => return Err(Rejection::InvalidProgress),
+                }
+                Ok(())
+            });
+            if let Err(reason) = outcome {
                 entry.reconciled_at = None;
                 result.failed.push(id);
+                result.rejections.insert(id, reason);
             }
             index.after = Some(id);
             result.visited += 1;
         }
-        index.yield_to_host = scheduled;
-        result.pending = pending(&index);
-        self.save(&index)?;
+        result.pending = index.entries.values().filter(|e| e.pending()).count();
+        if result.visited > 0 { self.save(&index)?; }
         Ok(result)
     }
+}
+
+impl Publisher<'_> {
+    /// Bind one conditional write to the source, birth, predecessor and
+    /// successor. Retrying the identical preparation is idempotent.
+    pub fn prepare(
+        &mut self, prior: Destination, successor: [u8; 32],
+    ) -> Result<[u8; 32], CommitError> {
+        let mut index = self.registry.index().map_err(CommitError::Refused)?.ok_or_else(refused)?;
+        let entry = index.entries.get_mut(&prior.id).ok_or_else(refused)?;
+        if !prior.admits(prior.id, entry) || entry.generation != prior.generation ||
+            prior.generation == u64::MAX || matches!(entry.phase, Phase::Retired { .. }) {
+            return Err(refused());
+        }
+        let operation = Sha256::new_with_prefix(b"rtdb/derivation/publication/v1")
+            .chain_update(index.database).chain_update(index.incarnation).chain_update(prior.id)
+            .chain_update(prior.generation.to_be_bytes()).chain_update(prior.head)
+            .chain_update(successor).finalize().into();
+        let phase = Phase::Prepared { operation, successor, was_empty: !prior.populated };
+        if matches!(entry.phase, Phase::Prepared { .. }) {
+            return if entry.phase == phase { Ok(operation) } else { Err(refused()) };
+        }
+        entry.phase = phase;
+        entry.reconciled_at = None;
+        entry.progress.clear();
+        self.registry.save(&index)?;
+        Ok(operation)
+    }
+
+    /// The trusted holder excludes further sends of this attempt and opens
+    /// the authoritative destination. Absence of a file is never an answer.
+    pub fn resolve(&mut self, target: Destination) -> Result<(), CommitError> {
+        let mut index = self.registry.index().map_err(CommitError::Refused)?.ok_or_else(refused)?;
+        let entry = index.entries.get_mut(&target.id).ok_or_else(refused)?;
+        if !target.admits(target.id, entry) || matches!(entry.phase, Phase::Retired { .. }) { return Err(refused()); }
+        if !matches!(entry.phase, Phase::Prepared { .. }) { return Ok(()); }
+        settle(entry, target);
+        self.registry.save(&index)
+    }
+}
+
+fn queue(index: &Inventory, pending_only: bool) -> Vec<RegistrationId> {
+    let mut ids: Vec<_> = index.entries.iter().filter_map(|(&id, e)| {
+        (e.pending() || (!pending_only && matches!(e.phase, Phase::Published))).then_some(id)
+    }).collect();
+    if let Some(after) = index.after {
+        let start = ids.partition_point(|id| *id <= after);
+        ids.rotate_left(start);
+    }
+    ids
+}
+
+fn settle(entry: &mut Obligation, target: Destination) {
+    entry.generation = target.generation;
+    entry.head = target.head;
+    entry.phase = if target.populated { Phase::Published } else { Phase::Bound };
+    entry.progress.clear();
+    entry.reconciled_at = None;
+}
+
+#[cfg(all(test, feature = "test-support"))]
+#[test]
+fn lost_checkpoint_reply_resolves_from_the_reopened_destination() -> io::Result<()> {
+    use rtdb_embedded::Directory;
+    use super::{LocalDatabase, Position};
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&root)?;
+    let inventory = || Directory::new(root.join("inventory"));
+    let destination = || Directory::new(root.join("output"));
+    let db = LocalDatabase::create(Directory::new(root.join("owner")), [1; 16], [2; 32])?;
+    let mut registry = Registry::from_journal(AttachmentJournal::create(inventory(), [3; 16], [4; 32], &[])?)?;
+    let mut journal = AttachmentJournal::create(destination(), [5; 16], [6; 32], &[])?;
+    let before = Destination::attachment(&journal)?;
+    registry.bind(&db, before, [7; 32], vec![8], None).unwrap();
+    journal.lose_reply_at(Position::Checkpoint(journal.through()));
+    let result = registry.track(&db, &mut journal).unwrap().checkpoint(b"selected");
+    assert!(matches!(result, Err(CommitError::Unknown(..))));
+    drop((registry, journal));
+    let mut registry = Registry::from_journal(AttachmentJournal::open(inventory(), [3; 16], [4; 32])?)?;
+    assert!(matches!(registry.obligations(&db)?[&before.id()].phase, Phase::Prepared { .. }));
+    assert!(registry.cancel_unused(&db, before).is_err());
+    let mut journal = AttachmentJournal::open(destination(), [5; 16], [6; 32])?;
+    assert_eq!(registry.track(&db, &mut journal).unwrap().journal().root()?, b"selected");
+    let entry = &registry.obligations(&db)?[&before.id()];
+    assert_eq!(entry.phase, Phase::Published);
+    assert_eq!(entry.generation, before.generation + 1);
+    assert!(entry.pending());
+    drop((journal, registry, db));
+    std::fs::remove_dir_all(root)
 }

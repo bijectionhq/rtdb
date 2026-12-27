@@ -876,7 +876,10 @@ pub fn transition_observations<R: Reference>() {
         let reading = db.observe_transitions(&request, &ReaderScope::Unrestricted, &cancel).await.unwrap();
         let encoded = reading.render(|answer| observation::encode(&answer)).unwrap();
         let (bytes, _grants) = encoded.clear(&cancel).await.unwrap().into_parts();
-        observation::from_wire(&bytes).unwrap()
+        let captured = observation::from_wire::<observation::Captured>(&bytes).unwrap();
+        assert_eq!(captured.head.basis.database_id(), *ID.as_bytes());
+        captured.check(&request).unwrap();
+        captured.observation
     }
 
     run(R::create(*ID.as_bytes()), async |mut pair| {

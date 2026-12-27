@@ -81,6 +81,9 @@ impl<L, V> Mutation<Row<L, V>> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
+    /// Fresh release authority could not be established. Retain the prior
+    /// checkpoint. This carries no evidence of collection or invalidation.
+    AuthorityUnavailable,
     InvalidHistory,
     OutsideArchive,
     Corrupt,

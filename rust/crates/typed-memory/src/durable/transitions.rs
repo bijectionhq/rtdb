@@ -2,7 +2,10 @@
 use std::{collections::BTreeSet, io};
 use rtdb_value::{coord::TimedCut, labels::ReaderScope};
 use rtdb_typed::{filter::Keyset, query::{Answer, Query}, replication::{Frontier, observation::{self, Capture}}};
-pub use rtdb_typed::replication::observation::{Record, Baseline, Edit, Turn, decode_record, decode, relation, unit_id};
+pub use rtdb_typed::replication::observation::{
+    Advancement, Baseline, Captured, Edit, Observation, PublicationSource, Record, Request, Turn,
+    continues, decode, decode_record, relation, unit_id,
+};
 pub use rtdb_history::archive::{Relation, SourceTip};
 pub use rtdb_typed::model::{Row as TypedRow, TableDef, TableName};
 
@@ -135,23 +138,39 @@ impl Capture for LocalCapture<'_> {
 
 /// An owner can consume the same request as the hosted writer while keeping
 /// its publication guard until the callback has taken custody.
-pub async fn observe<T>(
-    owner: &dyn Source, request: observation::Request, publish: impl FnOnce(observation::Observation) -> T,
+async fn capture<T>(
+    owner: &dyn Source, request: Request, publish: impl FnOnce(Captured) -> T,
 ) -> Result<T, Refusal> {
     let db = owner.snapshot().map_err(|_| Refusal::InvalidHistory)?;
     let guard = hold(owner, &db)?;
     let capture = LocalCapture { db: &db, frontier: frontier(owner, &db) };
-    let answer = request.execute(&capture, MAX_BYTES, 4096).await?;
-    let result = publish(answer);
+    let observation = request.execute(&capture, MAX_BYTES, 4096).await?;
+    let result = publish(Captured { head: db.cut(), observation });
     drop(guard);
     Ok(result)
+}
+
+impl PublicationSource for dyn Source + '_ {
+    async fn with_capture<T>(
+        &self, request: Request, publish: impl FnOnce(Captured) -> T,
+    ) -> Result<T, Refusal> {
+        capture(self, request, publish).await
+    }
+}
+
+impl PublicationSource for LocalDatabase {
+    async fn with_capture<T>(
+        &self, request: Request, publish: impl FnOnce(Captured) -> T,
+    ) -> Result<T, Refusal> {
+        capture(self, request, publish).await
+    }
 }
 
 #[cfg(feature = "test-support")]
 pub async fn reference_observation(
     db: &MemoryDatabase, request: observation::Request,
 ) -> Result<observation::Observation, Refusal> {
-    observe(&Member(db, None), request, std::convert::identity).await
+    capture(&Member(db, None), request, |sample| sample.observation).await
 }
 
 pub async fn baseline_tracking(

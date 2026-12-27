@@ -2,6 +2,9 @@
 -- The native receipt census retains the clock and commitment of comparable applied decisions after collection and omits expired or redacted answers.
 -- A child cannot sign an inherited receipt.
 -- An observation covers every traversed position, even when the selected edits are empty. A changed writer cannot advance an old projection.
+-- A maintained population admits the same selected timed head on every page, even across a budget retry.
+-- A change of head or loss of publication authority releases no partial population or checkpoint.
+-- The installation admits each new projection schema, including an empty population.
 -- A writer receipt places its authenticated leaf within the signed span and matches the requested version or physical slot.
 -- A birth opens the database's first singleton with ordinary or certified import coordinates.
 -- A new Restore receipt opens an untimed home marker alone at the successor's start.

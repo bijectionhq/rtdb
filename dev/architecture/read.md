@@ -33,6 +33,12 @@ The [hosted writer](../../rust/crates/database/src/serving/observations.rs) comp
 The hosted Data.ObserveTransitions call requires a writer epoch and an exact birth capability with unrestricted Read, ReadProtected and Export rights.
 The signed access must permit shape and export.
 The pool signs the complete request including a fresh 32-byte client challenge and the exact answer bytes.
+The [capture](../../rust/crates/typed/src/replication/observation.rs) includes the observed timed head even for a shorter prefix.
+The receiver checks continuity, dependency retention, each turn and the exact target against this request.
+A publication source holds release authority through a synchronous callback.
+The local implementation uses the admitted owner guard.
+A hosted client additionally requires current authority from the installation after authenticating the response.
+Loss of that authority preserves the checkpoint and cannot establish a history gap.
 Verify against the admitted cell, pool and signer activation before decoding.
 This statement authenticates what the serving pool said.
 It does not prove execution against an independent copy of the log.

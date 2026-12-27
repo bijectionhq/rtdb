@@ -9,6 +9,10 @@
 -- Unknown coverage or absent required evidence refuses the observation.
 -- The writer admits unrestricted protected read and export at the database birth and retains the delivery guard through handoff.
 -- A pool statement binds the database, epoch, selection, fresh challenge and entire answer before any client decodes it.
+-- Every authenticated transition answer binds the captured head, including when a requested prefix ends earlier.
+-- An admitted suffix covers every position from the exact predecessor through the selected target, with nondecreasing timestamps.
+-- A publication source holds current authority through synchronous delivery.
+-- A past signed fact cannot satisfy that hold and losing authority carries no evidence of collection.
 -- An embedded relational statement reads the frozen head under exactly its authorized places.
 -- A mounted relation resolves against the frozen catalog and requires visibility by place.
 -- Final ordering counts its permutation, current column and stable-sort scratch against the same operator budget.

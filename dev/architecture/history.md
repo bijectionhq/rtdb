@@ -552,7 +552,11 @@ Its publication does not span machines.
 ## Maintaining a projection across local restarts
 
 [Population maintenance](../../rust/crates/typed-memory/src/durable/population.rs)
-accepts a trusted local source, a private attachment journal and a projection.
+accepts a guarded [publication source](read.md#private-transition-observations), a private attachment journal and a projection.
+The source can observe the hosted writer while the journal remains local.
+Every page must observe the exact selected head, including the time.
+A new catalog must pass projection admission even when it yields no rows.
+A refused release or stale selection never authorizes a fallback population.
 The caller supplies the authorized relations, exact current cut, key count limit and a scope
 that changes with the key codec, grant or program. Only the source tip and the scoped
 [contribution image](../../rust/crates/typed/src/replication/population.rs) survive a restart.
