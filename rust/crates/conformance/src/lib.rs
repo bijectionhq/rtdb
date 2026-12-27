@@ -11,7 +11,7 @@ mod memory;
 mod refusal;
 mod vectors;
 
-use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroUsize};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use rtdb_history::row_deadline::Edit;
 use rtdb_index::lifecycle::SectionCoverage;
@@ -120,28 +120,9 @@ pub enum Operation {
         intervening: Batch,
         check: Batch,
     },
-    PinFeed { pin: u64, after: Mark, until: Timestamp },
     /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
     Seal,
     SealedIndexedChanges { after: Mark, selection: Selection },
-    /// Enroll a retained change cursor; it holds the floor until acknowledged past or lapsed.
-    EnrollCursor { pin: u64, at: Mark },
-    PinnedChanges { pin: u64, after: Mark, through: Mark, selection: Selection },
-    ReleaseFeedPin { pin: u64 },
-    /// One census page read under a live feed pin, from the head or a saved continuation.
-    HeldCensus {
-        pin: u64,
-        table: TableName,
-        resume: Option<Mark>,
-        limit: NonZeroUsize,
-        witness: Mark,
-        continuation: Mark,
-    },
-    PlaceCensus {
-        at: Mark,
-        table: TableName,
-        witness: Mark,
-    },
     WitnessedRead { query: Query, save: Mark },
     /// Read at the head and hold the committed answer for a later interest.
     RecordedRead { query: Query, save: Mark },
@@ -289,12 +270,6 @@ pub struct Read {
     pub count_contributors: Option<rtdb_typed_model::count_contributors::Page>,
 }
 
-pub struct CensusPage {
-    pub position: u64,
-    pub places: Vec<Vec<u8>>,
-    pub next: rtdb_typed_engine::place_census::Next,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Change {
     pub matched: Option<u32>,
@@ -317,14 +292,13 @@ pub struct SealedWindow {
 pub enum InterestTarget {
     Selection(Selection),
     HeldAnswer(Mark),
-    HeldAnswerWithRecipe(Mark),
 }
 
 /// A live interest redeemed against the runner's database.
 #[derive(Clone, Debug)]
 pub enum Interest {
     Selection(Selection),
-    HeldAnswer { sealed: Vec<u8>, recipe: Option<Vec<u8>> },
+    HeldAnswer { sealed: Vec<u8> },
 }
 
 /// Positioned events of one interest after a cursor, with its range completeness and any invalidation.
@@ -418,13 +392,10 @@ pub enum Expected {
         ranges: Vec<(Vec<u8>, Mark)>,
         invalidated: Option<Mark>,
     },
-    CensusPages(Vec<Vec<Vec<u8>>>),
-    HeldCensusPage { places: Vec<Vec<u8>>, more: bool },
     SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
     /// The raised floor stops at or below the mark, as a shared database may hold older cuts too.
-    FloorAtMost(Mark),
     BindingConflict {
         mutation: usize,
         current: Mark,
@@ -476,21 +447,8 @@ pub trait Runner {
         through: u64,
         interest: &Interest,
     ) -> impl Future<Output = Result<InterestEvents>>;
-    fn place_census(
-        &mut self,
-        table: &TableName,
-        start: rtdb_typed_engine::place_census::Start,
-        limit: NonZeroUsize,
-        hold: Option<u64>,
-    ) -> impl Future<Output = Result<CensusPage>>;
-    fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> impl Future<Output = Result<()>>;
-    fn enroll_cursor(&mut self, pin: u64, after: u64) -> impl Future<Output = Result<()>>;
     fn seal(&mut self) -> impl Future<Output = Result<()>>;
     fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> impl Future<Output = Result<SealedWindow>>;
-    fn pinned_changes(
-        &mut self, pin: u64, after: u64, through: u64, selection: &Selection,
-    ) -> impl Future<Output = Result<Vec<Change>>>;
-    fn release_feed_pin(&mut self, pin: u64) -> impl Future<Output = Result<()>>;
     fn dues(
         &mut self,
         table: &TableName,
@@ -513,7 +471,6 @@ struct Observations {
     stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
     witnesses: BTreeMap<Mark, Vec<u8>>,
     answers: BTreeMap<Mark, rtdb_typed_model::recorded_answer::AnswerObservation>,
-    continuations: BTreeMap<Mark, Vec<u8>>,
     bound_units: BTreeMap<Mark, BoundUnit>,
 }
 
@@ -786,19 +743,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 check.guards.push(sealed.guard());
                 observed.decision(runner.submit(&check).await?, expected);
             }
-            Operation::PinFeed { pin, after, until } => {
-                assert!(matches!(expected, Expected::Done));
-                runner.pin_feed(*pin, observed.position(after), *until).await?;
-            }
-            Operation::EnrollCursor { pin, at } => {
-                assert!(matches!(expected, Expected::Done));
-                runner.enroll_cursor(*pin, observed.position(at)).await?;
-            }
-            Operation::PinnedChanges { pin, after, through, selection } => {
-                let Expected::Changes(expected) = expected else { panic!("expected pinned change keys") };
-                let rows = runner.pinned_changes(*pin, observed.position(after), observed.position(through), selection).await?;
-                let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
-                assert_eq!(&keys, expected, "{}", vector.name);
             }
             Operation::Seal => {
                 assert!(matches!(expected, Expected::Done));
@@ -809,54 +753,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let window = runner.sealed_indexed_changes(observed.position(after), selection).await?;
                 assert_eq!(&window.keys, keys, "{}", vector.name);
                 assert_eq!(window.registry_changed_at, registry_changed_at.map(|mark| observed.position(mark)), "{}", vector.name);
-            }
-            Operation::ReleaseFeedPin { pin } => {
-                assert!(matches!(expected, Expected::Done));
-                runner.release_feed_pin(*pin).await?;
-            }
-            Operation::HeldCensus { pin, table, resume, limit, witness, continuation } => {
-                use rtdb_typed_engine::place_census::{Next, Start};
-
-                let Expected::HeldCensusPage { places, more } = expected else { panic!("expected a held census page") };
-                let start = match resume {
-                    Some(mark) => Start::Resume(observed.continuations[mark].clone()),
-                    None => Start::Head,
-                };
-                let page = runner.place_census(table, start, *limit, Some(*pin)).await?;
-                assert_eq!(&page.places, places, "{}", vector.name);
-                let Next::HeldRange { continuation: next, witness: seal } = page.next else {
-                    panic!("{}: a held census page carries its range witness", vector.name)
-                };
-                assert!(!seal.is_empty());
-                assert_eq!(next.is_some(), *more, "{}", vector.name);
-                assert!(observed.witnesses.insert(*witness, seal).is_none());
-                if let Some(next) = next {
-                    assert!(observed.continuations.insert(*continuation, next).is_none());
-                }
-            }
-            Operation::PlaceCensus { at, table, witness } => {
-                use rtdb_typed_engine::place_census::{Next, Start};
-
-                let Expected::CensusPages(pages) = expected else { panic!("expected census pages") };
-                assert!(!pages.is_empty());
-                let at = observed.position(at);
-                let mut start = Start::At(at);
-                let mut pages = pages.iter().peekable();
-                while let Some(places) = pages.next() {
-                    let page = runner.place_census(table, start, NonZeroUsize::MIN, None).await?;
-                    assert_eq!(page.position, at);
-                    assert_eq!(&page.places, places);
-                    match page.next {
-                        Next::Continuation(cursor) if pages.peek().is_some() && !cursor.is_empty() => {
-                            start = Start::Resume(cursor);
-                        }
-                        Next::Witness(seal) if pages.peek().is_none() && !seal.is_empty() => {
-                            assert!(observed.witnesses.insert(*witness, seal).is_none());
-                            break;
-                        }
-                        _ => panic!("expected a continuation before the final census page and a witness on it"),
-                    }
-                }
             }
             Operation::WitnessedRead { query, save } => {
                 let read = runner.read(Database::Parent, None, query).await?;
@@ -876,10 +772,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 };
                 let interest = match target {
                     InterestTarget::Selection(selection) => Interest::Selection(selection.clone()),
-                    InterestTarget::HeldAnswer(mark) => Interest::HeldAnswer { sealed: observed.answers[mark].sealed.clone(), recipe: None },
-                    InterestTarget::HeldAnswerWithRecipe(mark) => Interest::HeldAnswer {
-                        sealed: observed.answers[mark].sealed.clone(), recipe: Some(observed.answers[mark].recipe.clone()),
-                    },
+                    InterestTarget::HeldAnswer(mark) => Interest::HeldAnswer { sealed: observed.answers[mark].sealed.clone() },
                 };
                 let actual = runner.interest_events(observed.position(after), observed.position(through), &interest).await?;
                 let actual_events = actual.events.iter()
@@ -1057,15 +950,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                     Expected::FloorPinnedAt(pinned) => {
                         assert_eq!(floor, observed.position(pinned));
                         assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::ForkBirth }));
-                    }
-                    Expected::FloorAtMost(pinned) => {
-                        // A shared fixture can already hold an earlier cut. At the enrolled
-                        // position itself the binding cause has to be the live cursor.
-                        let enrolled = observed.position(pinned);
-                        assert!(floor <= enrolled, "{}", vector.name);
-                        if floor == enrolled {
-                            assert_eq!(clamp, Some(FloorClamp { at: floor, holder: FloorHolder::Hold }));
-                        }
                     }
                     _ => panic!("expected a pinned floor"),
                 }

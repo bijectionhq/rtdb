@@ -548,21 +548,6 @@ fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
     row_item_bytes_refusal(receipt, interest, MAX_GRPC_MESSAGE_BYTES)
 }
 
-/// The live hold that a pinned feed reads under, or why the page is refused.
-pub fn live_hold(
-    database: DatabaseId, hold: rtdb_adapter_feeds::read_capture::FeedHold,
-) -> Result<rtdb_index_witness::witness::PlaceCensusHold, Reason> {
-    use rtdb_adapter_feeds::read_capture::FeedHold;
-    match hold {
-        FeedHold::Live(hold) => Ok(hold),
-        FeedHold::Lapsed => Err(Reason::FeedPinLapsed(proto::Empty {})),
-        // The history before the hold may stand, and the hold does not keep it.
-        FeedHold::Before { floor } => {
-            Err(cursor_expired(to_wire(database), FeedEnd::Anew { at: floor }, None, MissedRestores::Unread))
-        }
-    }
-}
-
 pub(crate) fn restore_marker(restore: rtdb_adapter_feeds::feeds::ExpiredRestore) -> proto::ChangesRestored {
     carried::restored_message(RestoredForm {
         cap: restore.cap,

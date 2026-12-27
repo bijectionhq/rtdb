@@ -131,20 +131,6 @@ impl ReplyVerifier<'_> {
         Ok(issuer)
     }
 
-    /// Verifies the pin register answered to `request`, as [`Self::pending_erase`] does an erase's status.
-    pub fn pin_register(
-        &self, reply: &proto::ReadPinRegisterReply, request: &proto::ReadPinRegisterRequest, pool: &str, slot: &PoolSignerSlot,
-    ) -> Result<SignedThrough> {
-        let Some(proto::read_pin_register_reply::Outcome::Register(register)) = &reply.outcome else {
-            return Err(Invalid::Malformed.anomaly());
-        };
-        if !cut_step::pin_scope(request.database_id.as_ref() == self.database, reply.database_id.as_ref() == self.database) {
-            return Err(Invalid::Identity.anomaly());
-        }
-        answer::verify_register(required(&reply.evidence)?, register, &self.database, &request.accounts, self.origin(pool), slot)?;
-        self.answer_cut(&reply.evidence)
-    }
-
     fn origin<'a>(&'a self, pool: &'a str) -> Origin<'a> { Origin { cell: self.cell, pool } }
 
     fn answer_cut(&self, evidence: &Option<proto::AnswerEvidence>) -> Result<SignedThrough> {

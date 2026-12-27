@@ -69,7 +69,6 @@ rtdb-typed-model.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-writer.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true

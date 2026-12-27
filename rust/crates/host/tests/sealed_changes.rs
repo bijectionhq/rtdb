@@ -181,6 +181,7 @@ async fn sealed_changes(
     let page = DecodedSealedChanges::page(&open, &range).unwrap();
     match verbs::sealed_page(heads, page).await.unwrap().reply().unwrap().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
+        Outcome::Lookup(_) => panic!("unexpected lookup result"),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
         other => panic!("expected a sealed changes page or refusal, got {other:?}"),
     }
@@ -194,6 +195,7 @@ async fn sealed_read(
     let request = DecodedRead::try_from(&request).unwrap().into_sealed().unwrap();
     match verbs::sealed_read(heads, request).await.unwrap().expect("the caller has the archive").reply().outcome.clone().unwrap() {
         Outcome::Page(page) => Ok(page),
+        Outcome::Lookup(_) => panic!("unexpected lookup result"),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
     }
 }
@@ -1085,7 +1087,7 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let absent = Bytes::copy_from_slice(Uuid::from_u128(999).as_bytes());
     let expected = proto::Refusal::new(Reason::Unauthorized(Default::default()), proto::RefusalEffect::NotApplied);
-    let reply = client.table_storage_totals(directory_request("reader", proto::TableStorageTotalsRequest {
+    let reply = client.read_lookup(directory_request("reader", proto::TableStorageTotalsRequest {
         databases: [id.clone(), absent].into_iter().map(|database_id| proto::TableStorageTotalsQuery {
             database_id, expected_head_version: Some(current),
         }).collect(),
@@ -1095,15 +1097,15 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     for entry in entries.databases {
         assert_eq!(entry.outcome, Some(proto::table_storage_totals_entry::Outcome::Refusal(expected.clone())));
     }
-    let reply = client.retained_footprint(directory_request("reader", proto::RetainedFootprintRequest {
+    let reply = client.read_lookup(directory_request("reader", proto::RetainedFootprintRequest {
         databases: vec![proto::HeadQuery { database_id: id.clone(), incarnation_name: None }],
     })).await.unwrap().into_inner();
     let Some(proto::retained_footprint_reply::Outcome::Read(footprints)) = reply.outcome else { panic!("{reply:?}") };
     assert_eq!(footprints.databases[0].outcome, Some(proto::retained_footprint_entry::Outcome::Refusal(expected.clone())));
-    let reply = client.retained_floor(directory_request("reader", proto::RetainedFloorRequest { database_id: id.clone() }))
+    let reply = client.read_lookup(directory_request("reader", proto::RetainedFloorRequest { database_id: id.clone() }))
         .await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
-    let reply = client.restorable_floors(directory_request("reader", proto::RestorableFloorsRequest { database_id: id }))
+    let reply = client.read_lookup(directory_request("reader", proto::RestorableFloorsRequest { database_id: id }))
         .await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected.clone())));
 
@@ -1114,19 +1116,19 @@ async fn configured_read_cannot_open_governed_totals_or_footprint_evidence() {
     };
     let retained = || proto::RetainedFloorRequest { database_id: malformed.clone() };
     let restorable = || proto::RestorableFloorsRequest { database_id: malformed.clone() };
-    let reply = client.table_storage_totals(directory_request("reader", totals())).await.unwrap().into_inner();
+    let reply = client.read_lookup(directory_request("reader", totals())).await.unwrap().into_inner();
     let Some(proto::table_storage_totals_reply::Outcome::Read(entries)) = reply.outcome else { panic!("{reply:?}") };
     assert_eq!(entries.databases, [proto::TableStorageTotalsEntry {
         database_id: malformed.clone(), outcome: Some(proto::table_storage_totals_entry::Outcome::Refusal(expected.clone())),
     }]);
-    let reply = client.retained_floor(directory_request("reader", retained())).await.unwrap().into_inner();
+    let reply = client.read_lookup(directory_request("reader", retained())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::retained_floor_reply::Outcome::Refusal(expected.clone())));
-    let reply = client.restorable_floors(directory_request("reader", restorable())).await.unwrap().into_inner();
+    let reply = client.read_lookup(directory_request("reader", restorable())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(proto::restorable_floors_reply::Outcome::Refusal(expected)));
     for refused in [
-        client.table_storage_totals(directory_request("footprints", totals())).await.unwrap_err(),
-        client.retained_floor(directory_request("footprints", retained())).await.unwrap_err(),
-        client.restorable_floors(directory_request("footprints", restorable())).await.unwrap_err(),
+        client.read_lookup(directory_request("footprints", totals())).await.unwrap_err(),
+        client.read_lookup(directory_request("footprints", retained())).await.unwrap_err(),
+        client.read_lookup(directory_request("footprints", restorable())).await.unwrap_err(),
     ] {
         assert_eq!(refused.code(), tonic::Code::InvalidArgument);
     }
@@ -1265,133 +1267,6 @@ fn counted(page: &proto::ReadPage) -> u64 {
     }
 }
 
-
-#[tokio::test]
-async fn bitemporal_place_census_keeps_ended_and_boundary_puts_but_excludes_future_puts() {
-    use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_typed_engine::place_census::{Next, Request, Start};
-    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
-    use std::num::NonZeroUsize;
-    use tokio_util::sync::CancellationToken;
-
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
-    let parent_id = Uuid::from_u128(77);
-    let child_id = Uuid::from_u128(78);
-    cell.create(parent_id).await;
-    let parent = cell.writer(parent_id, 1).await;
-    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
-    let batch = |database, retry, ops| adapter::Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-        guards: vec![], ops, within: None,
-    };
-    let temporal = |place: &[u8], from, to| {
-        let adapter::Mutation::Put { table, mut row } = put(place, b"value", &[b"unit-", place].concat()) else { unreachable!() };
-        row.place = place.to_vec();
-        row.valid_from = Some(adapter::Instant::At(from));
-        row.valid_to = Some(adapter::Instant::At(to));
-        adapter::Mutation::Put { table, row }
-    };
-    let adapter::Mutation::Define(mut definition) = define() else { unreachable!() };
-    definition.valid_mode = (true).into();
-    let ops = vec![
-        adapter::Mutation::Define(definition),
-        temporal(b"ended", 1, 10),
-        temporal(b"boundary", 200, 300),
-        temporal(b"future", 201, 300),
-    ];
-    let (receipt, _) = parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, ops),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", receipt.adapter);
-    assert!(receipt.system_time > Timestamp(200));
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    let cut = ForkCut::Exact {
-        position: receipt.basis.position(), time: receipt.system_time, cap: None, valid_time: Some(Timestamp(200)),
-    };
-    cell.logs().bear_fork(child_id, parent_id, at, root, cut, DEFAULT_HISTORY_WINDOW).await.unwrap();
-    clock.store(120, Ordering::SeqCst);
-    let child = Arc::new(cell.writer(child_id, 2).await);
-    let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory))
-        .with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
-    let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
-    let report = rtdb_typed_engine::read::ReadReport::default();
-    let (answer, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
-    assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec()], "root {at}, receipt {:?} at {:?}", receipt.basis, receipt.system_time);
-    let epoch = child.adapter_writer().await.unwrap().epoch;
-    let (own, _) = child.adapter_submit(epoch, [4; 32], batch(child_id, 2, vec![temporal(b"own", 201, 300)]),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(own.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}, parent {:?} at {:?}, root {at}", own.adapter, receipt.basis, receipt.system_time);
-    let report = rtdb_typed_engine::read::ReadReport::default();
-    let (answer, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &CancellationToken::new(), &report).await.unwrap();
-    assert_eq!(answer.page.places, [b"boundary".to_vec(), b"ended".to_vec(), b"own".to_vec()]);
-    assert!(matches!(answer.page.next, Next::Witness(_)));
-}
-
-#[tokio::test]
-async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
-    use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
-    use rtdb_typed_engine::place_census::{Next, Request, Start};
-    use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::scope::ScopeFilter};
-    use std::num::NonZeroUsize;
-    use tokio_util::sync::CancellationToken;
-
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
-    let parent_id = Uuid::from_u128(77);
-    let child_id = Uuid::from_u128(78);
-    cell.create(parent_id).await;
-    let parent = cell.writer(parent_id, 1).await;
-    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
-    let batch = |database, retry, ops| adapter::Submit {
-        fence_lineage: None, blinding: None,
-        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![retry; 16]).unwrap(),
-        guards: vec![], ops, within: None,
-    };
-    let at_place = |id: &[u8], place: &[u8], unit: &[u8]| {
-        let adapter::Mutation::Put { table, mut row } = put(id, b"value", unit) else { unreachable!() };
-        row.place = place.to_vec();
-        adapter::Mutation::Put { table, row }
-    };
-    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![define(), put(b"inherited", b"old", b"unit-old")]),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    clock.store(110, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![delete(b"inherited")]),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    let (at, root) = parent.retained_root(None).await.unwrap();
-    cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
-    clock.store(120, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 3, vec![at_place(b"later", b"parent-later", b"unit-later")]),
-        None, DecisionScope::unrestricted()).await.unwrap();
-
-    let child = Arc::new(cell.writer(child_id, 2).await);
-    let child_epoch = child.adapter_writer().await.unwrap().epoch;
-    clock.store(130, Ordering::SeqCst);
-    let (own_write, _) = child.adapter_submit(child_epoch, [4; 32], batch(child_id, 5, vec![at_place(b"local", b"own", b"unit-own")]),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
-    let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open);
-    let cancellation = CancellationToken::new();
-    let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
-    let report = rtdb_typed_engine::read::ReadReport::default();
-    let (before, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &cancellation, &report).await.unwrap();
-    assert_eq!(before.page.places, [b"home".to_vec(), b"own".to_vec()]);
-    assert!(matches!(before.page.next, Next::Witness(_)));
-
-    clock.store(140, Ordering::SeqCst);
-    cell.pass_writes();
-    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"unit-old")]),
-        None, DecisionScope::unrestricted()).await.unwrap();
-    let report = rtdb_typed_engine::read::ReadReport::default();
-    let (after, _) = driver.place_census(request(), &ScopeFilter::Unrestricted, &cancellation, &report).await.unwrap();
-    assert_eq!(after.page.places, [b"own".to_vec()]);
-}
 
 #[tokio::test]
 async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_its_pin() {

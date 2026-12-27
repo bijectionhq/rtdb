@@ -12,8 +12,8 @@ pub(crate) enum Frame<T> { Control(T), Released }
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Event {
     Missing, Page, Refusal, Restored, Registered, InterestRefused, Unregistered, Ended,
-    FloorsAdvanced, RetainedFloorAdvanced, WitnessInvalidated, CursorPinned, CursorPinLapsing,
-    CursorAcknowledged, AuthorityRegistered, AuthorityRenewed, AuthorityRefused, AuthorityUnregistered, AuthorityEnded,
+    FloorsAdvanced, RetainedFloorAdvanced, WitnessInvalidated,
+    AuthorityRegistered, AuthorityRenewed, AuthorityRefused, AuthorityUnregistered, AuthorityEnded,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -25,8 +25,8 @@ pub(super) fn requires_release(event: Event) -> bool {
         Event::Page | Event::WitnessInvalidated | Event::Restored
         | Event::FloorsAdvanced | Event::RetainedFloorAdvanced => true,
         Event::Missing | Event::Refusal | Event::Registered | Event::InterestRefused
-        | Event::Unregistered | Event::Ended | Event::CursorPinned | Event::CursorPinLapsing
-        | Event::CursorAcknowledged | Event::AuthorityRegistered | Event::AuthorityRenewed
+        | Event::Unregistered | Event::Ended
+        | Event::AuthorityRegistered | Event::AuthorityRenewed
         | Event::AuthorityRefused | Event::AuthorityUnregistered | Event::AuthorityEnded => false,
     }
 }

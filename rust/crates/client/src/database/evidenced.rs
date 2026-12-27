@@ -80,7 +80,7 @@ impl HostedDatabase {
         let reply = self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
             let mut client = self.connections.call(self.connections.turn());
-            let reply = client.erase_status(request).await.map_err(answers::failed)?.into_inner();
+            let reply = client.read_lookup(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(self.config.id, &reply.database_id)?;
             if let Some(Outcome::Refusal(refusal)) = &reply.outcome { return Err(status::refused(refusal)); }
             Ok(reply)
@@ -110,7 +110,7 @@ impl HostedDatabase {
         let stated = self.repeated(|| self.in_time(async {
             let request = self.admitted(proto::RestorableFloorsRequest { database_id: self.id_bytes() }).await?;
             let mut client = self.connections.call(self.connections.turn());
-            let reply = client.restorable_floors(request).await.map_err(answers::failed)?.into_inner();
+            let reply = client.read_lookup(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 proto::restorable_floors_reply::Outcome::Floors(floors) => Ok(floors),

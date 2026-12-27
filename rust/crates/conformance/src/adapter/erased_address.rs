@@ -27,7 +27,7 @@ impl Adapter {
         applied(self.submit_batch(&fixture.batch(3, vec![erase])).await?)?;
 
         let target = wire::interest::Target::Selection(typed::selection_to_wire(&selection));
-        let observed = self.feed(defined, put, target, true, None).await?;
+        let observed = self.feed(defined, put, target, true).await?;
         let address = Change { matched: None, place: Vec::new(), id: Vec::new(), before: Vec::new(), action: ChangeAction::ErasedAddress };
         assert_eq!(observed.events, [(put, address)]);
         Ok(())

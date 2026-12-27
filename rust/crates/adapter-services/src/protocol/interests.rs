@@ -700,7 +700,7 @@ pub(crate) fn interest_kind(target: Option<&proto::interest::Target>) -> admissi
         Some(Target::Selection(_)) => InterestKind::Rows,
         Some(Target::LatestRows(_)) => InterestKind::LatestRows,
         Some(Target::KeyedRows(_)) => InterestKind::KeyedRows,
-        Some(Target::Witnessed(_) | Target::HeldAnswer(_) | Target::HeldAnswerWithRecipe(_)) => InterestKind::Answer,
+        Some(Target::Witnessed(_) | Target::HeldAnswer(_)) => InterestKind::Answer,
     }
 }
 

@@ -74,7 +74,6 @@ pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire
 pub use join::{join, join_answer, join_answer_to_wire, join_to_wire};
 pub use interests::interest_from_wire;
 pub use submit::{incarnation, submit_for_incarnation, retry_key_from_wire, retry_key_to_wire, submit_to_wire};
-pub use retention::{FeedPinAccount, FeedPinSettlement, FeedPinTerms, feed_pin_account, feed_pin_terms, pin_register_accounts};
 pub use rtdb_value::coord::SpeculativeGeneration;
 
 /// The cut selected by a typed Data Read.

@@ -1,25 +1,10 @@
-//! What a forwarded change feed claims of its pin, and how it ends.
+//! How a forwarded change feed ends.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-pub open spec fn claim<P>(asked: bool, held: P, free: P) -> P {
-    if asked { held } else { free }
-}
-
-}
-
-/// The claim of a feed: `held` once a forwarded command asked for a pin, and `free` before.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == claim(asked, held, free)))]
-pub(super) fn feed_claim<P>(asked: bool, held: P, free: P) -> P {
-    if asked { held } else { free }
-}
 
 /// How a feed ends after its last reply. A command that could not be forwarded ends it with its error, and `failed` holds
 /// none where every command went through.

@@ -51,10 +51,7 @@ impl ConfirmedHead {
         Ok(())
     }
 
-    /// The cell a new row of `table` takes at `key`, by the declared placement alone.
-    pub fn place_row(&self, table: &TableName, key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
-        self.0.place_row(table, key)
-    }
+
 }
 
 #[cfg(test)]

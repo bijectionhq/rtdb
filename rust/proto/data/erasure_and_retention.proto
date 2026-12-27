@@ -721,7 +721,7 @@ message RestorableFloorsReply {
 // because none passes the fence of a standing suspension: resume it first.
 // Refuses InvalidRequest for a cut past the head.
 
-message RaiseFloorRequest {
+message AdvanceRetentionFloorRequest {
   bytes database_id = 1;
   // The database's current name, which routes the call; the id in the body
   // must be its id.
@@ -791,7 +791,7 @@ message RaisedFloor {
   bytes seal = 5;
 }
 
-message RaiseFloorReply {
+message AdvanceRetentionFloorReply {
   bytes database_id = 100;
   oneof outcome {
     RaisedFloor raised = 1;

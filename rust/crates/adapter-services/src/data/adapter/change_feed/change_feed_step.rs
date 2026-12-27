@@ -18,14 +18,6 @@ pub(crate) enum PrincipalSource {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum CursorFailure {
-    Expired,
-    Forward,
-}
-
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum HeldFailure {
     Bytes,
     Forward,
@@ -135,13 +127,6 @@ pub(crate) fn fallback_wake(wall: i64, premise: i64, previous: Option<(i64, i64)
 ))]
 pub(crate) fn witness_stamp(cut: i64, lower: i64) -> i64 {
     if lower > cut { lower } else { cut }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (out is Expired) <==> retired,
-))]
-pub(crate) fn cursor_failure(retired: bool) -> CursorFailure {
-    if retired { CursorFailure::Expired } else { CursorFailure::Forward }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

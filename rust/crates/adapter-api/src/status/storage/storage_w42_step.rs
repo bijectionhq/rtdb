@@ -36,7 +36,7 @@ pub(super) enum Cause {
     InvalidPredicate, InvalidReadWitness, KeyConflict, KeyExpired, KeyMissing, LeadsTooFar,
     LifecycleCapabilityRequired, LimitExceeded, LogRegressed, MemberIpv4, Moved, NameTaken, NoBirthPool, NoDecision,
     NoStableActor, NotAFounder, NotAfterPredecessor, NotErasable, NotForkedAt, NotResident, NotSeat, NotWriter,
-    NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PinFloorUntaken, PoolClosed, PoolNotEmpty,
+    NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PoolClosed, PoolNotEmpty,
     ProtectedRowUnreadable, PublicationWrongDatabase, RankedContinuationStale, ReadOvertaken, Redirect,
     ReplicationDiffers, ReservationDisabled, ReservationStockExhausted, RestoreGivenUp, RetryAnotherPlace,
     RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowAbsent, RowPageUnbounded, SealUnavailable, SpanBusy,
@@ -94,7 +94,7 @@ pub(super) open spec fn outcome(reason: Cause) -> Outcome {
         Cause::Unavailable | Cause::IncompleteHistory | Cause::NotWriter | Cause::Redirect | Cause::Moved
         | Cause::SealUnavailable | Cause::NotResident | Cause::IndexBuilding | Cause::VectorUncalibrated
         | Cause::NotSeat | Cause::ErasureBehind | Cause::EraseStagingHeld | Cause::ErasureFenced | Cause::SpanBusy
-        | Cause::NoBirthPool | Cause::ReadOvertaken | Cause::PinFloorUntaken => Outcome::Transient,
+        | Cause::NoBirthPool | Cause::ReadOvertaken => Outcome::Transient,
         Cause::Internal | Cause::UnrecordableDecision | Cause::ReplicationDiffers | Cause::KeyMissing
         | Cause::ConfigurationDrift | Cause::ClockExhausted => Outcome::Permanent,
     }
@@ -144,7 +144,7 @@ pub(super) fn classify(reason: Cause) -> Outcome {
         Cause::Unavailable | Cause::IncompleteHistory | Cause::NotWriter | Cause::Redirect | Cause::Moved
         | Cause::SealUnavailable | Cause::NotResident | Cause::IndexBuilding | Cause::VectorUncalibrated
         | Cause::NotSeat | Cause::ErasureBehind | Cause::EraseStagingHeld | Cause::ErasureFenced | Cause::SpanBusy
-        | Cause::NoBirthPool | Cause::ReadOvertaken | Cause::PinFloorUntaken => Outcome::Transient,
+        | Cause::NoBirthPool | Cause::ReadOvertaken => Outcome::Transient,
         Cause::Internal | Cause::UnrecordableDecision | Cause::ReplicationDiffers | Cause::KeyMissing
         | Cause::ConfigurationDrift | Cause::ClockExhausted => Outcome::Permanent,
     }

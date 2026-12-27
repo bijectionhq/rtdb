@@ -25,7 +25,7 @@ impl DataService {
 
     pub(super) async fn table_storage_totals(&self, request: Request<proto::TableStorageTotalsRequest>) -> Result<Response<proto::TableStorageTotalsReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.released_directory(Verb::TableStorageTotals, request, |heads, body| async move {
+        self.released_directory(Verb::Read, request, |heads, body| async move {
             use proto::table_storage_totals_reply::Outcome;
             let batch = TotalsBatch::try_from(&body)?;
             let answer = match heads.footprint_right() {
@@ -44,11 +44,11 @@ impl DataService {
 
     pub(super) async fn restorable_floors(&self, request: Request<proto::RestorableFloorsRequest>) -> Result<Response<proto::RestorableFloorsReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.released_directory(Verb::RestorableFloors, request, |heads, body| async move {
+        self.released_directory(Verb::Read, request, |heads, body| async move {
             use proto::restorable_floors_reply::Outcome;
             let database_id = body.database_id.clone();
             let reply = |outcome| proto::RestorableFloorsReply { database_id: database_id.clone(), outcome: Some(outcome) };
-            let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true))));
+            let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true))));
             if let Err(reason) = heads.footprint_right() { return Ok(refused(reason)); }
             let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(body)?;
             Ok(match heads.restorable_floors(database).await {

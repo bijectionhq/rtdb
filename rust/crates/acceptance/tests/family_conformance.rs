@@ -16,7 +16,7 @@ async fn family_conformance() -> Result<()> {
             family.channel, metadata,
             target("family-root", *family.root_id.0.as_bytes()),
             target("family-local", *family.local_id.0.as_bytes()),
-            "pool-a",
+            "pool-a", family.binding_cell,
         ).await?;
         let mut failures = Vec::new();
         for case in HostedCase::ALL.into_iter().filter(HostedCase::requires_family) {

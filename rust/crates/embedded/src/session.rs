@@ -5,10 +5,9 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_client_api::{
     AnalyticalReader, Answered, ArrowPage, ArrowScan, Ask, ChangeEvent, ChangePage, Continuation, CutRecord, Database, Decision, Feed,
-    Fetched, Follow, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
+    Fetched, Follow, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
     VerifiedCut, Verify, require_log, schema::{self, Awaited, SchemaHost},
 };
-use rtdb_history::history_pin::{FeedPinRequest, PinTerms};
 use rtdb_client_api::RaisedFloor;
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange},
@@ -380,16 +379,6 @@ impl Database for EmbeddedDatabase<Bound> {
             if let Some(feed) = self.followed(follow)? { return Ok(feed); }
             turned.changed().await.map_err(|_| unavailable("The database was closed"))?;
         }
-    }
-
-    async fn pin(&self, pin: Pin) -> Result<TimedCut, Anomaly> {
-        let Pin { id: client_id, after, until, class } = pin;
-        let request = FeedPinRequest { database: self.owner.shared.id, client_id, after, until, class: class.into() };
-        self.turn(|database| database.pin_feed(request, &self.owner.principal, PinTerms::default())).map_err(unsettled)?
-    }
-
-    async fn unpin(&self, id: u64) -> Result<(), Anomaly> {
-        self.turn(|database| database.release_feed_pin(id, &self.owner.principal)).map_err(unsettled)?
     }
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot().map_err(storage)?.retained_floor())) }

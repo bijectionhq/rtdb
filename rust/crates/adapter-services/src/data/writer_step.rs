@@ -15,14 +15,9 @@ use crate::protocol::Verb;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum WriterVerb {
-    /// `binds_unit` says that the key is the address of a unit binding that the caller may write.
-    Place { binds_unit: bool },
-    PinFeed,
-    ReleaseFeedPin,
-    ReadPinRegister,
     /// `at_epoch` says that the request names a writer epoch.
     EraseStatus { at_epoch: bool },
-    RaiseFloor,
+    AdvanceRetentionFloor,
     /// `writes` says that the first submit of the session does more than erase.
     Submit { writes: bool },
 }
@@ -75,12 +70,8 @@ pub(super) enum Entry {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns verb_of(call)))]
 pub(super) fn verb_of(call: WriterVerb) -> Verb {
     match call {
-        WriterVerb::Place { .. } => Verb::Place,
-        WriterVerb::PinFeed => Verb::PinFeed,
-        WriterVerb::ReleaseFeedPin => Verb::ReleaseFeedPin,
-        WriterVerb::ReadPinRegister => Verb::ReadPinRegister,
-        WriterVerb::EraseStatus { .. } => Verb::EraseStatus,
-        WriterVerb::RaiseFloor => Verb::RaiseFloor,
+        WriterVerb::EraseStatus { .. } => Verb::Read,
+        WriterVerb::AdvanceRetentionFloor => Verb::AdvanceRetentionFloor,
         WriterVerb::Submit { .. } => Verb::Submit,
     }
 }
@@ -88,13 +79,8 @@ pub(super) fn verb_of(call: WriterVerb) -> Verb {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needs(call)))]
 pub(super) fn needs(call: WriterVerb) -> Needs {
     match call {
-        WriterVerb::Place { binds_unit } =>
-            Needs { grant: if binds_unit { Grant::Write } else { Grant::Read }, whole: false, opens: WriterPurpose::Serving },
-        WriterVerb::RaiseFloor =>
+        WriterVerb::AdvanceRetentionFloor =>
             Needs { grant: Grant::Write, whole: false, opens: WriterPurpose::Serving },
-        // The pin register lists what every reader of the database holds.
-        WriterVerb::PinFeed | WriterVerb::ReleaseFeedPin | WriterVerb::ReadPinRegister =>
-            Needs { grant: Grant::Write, whole: true, opens: WriterPurpose::Serving },
         // Under the authority of the database, the status wakes a suspended one for its erasure. A writer epoch asks the
         // writer that serves.
         WriterVerb::EraseStatus { at_epoch } => Needs { grant: Grant::Erase, whole: false, opens: if at_epoch { WriterPurpose::Serving } else { WriterPurpose::Erasure } },
@@ -171,10 +157,10 @@ mod tests {
     }
 
     #[test]
-    fn a_writer_call_has_the_verb_of_its_name() {
+    fn writer_calls_use_the_transport_refusal_policy() {
+        assert_eq!(verb_of(WriterVerb::EraseStatus { at_epoch: true }), Verb::Read);
         for call in [
-            WriterVerb::Place { binds_unit: true }, WriterVerb::PinFeed, WriterVerb::ReleaseFeedPin, WriterVerb::ReadPinRegister,
-            WriterVerb::EraseStatus { at_epoch: true }, WriterVerb::RaiseFloor,
+            WriterVerb::AdvanceRetentionFloor,
             WriterVerb::Submit { writes: true },
         ] {
             let name = format!("{call:?}");

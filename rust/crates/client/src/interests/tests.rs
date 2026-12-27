@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use logkeeper_effects::{Entropy, EntropyFailed};
 use futures::{FutureExt, StreamExt, channel::mpsc, join, poll};
 use rtdb_client_api::{
-    COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage, Pin,
+    COMMANDS_IN_FLIGHT, ChangeEvent, ChangePage, Decision, Feed, Follow, InterestEvent, InterestPage, JoinRequest, JoinedPage,
     ReadPage, ReadRequest, Rebuild, Schema, SchemaError, SchemaStatus, SubmitError,
 };
 use rtdb_client_api::RaisedFloor;
@@ -41,8 +41,6 @@ impl Database for Listed {
             None => std::future::pending().await,
         }
     }
-    async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { panic!("not asked") }
-    async fn unpin(&self, _: u64) -> Result<(), Anomaly> { panic!("not asked") }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { panic!("not asked") }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { panic!("not asked") }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { panic!("not asked") }

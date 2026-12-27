@@ -78,7 +78,6 @@ macro_rules! admit_coordinate_evidence {
 
 admit_coordinate_evidence!(
     wire::WitnessInvalidated => |reply| position(reply.observed.as_ref())?,
-    wire::PlaceCensusReply => |reply| position(reply.cut.as_ref())?,
 );
 
 /// The position that a reply's cut names. A reply that names none is refused.
@@ -187,7 +186,6 @@ mod tests {
         observed!(data, WitnessInvalidated, [0x2a]);
         observed!(data, OwnerCompleteThrough, [0x52]);
         observed!(data, Refusal, [0xea, 8]);
-        observed!(data, PlaceCensusReply, [0x42]);
     }
 
     #[test]
@@ -313,7 +311,5 @@ mod tests {
             };
             assert_eq!(admit_page(&page, None).unwrap_err().code, CERTIFICATE_INVALID);
         }
-        let census = wire::PlaceCensusReply { edep_evidence: encode(None, Opening::SingleLog, 0).unwrap(), ..Default::default() };
-        assert_eq!(census.admitted_edep().unwrap_err().code, CERTIFICATE_INVALID);
     }
 }

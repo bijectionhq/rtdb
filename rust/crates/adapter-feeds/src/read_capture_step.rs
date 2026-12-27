@@ -37,15 +37,6 @@ pub fn pin_precedes_time(pin_time: i64, limit_time: i64) -> bool {
     pin_time < limit_time
 }
 
-/// Whether a history pin sits at or above the database's retained history floor.
-#[cfg_attr(verus_keep_ghost, verus_spec(above =>
-    ensures
-        above == (pin_time >= floor_time),
-))]
-pub fn pin_above_floor(pin_time: i64, floor_time: i64) -> bool {
-    pin_time >= floor_time
-}
-
 /// Whether an erasure mask digest check admits the analytical query.
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures
@@ -53,15 +44,6 @@ pub fn pin_above_floor(pin_time: i64, floor_time: i64) -> bool {
 ))]
 pub fn erasure_digest_matches(has_actual: bool, digests_equal: bool) -> bool {
     has_actual && digests_equal
-}
-
-/// Whether a candidate named hold matches the reader's bound hold (always true if unbound).
-#[cfg_attr(verus_keep_ghost, verus_spec(same =>
-    ensures
-        same == (!has_bound || matches_bound),
-))]
-pub fn feed_hold_same_bound(has_bound: bool, matches_bound: bool) -> bool {
-    !has_bound || matches_bound
 }
 
 /// Whether `CapturedHead::telling` must reload erased rows left in the ledger for requested tables.

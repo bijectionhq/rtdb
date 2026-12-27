@@ -2,8 +2,7 @@
 //! (`policy_floor ∪ observed_clock_bounds`) accompanying cut-bearing replies.
 //!
 //! Ordinary committed-only clients without idle beacons read these bounds from
-//! `ReadPage`, `PinFeedReply`, and `PlaceCensusReply` so read leases and named
-//! hold renewal windows never fall back to a narrow default.
+//! ReadPage so read leases never fall back to a narrow default.
 //!
 //! On capability-chain routes, the pool signer signs a COSE_Sign1 envelope under
 //! `"rtdb.data.v1/clock-bounds/v1"` binding the signer's activation, cell, pool,

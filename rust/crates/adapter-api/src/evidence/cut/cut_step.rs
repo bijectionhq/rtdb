@@ -63,12 +63,6 @@ pub(crate) fn erased_at(cut: u64, position: u64) -> bool {
     cut == position
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (reply && request),
-))]
-pub(crate) fn pin_scope(request: bool, reply: bool) -> bool {
-    request && reply
-}
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (registered && for_origin(cell, pool)),

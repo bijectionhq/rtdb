@@ -632,10 +632,6 @@ fn an_unlisted_fold_depends_on_its_table_and_a_bare_row_on_its_own() {
     let mut aggregate = rows.clone();
     aggregate.aggregate(&table);
 
-    let mut places = set.clone();
-    places.counts.insert((table.clone(), CountRange::NewlyOccupiedPlaces { generation: 1, since: 0 }), 0);
-    assert_eq!(places.dependencies(), aggregate.entries(), "a count of zero places still answers about every place");
-
     let fold = |fold: &TableRef, cells: Option<StructFields<Value>>| {
         let mut read = set.clone();
         read.points.insert((fold.clone(), Iid([3; 16])), cells.into_iter().map(|cells| put(3, 1, (0, i64::MAX), cells)).collect());

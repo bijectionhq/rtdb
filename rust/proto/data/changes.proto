@@ -53,12 +53,7 @@ message Interest {
     Table table = 1;
     bytes family = 2;
   }
-  message HeldAnswerWithRecipe {
-    // The opaque Answer.recorded_answer.
-    bytes handle = 1;
-    // The matching opaque Answer.answer_recipe.
-    bytes answer_recipe = 2;
-  }
+  reserved 5;
   // The rows at one place whose ids hash into a range.
   message KeyedRows {
     reserved 5 to 7;
@@ -80,10 +75,6 @@ message Interest {
     // The opaque Answer.recorded_answer of a committed indexed PlaceSet read.
     // Redeemed under InterestAuthority as a witnessed dependency at its retained cut.
     bytes held_answer = 4;
-    // A held answer of a committed read, including reads with dependencies too
-    // large to carry in a ReadFootprint.derived.
-    // Positioned Changes also apply the recipe's row predicate to those events.
-    HeldAnswerWithRecipe held_answer_with_recipe = 5;
     // Requires ChangesOpen.event_pages. Within each delivered cursor interval
     // only the last admitted point change per (place,id) survives, without
     // before-images. Schema, range erasures and address-only erasures retain
@@ -96,8 +87,7 @@ message Interest {
 
 // Changes. Bidi, one stream per client process and database: the typed change
 // feed over a persistent, server-side interest index. The first command opens
-// the feed at an exclusive cursor. Later commands manage one interest or
-// acknowledge a pinned cursor. A client keeps one registration per live query
+// the feed at an exclusive cursor. Later commands manage interests and authorities. A client keeps one registration per live query
 // and never resends the set. The server matches each batch after the feed's
 // position against the index by table and place, and pushes one page per
 // advance of the position, covering (after, through] with the events of every
@@ -105,8 +95,7 @@ message Interest {
 // nothing and waits for a registration.
 //
 // A feed registers each authority under a stream-local handle. The opener's
-// credentials authorise opening the feed under Read and cursor controls
-// under Write. Each interest names its authority handle. Its selection must
+// credentials authorise opening the feed under Read. Each interest names its authority handle. Its selection must
 // be admitted under that authority and its events use that authority's reader
 // scope. Each active authority is checked before the page and again after
 // the snapshot it answers from. Failure ends that authority and each of its
@@ -127,11 +116,7 @@ message Interest {
 // The feed ends after a Refusal or a ChangesRestored; a client reopens it at
 // the last page's through, or, after ChangesRestored, as that marker directs,
 // and registers its interests again.
-// A pinned feed also admits its opener's Write right for cursor controls.
-// On a database with one owner it responds CursorPinned before serving interests.
-// An acknowledged partial cursor retains its whole commit.
-// The same principal can reopen a live pin at its acknowledged commit without extending the deadline.
-// Disconnect leaves the hold live until that deadline.
+// The cursor and interest index live only for this stream. Cancellation, timeout or close releases both.
 //
 // New kinds. A new field that a client can ignore and still hold the right rows
 // needs nothing more: RowEvent.replaced is one. A new arm of RowEvent.event,
@@ -166,14 +151,7 @@ message ChangesOpen {
   reserved "writer_epoch";
   // Enables partial commit pages. Omit for complete commit groups.
   ChangePageOptions event_pages = 8;
-  // Enroll this cursor under a caller-chosen id scoped to the opener's principal. Requires Write as Hold does.
-  // An enrollment whose outcome is not known refuses PinFloorUntaken. After CursorPinned, a feed that ends with
-  // MAY_HAVE_APPLIED holds the pin, whatever its reason. A status ends the feed without telling what became of the pin.
-  // Open again with the same id to learn its state.
-  optional uint64 cursor_pin_id = 9;
-  // Scoped exactly as PinFeedRequest.account. Requires cursor_pin_id.
-  // Omission on reopen preserves the live enrollment's terms.
-  PinAccount cursor_account = 14;
+  reserved 9, 12, 14;
   // Reads one installed owner of this logical database over one table and cell window.
   OwnerScope owner_scope = 10;
   // Required.
@@ -185,9 +163,6 @@ message ChangesOpen {
     // The changes of a sealed database, whose head no longer advances.
     SealedRange sealed = 17;
   }
-  // A named PinFeed hold of the opener, already admitted through the selected history.
-  // Refuses FeedPinLapsed once the hold ended or was replaced, and CursorExpired.anew for a cursor before the hold.
-  optional uint64 pin_id = 12;
   reserved 13;
   reserved "reuse_certificates";
   reserved 15;
@@ -201,7 +176,7 @@ message ChangesOpen {
 // record of the history it ends in, or its owner's certificate. Each page is read, authorized and released on its own, so a
 // feed can end with a refusal after some pages, for example BasisRetired when the retention hold ends.
 //
-// Only database_id, after, limit_groups, owner_scope, pin_id and this message are read. Another field is refused
+// Only database_id, after, limit_groups, owner_scope and this message are read. Another field is refused
 // InvalidRequest, the name too: a sealed database can have lost its name, and the id alone finds it.
 // It is served while the retention hold is live, also after a drop. Erase and custody masks apply before the paging.
 // A database that is not sealed is refused NoDecision, a cursor below the pinned floor CursorExpired.retired, a range outside
@@ -239,12 +214,6 @@ message ChangePageOptions {
   uint32 limit_bytes = 3;
 }
 
-// The acknowledged cursor and its fixed keeper-time deadline. Used for enrollment and the pre-lapse notice.
-message ChangeCursorPin {
-  ChangeCursor cursor = 1;
-  sint64 expires_at_micros = 2;
-}
-
 // The credential a feed authority is admitted, read and delivered under.
 message InterestAuthority {
   // A capability chain encoded as x-rtdb-capability-chain is, admitted
@@ -276,7 +245,7 @@ message RenewAuthority {
 }
 
 message ChangesCommand {
-  reserved 2, 5;
+  reserved 2, 5, 6;
   reserved "register", "renew_interest";
   oneof command {
     // The first command, and only the first.
@@ -288,8 +257,6 @@ message ChangesCommand {
     // Drops the live interest with this id; an id not live is acknowledged
     // alike.
     uint64 unregister = 3;
-    // Acknowledge a cursor through the last page delivered. The pin advances only on this command.
-    ChangeCursor acknowledge_cursor = 6;
     RegisterAuthority register_authority = 7;
     RenewAuthority renew_authority = 8;
     // Unused or absent handles are acknowledged. A handle with interests is refused.
@@ -569,6 +536,7 @@ message ChangeRangeCompleteness {
 
 message ChangesReply {
   reserved 102;
+  reserved 12, 13, 14;
   reserved 101;
   reserved "answer_deadline_nanos";
   reserved 7;
@@ -592,11 +560,6 @@ message ChangesReply {
     // The durable collection boundary advanced. The feed goes on.
     RetainedFloorAdvanced retained_floor_advanced = 10;
     WitnessInvalidated witness_invalidated = 11;
-    // The pin holds from its starting commit until the fixed deadline, including during idle periods.
-    ChangeCursorPin cursor_pinned = 12;
-    // Sent once before the pin expires, including on an idle feed.
-    ChangeCursorPin cursor_pin_lapsing = 13;
-    ChangeCursor cursor_acknowledged = 14;
     AuthorityRegistered authority_registered = 15;
     AuthorityRenewed authority_renewed = 16;
     AuthorityRefused authority_refused = 17;
@@ -693,150 +656,4 @@ message SealedChangesRegistryChanged {
   // The birth anchor, when registry_pin.cut lies in the history this database
   // began with. sealed and frame are then absent, as on RowChangePage.inherited.
   ReadCutEvidence inherited = 5;
-}
-
-// A feed pin durably retains the log suffix after a feed cursor.
-// R45: the pin is counted in the register class it names, and each class holds at most its own budget (DEFAULT_PIN_LIMITS: 64 read, 192 durable, 64 system).
-// One more in a full class is refused CapacityExceeded naming that class; the other class is unaffected.
-// A pin whose outcome the writer cannot tell is refused PinFloorUntaken, and the same request settles it.
-
-message PinFeedRequest {
-  bytes database_id = 1;
-  // Identity of this durable pin, scoped to the authenticated principal.
-  // Repeating a live pin at the same cursor returns the original recorded cut.
-  // A later expiry within the maximum history window renews the pin.
-  // An earlier or equal expiry leaves the pin unchanged.
-  // The same identity with another cursor is refused PinConflict.
-  // Required, as is after. Zero is an identity and a cursor like any other, and it is said.
-  optional uint64 pin_id = 2;
-  optional uint64 after = 3;
-  // Required. The pin expires once the folded keeper-witnessed lower bound on
-  // now reaches this instant, never by a node's clock. An absent until, or one
-  // more than the maximum history window (36,525 days) after the pinned time, is
-  // refused OutOfWindow. A pin may outlast the database's own history window.
-  // An instant that the bound has reached already is refused InvalidRequest
-  // with CAUSE_PIN_END_TOO_EARLY and the earliest one that can be admitted.
-  optional sint64 until_micros = 4;
-  // The database's current name, which routes the call; the id in the body must be its id.
-  string database = 5;
-  // Required. The register class the pin is counted in. A renewal names the class of the live pin, or is refused
-  // PinConflict. UNSPECIFIED is refused InvalidRequest.
-  PinClass pin_class = 6;
-  // The submission whose receipt settles the pin. The register settles it from that receipt itself, so no release
-  // the holder sends after it is needed: a refused submission frees a pin armed on its refusal, an applied one records
-  // it; an applied submission frees a pin armed on its commit, a refused one leaves it held. Arm a placement before
-  // its submission is sent. Absent leaves a renewal's arming unchanged; a pin is never disarmed by a request.
-  PinSettlement settlement = 7;
-  // The quota account the pin is charged to. A new pin that would take the account past its quota is refused
-  // CapacityExceeded naming the account, before its class is judged; a pin the same settling submission releases (armed
-  // on its commit) is not charged against its replacement. The account's charge is the count of its live pins: no
-  // separate counter. Absent charges no account; a renewal that names none keeps the pin's account.
-  PinAccount account = 8;
-}
-
-// A pin's quota account, scoped to the authenticated principal: the holder's own name for it and its installed quota.
-message PinAccount {
-  bytes holder = 1;
-  // Required. A quota of zero admits no pin.
-  optional uint32 quota = 2;
-}
-
-// The submission a pin is settled by: its retry identity, scoped to the authenticated principal as its receipt is, and
-// its fence. Required: fence_micros, the instant by which the submission is ordered or never. A fresh attempt under the
-// key whose window `before` is absent or later than the fence is refused OutOfWindow, so once the folded
-// keeper-witnessed lower bound reaches the fence no grant orders it, and the register settles a submission that was
-// never answered as refused (frees a placement armed on its refusal, keeps a pin armed on its commit). An armed pin is
-// never left to its own expiry. A fence the witnessed lower bound has already reached is refused OutOfWindow.
-message PinSettlement {
-  RetryKey retry_key = 1;
-  PinSettlesOn settles_on = 2;
-  optional sint64 fence_micros = 3;
-}
-
-enum PinSettlesOn {
-  PIN_SETTLES_ON_UNSPECIFIED = 0;
-  // The submission's refusal frees the pin; its commit records it (a placement the submission records).
-  PIN_SETTLES_ON_REFUSAL = 1;
-  // The submission's commit frees the pin; its refusal leaves it held (a recorded pin the submission releases).
-  PIN_SETTLES_ON_COMMIT = 2;
-}
-
-message PinFeedReply {
-  bytes database_id = 100;
-  oneof outcome {
-    Cut recorded = 1;
-    Refusal refusal = 2;
-  }
-  // Authenticated conservative X-7 keeper clock bounds in force when the pin was recorded.
-  // Present when outcome is recorded; absent on refusal.
-  ClockBoundsEvidence clock_bounds = 3;
-}
-
-// Releases a feed pin. A release whose outcome the writer cannot tell is refused PinFloorUntaken, and the same request
-// settles it.
-
-message ReleaseFeedPinRequest {
-  bytes database_id = 1;
-  // The pin id under this request's authenticated principal. Required.
-  optional uint64 pin_id = 2;
-  // The database's current name, which routes the call; the id in the body must be its id.
-  string database = 3;
-}
-
-message ReleaseFeedPinReply {
-  bytes database_id = 100;
-  oneof outcome {
-    // The pin is released, or was already absent under this principal.
-    Empty released = 1;
-    Refusal refusal = 2;
-  }
-}
-
-// R45 ReadPinRegister: one database's pin register, register-wide, as an operator reads it.
-// It changes nothing and names no other holder: it reports each class's budget and its live members, and each quota
-// account the caller names, scoped to its own principal, with that account's live members.
-
-message ReadPinRegisterRequest {
-  bytes database_id = 1;
-  // The database's current name, which routes the call; the id in the body must be its id.
-  string database = 2;
-  // The caller's own quota accounts to read, each as a pin names it (PinFeedRequest.account): the holder's name and
-  // its quota, scoped to the authenticated principal. A holder must be nonempty. Absent reads no account.
-  repeated PinAccount accounts = 3;
-}
-
-// One class of the register: its budget and the live keys counted in it at a fresh keeper-witnessed lower bound.
-message PinRegisterClass {
-  PinClass pin_class = 1;
-  uint32 budget = 2;
-  uint32 live = 3;
-}
-
-// One quota account of the register, as the request named it: the holder's name, the quota asked, and the account's
-// live keys at the same witness (the charge PinFeedRequest.account is judged against when no request hands one over).
-message PinRegisterAccount {
-  bytes holder = 1;
-  uint32 quota = 2;
-  uint32 live = 3;
-}
-
-message PinRegister {
-  // Exactly one entry per class: read, durable, system.
-  repeated PinRegisterClass classes = 1;
-  // Exactly one entry per account the request named, in request order.
-  repeated PinRegisterAccount accounts = 2;
-  // The live pins and which of them keeps the oldest history. Absent where
-  // there is none, and for a caller who may not read every row of the
-  // database: such a caller learns no pin of another holder but by the counts.
-  HoldingPins holding = 3;
-}
-
-message ReadPinRegisterReply {
-  bytes database_id = 100;
-  oneof outcome {
-    PinRegister register = 1;
-    Refusal refusal = 2;
-  }
-  // Present with register: the cut its live pins were counted at, and who counted them.
-  AnswerEvidence evidence = 3;
 }

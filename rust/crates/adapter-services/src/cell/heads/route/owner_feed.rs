@@ -10,25 +10,22 @@ use rtdb_auth::AnswerRelease;
 use rtdb_trust::{authorization::{Authorized, DatabaseTarget}, trust_roots::AdmittedCapability};
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
-use rtdb_index_witness::witness::PlaceCensusHold;
 use rtdb_typed_model::{changes::KeyedSelection, interest::{IndexedSelection, Selection as Rows}};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use crate::protocol::lapse_step::micros_until_lapse;
-use crate::protocol::principal::principal_pin_name;
 use crate::protocol::{
     ChangeFeedPort, FeedPage, FeedRead, RowChangeResponse, SealedChangeResponse,
     decode::data::{DecodedOwnerScope, DecodedSealedChanges},
     interests::{Admission, InterestId, InterestIndex, WatchedWitness},
-    pages::{TypedChangesRead, live_hold},
+    pages::{TypedChangesRead},
     change_feed::WitnessAdvances,
 };
 
 use super::{
     owner_feed_step::{
-        CertifyStep, OwnerCaptureStep, OwnerInterestAuthAction, classify_owner_certify,
-        owner_authority_unchanged, owner_feed_capture_step, owner_feed_scope_matches_table,
+        CertifyStep, OwnerInterestAuthAction, classify_owner_certify,
+        owner_authority_unchanged, owner_feed_scope_matches_table,
         owner_feed_table_admitted, owner_feed_target_version, owner_interest_auth_action,
         owner_page_has_lapsed, same_owner_authority, unauthorized_masked_as_unknown,
     },
@@ -44,7 +41,6 @@ pub struct OwnerFeedPort {
     scope: DecodedOwnerScope,
     opening_seat: LiveOwner,
     local_pool: String,
-    pin: Option<PlaceCensusHold>,
     chains: Option<ChainAdmission>,
     origin: RequestOrigin,
     opener: Arc<Principal>,
@@ -122,7 +118,6 @@ pub struct OwnerFeedOpen<'a> {
     pub name: Option<&'a str>,
     pub after: u64,
     pub scope: DecodedOwnerScope,
-    pub pin_id: Option<u64>,
 }
 
 struct OwnerSnapshot {
@@ -160,14 +155,6 @@ impl OwnerSnapshot {
         authority.require_local_owner(&seat, local_pool)?;
         let head = archive.live_owner_head(&seat).await.map_err(archive_refusal)?;
         Ok(Self { archive, seat, head })
-    }
-
-    async fn named_pin(
-        &self, heads: &NodeHeads, database: DatabaseId, name: &str, after: u64, bound: Option<&PlaceCensusHold>,
-    ) -> Reply<PlaceCensusHold> {
-        let witnessed = heads.access.feed_pin_witness(self.seat.pool.name.as_str(), self.seat.database)
-            .await.map_err(|error| refusal(&error))?;
-        live_hold(database, self.head.named_feed_hold(name, after, witnessed, bound))
     }
 
     fn selection(&self, scope: &DecodedOwnerScope) -> Reply<rtdb_frame_evidence::certificate::Selection> {
@@ -217,13 +204,7 @@ impl OwnerFeedPort {
         if !same_owner(scope.hint, snapshot.seat.ordinal, true) {
             return Err(authority.moved(&snapshot.seat));
         }
-        let pin = if let Some(id) = open.pin_id {
-            let name = principal_pin_name(&opener, id);
-            Some(snapshot.named_pin(&heads, open.database, &name, after, None).await?)
-        } else {
-            None
-        };
-        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, pin, chains, origin, opener, monotonic, wall };
+        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, chains, origin, opener, monotonic, wall };
         let checked = port.check_snapshot(after, &port.opening_seat).await?;
         Ok((port, checked))
     }
@@ -234,7 +215,7 @@ impl OwnerFeedPort {
     ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex, AnswerRelease)> {
         let request = decoded.range;
         let (port, _) = Self::open_archive(heads, OwnerFeedOpen {
-            database: request.database, name: None, after: request.after, scope, pin_id: request.pin_id,
+            database: request.database, name: None, after: request.after, scope,
         }, authorized_pool, Arc::clone(&opener), origin, None).await?;
         let labels = port.check_interest(&opener).await?;
         let (interests, _) = decoded.interests.admit(labels);
@@ -280,15 +261,7 @@ impl OwnerFeedPort {
         self.require_current_route().await?;
         let snapshot = OwnerSnapshot::capture(&self.heads, &self.authority, &self.local_pool, &self.scope, after).await?;
         let same = same_owner(Some(self.opening_seat.ordinal), snapshot.seat.ordinal, snapshot.seat.database == self.opening_seat.database);
-        match owner_feed_capture_step(same, self.pin.is_some()) {
-            OwnerCaptureStep::Moved => return Err(self.authority.moved(&snapshot.seat)),
-            OwnerCaptureStep::VerifyPin => {
-                if let Some(expected) = &self.pin {
-                    snapshot.named_pin(&self.heads, self.authority.database(), &expected.name, after, Some(expected)).await?;
-                }
-            }
-            OwnerCaptureStep::Ready => {}
-        }
+        if !same { return Err(self.authority.moved(&snapshot.seat)); }
         Ok(snapshot)
     }
 
@@ -383,17 +356,6 @@ fn invalid_owner_feed() -> Reason { Reason::InvalidRequest(Default::default()) }
 impl ChangeFeedPort for OwnerFeedPort {
     type Authority = Arc<Principal>;
 
-    fn monotonic(&self) -> Arc<dyn Monotonic> { Arc::clone(&self.monotonic) }
-
-
-    fn cursor_account(&self, _account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason> {
-        Err(invalid_owner_feed())
-    }
-
-    async fn update_cursor_pin(&self, _: u64, _: CursorPinCommand) -> Reply<CursorPinGrant> {
-        Err(invalid_owner_feed())
-    }
-
     async fn admit_authority(&self, credential: &proto::InterestAuthority) -> Reply<Admission<Self::Authority>> {
         let principal = owner_interest_principal(credential, &self.opener, self.chains.as_ref(), &self.origin, self.wall.now()).await?;
         let scope = self.check_interest(&principal).await?;
@@ -434,7 +396,7 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn admit_held_witness(
-        &self, _: &Admission<Self::Authority>, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
+        &self, _: &Admission<Self::Authority>, _: &[u8], _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
         _: &rtdb_typed_engine::read::ReadReport,
     ) -> Reply<WatchedWitness> {
         Err(invalid_owner_feed())
@@ -631,7 +593,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_owner_seat_derives_the_same_principal_and_pin_name_as_home() {
+    async fn an_owner_seat_derives_the_same_principal_as_home() {
         let auth = authenticator().await;
         let authority = home();
         let home_signer = PoolSigner::new(1, &[5; 32]);
@@ -643,7 +605,6 @@ mod tests {
         let at_home = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &home_roots, now).unwrap();
         let at_owner = auth.admit_capability_chain(&raw, proof, ChainBearer::KeyOnly, &owner_roots, now).unwrap();
         assert_eq!(at_home.receipt_namespace(), at_owner.receipt_namespace());
-        assert_eq!(principal_pin_name(&at_home, 9), principal_pin_name(&at_owner, 9));
         let local = home_signer.issue(&CellName::try_from("cell".to_owned()).unwrap(), &pool("home"),
             authority.database().0, rtdb_log::feed_key::at_birth(&[], authority.binding.database.uuid()), KEY, Timestamp(1)).unwrap().encode_cbor();
         assert!(auth.admit_capability_chain(&local, proof, ChainBearer::KeyOnly, &home_roots, now).is_ok());
@@ -677,7 +638,7 @@ mod tests {
             Err(Reason::InvalidRequest(_))));
         for target in [
             Target::Witnessed(Bytes::new()), Target::HeldAnswer(Bytes::new()),
-            Target::HeldAnswerWithRecipe(Default::default()), Target::KeyedRows(Default::default()),
+            Target::KeyedRows(Default::default()),
         ] {
             assert!(!registers(form, interest_kind(Some(&target)), false));
         }

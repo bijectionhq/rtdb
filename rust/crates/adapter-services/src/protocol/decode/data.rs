@@ -4,14 +4,13 @@ use std::{collections::BTreeSet, num::NonZeroU64, sync::{Arc, LazyLock}, time::D
 
 use bytes::{Buf, Bytes};
 use super::data_step::{self, AnswerWitnessKind};
-use super::order_step::{ArchiveAsk, ArchiveFault, FeedAsk, FeedFault, PinOrder, RedemptionFault, archive_fault, feed_fault, pin_order, redemption_fault};
+use super::order_step::{ArchiveAsk, ArchiveFault, FeedAsk, FeedFault, RedemptionFault, archive_fault, feed_fault, redemption_fault};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_fields};
-use rtdb_adapter_api::carried::{self, FeedForm, PinForm, SealedForm};
+use rtdb_adapter_api::carried::{self, FeedForm, SealedForm};
 use rtdb_adapter_api::status::{field_refused, invalid_request_status};
 use rtdb_adapter_api::told::{field::present, reach::{Reach, limit_of}};
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
-use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, MAX_FIRED_PAGE_SIZE, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_grpc::request_body::DecodeMemory;
@@ -196,69 +195,6 @@ pub struct DecodedSealedRead {
     pub max_page_bytes: Option<u64>,
 }
 
-pub struct DecodedPinFeed {
-    pub name: String,
-    pub reply_id: Bytes,
-    pub order: PinFeedOrder,
-}
-
-pub enum PinFeedOrder {
-    /// The pin, and the submission whose receipt settles it when the request arms one.
-    Record(FeedPinRequest, typed_wire::FeedPinTerms),
-    MissingExpiry,
-    /// The request names no register class (R45).
-    Unclassed,
-    /// The request arms a settlement that names no valid retry identity or no freeing receipt.
-    InvalidSettlement,
-    UnboundDatabase,
-}
-
-fn decode_pin_feed_order(request: &proto::PinFeedRequest) -> PinFeedOrder {
-    let classed = rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_ok();
-    let settlement = typed_wire::feed_pin_terms(request);
-    // With an identity, a cursor, an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
-    let hold = FeedPinRequest::try_from(request);
-    match (pin_order(request.until_micros.is_some(), classed, settlement.is_ok(), hold.is_ok()), hold, settlement) {
-        (PinOrder::Record, Ok(hold), Ok(settlement)) => PinFeedOrder::Record(hold, settlement),
-        (PinOrder::MissingExpiry, _, _) => PinFeedOrder::MissingExpiry,
-        (PinOrder::Unclassed, _, _) => PinFeedOrder::Unclassed,
-        (PinOrder::InvalidSettlement, _, _) => PinFeedOrder::InvalidSettlement,
-        (PinOrder::UnboundDatabase | PinOrder::Record, _, _) => PinFeedOrder::UnboundDatabase,
-    }
-}
-
-impl TryFrom<&proto::PinFeedRequest> for DecodedPinFeed {
-    type Error = Status;
-
-    fn try_from(request: &proto::PinFeedRequest) -> std::result::Result<Self, Status> {
-        let PinForm { pin_id, after } = carried::pin(request);
-        present("pin_feed.pin_id", pin_id).map_err(field_refused)?;
-        present("pin_feed.after", after).map_err(field_refused)?;
-        let order = decode_pin_feed_order(request);
-        Ok(Self { name: request.database.clone(), reply_id: request.database_id.clone(), order })
-    }
-}
-
-pub struct DecodedReleaseFeedPin {
-    pub name: String,
-    pub reply_id: Bytes,
-    pub database: Option<DatabaseId>,
-    pub pin_id: u64,
-}
-
-impl TryFrom<&proto::ReleaseFeedPinRequest> for DecodedReleaseFeedPin {
-    type Error = Status;
-
-    fn try_from(request: &proto::ReleaseFeedPinRequest) -> std::result::Result<Self, Status> {
-        Ok(Self {
-            name: request.database.clone(),
-            reply_id: request.database_id.clone(),
-            database: DatabaseId::from_slice(&request.database_id),
-            pin_id: present("release_feed_pin.pin_id", request.pin_id).map_err(field_refused)?,
-        })
-    }
-}
-
 pub struct DecodedEraseStatus {
     pub database: DatabaseId,
     /// None only where the sender said that the call is bound to no writer epoch.
@@ -289,10 +225,10 @@ pub struct DecodedRaiseFloor {
     pub floor: Version,
 }
 
-impl TryFrom<&proto::RaiseFloorRequest> for DecodedRaiseFloor {
+impl TryFrom<&proto::AdvanceRetentionFloorRequest> for DecodedRaiseFloor {
     type Error = Status;
 
-    fn try_from(request: &proto::RaiseFloorRequest) -> std::result::Result<Self, Status> {
+    fn try_from(request: &proto::AdvanceRetentionFloorRequest) -> std::result::Result<Self, Status> {
         let floor = present("raise_floor.floor", carried::floor(request).floor).map_err(field_refused)?;
         Ok(Self { database: database(&request.database_id)?, floor: Version(floor) })
     }
@@ -332,11 +268,8 @@ pub struct DecodedChangesOpen {
     pub event_limits: Option<ChangeLimits>,
     /// Whether each page carries the frame at its end under its Exact seal.
     pub cut_evidence: bool,
-    pub cursor_pin_id: Option<u64>,
-    pub cursor_account: Option<rtdb_adapter_api::typed::FeedPinAccount>,
     pub owner_scope: Option<DecodedOwnerScope>,
     pub through: Option<u64>,
-    pub pin_id: Option<u64>,
     /// What the feed's reads observed, for the refusal that ends it.
     pub work: rtdb_typed_engine::read::ReadReport,
 }
@@ -345,9 +278,6 @@ fn feed_fault_status(fault: FeedFault) -> Status {
     invalid_request_status(match fault {
         FeedFault::Event => "invalid event cursor",
         FeedFault::EndsBeforeStart => "a bounded change feed ends after its opening cursor",
-        FeedFault::AccountWithoutPin => "a cursor account requires cursor enrollment",
-        FeedFault::TwoPins => "a change feed binds at most one pin",
-        FeedFault::OwnerEnrolls => "an owner feed uses an already admitted named pin",
     })
 }
 
@@ -357,7 +287,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
     fn try_from(open: &proto::ChangesOpen) -> std::result::Result<Self, Status> {
         let database = database(&open.database_id)?;
         let event = open.event_pages.as_ref().and_then(|options| options.after.clone());
-        let FeedForm { after: position, until, pin_id, cursor_pin_id } = carried::feed(open);
+        let FeedForm { after: position, until } = carried::feed(open);
         let through = limit_of("changes_open.until", until).map_err(field_refused)?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
         let ask = FeedAsk {
@@ -365,10 +295,6 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             through,
             within: event.is_some(),
             event_formed: event.as_ref().is_some_and(|after| after.event_key.len() == 32),
-            enrolls: cursor_pin_id.is_some(),
-            accounted: open.cursor_account.is_some(),
-            pinned: pin_id.is_some(),
-            of_owner: owner_scope.is_some(),
         };
         if let Some(fault) = feed_fault(ask) {
             return Err(feed_fault_status(fault));
@@ -385,11 +311,8 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
                 groups: 0, events: options.limit_events, bytes: options.limit_bytes,
             }),
             cut_evidence,
-            cursor_pin_id,
-            cursor_account: open.cursor_account.as_ref().map(rtdb_adapter_api::typed::feed_pin_account).transpose()?,
             owner_scope,
             through,
-            pin_id,
             work: Default::default(),
         })
     }
@@ -618,13 +541,13 @@ pub struct DecodedReadIndex {
     pub want_signed_cut: bool,
 }
 
-impl TryFrom<proto::ReadIndexRequest> for DecodedReadIndex {
+impl TryFrom<proto::IndexedQuery> for DecodedReadIndex {
     type Error = Status;
 
-    fn try_from(request: proto::ReadIndexRequest) -> std::result::Result<Self, Status> {
+    fn try_from(request: proto::IndexedQuery) -> std::result::Result<Self, Status> {
         Ok(Self {
             name: request.database,
-            database: proto::read_index_request::Identity::told(request.identity.as_ref()).map_err(field_refused)?
+            database: proto::indexed_query::Identity::told(request.identity.as_ref()).map_err(field_refused)?
                 .map(|id| database(id)).transpose()?,
             writer_epoch: request.writer_epoch,
             want_signed_cut: request.want_signed_cut,
@@ -640,10 +563,10 @@ impl DecodedReadIndex {
         Ok(())
     }
 
-    pub fn to_wire(&self) -> proto::ReadIndexRequest {
-        proto::ReadIndexRequest {
+    pub fn to_wire(&self) -> proto::IndexedQuery {
+        proto::IndexedQuery {
             database: self.name.clone(),
-            identity: Some(proto::read_index_request::Identity::of(self.database.map(crate::protocol::database::to_wire))),
+            identity: Some(proto::indexed_query::Identity::of(self.database.map(crate::protocol::database::to_wire))),
             writer_epoch: self.writer_epoch,
             want_signed_cut: self.want_signed_cut,
         }
@@ -658,7 +581,6 @@ pub struct SealedChangeRange {
     pub limit_groups: u32,
     pub indexed: bool,
     pub owner_scoped: bool,
-    pub pin_id: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -700,11 +622,10 @@ impl DecodedSealedChanges {
             named: !open.database.is_empty(),
             seal_evidence: open.require_seal_evidence,
             event_pages: open.event_pages.is_some(),
-            enrolls: open.cursor_pin_id.is_some() || open.cursor_account.is_some(),
         };
         require(!data_step::asks_live_feed(live), "the feed of a sealed range names its database by id and has no option of a live feed")?;
         let database = database(&open.database_id)?;
-        let SealedForm { after, until, pin_id, writer_epoch } = carried::sealed_changes(open, range);
+        let SealedForm { after, until, writer_epoch } = carried::sealed_changes(open, range);
         let through = limit_of("sealed_range.until", until).map_err(field_refused)?;
         let interests = SealedInterests::decode(&range.interests)?;
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
@@ -731,7 +652,7 @@ impl DecodedSealedChanges {
         });
         let range = SealedChangeRange { database, after, through,
             limit_groups: open.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
-            pin_id };
+        };
         Ok(Self { range, interests, owner_scope, expected_registry_digest, writer_epoch, work: Default::default() })
     }
 }
@@ -767,7 +688,7 @@ impl TotalsBatch<'_> {
         self.0.iter().map(|query| proto::TableStorageTotalsEntry {
             database_id: query.database_id.clone(),
             outcome: Some(proto::table_storage_totals_entry::Outcome::Refusal(proto::Refusal::for_verb(
-                Verb::TableStorageTotals, reason.clone(), true,
+                Verb::Read, reason.clone(), true,
             ))),
         }).collect()
     }
@@ -1064,9 +985,9 @@ mod tests {
     #[test]
     fn read_index_binds_an_optional_database_and_round_trips_the_admitted_ask() {
         let database = DatabaseId([6; 16]);
-        let mut wire = proto::ReadIndexRequest {
+        let mut wire = proto::IndexedQuery {
             database: "orders".into(),
-            identity: Some(proto::read_index_request::Identity::DatabaseId(crate::protocol::database::to_wire(database))),
+            identity: Some(proto::indexed_query::Identity::DatabaseId(crate::protocol::database::to_wire(database))),
             writer_epoch: Some(12),
             want_signed_cut: true,
         };
@@ -1075,9 +996,9 @@ mod tests {
         assert_eq!(decoded.require_database(database), Ok(()));
         let rebound = DatabaseId([7; 16]);
         assert_eq!(decoded.require_database(rebound), Err(crate::protocol::database::rebound(rebound)));
-        wire.identity = Some(proto::read_index_request::Identity::ByName(proto::Empty {}));
+        wire.identity = Some(proto::indexed_query::Identity::ByName(proto::Empty {}));
         assert_eq!(DecodedReadIndex::try_from(wire.clone()).unwrap().require_database(rebound), Ok(()));
-        wire.identity = Some(proto::read_index_request::Identity::DatabaseId(Bytes::from_static(&[6; 15])));
+        wire.identity = Some(proto::indexed_query::Identity::DatabaseId(Bytes::from_static(&[6; 15])));
         assert!(DecodedReadIndex::try_from(wire.clone()).is_err());
         wire.identity = None;
         assert!(DecodedReadIndex::try_from(wire).is_err(), "silence names no database");
@@ -1130,11 +1051,8 @@ mod tests {
             event_pages: Some(proto::ChangePageOptions {
                 after: Some(event.clone()), limit_events: 9, limit_bytes: 4096,
             }),
-            cursor_pin_id: Some(0),
-            cursor_account: None,
             owner_scope: None,
             until: Some(proto::changes_open::Until::of(None)),
-            pin_id: None,
             require_seal_evidence: true,
         };
         let admitted = DecodedChangesOpen::try_from(&open).unwrap();
@@ -1144,14 +1062,6 @@ mod tests {
         assert!(FeedCursor::try_from(proto::ChangeCursor { position: None, event: None }).is_err());
         assert_eq!(admitted.limit_groups, 3);
         assert_eq!(admitted.event_limits, Some(ChangeLimits { groups: 0, events: 9, bytes: 4096 }));
-        assert_eq!(admitted.cursor_pin_id, Some(0));
-        open.cursor_account = Some(proto::PinAccount::default());
-        assert!(DecodedChangesOpen::try_from(&open).is_err());
-        open.cursor_account.as_mut().unwrap().holder = Bytes::from_static(b"cursors");
-        open.cursor_pin_id = None;
-        assert!(DecodedChangesOpen::try_from(&open).is_err());
-        open.cursor_pin_id = Some(0);
-        open.cursor_account = None;
         assert!(admitted.cut_evidence);
 
         open.after = 0;
@@ -1167,21 +1077,9 @@ mod tests {
     }
 
     #[test]
-    fn changes_open_binds_a_named_pin_without_enrolling_a_cursor_pin() {
-        let mut open = proto::ChangesOpen {
-            database_id: Bytes::from_static(&[6; 16]), after: 12, until: Some(proto::changes_open::Until::of(Some(19))), pin_id: Some(27),
-            ..Default::default()
-        };
-        let admitted = DecodedChangesOpen::try_from(&open).unwrap();
-        assert_eq!(admitted.pin_id, Some(27));
-        open.cursor_pin_id = Some(27);
-        assert!(DecodedChangesOpen::try_from(&open).is_err());
-    }
-
-    #[test]
-    fn changes_open_decodes_a_certified_owner_scope_with_an_existing_pin() {
-        let mut open = proto::ChangesOpen {
-            database: "orders".into(), database_id: Bytes::from_static(&[6; 16]), after: 12, pin_id: Some(27),
+    fn changes_open_decodes_a_certified_owner_scope() {
+        let open = proto::ChangesOpen {
+            database: "orders".into(), database_id: Bytes::from_static(&[6; 16]), after: 12,
             owner_scope: Some(proto::OwnerScope {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 cells: Some(proto::CellWindow { start: Some(5), end: Some(9) }), owner_hint: Some(2),
@@ -1189,15 +1087,10 @@ mod tests {
             until: Some(proto::changes_open::Until::Live(proto::Empty {})), ..Default::default()
         };
         let decoded = DecodedChangesOpen::try_from(&open).unwrap();
-        assert_eq!(decoded.pin_id, Some(27));
         assert!(decoded.cut_evidence);
         let scope = decoded.owner_scope.unwrap();
         assert_eq!(scope.cells, rtdb_domain::cell::CellRange::new(5, Some(9)).unwrap());
         assert_eq!(scope.hint, Some(2));
-
-        open.pin_id = None;
-        open.cursor_pin_id = Some(27);
-        assert!(DecodedChangesOpen::try_from(&open).is_err());
     }
 
     #[test]

@@ -78,7 +78,6 @@ mod memory_w29_step;
 mod memory_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_w40_step;
-mod place_census;
 mod purge;
 pub(crate) use purge::JournalErases;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -127,7 +126,6 @@ struct MemoryStorage;
 
 impl rtdb_typed_engine::storage::TypedStoragePort for MemoryStorage {
     type View<'a> = source::MemorySections<'a>;
-    type Census<'a> = place_census::MemoryCensus<'a>;
     type Changes<'a> = MemoryFeed<'a>;
 }
 
@@ -2404,10 +2402,6 @@ impl MemoryDatabase {
     }
 
     fn admit_witness_interest(&self, interest: WitnessInterest, scope: &ScopeFilter) -> Result<RegisteredWitness> {
-        let footprint = interest.evidence.footprint();
-        if footprint.place_census_premise().is_some() || footprint.place_census_range_premise().is_some() {
-            return Err(DerivedReadToken::invalid());
-        }
         interest.evidence.check_context(self.id, self.state.incarnation, scope)?;
         self.retained(interest.evidence.cut().basis.position()).map_err(|_| DerivedReadToken::invalid())?;
         Ok(RegisteredWitness(interest))

@@ -1,7 +1,7 @@
 //! One typed database with its log, its clock and its budget.
 use std::{fmt, io, path::{Path, PathBuf}};
 
-use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::{FeedPinRequest, PinAccount, PinTerms, RaisedFloor}};
+use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::{RaisedFloor}};
 use rtdb_typed_model::{changes::ChangeCursor, purge::ErasureState, query::Query, submit::{Evidence, Refusal, Submit}};
 use rtdb_typed_engine::read::{ReadRefusal, WorkClock};
 use rtdb_journal::AnswerGuard;
@@ -10,7 +10,7 @@ use rtdb_typed_memory::{
         DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SubmissionFailure, SweepFailure, Swept,
         WitnessedSubmission,
     },
-    memory::{CursorPin, MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},
+    memory::{MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},
 };
 use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use sha2::{Digest as _, Sha256};
@@ -547,40 +547,6 @@ impl EmbeddedDatabase {
             return Ok(Lifetime::HeldBack(reading));
         }
         work(local, reading.now).map(Lifetime::Done)
-    }
-
-    pub fn pin_feed(
-        &mut self, request: FeedPinRequest, principal: &[u8], terms: PinTerms,
-    ) -> io::Result<Result<TimedCut, Anomaly>> {
-        let Running { local, client } = self.owner.resumed()?;
-        let now = client.clock()?.now;
-        local.pin_feed(request, principal, terms, now)
-    }
-
-    pub fn release_feed_pin(&mut self, client: u64, principal: &[u8]) -> io::Result<Result<(), Anomaly>> {
-        let Running { local, client } = self.owner.resumed()?;
-        let now = client.clock()?.now;
-        local.release_feed_pin(client, principal, now)
-    }
-
-    pub fn enroll_cursor(
-        &mut self, cursor: ChangeCursor, client: u64, principal: &[u8], account: Option<PinAccount>,
-    ) -> io::Result<Result<CursorPin, Anomaly>> {
-        let Running { local, client } = self.owner.resumed()?;
-        let now = client.clock()?.now;
-        local.enroll_cursor(cursor, client, principal, now, account)
-    }
-
-    pub fn advance_cursor_pin(&mut self, pin: &mut CursorPin, cursor: ChangeCursor) -> io::Result<Result<(), Anomaly>> {
-        let Running { local, client } = self.owner.resumed()?;
-        let now = client.clock()?.now;
-        local.advance_cursor_pin(pin, cursor, now)
-    }
-
-    pub fn release_cursor_pin(&mut self, pin: CursorPin) -> io::Result<Result<(), Anomaly>> {
-        let Running { local, client } = self.owner.resumed()?;
-        let now = client.clock()?.now;
-        local.release_cursor_pin(pin, now)
     }
 
     /// The last decision that the log holds.

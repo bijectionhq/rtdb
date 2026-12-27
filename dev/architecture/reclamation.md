@@ -906,7 +906,7 @@ Not read for this question: births of root objects by `Passthrough` beyond the r
 
 Each database keeps the exact totals of every table that has a live row, and writer quarantine is the sole unknown census state.
 The census keys the totals by the keyed id of the table, so it stores no name and no place, and an answer names the tables from the definitions at the same cut.
-A caller that wants totals by place reads `PlaceCensus` or its own rows, because RTDB keeps no declared grouping.
+A caller that wants totals by place reads its own rows, because RTDB keeps no declared grouping.
 The census holds what is there at a cut: live keys and the logical bytes of keys, values and index entries.
 It keeps no sum over time and no counter of its own, because metering and billing are a caller's concern: a caller reads the census when it wants to and adds up what it reads.
 An `AtomicAdd` column is an ordinary typed value, which a caller reads as it reads any row.

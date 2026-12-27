@@ -29,7 +29,6 @@ mod answer_step;
 enum Kind {
     PendingErase,
     UnprovenErase,
-    PinRegister,
     PoolWatch,
 }
 
@@ -38,7 +37,6 @@ impl Kind {
         match self {
             Self::PendingErase => b"pending-erase",
             Self::UnprovenErase => b"unproven-erase",
-            Self::PinRegister => b"pin-register",
             Self::PoolWatch => b"pool-watch",
         }
     }
@@ -120,17 +118,6 @@ fn unproven(database: &[u8], erasure: &[u8], unproven: &proto::EraseUnproven) ->
     }
 }
 
-fn register(
-    database: &[u8], accounts: &[proto::PinAccount], register: &proto::PinRegister, evidence: &proto::AnswerEvidence,
-) -> Stated {
-    let asked = accounts.iter().map(Message::encode_to_vec).collect::<Vec<_>>();
-    Stated {
-        kind: Kind::PinRegister,
-        subject: digest(std::iter::once(database).chain(asked.iter().map(Vec::as_slice))),
-        content: digest([register.encode_to_vec().as_slice(), unsealed(evidence).encode_to_vec().as_slice()]),
-    }
-}
-
 /// The digest of the intervals a feed reader registered or a page covers.
 pub(super) fn selection(intervals: &[proto::FeedKeyInterval]) -> [u8; 32] {
     let encoded = intervals.iter().map(Message::encode_to_vec).collect::<Vec<_>>();
@@ -191,22 +178,6 @@ pub(super) fn verify_unproven(
 ) -> Result<()> {
     let evidence = answer.evidence.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())?;
     unproven(database, erasure, answer).verify(&evidence.seal, origin, slot)
-}
-
-/// Signs the register of `database` as answered to `accounts`, with `evidence` of the cut it was counted at.
-pub fn seal_register(
-    evidence: &mut proto::AnswerEvidence, answer: &proto::PinRegister, database: &[u8], accounts: &[proto::PinAccount],
-    origin: Origin<'_>, signer: &PoolSigner,
-) -> Result<()> {
-    evidence.seal = register(database, accounts, answer, evidence).sign(origin, signer)?;
-    Ok(())
-}
-
-pub(super) fn verify_register(
-    evidence: &proto::AnswerEvidence, answer: &proto::PinRegister, database: &[u8], accounts: &[proto::PinAccount],
-    origin: Origin<'_>, slot: &PoolSignerSlot,
-) -> Result<()> {
-    register(database, accounts, answer, evidence).verify(&evidence.seal, origin, slot)
 }
 
 #[cfg(test)]
@@ -271,16 +242,4 @@ mod tests {
         assert!(verify_pending(&pending, &[6; 16], &[1; 16], ORIGIN, &slot).is_err());
     }
 
-    #[test]
-    fn a_register_statement_binds_the_accounts_it_was_asked_about() {
-        let signer = PoolSigner::new(1, &[7; 32]);
-        let slot = signer.slot();
-        let account = |holder: &'static [u8]| proto::PinAccount { holder: Bytes::from_static(holder), quota: Some(4) };
-        let answer = proto::PinRegister::default();
-        let mut evidence = proto::AnswerEvidence::default();
-        seal_register(&mut evidence, &answer, &[6; 16], &[account(b"orders")], ORIGIN, &signer).unwrap();
-        verify_register(&evidence, &answer, &[6; 16], &[account(b"orders")], ORIGIN, &slot).unwrap();
-        assert!(verify_register(&evidence, &answer, &[6; 16], &[account(b"other")], ORIGIN, &slot).is_err());
-        assert!(verify_register(&evidence, &answer, &[6; 16], &[], ORIGIN, &slot).is_err());
-    }
 }

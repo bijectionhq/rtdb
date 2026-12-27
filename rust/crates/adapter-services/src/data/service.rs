@@ -1,5 +1,5 @@
 //! The passive tonic gRPC service `rtdb.data.v1.Data` (Pass N §3.3): typed-table reads, submits, the typed change
-//! feed, holds, erase status, and the data directory reads, served on the pool's one HTTP/2 listener
+//! feed and keyed system reads, served on the pool's one HTTP/2 listener
 //! behind the shared admission ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC decodes its typed request, resolves the database its `database` field names (on this node's catalog, or
@@ -27,10 +27,10 @@ mod index_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
 mod directory;
-use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, leaves, page_fits, reads_parked};
+use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, leaves, reads_parked};
 use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
-use unary::{UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
+use unary::{UnaryRequest, WriterRoute, relay_effect};
 use unary_step::UnaryBudget;
 mod member_probe;
 mod sealed;
@@ -68,12 +68,12 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads, OwnerFeedOpen, OwnerFeedP
 use crate::verbs;
 use crate::protocol::{
     continuation, DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
-    change_feed::{FeedFrame, pin_asked},
+    change_feed::FeedFrame,
     release::{UnaryAnswer, released_reply},
     renewed::Renewed,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
-        cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, pin_needs_write, read_status, settled_refusal, status_from_anomaly,
+        cancelled_status, forbidden_status, internal_status, read_status, settled_refusal, status_from_anomaly,
         RefusalVerbExt as _, WriteRefused, WriteStatus, status_from_external, status_from_refusal, unavailable_status, unsupported_status, write_of,
     },
 };
@@ -85,8 +85,7 @@ use rtdb_database::delivery::adapter::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed_engine::read::ReadReport;
-use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
-use rtdb_domain::cell::Cell;
+use {rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{ScopeFilter}};
 use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;
 use tonic::{
     Request, Response, Status, Streaming,
@@ -99,7 +98,7 @@ use tonic::{
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, SuspendedReader, WriteCall, WriterTarget, right_of};
-use crate::protocol::decode::data::{DecodedChangesOpen, DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, read_codec, ReadFrame, checked_codec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedEraseStatus, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, read_codec, ReadFrame, checked_codec, require_read_request_budget};
 use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, reader_bounds, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 
@@ -289,6 +288,10 @@ impl DataService {
     }
 }
 
+/// Only the answering pool labels an operational result that has already passed its own release checks.
+/// The ingress never takes this classification from caller metadata.
+pub(crate) const SYSTEM_RESULT: &str = "x-rtdb-system-result";
+
 impl NamedService for DataService {
     const NAME: &'static str = data_paths::SERVICE;
 }
@@ -296,14 +299,9 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::SUBMIT
-            | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-            | data_paths::READ_PIN_REGISTER | data_paths::RAISE_FLOOR | data_paths::READ_INDEX
-                => Some(Route::Writer),
-            data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS => Some(Route::Read),
-            data_paths::PENDING_ROW_DUES
-            | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::TABLE_STORAGE_TOTALS
-            | data_paths::CAPABILITIES => Some(Route::Ordinary),
+            data_paths::SUBMIT => Some(Route::Writer),
+            data_paths::READ => Some(Route::Read),
+            data_paths::PENDING_ROW_DUES | data_paths::CAPABILITIES => Some(Route::Ordinary),
             data_paths::CHANGES => Some(Route::OwnerChanges),
             _ => None,
         }
@@ -330,7 +328,7 @@ impl AdmittedRoutes for DataService {
     /// call holds, its memory, its cut and its place among the reads, is held until it ends.
     /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
     fn statement_time(&self, path: &str) -> Option<Duration> {
-        matches!(path, data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS).then_some(self.0.read_time)
+        matches!(path, data_paths::READ).then_some(self.0.read_time)
     }
 }
 
@@ -872,7 +870,7 @@ fn read_reply_kind(reply: &proto::ReadReply) -> ReplyKind {
     match &reply.outcome {
         Some(proto::read_reply::Outcome::Page(_)) => ReplyKind::Page,
         Some(proto::read_reply::Outcome::Refusal(_)) => ReplyKind::Refusal,
-        None => ReplyKind::Unnamed,
+        Some(proto::read_reply::Outcome::Lookup(_)) | None => ReplyKind::Unnamed,
     }
 }
 
@@ -962,7 +960,7 @@ impl DataService {
 
     async fn certify_here(
         &self, admitted: &Admitted, reading: &ReadCall, request: &DecodedReadIndex, routing: &dyn ReadIndexRouting,
-    ) -> Result<proto::ReadIndexReply, Status> {
+    ) -> Result<proto::CertifiedIndex, Status> {
         let database = reading.database_id();
         request.require_database(database).map_err(read_index_refusal)?;
         let index = run(admitted, reading.certify_read_index(), RefusalEffect::NotApplied).await?.map_err(read_index_refusal)?;
@@ -976,7 +974,7 @@ impl DataService {
         };
         self.check_read(admitted, reading.database())?;
         let fanout = routing.count_certified(database, self.0.monotonic.now());
-        Ok(proto::ReadIndexReply {
+        Ok(proto::CertifiedIndex {
             database_id: to_wire(database),
             position: Some(index.position()),
             followers: fanout.width.get(),
@@ -985,7 +983,7 @@ impl DataService {
         })
     }
 
-    async fn read_index(&self, request: Request<proto::ReadIndexRequest>) -> Result<Response<proto::ReadIndexReply>, Status> {
+    async fn certify_index(&self, request: Request<proto::IndexedQuery>) -> Result<Response<proto::CertifiedIndex>, Status> {
         let UnaryRequest { admitted, body, .. } = self.unary_request(request, UnaryBudget::Uncharged)?;
         if !admitted.origin().relayed {
             return Err(forbidden_status("A read index requires a pool peer relay"));
@@ -998,96 +996,9 @@ impl DataService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 1)?;
         let request = DecodedReadIndex::try_from(body)?;
         let Placed::Here(reading, _held) = self.at_writer(&admitted, &request.name, request.writer_epoch).await? else {
-            return Err(unavailable_status("The certifying writer is no longer here", relay_effect(Verb::ReadIndex)));
+            return Err(unavailable_status("The certifying writer is no longer here", relay_effect(Verb::Read)));
         };
         Ok(Response::new(self.certify_here(&admitted, &reading, &request, routing).await?))
-    }
-
-    async fn place(&self, request: Request<proto::PlaceRequest>) -> Result<Response<proto::PlaceReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Read(1))?;
-        let body = &request.body;
-        let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
-        let named = proto::place_request::Identity::told(body.identity.as_ref()).map_err(rtdb_adapter_api::status::field_refused)?.cloned();
-        let visibility = request.admitted.principal().decision_visibility(&body.database);
-        let binds_unit = binds_unit(&table, &body.key, &visibility);
-        let route = WriterRoute { verb: WriterVerb::Place { binds_unit }, name: body.database.clone(), epoch: None };
-        self.unary_writer_write(
-            request, route,
-            move |call, body, _, _| async move {
-                let refused = |why| refusal(Verb::Place, why, "Place refused");
-                if false { return Err(Status::internal("")); }
-                if let Some(requested) = &named {
-                    crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
-                }
-                let cell = call.place_row(&table, &body.key).await.map_err(refused)?;
-                Ok(place_reply(cell))
-            },
-            |mut client, request| async move { client.place(request).await },
-        ).await
-    }
-
-    async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        let report = ReadReport::default();
-        self.place_census_with_report(request, &report).await.map_err(|error| read_status(error, &report))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn relay_place_census(
-        &self, admitted: Admitted, egress: Arc<StreamEgress>, peer: CellChannel, metadata: &MetadataMap,
-        body: proto::PlaceCensusRequest, deadline: Option<Tick>, report: &ReadReport,
-    ) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
-        let anchor = RelayAnchor::sample(&self.0.monotonic);
-        let mut reply = relay_unary(Verb::PlaceCensus, &admitted, self.0.monotonic.as_ref(), deadline, peer, metadata, body, |mut client, mut request| async move {
-            request.metadata_mut().insert(DELEGATION_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
-            client.place_census(request).await
-        }).await?;
-        observe_wire_edep(report, reply.get_ref().admitted_edep())?;
-        self.admit_unary_relay_witness(&admitted, &session, &egress, &anchor, reply.metadata_mut())?;
-        Ok(reply)
-    }
-
-    async fn place_census_with_report(
-        &self, request: Request<proto::PlaceCensusRequest>, report: &ReadReport,
-    ) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        use rtdb_typed_engine::place_census::ObservedPage;
-
-        let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
-        let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = self.unary_request(request, UnaryBudget::Read(2))?;
-        if !service_step::place_census_has_epoch(body.writer_epoch.is_some()) {
-            return Err(forbidden_status("A place census requires the database's writer epoch"));
-        }
-        self.admit(&admitted, &body.database, Right::ReadFootprint)?;
-        let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
-            Placed::Here(call, held) => (call, held),
-            Placed::Peer(peer) => {
-                return self.relay_place_census(admitted, egress, peer, &metadata, body, controls.deadline, report).await;
-            }
-        };
-        let refused = |reason| status_from_refusal(settled_refusal(reason), "Place census refused");
-        let database = call.database_id();
-        crate::protocol::database::admit(database, &body.database_id).map_err(refused)?;
-        let (table, start, limit) = decode_place_census_args(&body)?;
-        let (ObservedPage { page, order_time, custody_edep }, delivery) = run_until(
-            &admitted, self.0.monotonic.as_ref(), controls.deadline,
-            call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied,
-        ).await?.map_err(refused)?;
-        let (next, range_witness) = encode_place_census_next(page.next);
-        let cut = proto::Cut { database_id: to_wire(database), position: Some(page.cut.basis.position()), time_micros: Some(page.cut.system_time.0) };
-        let clock_bounds = call.clock_bounds_evidence(&cut).map_err(refused)?;
-        let mut reply = Response::new(proto::PlaceCensusReply {
-            cut: Some(cut),
-            places: page.places.into_iter().map(Into::into).collect(), next,
-            range_witness,
-            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog, page.cut.basis.position()).map_err(pre)?,
-            clock_bounds,
-            order_time_micros: order_time.map(|time| time.as_micros()),
-        });
-        let grant = read_grant(&admitted, delivery.as_ref()).await?;
-        let announced = self.announce_page(&admitted, &call, &grant).await?;
-        announced.attach(reply.metadata_mut())?;
-        self.release_page(&admitted, &call, &egress, grant, &announced).await?;
-        Ok(reply)
     }
 
     async fn obtain_read_index(
@@ -1097,7 +1008,7 @@ impl DataService {
             Placed::Here(reading, _held) => self.certify_here(admitted, &reading, &request, routing).await?,
             Placed::Peer(peer) => {
                 let mut client = relay_to_peer(peer).await?;
-                run(admitted, client.read_index(relayed(metadata, request.to_wire())), RefusalEffect::NotApplied).await?
+                run(admitted, client.read_lookup(relayed(metadata, request.to_wire())), RefusalEffect::NotApplied).await?
                     .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?.into_inner()
             }
         };
@@ -1335,7 +1246,55 @@ impl DataService {
         }
     }
 
-    async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+    async fn lookup(
+        &self, request: Request<proto::ReadRequest>, lookup: proto::read_request::Lookup,
+    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        use proto::{lookup_rows::Rows, read_request::Lookup, system_query::Keys};
+
+        // An inspection has its own authority and cut. Never silently discard a constraint from a row read.
+        if request.get_ref() != &proto::ReadRequest::default() {
+            return Err(invalid_request_status("A lookup must be the entire Read"));
+        }
+        let mut response = match lookup {
+            Lookup::Indexed(query) => self.certify_index(request.map(|_| query)).await?.map(Rows::Indexed),
+            Lookup::System(query) => {
+                let keys = query.keys.filter(|keys| query.table == keys.table())
+                    .ok_or_else(|| invalid_request_status("Expected the system table matching these keys"))?;
+                match keys {
+                    Keys::ErasureStatus(keys) => self.erase_status(request.map(|_| keys)).await?.map(Rows::ErasureStatus),
+                    Keys::RecoveryCertificate(keys) => self.read_recovery_certificate(request.map(|_| keys)).await?.map(Rows::RecoveryCertificate),
+                    Keys::RetainedFootprint(keys) => self.retained_footprint(request.map(|_| keys)).await?.map(Rows::RetainedFootprint),
+                    Keys::RestorableFloors(keys) => self.restorable_floors(request.map(|_| keys)).await?.map(Rows::RestorableFloors),
+                    Keys::RetainedFloor(keys) => self.retained_floor(request.map(|_| keys)).await?.map(Rows::RetainedFloor),
+                    Keys::TableStorageTotals(keys) => self.table_storage_totals(request.map(|_| keys)).await?.map(Rows::TableStorageTotals),
+                }
+            }
+        };
+        let database_id = match response.get_ref() {
+            Rows::Indexed(index) => index.database_id.clone(),
+            Rows::ErasureStatus(status) => status.database_id.clone(),
+            Rows::RetainedFloor(floor) => floor.database_id.clone(),
+            Rows::RestorableFloors(floors) => floors.database_id.clone(),
+            Rows::RecoveryCertificate(_) | Rows::RetainedFootprint(_) | Rows::TableStorageTotals(_) => Default::default(),
+        };
+        match response.get_ref() {
+            Rows::Indexed(_) | Rows::RecoveryCertificate(_) => {}
+            Rows::ErasureStatus(_) | Rows::RetainedFloor(_) | Rows::RestorableFloors(_)
+            | Rows::RetainedFootprint(_) | Rows::TableStorageTotals(_) => {
+                response.metadata_mut().insert(SYSTEM_RESULT, tonic::metadata::MetadataValue::from_static("operational"));
+            }
+        }
+        Ok(response.map(|rows| {
+            let lookup = proto::LookupRows { rows: Some(rows) };
+            let reply = proto::ReadReply { database_id, outcome: Some(proto::read_reply::Outcome::Lookup(lookup)) };
+            futures::stream::iter([Ok(reply)]).boxed()
+        }))
+    }
+
+    async fn read(&self, mut request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        if let Some(lookup) = request.get_mut().lookup.take() {
+            return self.lookup(request, lookup).await;
+        }
         let report = ReadReport::from(request.get_ref().report_work);
         let continues = rtdb_adapter_api::typed::continues(&request.get_ref().queries);
         self.read_with_report(request, &report).await
@@ -1634,9 +1593,6 @@ impl DataService {
         }
         crate::protocol::change_feed::require_every_row(&admitted.principal().reader_scope(&open.database))
             .map_err(|reason| owner_feed_refusal(reason, "Changes requires unrestricted row visibility"))?;
-        if pin_needs_write(open.owner_scope.is_some(), open.cursor_pin_id) {
-            self.admit_needs(&admitted, &open.database, needs(WriterVerb::PinFeed))?;
-        }
         let _charged = charge(admitted.memory(), first.encoded_len(), 32)?;
         let open = DecodedChangesOpen::try_from(open)?;
         self.route_live_changes(admitted, metadata, first, open, commands, deadline).await
@@ -1654,7 +1610,7 @@ impl DataService {
             let authorized_pool = origin.authorized_pool.as_ref().map_or_else(|| routes.ingress.pool(), |pool| pool.as_str());
             let owner = OwnerFeedOpen {
                 database: open.database, name: Some(&open.name), after: open.starting.position,
-                scope: scope.clone(), pin_id: open.pin_id,
+                scope: scope.clone(),
             };
             let port = run(&admitted, OwnerFeedPort::open(Arc::clone(&routes.heads), owner, authorized_pool,
                 Arc::clone(admitted.principal()), origin.clone(), self.0.chains.clone()), RefusalEffect::NotApplied).await?
@@ -1666,7 +1622,7 @@ impl DataService {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => return self.relay_changes(admitted, peer, metadata, first, commands, deadline).await,
         };
-        self.serve_writer_changes(admitted, call, held, &first, open, commands, deadline).await
+        self.serve_writer_changes(admitted, call, held, open, commands, deadline).await
     }
 
     fn finish_owner_scoped_changes(
@@ -1691,7 +1647,7 @@ impl DataService {
 
     #[allow(clippy::too_many_arguments)]
     async fn serve_writer_changes(
-        &self, admitted: Admitted, call: ReadCall, held: Held, first: &proto::ChangesCommand, open: DecodedChangesOpen,
+        &self, admitted: Admitted, call: ReadCall, held: Held, open: DecodedChangesOpen,
         commands: Streaming<proto::ChangesCommand>, deadline: Option<Tick>,
     ) -> Result<Response<Replies<Delivery>>, Status> {
         let pool = self.ingress().map(|ingress| ingress.pool().to_owned());
@@ -1699,10 +1655,8 @@ impl DataService {
             DataRoutes::Pool(routes) => Some((Arc::clone(&routes.heads), to_wire(open.database))),
             DataRoutes::Catalog => None,
         };
-        let mut port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
+        let port = FeedPort::new(call, self.0.chains.clone(), admitted.origin(), pool, floors);
         let bound = port.database_id();
-        let pin = pin_asked(first);
-        bind_changes_pin(&admitted, &mut port, bound, &open).await?;
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
         let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
@@ -1718,7 +1672,7 @@ impl DataService {
                 yield reply;
             }
         });
-        Ok(Response::new(replies.map(move |reply| reply.map_err(|error| feed_status(pin, error))).boxed()))
+        Ok(Response::new(replies))
     }
 
     /// The witness a feed served here carries: none unless the caller routes its answers, else a fresh keeper round of
@@ -1742,8 +1696,7 @@ impl DataService {
     ) -> Result<Response<Replies<Delivery>>, Status> {
         let session = peer.relay_member(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let channel = relay_channel(peer).await?;
-        let pin = pin_asked(&first);
-        let effect = feed_effect(pin, &Reason::Unavailable(proto::Empty {}));
+        let effect = RefusalEffect::NotApplied;
         let (rest, mut failed) = forwarded_commands(commands);
         let forwarded = futures::stream::once(std::future::ready(first)).chain(rest);
         let mut request = relayed_with_deadline(&metadata, forwarded, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
@@ -1762,7 +1715,7 @@ impl DataService {
         };
         let released = relayed_feed(Box::pin(replies), session, anchor,
             Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall), routed);
-        Ok(Response::new(released.map(move |reply| reply.map_err(|error| feed_status(pin, error))).boxed()))
+        Ok(Response::new(released))
     }
 
     /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.
@@ -1809,7 +1762,7 @@ impl DataService {
             Some(proto::read_reply::Outcome::Refusal(refusal)) => {
                 observe_wire_edep(report, refusal.admitted_edep())?;
             }
-            None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
+            Some(proto::read_reply::Outcome::Lookup(_)) | None => Err(internal_status("Expected a page or refusal", RefusalEffect::NotApplied))?,
         }
         Ok(())
     }
@@ -1838,65 +1791,6 @@ impl DataService {
         Ok(response)
     }
 
-    async fn pin_feed(&self, request: Request<proto::PinFeedRequest>) -> Result<Response<proto::PinFeedReply>, WriteStatus> {
-        let before = |status| WriteStatus::before(Verb::PinFeed, status);
-        let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
-        let body = &request.body;
-        let route = WriterRoute { verb: WriterVerb::PinFeed, name: body.database.clone(), epoch: None };
-        self.unary_write(
-            request, route,
-            move |call, body, _, _| async move {
-                let bound = call.database_id();
-                let request = DecodedPinFeed::try_from(&body).map_err(before)?;
-                let held = verbs::pin_feed(bound, request, |request, settlement| call.pin_feed(request, settlement));
-                let mut answered = held.await.map_err(|status| WriteStatus::of_handler(Verb::PinFeed, status))?;
-                if let Some(proto::pin_feed_reply::Outcome::Recorded(cut)) = &answered.reply.outcome {
-                    answered.reply.clock_bounds = call.clock_bounds_evidence(cut)
-                        .map_err(|reason| WriteStatus::of_handler(Verb::PinFeed, status_from_refusal(
-                            // The pin is recorded.
-                            proto::Refusal::for_write(Verb::PinFeed, WriteRefused::open(reason)),
-                            "Pin feed clock bounds unavailable",
-                        )))?;
-                }
-                Ok(answered.reply)
-            },
-            |mut client, request| async move { client.pin_feed(request).await },
-        ).await
-    }
-
-    async fn release_feed_pin(&self, request: Request<proto::ReleaseFeedPinRequest>) -> Result<Response<proto::ReleaseFeedPinReply>, WriteStatus> {
-        let before = |status| WriteStatus::before(Verb::ReleaseFeedPin, status);
-        let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
-        let body = &request.body;
-        let route = WriterRoute { verb: WriterVerb::ReleaseFeedPin, name: body.database.clone(), epoch: None };
-        self.unary_write(
-            request, route,
-            move |call, body, _, _| async move {
-                let bound = call.database_id();
-                let request = DecodedReleaseFeedPin::try_from(&body).map_err(before)?;
-                let released = verbs::release_feed_pin(bound, request, |pin_id| call.release_feed_pin(pin_id));
-                let answered = released.await.map_err(|status| WriteStatus::of_handler(Verb::ReleaseFeedPin, status))?;
-                Ok(answered.reply)
-            },
-            |mut client, request| async move { client.release_feed_pin(request).await },
-        ).await
-    }
-
-    /// The bound database's pin register, read at its serving writer like the pins it counts.
-    async fn read_pin_register(&self, request: Request<proto::ReadPinRegisterRequest>) -> Result<Response<proto::ReadPinRegisterReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Message(32))?;
-        let body = &request.body;
-        let route = WriterRoute { verb: WriterVerb::ReadPinRegister, name: body.database.clone(), epoch: None };
-        self.unary_writer_write(
-            request, route,
-            move |call, body, _, _| async move {
-                let bound = call.database_id();
-                verbs::read_pin_register(bound, &body, |accounts| call.pin_register(accounts, &body.accounts)).await
-            },
-            |mut client, request| async move { client.read_pin_register(request).await },
-        ).await
-    }
-
     async fn erase_status(&self, request: Request<proto::EraseStatusRequest>) -> Result<Response<proto::EraseStatusReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Message(32))?;
         let body = &request.body;
@@ -1912,14 +1806,14 @@ impl DataService {
                 let bound = call.database_id();
                 verbs::erase_status(bound, decoded, |request| call.erase_status(request)).await
             },
-            |mut client, request| async move { client.erase_status(request).await },
+            |mut client, request| async move { client.read_lookup(request).await },
         ).await
     }
 
     /// A control account or an assigned custodian asks the serving writer.
     /// A relay repeats this check, and binding checks the exact database birth.
-    async fn raise_floor(&self, request: Request<proto::RaiseFloorRequest>) -> Result<Response<proto::RaiseFloorReply>, WriteStatus> {
-        let before = |status| WriteStatus::before(Verb::RaiseFloor, status);
+    pub(crate) async fn advance_retention_floor(&self, request: Request<proto::AdvanceRetentionFloorRequest>) -> Result<Response<proto::AdvanceRetentionFloorReply>, WriteStatus> {
+        let before = |status| WriteStatus::before(Verb::AdvanceRetentionFloor, status);
         let request = self.unary_request(request, UnaryBudget::Message(32)).map_err(before)?;
         let body = &request.body;
         let principal = request.admitted.principal();
@@ -1934,16 +1828,16 @@ impl DataService {
             }
             principal.authorize_control(&body.database).map_err(|error| before(pre(error)))?;
         }
-        let route = WriterRoute { verb: WriterVerb::RaiseFloor, name: body.database.clone(), epoch: body.writer_epoch };
+        let route = WriterRoute { verb: WriterVerb::AdvanceRetentionFloor, name: body.database.clone(), epoch: body.writer_epoch };
         self.unary_write(
             request, route,
             move |call, body, _, _| async move {
                 let bound = call.database_id();
                 let request = DecodedRaiseFloor::try_from(&body).map_err(before)?;
                 verbs::raise_floor(bound, request, |requested| call.raise_floor(requested)).await
-                    .map_err(|status| WriteStatus::of_handler(Verb::RaiseFloor, status))
+                    .map_err(|status| WriteStatus::of_handler(Verb::AdvanceRetentionFloor, status))
             },
-            |mut client, request| async move { client.raise_floor(request).await },
+            |client, request| async move { client.into_admin().advance_retention_floor(request).await },
         ).await
     }
 
@@ -2084,14 +1978,14 @@ impl DataService {
     // The shared heads route admits ReadFootprint against each exact target before opening its operational projection.
     async fn retained_footprint(&self, request: Request<proto::RetainedFootprintRequest>) -> Result<Response<proto::RetainedFootprintReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.released_directory(Verb::RetainedFootprint, request, |heads, body| async move {
+        self.released_directory(Verb::Read, request, |heads, body| async move {
             verbs::retained_footprint(&heads, body).await
         }).await
     }
 
     async fn retained_floor(&self, request: Request<proto::RetainedFloorRequest>) -> Result<Response<proto::RetainedFloorReply>, Status> {
         let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        self.released_directory(Verb::RetainedFloor, request, |heads, body| async move {
+        self.released_directory(Verb::Read, request, |heads, body| async move {
             verbs::retained_floor(&heads, body).await
         }).await
     }
@@ -2106,104 +2000,15 @@ impl DataService {
     }
 }
 
-/// Whether `key` is the address of a unit binding under a label that the caller may write. Its place mints the binding.
-fn binds_unit(table: &rtdb_typed_model::model::TableName, key: &[u8], visibility: &DecisionScope) -> bool {
-    let Some((place, subject)) = rtdb_value::place::split_key(key) else { return false };
-    *table == rtdb_typed_model::erase::binding::table()
-        && (1..=rtdb_typed_model::model::MAX_KEY_BYTES).contains(&place.len())
-        && subject.len() == 32
-        && visibility.admits_write_label(place)
-}
-
-fn place_reply(cell: Cell) -> proto::PlaceReply {
-    let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));
-    let cell = match cell {
-        Cell::Home => None,
-        Cell::At(cell) => Some(cell),
-    };
-    proto::PlaceReply { cell, unit_prefix }
-}
-
 /// The answer to a path this service does not serve.
 fn unimplemented() -> http::Response<Body> {
     crate::protocol::status::unsupported_status("rtdb.data.v1.Data", "Unknown rtdb.data.v1.Data method").into_http()
-}
-
-fn decode_place_census_args(
-    body: &proto::PlaceCensusRequest,
-) -> Result<(rtdb_typed_model::model::TableName, rtdb_typed_engine::place_census::Start, std::num::NonZeroUsize), Status> {
-    use proto::place_census_request;
-    use rtdb_typed_engine::place_census::Start;
-    let limit = std::num::NonZeroUsize::new(body.limit as usize)
-        .filter(|limit| page_fits(limit.get(), rtdb_index::occupancy::MAX_PAGE_PLACES))
-        .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
-    let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
-    let start = match &body.start {
-        None => Start::Head,
-        Some(place_census_request::Start::At(at)) => Start::At(*at),
-        Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
-    };
-    Ok((table, start, limit))
-}
-
-fn encode_place_census_next(
-    next: rtdb_typed_engine::place_census::Next,
-) -> (Option<proto::place_census_reply::Next>, Option<bytes::Bytes>) {
-    use proto::place_census_reply;
-    use rtdb_typed_engine::place_census::Next;
-    match next {
-        Next::Continuation(token) => (Some(place_census_reply::Next::Continuation(token.into())), None),
-        Next::Witness(seal) => (Some(place_census_reply::Next::Witness(seal.into())), None),
-        Next::HeldRange { continuation, witness } => {
-            (continuation.map(|token| place_census_reply::Next::Continuation(token.into())), Some(witness.into()))
-        }
-    }
 }
 
 fn placed_to_read_placed(placed: Placed<ReadCall>) -> ReadPlaced {
     match placed {
         Placed::Here(call, held) => ReadPlaced::Here(call, held),
         Placed::Peer(peer) => ReadPlaced::Peer(peer, None),
-    }
-}
-
-async fn bind_changes_pin(
-    admitted: &Admitted, port: &mut FeedPort, bound: DatabaseId, open: &DecodedChangesOpen,
-) -> Result<(), Status> {
-    if let Some(id) = open.pin_id {
-        crate::protocol::database::admit(bound, &open.database.0)
-            .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
-        run(admitted, port.bind_history_pin(id, open.starting.position), RefusalEffect::NotApplied).await?
-            .map_err(|reason| owner_feed_refusal(reason, "Changes pin refused"))?;
-    }
-    Ok(())
-}
-
-fn route_group_code(path: &str) -> u8 {
-    match path {
-        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::READ_INDEX
-        | data_paths::PLACE | data_paths::PLACE_CENSUS => 1,
-        data_paths::PENDING_ROW_DUES | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-        | data_paths::READ_PIN_REGISTER | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE
-        | data_paths::RAISE_FLOOR | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS
-        | data_paths::RETAINED_FLOOR | data_paths::TABLE_STORAGE_TOTALS | data_paths::CAPABILITIES => 2,
-        _ => 0,
-    }
-}
-
-fn data_ops_subgroup(path: &str) -> u8 {
-    match path {
-        data_paths::READ | data_paths::SUBMIT | data_paths::CHANGES | data_paths::READ_INDEX => 1,
-        _ => 2,
-    }
-}
-
-fn lifecycle_ops_subgroup(path: &str) -> u8 {
-    match path {
-        data_paths::PENDING_ROW_DUES | data_paths::PIN_FEED
-        | data_paths::RELEASE_FEED_PIN | data_paths::READ_PIN_REGISTER => 1,
-        data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::RAISE_FLOOR => 2,
-        _ => 3,
     }
 }
 
@@ -2215,29 +2020,6 @@ impl DataService {
             let refused = Self::refusal(request.uri().path(), status);
             return Box::pin(async move { Ok(refused.into_http()) });
         }
-        match service_step::dispatch_group_of(route_group_code(request.uri().path())) {
-            service_step::DispatchGroup::DataOps => self.dispatch_data_ops(request),
-            service_step::DispatchGroup::LifecycleOps => self.dispatch_lifecycle_ops(request),
-            service_step::DispatchGroup::Unknown => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-
-    fn dispatch_data_ops(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        match data_ops_subgroup(request.uri().path()) {
-            1 => self.dispatch_read_write(request),
-            _ => self.dispatch_place(request),
-        }
-    }
-
-    fn dispatch_lifecycle_ops(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        match lifecycle_ops_subgroup(request.uri().path()) {
-            1 => self.dispatch_pins(request),
-            2 => self.dispatch_lifecycle(request),
-            _ => self.dispatch_directory(request),
-        }
-    }
-
-    fn dispatch_read_write(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
             data_paths::READ => streaming_route!(
@@ -2252,63 +2034,8 @@ impl DataService {
                 streaming, request, move |request: Request<Streaming<proto::ChangesCommand>>| async move { service.changes(request).await },
                 feed_codec::Server::new(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES)
             ),
-            data_paths::READ_INDEX => unary_route!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply, crate::protocol::decode::data::checked_codec()),
-            _ => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-
-    fn dispatch_place(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        let service = self.clone();
-        match request.uri().path() {
-            data_paths::PLACE => unary_route!(service, request, place, proto::PlaceRequest, proto::PlaceReply, crate::protocol::decode::data::checked_codec()),
-            data_paths::PLACE_CENSUS => unary_route!(service, request, place_census, proto::PlaceCensusRequest, proto::PlaceCensusReply, crate::protocol::decode::data::checked_codec()),
-            _ => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-
-    fn dispatch_pins(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        let service = self.clone();
-        match request.uri().path() {
             data_paths::PENDING_ROW_DUES => {
                 unary_route!(service, request, pending_row_dues, proto::PendingRowDuesRequest, proto::PendingRowDuesReply, crate::protocol::decode::data::checked_codec())
-            }
-            data_paths::PIN_FEED => unary_route!(service, request, pin_feed, proto::PinFeedRequest, proto::PinFeedReply, crate::protocol::decode::data::checked_codec()),
-            data_paths::RELEASE_FEED_PIN => unary_route!(service, request, release_feed_pin, proto::ReleaseFeedPinRequest, proto::ReleaseFeedPinReply, crate::protocol::decode::data::checked_codec()),
-            data_paths::READ_PIN_REGISTER => unary_route!(service, request, read_pin_register, proto::ReadPinRegisterRequest, proto::ReadPinRegisterReply, crate::protocol::decode::data::checked_codec()),
-            _ => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-
-    fn dispatch_lifecycle(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        let service = self.clone();
-        match request.uri().path() {
-            data_paths::ERASE_STATUS => {
-                unary_route!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply, crate::protocol::decode::data::checked_codec())
-            }
-            data_paths::READ_RECOVERY_CERTIFICATE => {
-                unary_route!(service, request, read_recovery_certificate, proto::ReadRecoveryCertificateRequest, proto::ReadRecoveryCertificateReply, crate::protocol::decode::data::checked_codec())
-            }
-            data_paths::RAISE_FLOOR => {
-                unary_route!(service, request, raise_floor, proto::RaiseFloorRequest, proto::RaiseFloorReply, crate::protocol::decode::data::checked_codec())
-            }
-            _ => Box::pin(async move { Ok(unimplemented()) }),
-        }
-    }
-
-    fn dispatch_directory(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
-        let service = self.clone();
-        match request.uri().path() {
-            data_paths::RETAINED_FOOTPRINT => {
-                unary_route!(service, request, retained_footprint, proto::RetainedFootprintRequest, proto::RetainedFootprintReply, crate::protocol::decode::data::checked_codec())
-            }
-            data_paths::RESTORABLE_FLOORS => {
-                unary_route!(service, request, restorable_floors, proto::RestorableFloorsRequest, proto::RestorableFloorsReply, crate::protocol::decode::data::checked_codec())
-            }
-            data_paths::RETAINED_FLOOR => {
-                unary_route!(service, request, retained_floor, proto::RetainedFloorRequest, proto::RetainedFloorReply, crate::protocol::decode::data::checked_codec())
-            }
-            data_paths::TABLE_STORAGE_TOTALS => {
-                unary_route!(service, request, table_storage_totals, proto::TableStorageTotalsRequest, proto::TableStorageTotalsReply, crate::protocol::decode::data::checked_codec())
             }
             data_paths::CAPABILITIES => unary_route!(service, request, capabilities, proto::Empty, proto::Capabilities, crate::protocol::decode::data::checked_codec()),
             _ => Box::pin(async move { Ok(unimplemented()) }),
@@ -2517,9 +2244,7 @@ mod tests {
     #[test]
     fn read_only_relays_stamp_not_applied_on_bare_peer_errors() {
         for verb in [
-            Verb::Place, Verb::PlaceCensus, Verb::Changes,
-            Verb::EraseStatus,
-            Verb::ReadRecoveryCertificate,
+            Verb::Changes,
         ] {
             for peer in [Status::unavailable("disconnected"), Status::cancelled("stream reset")] {
                 let code = peer.code();
@@ -2709,25 +2434,44 @@ mod tests {
         assert!(peer_read_index(true, &metadata, &DecodedRead::try_from(&request).unwrap()).is_err());
     }
 
+    #[tokio::test]
+    async fn a_lookup_rejects_mixed_constraints_and_mismatched_table_keys() {
+        use proto::{read_request::Lookup, system_query::Keys};
+        let service = DataService::new(
+            Arc::new(NoDatabases), rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+            DataRoutes::Catalog, None, Duration::from_secs(300),
+        );
+        let mixed = proto::ReadRequest {
+            lookup: Some(Lookup::Indexed(Default::default())), report_work: true, ..Default::default()
+        };
+        let wrong_table = proto::ReadRequest {
+            lookup: Some(Lookup::System(proto::SystemQuery {
+                table: "rtdb.sys.restorable_floors".into(),
+                keys: Some(Keys::RetainedFloor(Default::default())),
+            })),
+            ..Default::default()
+        };
+        for request in [mixed, wrong_table] {
+            let error = service.read(Request::new(request)).await.err().unwrap();
+            assert_eq!(error.code(), tonic::Code::InvalidArgument);
+        }
+    }
+
     #[test]
-    fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
+    fn read_and_writer_calls_can_be_relayed() {
         for path in [
             data_paths::SUBMIT,
-            data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
-            data_paths::READ_PIN_REGISTER, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
             data_paths::PENDING_ROW_DUES,
-            data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::TABLE_STORAGE_TOTALS,
             data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");
         }
         assert_eq!(DataService::route(data_paths::CHANGES), Some(Route::OwnerChanges));
         assert_eq!(DataService::route(data_paths::READ), Some(Route::Read));
-        assert_eq!(DataService::route(data_paths::PLACE), Some(Route::Read));
         assert_eq!(DataService::route("/rtdb.data.v1.Data/NoSuchMethod"), None);
         assert_eq!(DataService::route("/rtdb.cell.v1.Cell/Heads"), None);
     }
@@ -2755,40 +2499,6 @@ mod tests {
         let code = response.headers().get("grpc-status").expect("grpc-status");
         assert_eq!(code, (tonic::Code::Unimplemented as i32).to_string().as_str());
         assert!(response.headers().contains_key("grpc-status-details-bin"), "the refusal rides in the status details");
-    }
-
-    #[test]
-    fn a_binding_minter_opens_its_exact_address_under_its_write_label() {
-        use {rtdb_domain::scope::{ScopeFilter, WriteLabels}, rtdb_value::place::row_key};
-
-        let binding = rtdb_typed_model::erase::binding::table();
-        let other = rtdb_typed_model::model::TableName::new("app", "rows").unwrap();
-        let write_scope = ScopeFilter::PublicOnly.for_decision()
-            .with_write_labels(WriteLabels::Only([b"singleton".to_vec()].into()));
-        let read_scope = ScopeFilter::Unrestricted.for_decision()
-            .with_write_labels(WriteLabels::Only(Default::default()));
-        let key = row_key(b"singleton", &[7; 32]);
-        assert!(binds_unit(&binding, &key, &write_scope));
-        assert!(!binds_unit(&binding, &key, &read_scope));
-        assert!(!binds_unit(&other, &key, &write_scope));
-        assert!(!binds_unit(&binding, &row_key(b"other", &[7; 32]), &write_scope));
-        assert!(!binds_unit(&binding, &row_key(b"singleton", &[7; 31]), &write_scope));
-    }
-
-    #[test]
-    fn place_reply_unit_prefix_is_the_cell_or_the_home_prefix() {
-        use rtdb_value::key_id::HOME_UNIT_PREFIX;
-
-        for (cell, expected_cell, expected_prefix) in [
-            (Cell::Home, None, HOME_UNIT_PREFIX),
-            (Cell::At(0), Some(0), 0),
-            (Cell::At(7), Some(7), 7),
-            (Cell::At(u64::MAX), Some(u64::MAX), u64::MAX),
-        ] {
-            let reply = place_reply(cell);
-            let decoded = proto::PlaceReply::decode(reply.encode_to_vec().as_slice()).unwrap();
-            assert_eq!((decoded.cell, decoded.unit_prefix), (expected_cell, Some(expected_prefix)));
-        }
     }
 
     #[test]

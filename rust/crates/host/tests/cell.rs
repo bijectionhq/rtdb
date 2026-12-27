@@ -158,7 +158,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
             request
         }).service(channel.clone());
         let mut client = rtdb_adapter_api::DataClient::new(non_mark);
-        let status = client.place_census(rtdb_adapter_api::data::v1::PlaceCensusRequest::default()).await.unwrap_err();
+        let status = client.capabilities(rtdb_adapter_api::data::v1::Empty::default()).await.unwrap_err();
         assert_eq!(status.code(), code, "{path}");
         if code == tonic::Code::PermissionDenied {
             assert_eq!(status.message(), "This Home serves owner time", "{path}");

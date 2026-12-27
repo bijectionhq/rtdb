@@ -589,7 +589,7 @@ impl MemoryDatabase {
         self.retention.live_pin(&feed_pin_name(principal, client_id))
     }
 
-    /// This database's pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members,
+    /// This database's pin register as an operator reads it: each class's budget and its live members,
     /// and each asked quota account's, at its folded witness, the same value the durable fold answers with
     /// ([`PinRegister::read`]).
     pub fn pin_register(&self, asked: &[PinAccountAsked]) -> PinRegister {

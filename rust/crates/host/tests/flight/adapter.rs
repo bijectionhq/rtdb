@@ -262,21 +262,6 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let seat = running.seat("tenant");
     let handle = seat.handle().as_ref();
     let database = DatabaseId(running.database_id("tenant"));
-    // The holds of the database are for a writer that sees every row of it.
-    for (rights, told) in [(read.with(Right::Write), false), (protected.with(Right::Write), true)] {
-        let mut request = Request::new(proto::ReadPinRegisterRequest {
-            database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), ..Default::default()
-        });
-        request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain(rights).parse().unwrap());
-        match client.read_pin_register(request).await {
-            Ok(_) => assert!(told, "a chain that hides rows read the register"),
-            Err(error) => {
-                assert!(!told, "{error}");
-                assert!(matches!(decode_status_refusal(&error).and_then(|refusal| refusal.reason),
-                    Some(Reason::Unsupported(unsupported)) if unsupported.feature == rtdb_trust::principal::ROW_VISIBILITY));
-            }
-        }
-    }
     let epoch = handle.adapter_writer().await.unwrap().epoch;
     let submit = |key, ops| async move {
         let request = Submit {
@@ -543,16 +528,16 @@ async fn recovery_certificate_read_requires_exact_current_unrestricted_authority
     };
 
     let mut full = Data::connect(&running.server, Some("full:secret")).await;
-    let reply = full.client.read_recovery_certificate(full.request(request.clone())).await.unwrap().into_inner();
+    let reply = full.client.read_lookup(full.request(request.clone())).await.unwrap().into_inner();
     assert_eq!(reply.outcome, Some(Outcome::RecoveryCertificateUnavailable(proto::Empty {})));
 
     let stale = proto::ReadRecoveryCertificateRequest { expected_writer_epoch: epoch + 1, ..request.clone() };
-    let reply = full.client.read_recovery_certificate(full.request(stale)).await.unwrap().into_inner();
+    let reply = full.client.read_lookup(full.request(stale)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(refused))
         if matches!(refused.reason, Some(Reason::WriterEpochStale(_)))));
 
     let rebound = proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[42; 16]), ..request.clone() };
-    let error = full.client.read_recovery_certificate(full.request(rebound)).await.unwrap_err();
+    let error = full.client.read_lookup(full.request(rebound)).await.unwrap_err();
     assert!(matches!(decode_status_refusal(&error).unwrap().reason, Some(Reason::Gone(gone))
         if gone.cause == GoneCause::Rebound as i32));
 
@@ -563,11 +548,11 @@ async fn recovery_certificate_read_requires_exact_current_unrestricted_authority
         proto::ReadRecoveryCertificateRequest { expected_writer_epoch: 0, ..request.clone() },
         proto::ReadRecoveryCertificateRequest { challenge: Bytes::from_static(&[1; 31]), ..request.clone() },
     ] {
-        assert_eq!(full.client.read_recovery_certificate(full.request(malformed)).await.unwrap_err().code(), Code::InvalidArgument);
+        assert_eq!(full.client.read_lookup(full.request(malformed)).await.unwrap_err().code(), Code::InvalidArgument);
     }
 
     let mut public = Data::connect(&running.server, Some("public:secret")).await;
-    let error = public.client.read_recovery_certificate(public.request(request)).await.unwrap_err();
+    let error = public.client.read_lookup(public.request(request)).await.unwrap_err();
     assert!(matches!(decode_status_refusal(&error).unwrap().reason, Some(Reason::Unsupported(feature))
         if feature.feature == rtdb_trust::principal::ROW_VISIBILITY));
     running.stop().await;
@@ -1333,100 +1318,6 @@ async fn without_read_indexes_epoch_bound_reads_stay_at_the_writer() {
     writer.stop().await;
 }
 
-async fn pin_feed(client: &mut Data, request: proto::PinFeedRequest) -> proto::pin_feed_reply::Outcome {
-    let request = client.request(request);
-    client.client.pin_feed(request).await.unwrap().into_inner().outcome.unwrap()
-}
-
-async fn start_feed_pin_fixture() -> Running {
-    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-
-    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
-    let users = ["rtdb", "other"];
-    let password = rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("feed-pin", rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap());
-    let auth = AuthConfig::UserList {
-        users: users.into_iter().map(|user| (user.into(), password.clone())).collect(),
-        rules: vec![MethodRule::any(Method::Password)],
-        grants: users.into_iter().map(|user| (user.into(), [("tenant".into(), PolicyGrant::rights(rights))].into())).collect(),
-    };
-    Running::start_with_grpc(
-        None, FlightTransport::default(), FlightPorts::default(),
-        super::support::Grpc { data: Some(DataRoutes::Catalog), auth: Some(auth), ..Default::default() }, &["tenant"],
-    ).await
-}
-
-#[tokio::test]
-async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_database_is_gone() {
-    let running = start_feed_pin_fixture().await;
-    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:feed-pin"), Some("tenant")).await;
-    let mut client = Data::connect(&running.server, Some("rtdb:feed-pin")).await;
-    let seat = running.seat("tenant");
-    let maintenance = seat.maintenance();
-    let database = DatabaseId(running.database_id("tenant"));
-    sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
-    let first = maintenance.applied_head().await.unwrap().cut();
-    let request = |database: DatabaseId| proto::PinFeedRequest {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: Some(3), after: Some(first.basis.position()),
-        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
-    };
-    let proto::pin_feed_reply::Outcome::Recorded(cut) = pin_feed(&mut client, request(database)).await else { panic!("expected a recorded hold") };
-    assert_eq!(cut.database_id, Bytes::copy_from_slice(&database.0));
-    assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
-    let proto::pin_feed_reply::Outcome::Refusal(refusal) = pin_feed(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
-    assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
-    let ended = proto::PinFeedRequest { pin_id: Some(4), until_micros: Some(first.system_time.0), ..request(database) };
-    let proto::pin_feed_reply::Outcome::Refusal(refusal) = pin_feed(&mut client, ended).await else { panic!("expected a refusal") };
-    let Some(proto::refusal::Reason::OutOfWindow(window)) = refusal.reason else { panic!("expected the window: {refusal:?}") };
-    assert!(window.earliest_until_micros.unwrap() > first.system_time.0);
-    running.stop().await;
-}
-
-async fn release_feed_pin(client: &mut Data, database: DatabaseId, pin_id: u64) -> proto::release_feed_pin_reply::Outcome {
-    let request = client.request(proto::ReleaseFeedPinRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: Some(pin_id) });
-    let reply = client.client.release_feed_pin(request).await.unwrap().into_inner();
-    assert_eq!(reply.database_id, Bytes::copy_from_slice(&database.0));
-    reply.outcome.unwrap()
-}
-
-#[tokio::test]
-async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
-    use proto::release_feed_pin_reply::Outcome::{Refusal, Released};
-
-    let running = start_feed_pin_fixture().await;
-    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:feed-pin"), Some("tenant")).await;
-    let mut owner = Data::connect(&running.server, Some("rtdb:feed-pin")).await;
-    let mut other = Data::connect(&running.server, Some("other:feed-pin")).await;
-    let seat = running.seat("tenant");
-    let maintenance = seat.maintenance();
-    let database = DatabaseId(running.database_id("tenant"));
-    sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
-    let first = maintenance.applied_head().await.unwrap().cut();
-    let request = proto::PinFeedRequest {
-        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), pin_id: Some(3), after: Some(first.basis.position()),
-        until_micros: Some(first.system_time.0 + 60_000_000), pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
-    };
-    let proto::pin_feed_reply::Outcome::Recorded(recorded) = pin_feed(&mut owner, request).await else { panic!("expected a recorded hold") };
-    assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
-
-    assert!(matches!(release_feed_pin(&mut owner, DatabaseId([18; 16]), 3).await,
-        Refusal(proto::Refusal { reason: Some(proto::refusal::Reason::Gone(_)), .. })));
-    assert_eq!(release_feed_pin(&mut other, database, 3).await, Released(proto::Empty {}));
-    let held = maintenance.applied_head().await.unwrap();
-    assert_eq!(held.meta.pins().count(), 1);
-    assert!(held.applied_version().0 > recorded.position.unwrap(), "the other principal closed its own absent name");
-
-    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
-    let released = maintenance.applied_head().await.unwrap();
-    assert_eq!(released.meta.pins().count(), 0);
-    assert!(released.applied_version().0 > recorded.position.unwrap());
-    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
-    let closed = maintenance.applied_head().await.unwrap().applied_version();
-    assert!(closed > released.applied_version(), "the absent close fences late acquisition");
-    assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
-    assert_eq!(maintenance.applied_head().await.unwrap().applied_version(), closed);
-    running.stop().await;
-}
-
 /// A pool's lifecycle served through a real [`LifecycleDesk`](rtdb_cell::lifecycle::desk::LifecycleDesk) of the cell
 /// `c` over in-memory control records, whose pool `p` is the act dispatcher below.
 mod pool_desk {
@@ -1624,7 +1515,7 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     use rtdb_adapter_services::admin::AdminRoutes;
 
     let (lifecycle, pool) = pool_desk::lifecycle();
-    let admin_routes = AdminRoutes { assignments: None, lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
+    let admin_routes = AdminRoutes { retention: None, assignments: None, lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
     let auth = rtdb_auth::AuthConfig::UserList {
         users: [("rtdb".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![rtdb_auth::MethodRule::any(rtdb_auth::Method::Password)],
@@ -2109,7 +2000,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), erasure: erasure.clone(),
             bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
         });
-        client.client.erase_status(request).await.unwrap().into_inner().outcome.unwrap()
+        client.client.read_lookup(request).await.unwrap().into_inner().outcome.unwrap()
     }
 
     /// Wakes the parked database and serves it as `tenant`.
@@ -2367,136 +2258,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 
     #[tokio::test]
-    async fn retained_place_census_guards_submit_over_grpc() {
-        use proto::{place_census_reply::Next, place_census_request::Start};
-        use rtdb_typed_model::reservation::{ChargingLimits, StockLimit};
-        use std::num::{NonZeroU32, NonZeroU64};
-
-        let running = start().await;
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-        cell.create(DATABASE).await;
-        let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(30_000_000).unwrap() };
-        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-            ports.reservation_policy = rtdb_writer::ReservationPolicy::Fixed(Some(ChargingLimits {
-                attempt_lease_micros: stock.lease_micros, stock,
-            }));
-        }));
-        let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)));
-        let epoch = serving.placed().local_writer_epoch().await.unwrap();
-        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }, permit).await.unwrap();
-        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        // A census answer fences its transport through that answer's grant.
-        let place_census = async |body| {
-            let mut reader = Data::connect(&running.server, Some("rtdb:secret")).await;
-            let request = reader.request(body);
-            reader.client.place_census(request).await.map(tonic::Response::into_inner)
-        };
-        let row_at = |place: &[u8], id: &[u8]| Row { place: place.to_vec(), units: Default::default(), ..row(id, b"") };
-        assert!(matches!(send(&mut client, define_and_put(1, &[row_at(b"a", b"old"), row_at(b"b", b"live")])).await,
-            submit_reply::Outcome::Applied(_)));
-        let delete = submit(2, vec![proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(table()), place: Bytes::from_static(b"a"), id: Bytes::from_static(b"old"),
-        }), units: Vec::new() })], vec![]);
-        assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
-
-        let census = |start| proto::PlaceCensusRequest {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
-            table: Some(table()), limit: 1, start, pin_id: None,
-        };
-        for credentials in ["reader:secret", "meter:secret"] {
-            let mut denied = Data::connect(&running.server, Some(credentials)).await;
-            let request = denied.request(census(Some(Start::Continuation(Bytes::from_static(b"invalid")))));
-            let status = denied.client.place_census(request).await.unwrap_err();
-            let refusal = decode_status_refusal(&status).unwrap();
-            assert!(matches!(refusal.reason.as_ref(), Some(Reason::Unauthorized(_))), "{refusal:?}");
-            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
-            assert!(refusal.work.is_empty());
-            assert!(refusal.edep_evidence.is_none());
-        }
-        let first = place_census(census(None)).await.unwrap();
-        assert_eq!(first.places, [Bytes::from_static(b"a")]);
-        let Some(Next::Continuation(continuation)) = first.next else { panic!("expected a continuation") };
-        let mut bad = continuation.to_vec();
-        bad[0] ^= 1;
-        assert!(place_census(census(Some(Start::Continuation(bad.into())))).await.is_err());
-
-        assert!(matches!(send(&mut client, puts(3, &[row_at(b"b", b"also-live")])).await, submit_reply::Outcome::Applied(_)));
-        let last = place_census(census(Some(Start::Continuation(continuation)))).await.unwrap();
-        assert_eq!(last.cut, first.cut);
-        assert_eq!(last.places, [Bytes::from_static(b"b")]);
-        let Some(Next::Witness(witness)) = last.next else { panic!("expected a census witness") };
-        let guard = proto::Guard { guard: Some(proto::guard::Guard::Witnessed(witness)), answer_recipe: Bytes::new() };
-        let guarded = |retry| proto::SubmitRequest {
-            guards: vec![guard.clone()], conditions: 1, ..puts(retry, &[row_at(b"b", b"guarded")])
-        };
-        assert!(matches!(submit_at(&mut client, guarded(4), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
-        assert!(matches!(send(&mut client, puts(5, &[row_at(b"c", b"new")])).await, submit_reply::Outcome::Applied(_)));
-        let refused = submit_at(&mut client, guarded(6), Some(epoch)).await;
-        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
-
-        let anchor = seat.maintenance().applied_head().await.unwrap().cut();
-        let request = proto::PinFeedRequest {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            pin_id: Some(81), after: Some(anchor.basis.position()), until_micros: Some(anchor.system_time.0 + 60_000_000),
-            pin_class: proto::PinClass::Read as i32, settlement: None, account: None,
-        };
-        assert!(matches!(super::pin_feed(&mut client, request).await, proto::pin_feed_reply::Outcome::Recorded(_)));
-        let held_census = |start, limit| proto::PlaceCensusRequest { pin_id: Some(81), limit, ..census(start) };
-        let first = place_census(held_census(None, 1)).await.unwrap();
-        assert_eq!(first.places, [Bytes::from_static(b"a")]);
-        let Some(Next::Continuation(cursor)) = first.next else { panic!("expected a held continuation") };
-        let first_cut = first.cut.unwrap().position.unwrap();
-        let prefix = proto::Guard {
-            guard: Some(proto::guard::Guard::Witnessed(first.range_witness.unwrap())), answer_recipe: Bytes::new(),
-        };
-        assert!(matches!(send(&mut client, puts(8, &[row_at(b"d", b"transient")])).await, submit_reply::Outcome::Applied(_)));
-        let delete = submit(9, vec![proto::mutation::Op::DeleteRow(proto::Delete { row: Some(proto::RowId {
-            table: Some(table()), place: Bytes::from_static(b"d"), id: Bytes::from_static(b"transient"),
-        }), units: Vec::new() })], vec![]);
-        assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
-        seat.maintenance().retained_root(None).await.unwrap();
-        let tail = place_census(held_census(Some(Start::Continuation(cursor.clone())), 8)).await.unwrap();
-        assert!(tail.cut.unwrap().position.unwrap() > first_cut);
-        assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d")]);
-        assert!(tail.next.is_none());
-        let guarded = |retry| proto::SubmitRequest {
-            guards: vec![prefix.clone()], conditions: 1, ..puts(retry, &[row_at(b"b", b"guarded")])
-        };
-        assert!(matches!(submit_at(&mut client, guarded(10), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
-        assert!(matches!(send(&mut client, puts(11, &[row_at(b"0", b"prefix")])).await, submit_reply::Outcome::Applied(_)));
-        let refused = submit_at(&mut client, guarded(12), Some(epoch)).await;
-        assert!(matches!(refused, submit_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::AssertFailed(_)))));
-        seat.maintenance().retained_root(None).await.unwrap();
-        let unrelated = puts(14, &[row_at(b"0", b"already occupied"), row_at(b"e", b"new")]);
-        assert!(matches!(submit_at(&mut client, unrelated, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
-        // The new place extends the tail scanned before the unrelated write.
-        let tail = place_census(held_census(Some(Start::Continuation(cursor)), 8)).await.unwrap();
-        assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d"), Bytes::from_static(b"e")]);
-
-        let tail = proto::Guard {
-            guard: Some(proto::guard::Guard::Witnessed(tail.range_witness.unwrap())), answer_recipe: Bytes::new(),
-        };
-        let over_the_tail = proto::SubmitRequest {
-            guards: vec![tail], conditions: 1, ..puts(13, &[row_at(b"0", b"already occupied by another row")])
-        };
-        assert!(matches!(submit_at(&mut client, over_the_tail, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
-
-        let refreshed = place_census(held_census(None, 2)).await.unwrap();
-        assert_eq!(refreshed.places, [Bytes::from_static(b"0"), Bytes::from_static(b"a")]);
-        let retry = proto::SubmitRequest {
-            guards: vec![proto::Guard {
-                guard: Some(proto::guard::Guard::Witnessed(refreshed.range_witness.unwrap())), ..Default::default()
-            }],
-            conditions: 1,
-            ..puts(15, &[row_at(b"0", b"retried")])
-        };
-        assert!(matches!(submit_at(&mut client, retry, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
-        running.stop().await;
-    }
-
-    #[tokio::test]
     async fn a_submit_compares_its_admission_tag_and_replays_after_a_restore() {
         use std::sync::atomic::{AtomicI64, Ordering};
         use rtdb_wire::admission::v1::ClientAdmissionTag;
@@ -2637,21 +2398,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert!(matches!(refused.reason, Some(Reason::UnknownTable(_))));
         assert_eq!(refused.edep_evidence, Some(observed(90)));
 
-        let census = proto::PlaceCensusRequest {
-            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
-            writer_epoch: Some(epoch), table: Some(table()), limit: 1, start: Some(proto::place_census_request::Start::At(written)),
-            ..Default::default()
-        };
-        let request = client.request(census.clone());
-        let page = client.client.place_census(request).await.unwrap().into_inner();
-        assert_eq!(page.edep_evidence, Some(observed(90)));
-        let bad = client.request(proto::PlaceCensusRequest {
-            table: Some(proto::Table { schema: "app".into(), name: "missing".into() }), ..census
-        });
-        let status = client.client.place_census(bad).await.unwrap_err();
-        let refused = super::decode_status_refusal(&status).unwrap();
-        assert!(matches!(refused.reason, Some(Reason::UnknownTable(_))));
-        assert_eq!(refused.edep_evidence, Some(observed(90)));
         running.stop().await;
     }
 
@@ -2971,7 +2717,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
                 database: "fork".into(), database_id: FORK.as_bytes().to_vec().into(), erasure,
                 bound: Some(proto::erase_status_request::Bound::AnyEpoch(proto::Empty {})),
             });
-            client.client.erase_status(request).await.unwrap().into_inner()
+            client.client.read_lookup(request).await.unwrap().into_inner()
         };
 
         let reply = ask(erasure).await;

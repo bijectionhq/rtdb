@@ -5,10 +5,9 @@
 //! only decodes the request and encodes the reply (Pass N §3.3: decode, then port). A cell verb's port is its bound
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
-use acknowledge_step::{Event, Reach, may_acknowledge};
-use answer_step::{Met, Next, Progress, pin_fits, proceed, progress, restore_meets, rose};
+use acknowledge_step::Reach;
+use answer_step::{Met, Next, Progress, proceed, progress, restore_meets, rose};
 use submitted::submit_reply;
-use verbs_step::PinFeedDispatch;
 use watch_step::{WatchAsk, WatchVerdict, watch_command};
 use rtdb_typed_engine::interest::PlaceFamilyRows;
 use rtdb_typed_engine::read::ReadReport;
@@ -36,23 +35,22 @@ use crate::cell::heads::route::{BoundHeads, OpenedScope, SignedEnd};
 use crate::cell::lifecycle::{BoundLifecycle, BoundLifecycleReads, Verb as LifecycleVerb};
 use crate::protocol::decode::data::{
     DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedEraseStatus, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, FeedCursor, PinFeedOrder, SealedChangeRange,
+    DecodedEraseStatus, DecodedRaiseFloor, FeedCursor, SealedChangeRange,
 };
 use logkeeper_effects::WallTime;
-use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
 use rtdb_value::coord::{DatabaseId, Version};
 
 use crate::protocol::{
     APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriteOutcome, WriterBinding,
-    change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal, feed_read_refusal},
+    change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
     fields,
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, Target, admission_step::{FeedForm, names_authority, registers, subscribes}, interest_kind},
     proto,
     status::{
         lost_effect,
-        FeedPin, RefusalVerbExt as _, WriteRefused, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
+        RefusalVerbExt as _, WriteRefused, attach_read_evidence, ends_submit_session, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
         status_from_refusal,
     },
     watch::{WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
@@ -306,15 +304,6 @@ fn reach(through: &FeedCursor, after: &FeedCursor) -> Reach {
     }
 }
 
-/// Whether a reader that acknowledged `last` may acknowledge `cursor` once the feed has delivered through `delivered`.
-fn acknowledges(cursor: &FeedCursor, last: &FeedCursor, delivered: &FeedCursor, splits: bool) -> bool {
-    let event = cursor.event.as_ref()
-        .map_or(Event::None, |event| Event::Named { key_is_digest: verbs_step::event_key_is_digest(event.event_key.len()) });
-    may_acknowledge(
-        cursor.position, event, splits, last.position, reach(cursor, last), delivered.position, reach(delivered, cursor),
-    )
-}
-
 /// Passive state of the feed: the invalidations of the witnesses that still owe rows, in the order in which they were
 /// observed, so that those ready to be delivered are a prefix. A witness leaves the judgment index with its first
 /// invalidation ([`InterestIndex::witness_invalidated`]), so an interest has at most one entry here.
@@ -388,13 +377,9 @@ pub fn change_feed<P: ChangeFeedPort>(
         RetainedFloorAdvanced(Outcome<proto::RetainedFloor>),
         Read,
     }
-    enum Delivery {
-        Warning,
-        Feed(Option<Result<FeedFrame, Status>>),
-    }
     let database_id = to_wire(open.database);
     let reply = move |outcome| proto::ChangesReply { database_id: database_id.clone(), outcome: Some(outcome) };
-    let refused = |pin, reason| Reply::Refusal(feed_refusal(pin, reason));
+    let refused = |reason| Reply::Refusal(settled_refusal(reason));
     let ended = |id, refusal| Reply::Ended(proto::InterestEnded {
         id, refusal: Some(refusal),
     });
@@ -406,53 +391,14 @@ pub fn change_feed<P: ChangeFeedPort>(
     });
     async_stream::try_stream! {
         if let Err(rebound) = admit(bound, &open.database.0) {
-            yield FeedFrame::Control(reply(refused(FeedPin::Unasked, rebound)));
+            yield FeedFrame::Control(reply(refused(rebound)));
             return;
         }
         let starting = open.starting.clone();
-        let mut warning = None;
-        let monotonic = port.monotonic();
-        let grant = if let Some(id) = open.cursor_pin_id {
-            let sent = monotonic.now();
-            let command = CursorPinCommand::Enroll {
-                after: rtdb_value::coord::Version(starting.position),
-                account: match open.cursor_account.as_ref().map(|account| port.cursor_account(account)).transpose() {
-                    Ok(account) => account,
-                    Err(reason) => {
-                        yield FeedFrame::Control(reply(refused(FeedPin::Unasked, reason)));
-                        return;
-                    }
-                },
-            };
-            match port.update_cursor_pin(id, command).await {
-                Ok(grant) => {
-                    let remaining = grant.window.warn_at.0.saturating_sub(grant.witnessed_upper.0).max(0);
-                    let deadline = sent.saturating_add(std::time::Duration::from_micros(remaining as u64));
-                    let pinned = proto::ChangeCursorPin {
-                        cursor: Some(starting.clone().into()), expires_at_micros: grant.window.expires.0,
-                    };
-                    warning = Some((deadline, pinned.clone()));
-                    yield FeedFrame::Control(reply(Reply::CursorPinned(pinned)));
-                    Some(grant)
-                }
-                Err(reason) => {
-                    yield FeedFrame::Control(reply(refused(FeedPin::Asked, reason)));
-                    return;
-                }
-            }
-        } else {
-            None
-        };
-        let feed_reply = reply.clone();
-        let pin = if grant.is_some() { FeedPin::Held } else { FeedPin::Unasked };
-        let mut feed: BoxStream<'_, Result<FeedFrame, Status>> = async_stream::try_stream! {
-        let reply = feed_reply;
-        let refused = |reason| refused(pin, reason);
         let mut commands = Box::pin(commands);
         let mut interests = InterestIndex::<P::Authority>::default();
         let mut position = starting.position;
         let mut after_event = starting.event.clone();
-        let mut acknowledged = starting;
         // The floors the feed last read, the baseline each advance is compared with; `None` when it carries none.
         let mut floors = match port.floors().await {
             Ok(floors) => floors,
@@ -552,31 +498,6 @@ pub fn change_feed<P: ChangeFeedPort>(
                         interests.unregister(id);
                         pending_invalidations.keep(|id| interests.target(id).is_some());
                         yield FeedFrame::Control(reply(Reply::Unregistered(id)));
-                    }
-                    Some(Command::AcknowledgeCursor(cursor)) => {
-                        let cursor = FeedCursor::try_from(cursor)?;
-                        let (id, grant) = open.cursor_pin_id.zip(grant)
-                            .ok_or_else(|| invalid_request_status("A cursor acknowledgement requires a pinned feed"))?;
-                        let delivered = FeedCursor { position, event: after_event.clone() };
-                        if !acknowledges(&cursor, &acknowledged, &delivered, open.event_limits.is_some()) {
-                            Err(invalid_request_status("A cursor acknowledgement must advance through delivered coverage"))?;
-                        }
-                        let command = CursorPinCommand::Acknowledge {
-                            enrollment: grant.enrollment, after: rtdb_value::coord::Version(cursor.position),
-                        };
-                        match port.update_cursor_pin(id, command).await {
-                            Ok(updated) => {
-                                if (updated.enrollment, updated.window) != (grant.enrollment, grant.window) {
-                                    Err(internal_status("The writer moved the cursor pin to another enrollment", RefusalEffect::NotApplied))?;
-                                }
-                                acknowledged = cursor.clone();
-                                yield FeedFrame::Control(reply(Reply::CursorAcknowledged(cursor.into())));
-                            }
-                            Err(reason) => {
-                                yield FeedFrame::Control(reply(refused(reason)));
-                                break;
-                            }
-                        }
                     }
                     Some(Command::Open(_)) | None => Err(invalid_request_status("A change feed is opened once, by its first command"))?,
                 },
@@ -739,39 +660,10 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                     }
                     Err(reason) => {
-                        yield FeedFrame::Control(reply(Reply::Refusal(feed_read_refusal(pin, reason, &open.work))));
+                        yield FeedFrame::Control(reply(Reply::Refusal(changes_read_refusal(reason, &open.work))));
                         break;
                     }
                 },
-            }
-        }
-        }.boxed();
-        loop {
-            let delivery = if let Some((deadline, _)) = &warning {
-                tokio::select! {
-                    biased;
-                    () = monotonic.sleep_until(*deadline) => Delivery::Warning,
-                    next = feed.next() => Delivery::Feed(next),
-                }
-            } else {
-                Delivery::Feed(feed.next().await)
-            };
-            match delivery {
-                Delivery::Warning => {
-                    if let Some((_, notice)) = warning.take() {
-                        yield FeedFrame::Control(reply(Reply::CursorPinLapsing(notice)));
-                    }
-                }
-                Delivery::Feed(Some(answer)) => {
-                    let answer = answer?;
-                    if let Some((_, notice)) = &mut warning
-                        && let Some(Reply::CursorAcknowledged(cursor)) = answer.control().and_then(|reply| reply.outcome.as_ref())
-                    {
-                        notice.cursor = Some(cursor.clone());
-                    }
-                    yield answer;
-                }
-                Delivery::Feed(None) => break,
             }
         }
     }.boxed()
@@ -830,13 +722,7 @@ async fn register<P: ChangeFeedPort>(
     let reservation = Arc::get_mut(&mut charge).ok_or(proto::refusal::Reason::Internal(proto::Empty {}))?;
     let target = match interest.target.as_ref().ok_or_else(invalid)? {
         proto::interest::Target::HeldAnswer(sealed) => {
-            let witness = port.admit_held_witness(admission, sealed, None, positioned, reservation, report).await?;
-            Target::Witnessed(witness)
-        }
-        proto::interest::Target::HeldAnswerWithRecipe(answer) => {
-            let witness = port.admit_held_witness(
-                admission, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,
-            ).await?;
+            let witness = port.admit_held_witness(admission, sealed, positioned, reservation, report).await?;
             Target::Witnessed(witness)
         }
         other => register_other_target(port, admission, interest, other, after, open, positioned, reservation, report).await?,
@@ -903,7 +789,7 @@ async fn register_other_target<P: ChangeFeedPort>(
         proto::interest::Target::Witnessed(sealed) => {
             Target::Witnessed(port.admit_witness(admission, sealed, positioned, report).await?)
         }
-        proto::interest::Target::HeldAnswer(_) | proto::interest::Target::HeldAnswerWithRecipe(_) => return Err(invalid()),
+        proto::interest::Target::HeldAnswer(_) => return Err(invalid()),
     })
 }
 
@@ -945,114 +831,6 @@ async fn set_authority<P: ChangeFeedPort>(
     Ok(lapses_at)
 }
 
-fn pin_feed_refusal_reason(bound: DatabaseId, dispatch: PinFeedDispatch) -> proto::refusal::Reason {
-    match dispatch {
-        PinFeedDispatch::OutOfWindow => proto::refusal::Reason::OutOfWindow(proto::refusal::OutOfWindow {
-            latest_until_micros: None, earliest_until_micros: None,
-        }),
-        PinFeedDispatch::InvalidRequest => proto::refusal::Reason::InvalidRequest(Default::default()),
-        PinFeedDispatch::Rebound | PinFeedDispatch::Record => rebound(bound),
-    }
-}
-
-async fn dispatch_pin_feed_order<F>(
-    bound: DatabaseId,
-    order: PinFeedOrder,
-    record: impl FnOnce(FeedPinRequest, rtdb_adapter_api::typed::FeedPinTerms) -> F,
-) -> (WriteOutcome<(Version, proto::Cut)>, bool)
-where
-    F: Future<Output = WriteOutcome<proto::Cut>>,
-{
-    match order {
-        PinFeedOrder::MissingExpiry => (Err(WriteRefused::settled(pin_feed_refusal_reason(bound, verbs_step::pin_feed_dispatch(false, true, false)))), false),
-        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(WriteRefused::settled(pin_feed_refusal_reason(bound, verbs_step::pin_feed_dispatch(false, false, true)))), false),
-        PinFeedOrder::UnboundDatabase => (Err(WriteRefused::settled(rebound(bound))), false),
-        PinFeedOrder::Record(hold, settlement) => {
-            let (cut, handed_off) = write_at_bound(bound, Some(hold.database), || record(hold, settlement)).await;
-            (cut.map(|cut| (hold.after, cut)), handed_off)
-        }
-    }
-}
-
-/// Records a feed pin on the admitted log and returns its applied cut, which follows the cursor.
-/// The pin expires once the folded keeper-witnessed lower bound reaches its deadline.
-pub async fn pin_feed<F>(
-    bound: DatabaseId,
-    request: DecodedPinFeed,
-    record: impl FnOnce(FeedPinRequest, rtdb_adapter_api::typed::FeedPinTerms) -> F,
-) -> Result<Answered<proto::PinFeedReply>, Status>
-where
-    F: Future<Output = WriteOutcome<proto::Cut>>,
-{
-    use proto::pin_feed_reply::Outcome;
-    let (recorded, after_handoff) = dispatch_pin_feed_order(bound, request.order, record).await;
-    let post = |error| status_after_handoff(Verb::PinFeed, error);
-    let outcome = match recorded {
-        Ok((after, cut)) => {
-            fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
-            if !cut.position.is_some_and(|at| pin_fits(after.0, at)) {
-                return Err(internal_status(
-                    "adapter feed pin did not follow its cursor",
-                    RefusalEffect::MayHaveApplied,
-                ));
-            }
-            Outcome::Recorded(cut)
-        }
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::PinFeed, refused)),
-    };
-    Ok(Answered {
-        reply: proto::PinFeedReply {
-            database_id: request.reply_id,
-            outcome: Some(outcome),
-            clock_bounds: None,
-        },
-        handed_off: after_handoff,
-    })
-}
-
-/// Releases the caller's feed pin in the bound database. An absent pin succeeds.
-pub async fn release_feed_pin<F>(
-    bound: DatabaseId,
-    request: DecodedReleaseFeedPin,
-    release: impl FnOnce(u64) -> F,
-) -> Result<Answered<proto::ReleaseFeedPinReply>, Status>
-where
-    F: Future<Output = WriteOutcome<()>>,
-{
-    use proto::release_feed_pin_reply::Outcome;
-    let (outcome, after_handoff) = write_at_bound(bound, request.database, || release(request.pin_id)).await;
-    let outcome = match outcome {
-        Ok(()) => Outcome::Released(proto::Empty {}),
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::ReleaseFeedPin, refused)),
-    };
-    Ok(Answered {
-        reply: proto::ReleaseFeedPinReply { database_id: request.reply_id, outcome: Some(outcome) },
-        handed_off: after_handoff,
-    })
-}
-
-/// The bound database's pin register (R45 `ReadPinRegister`): each class's budget and its live members, and each quota
-/// account the request names with its live members, in request order, with the evidence of the cut they were counted at.
-/// It changes nothing, so a refusal never applied
-/// anything; a body naming another database is refused as rebound, and an account with no holder is an invalid request.
-pub async fn read_pin_register<F>(
-    bound: DatabaseId,
-    request: &proto::ReadPinRegisterRequest,
-    read: impl FnOnce(Vec<rtdb_adapter_api::typed::FeedPinAccount>) -> F,
-) -> Result<proto::ReadPinRegisterReply, Status>
-where
-    F: Future<Output = Outcome<(proto::PinRegister, proto::AnswerEvidence)>>,
-{
-    use proto::read_pin_register_reply::Outcome;
-    let accounts = rtdb_adapter_api::typed::pin_register_accounts(request)?;
-    let (answered, _) = at_bound(bound, DatabaseId::from_slice(&request.database_id), || read(accounts)).await;
-    let (outcome, evidence) = match answered {
-        Ok((register, evidence)) => (Outcome::Register(register), Some(evidence)),
-        Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, reason, false)), None),
-    };
-    Ok(proto::ReadPinRegisterReply { database_id: request.database_id.clone(), outcome: Some(outcome), evidence })
-}
-
 /// The status of an erase a typed submit recorded, which `status` reads: whether the erase the id names is purged, and
 /// its purge receipt. A malformed id is refused InvalidRequest, and one naming a position not yet applied NoDecision.
 /// One that names history from before the database's birth is answered for the ancestor that issued it, with the signed births
@@ -1079,7 +857,7 @@ where
                 EraseStatus::Retired(receipt) => Outcome::Retired(receipt),
             }
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, false)),
     };
     Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), issuer_lineage })
 }
@@ -1090,11 +868,11 @@ pub async fn raise_floor<F>(
     bound: DatabaseId,
     request: DecodedRaiseFloor,
     raise: impl FnOnce(Version) -> F,
-) -> Result<proto::RaiseFloorReply, Status>
+) -> Result<proto::AdvanceRetentionFloorReply, Status>
 where
     F: Future<Output = WriteOutcome<proto::RaisedFloor>>,
 {
-    use proto::raise_floor_reply::Outcome;
+    use proto::advance_retention_floor_reply::Outcome;
     let database_id = to_wire(request.database);
     let (answered, _) = write_at_bound(bound, Some(request.database), || raise(request.floor)).await;
     let outcome = match answered {
@@ -1102,9 +880,9 @@ where
             data::raised_floor(request, &raised)?;
             Outcome::Raised(raised)
         }
-        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::RaiseFloor, refused)),
+        Err(refused) => Outcome::Refusal(proto::Refusal::for_write(Verb::AdvanceRetentionFloor, refused)),
     };
-    Ok(proto::RaiseFloorReply { database_id, outcome: Some(outcome) })
+    Ok(proto::AdvanceRetentionFloorReply { database_id, outcome: Some(outcome) })
 }
 
 pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result<UnaryAnswer<proto::HeadsReply>, Status> {
@@ -1121,7 +899,7 @@ pub async fn retained_floor(
     use proto::retained_floor_reply::Outcome;
     let database_id = request.database_id.clone();
     let reply = |outcome| proto::RetainedFloorReply { database_id: database_id.clone(), outcome: Some(outcome) };
-    let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFloor, reason, true))));
+    let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true))));
     if let Err(reason) = backend.footprint_right() { return Ok(refused(reason)); }
     let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
     Ok(match backend.retained_floor(database).await {
@@ -1140,7 +918,7 @@ pub async fn retained_footprint(
     if request.databases.is_empty() {
         let outcome = match backend.footprint_right() {
             Ok(()) => Outcome::Read(proto::RetainedFootprints::default()),
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFootprint, reason, true)),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)),
         };
         return Ok(UnaryAnswer::refused(proto::RetainedFootprintReply { outcome: Some(outcome) }));
     }

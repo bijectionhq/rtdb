@@ -1,4 +1,3 @@
-use rtdb_index_witness::witness::PlaceCensusHold;
 use rtdb_typed_model::summary_witness::SummaryWitness;
 use rtdb_typed_model::filter::WitnessSelection;
 #[cfg(any(test, feature = "test-support"))]
@@ -8,14 +7,13 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::EraseBasis;
 use rtdb_fold_persisted::read::{AdmittedCut, Read};
 pub use rtdb_fold_persisted::read::{DatabaseCapture, ReadCut};
-use rtdb_typed_engine::changes::feed_hold_step::{held, Held};
 use rtdb_attachment::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
 use super::read_files::DatabaseFiles;
 use crate::read_capture_step::{
-    FloorAction, erasure_digest_matches, feed_hold_same_bound, floor_check_action,
-    needs_left_rows_reload, needs_residency_load, pin_above_floor, pin_precedes_time,
+    FloorAction, erasure_digest_matches, floor_check_action,
+    needs_left_rows_reload, needs_residency_load, pin_precedes_time,
     residency_within_budget,
 };
 use {rtdb_domain::cut_selection::FloorHeld, rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}}};
@@ -67,61 +65,6 @@ impl CapturedHead {
         let (whole, rows) = self.0.whole(&left, storage.engine_files().read_memory()).await?;
         Ok((std::borrow::Cow::Owned(Self(whole.into_owned())), rows))
     }
-}
-
-/// The named hold of a feed, as one page finds it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FeedHold {
-    Live(PlaceCensusHold),
-    /// The name has no live hold, or not the one that the reader is bound to. That says nothing of the cursor, so the reader
-    /// takes a new hold there.
-    Lapsed,
-    /// The cursor lies before `floor`, where the hold or the retained history starts.
-    Before { floor: u64 },
-}
-
-fn resolve_feed_hold(
-    name: &str, pin: Option<rtdb_history::history_pin::HistoryPinState>, after: u64,
-    witnessed: rtdb_domain::lapse::WitnessedLower, floor: u64, bound: Option<&PlaceCensusHold>,
-) -> FeedHold {
-    let live = pin.filter(|pin| pin.holds(Some(witnessed)));
-    let hold = rtdb_typed_engine::place_census::named_hold(name.to_owned(), live, Version(floor)).ok();
-    let same = feed_hold_same_bound(bound.is_some(), hold.as_ref() == bound);
-    match (held(after, floor, hold.as_ref().map(|hold| hold.from.0), same), hold) {
-        (Held::Live, Some(hold)) => FeedHold::Live(hold),
-        (Held::Before { floor }, _) => FeedHold::Before { floor },
-        (Held::Lapsed, _) | (Held::Live, None) => FeedHold::Lapsed,
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn a_feed_hold_requires_its_cut_and_the_same_live_enrollment() {
-    use rtdb_history::history_pin::HistoryPinState;
-    use rtdb_value::timestamp::Timestamp;
-
-    let pin = HistoryPinState { time: Timestamp(10), expires: Timestamp(20), at: Some(5), after: Some(3), cursor_started: None, class: rtdb_history::history_pin::PinClass::Read, settling: None, account: None };
-    let lower = |micros| rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(micros));
-    let resolve = |pin, cursor, seen| resolve_feed_hold("reader", pin, cursor, lower(seen), 2, None);
-    let hold = resolve(Some(pin), 3, 19);
-    assert!(matches!(hold, FeedHold::Live(_)));
-    assert_eq!(resolve(Some(HistoryPinState { expires: Timestamp(25), ..pin }), 4, 20), hold);
-    let replaced = resolve(Some(HistoryPinState { at: Some(7), ..pin }), 4, 19);
-    assert!(matches!(replaced, FeedHold::Live(_)) && replaced != hold);
-    for lapsed in [resolve(None, 3, 19), resolve(Some(pin), 3, 20), resolve(None, 2, 19)] {
-        assert_eq!(lapsed, FeedHold::Lapsed, "no floor stands for a hold that is gone");
-    }
-    assert_eq!(resolve(Some(pin), 2, 19), FeedHold::Before { floor: 3 });
-    for pin in [None, Some(pin)] {
-        assert_eq!(resolve(pin, 1, 19), FeedHold::Before { floor: 2 }, "a new hold cannot reach the cursor either");
-    }
-
-    let FeedHold::Live(bound) = hold else { panic!("the hold is live") };
-    let bound = |pin, cursor| resolve_feed_hold("reader", pin, cursor, lower(19), 2, Some(&bound));
-    assert!(matches!(bound(Some(pin), 4), FeedHold::Live(_)));
-    let replacement = HistoryPinState { at: Some(7), ..pin };
-    assert_eq!(bound(Some(replacement), 4), FeedHold::Lapsed, "another enrollment under the name is not the reader's hold");
-    assert_eq!(bound(Some(replacement), 2), FeedHold::Before { floor: 3 });
 }
 
 /// A head as its source holds it, before a read admission applied the family masks in force.
@@ -184,11 +127,6 @@ impl UnopenedHead {
         crate::feeds::read_applied_feed_definition(&self.0, storage, table, (after, inside)).await
     }
 
-    pub fn place_row(&self, table: &rtdb_typed_model::model::TableName, key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
-        rtdb_tx::typed::placer::place_row(self.0.fold(), table, key)
-    }
-
-
     pub fn cut(&self) -> Cut { self.0.cut() }
 
     /// The applied Home position, including control records beyond the row cut.
@@ -202,18 +140,6 @@ impl UnopenedHead {
     pub fn raised_floor(&self) -> Option<rtdb_fold_persisted::history::RaisedFloor> { self.0.raised_floor() }
 
     pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 { self.0.pins_before(time) }
-
-    pub fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_domain::lapse::WitnessedLower,
-    ) -> rtdb_history::history_pin::PinRegister {
-        self.0.pin_register(asked, witnessed)
-    }
-
-    pub fn named_feed_hold(
-        &self, name: &str, after: u64, witnessed: rtdb_domain::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
-    ) -> FeedHold {
-        self.0.named_feed_hold(name, after, witnessed, bound)
-    }
 
     /// Whether this head reads the stored file or page view `file` for `table`. It opens no row.
     pub async fn reads_file(&self, table: &TableRef, file: &str) -> Result<bool> { self.0.fold().reads_file(table, file).await }
@@ -348,25 +274,6 @@ impl CapturedHead {
     /// How many pins (this database's backups) still hold history from before `time`, by the folded witness.
     pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 {
         self.0.meta.pins().filter(|(_, pin)| pin_precedes_time(pin.time.0, time.0)).count() as u64
-    }
-
-    /// The pin register (R45 `ReadPinRegister`): each class's budget and its live members, and each asked quota account's,
-    /// at `witnessed`, a fresh keeper witness's lower bound, so a pin past its expiry is not counted though nothing folded
-    /// its lapse.
-    pub fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], witnessed: rtdb_domain::lapse::WitnessedLower,
-    ) -> rtdb_history::history_pin::PinRegister {
-        self.0.meta.pin_register(asked, Some(witnessed))
-    }
-
-    /// Resolves the same named history hold as a place census, using this page's keeper time. A reader that began under a hold
-    /// passes it as `bound`.
-    pub fn named_feed_hold(
-        &self, name: &str, after: u64, witnessed: rtdb_domain::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
-    ) -> FeedHold {
-        let floor = self.history_floor();
-        let pin = self.0.meta.pin(name).filter(|pin| pin_above_floor(pin.time.0, floor.0));
-        resolve_feed_hold(name, pin, after, witnessed, self.floor_version().0, bound)
     }
 
     pub async fn exact(&self, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {

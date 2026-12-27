@@ -3,7 +3,7 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}, tim
 
 use async_trait::async_trait;
 use rtdb_client_api::{
-    AnalyticalReader, ArrowScan, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, Pin, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
+    AnalyticalReader, ArrowScan, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
     archive::{ArchiveError, ArchiveRequest, ArchiveSource, Delivery},
     schema::{self, Awaited, SchemaHost},
 };
@@ -84,9 +84,7 @@ impl Database for SimHandle {
         }
     }
 
-    async fn pin(&self, pin: Pin) -> Result<TimedCut, Anomaly> { self.ask(Call::Pin, |session| now(session.pin(pin))) }
 
-    async fn unpin(&self, id: u64) -> Result<(), Anomaly> { self.ask(Call::Unpin, |session| now(session.unpin(id))) }
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> { self.ask(Call::RetainedFloor, |session| now(session.retained_floor())) }
 

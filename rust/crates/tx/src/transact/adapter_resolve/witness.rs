@@ -457,40 +457,6 @@ fn witness_part_at(
     if confirmed != at {
         return Ok(None);
     }
-    let census_page = witness.footprint().place_census_range_premise();
-    if let Some(premise) = witness.footprint().place_census_premise().or(census_page.map(|page| &page.census)) {
-        if use_as != Use::Unchanged {
-            return Ok(None);
-        }
-        let table = witness.selection().table.table_ref();
-        let predecessor = place_census::Predecessor {
-            version: Version(latest),
-            retained_generation: meta.definition_at_version(&table, at.basis.version())
-                .and_then(|definition| live_generation(definition.dropped, definition.generation)),
-            generation: meta.table(&table).and_then(|definition| live_generation(definition.dropped, definition.generation)),
-            erasure: view.head.erasure_fingerprint(),
-            access: scope.for_table(meta.visibility(&table).is_some()),
-        };
-        let judgment = if let Some(page) = census_page {
-            let name = &page.hold.name;
-            let pin = meta.pin(name).filter(|pin| pin.time >= view.head.catalog().fold().read_floor());
-            let floor = meta.floor_version();
-            let hold = place_census::named_hold(name.clone(), pin, floor).ok();
-            predecessor.judge_range(&table, page, since, hold.as_ref(), |range, generation, since| {
-                view.reads.count(ReadKey::Count { table: table.clone(), range: CountRange::CensusPage { generation, since, range: range.clone() } })
-                    .map(|count| count != 0)
-            })?
-        } else {
-            let judgment = predecessor.judge(&table, premise, since, |generation, since| {
-                view.reads.count(ReadKey::Count { table: table.clone(), range: CountRange::NewlyOccupiedPlaces { generation, since } })
-            })?;
-            judgment
-        };
-        let place_census::Judgment::Checked { conflict } = judgment else { return Ok(None); };
-        return Ok(Some(WitnessPart {
-            commits: BTreeMap::new(), first_change: None, expiry: None, summary_slices: Vec::new(), summary_kept: Vec::new(), kept_commits: BTreeMap::new(), conflict,
-        }));
-    }
     let predicate = witness.selection().predicate();
     // Only the authenticated, writer-bound series answer is reselected
     // over the whole manifest. A raw witness or live match

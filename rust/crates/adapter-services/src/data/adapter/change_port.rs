@@ -1,8 +1,7 @@
 //! What a writer call can do to its database: it reads the lifecycle records freely, and changes nothing without a [`Change`].
 
 use rtdb_database::serving::{AdapterLifecyclePort, EraseStatusAnswer, HostedDatabase};
-use rtdb_history::history_pin::{PinAccountAsked, PinRegister};
-use rtdb_value::{coord::TimedCut, error::Result};
+use rtdb_value::{error::Result};
 use tokio_util::sync::CancellationToken;
 
 use super::authority_step::Change;
@@ -19,11 +18,5 @@ impl<'a> Lifecycle<'a> {
         &self, position: u64, ordinal: u32, cancellation: &CancellationToken,
     ) -> Result<EraseStatusAnswer> {
         self.0.erase_status(position, ordinal, cancellation).await
-    }
-
-    pub(super) async fn pin_register(
-        &self, asked: &[PinAccountAsked], cancellation: &CancellationToken,
-    ) -> Result<(PinRegister, TimedCut)> {
-        self.0.pin_register(asked, cancellation).await
     }
 }

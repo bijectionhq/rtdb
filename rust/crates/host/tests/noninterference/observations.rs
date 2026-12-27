@@ -316,6 +316,7 @@ pub async fn data_read(
     let tokens = TokenSealer::new(id);
     for reply in &mut replies {
         match reply.outcome.as_mut().expect("Data.Read returns a page or typed refusal") {
+            data::read_reply::Outcome::Lookup(_) => panic!("unexpected lookup result"),
             data::read_reply::Outcome::Page(page) => {
                 for answer in &mut page.answers {
                     if !answer.recorded_answer.is_empty() {

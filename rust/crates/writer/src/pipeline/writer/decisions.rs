@@ -1415,7 +1415,7 @@ async fn resolve_reads(
             }
             SpeculationDecision::Append(candidate) => {
                 if let Some(check) = reservation {
-                    Box::pin(order_local_candidate(&candidate, check, &reads, &head, buffers)).await?;
+                    order_local_candidate(&candidate, check, &reads, &head)?;
                 }
                 drop(reads);
                 let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
@@ -1426,45 +1426,9 @@ async fn resolve_reads(
     }
 }
 
-async fn retained_occupancy<'a>(
-    probes: BTreeSet<rtdb_typed_model::reservation::OccupancyProbe<'a>>, base: &HeadState, buffers: &Arc<BufferPool>,
-) -> Result<BTreeSet<rtdb_typed_model::reservation::OccupancyProbe<'a>>> {
-    let mut occupied = BTreeSet::new();
-    if !probes.is_empty() {
-        let ranges = probes.iter().map(|probe| (probe.table.clone(), probe.range(), probe.generation))
-            .collect::<Vec<_>>();
-        let base = base.clone();
-        let buffers = Arc::clone(buffers);
-        let retained = read_task(async move {
-            let tables = ranges.iter().map(|(table, ..)| table.clone()).collect::<BTreeSet<_>>();
-            let tables = tables.into_iter().collect::<Vec<_>>();
-            let cut = base.cut();
-            let open = rtdb_fold_persisted::read::open(&base, cut, &tables).await?;
-            let mut retained = Vec::with_capacity(ranges.len());
-            for (table, range, generation) in ranges {
-                let mut found = false;
-                rtdb_fold_persisted::index::visit_occupancy_runs(
-                    open.snapshot(), &buffers, &table, &range, cut.basis.position(), buffers.read_memory(),
-                    |entries| {
-                        found |= rtdb_index::occupancy::has_retained(entries, generation)?;
-                        Ok(())
-                    },
-                ).await?;
-                retained.push(found);
-            }
-            Ok(retained)
-        }).await?;
-        for (probe, found) in probes.into_iter().zip(retained) {
-            if found { occupied.insert(probe); }
-        }
-    }
-    Ok(occupied)
-}
-
 /// A held candidate is decided over the same read set as its effects, before taking its position.
-async fn order_local_candidate(
+fn order_local_candidate(
     candidate: &UnpublishedDecision, check: &rtdb_typed_model::reservation::Check, reads: &ReadSet, base: &HeadState,
-    buffers: &Arc<BufferPool>,
 ) -> Result<()> {
     if member_step::reservation_expired(candidate.cut().system_time.0, check.lapse.map(|end| end.0)) {
         return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
@@ -1473,9 +1437,7 @@ async fn order_local_candidate(
     let at = candidate.cut().basis.position();
     let write = candidate.write();
     let changes = rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?;
-    let probes = check.occupancy_probes(write.index());
-    let occupied = retained_occupancy(probes, base, buffers).await?;
-    if let Some(until) = check.defer_with_occupancy(&changes, write.index(), &occupied) {
+    if let Some(until) = check.defer(&changes, write.index()) {
         return Err(rtdb_tx_contract::reservation::reservation_deferred(until));
     }
     Ok(())

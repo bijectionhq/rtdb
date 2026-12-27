@@ -109,6 +109,7 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
     async fn observe(present: bool) -> (Refusal, Refusal, Refusal, WorkSnapshot) {
         let work = Arc::new(DatabaseWork::default());
         let routes = AdminRoutes {
+            retention: None,
             assignments: None,
             lifecycle: Some(Arc::new(AdministeredDatabase { present, work: Arc::clone(&work) })),
             authority: Some(Arc::new(DatabaseGrant(Arc::clone(&work)))),

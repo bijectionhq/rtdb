@@ -169,18 +169,15 @@ The rows say what a call asks for beyond that, and what is marked.
 | Call | Who, beyond the door | What another caller learns |
 |---|---|---|
 | `Read`, `Changes` | A grant to read | Nothing |
-| `ReadIndex` | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
-| `PlaceCensus` | The right to footprints | Nothing |
-| `Place` | A grant to read. A key that is the address of a unit binding needs a grant to write | Nothing |
+| Indexed Read | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
 | `Submit` | A grant to write. A submit that only erases needs the right to erase | Nothing, and not whether a receipt exists under the key |
-| `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name. A capability has to see every row, as an account does | Nothing |
-| `EraseStatus` | The right to erase the name | Nothing |
-| `RaiseFloor` | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
+| Read of rtdb.sys.erasure_status | The right to erase the name | Nothing |
+| Admin.AdvanceRetentionFloor | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
 | `Read` and `Changes` of a sealed database, `PendingRowDues` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
-| `RetainedFootprint`, `TableStorageTotals`, `RetainedFloor`, `RestorableFloors` | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
+| Read of retained footprint, storage totals or floors | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
 | `rtdb.peer.family.v1.Family`, which no client may call: `DescendantBindingProbe` | A node of the pool, under a delegation that the pool signed over its caller's own grant to write the member that is named | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
 | `Capabilities` | Any admitted caller | What this build can do |
-| `ReadRecoveryCertificate` | It is not served | Nothing |
+| Read of rtdb.sys.recovery_certificate | Unrestricted read at the requested writer epoch | Nothing |
 
 ### SQL, HTTP and embedded
 

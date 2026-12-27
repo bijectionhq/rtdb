@@ -248,15 +248,6 @@ pub fn grpc_code_reason_group(code_num: i32) -> GrpcReasonGroup {
     }
 }
 
-/// Whether `feed_status` / `feed_open_status` must preserve or upgrade an unsettled write effect.
-#[cfg_attr(verus_keep_ghost, verus_spec(rewrite =>
-    ensures
-        rewrite == may_have_applied,
-))]
-pub fn feed_status_rewrites_unsettled(may_have_applied: bool) -> bool {
-    may_have_applied
-}
-
 /// Whether `ends_submit_session` fails closed when a refusal carries no reason.
 #[cfg_attr(verus_keep_ghost, verus_spec(ends =>
     ensures
@@ -264,13 +255,4 @@ pub fn feed_status_rewrites_unsettled(may_have_applied: bool) -> bool {
 ))]
 pub fn ends_submit_missing_reason(has_reason: bool) -> bool {
     !has_reason
-}
-
-/// An unavailable answer leaves the named pin unsettled only when the write might stand.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (unavailable && may_have_applied),
-))]
-// lean-link: write_told = RTDB.Core.WriteTold.pinUntaken
-pub(super) fn pin_untaken(unavailable: bool, may_have_applied: bool) -> bool {
-    unavailable && may_have_applied
 }

@@ -8,16 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PinFeedDispatch {
-    Record,
-    OutOfWindow,
-    InvalidRequest,
-    Rebound,
-}
-
 /// Whether a read stream page satisfies the strict-scan window-certificate requirement.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!strict_scan || has_scan_window),
@@ -63,15 +53,6 @@ pub fn read_stream_should_stop(complete: bool, strict_scan: bool) -> bool {
     complete || strict_scan
 }
 
-/// Whether an event cursor's event key has the 32-byte digest length required for acknowledgement.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == (len == 32),
-))]
-pub fn event_key_is_digest(len: usize) -> bool {
-    len == 32
-}
-
 /// Whether a credential's capability chain fits within the byte ceiling.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -88,30 +69,6 @@ pub fn authority_chain_within_limit(chain_len: usize, max_bytes: usize) -> bool 
 ))]
 pub fn authority_renewal_admitted(same_authority: bool, renewed: bool) -> bool {
     same_authority && renewed
-}
-
-/// Classifies a decoded `PinFeedOrder` into its verb-level dispatch outcome.
-#[cfg_attr(verus_keep_ghost, verus_spec(action =>
-    ensures
-        is_record ==> (action is Record),
-        (!is_record && is_missing_expiry) ==> (action is OutOfWindow),
-        (!is_record && !is_missing_expiry && is_invalid_request) ==> (action is InvalidRequest),
-        (!is_record && !is_missing_expiry && !is_invalid_request) ==> (action is Rebound),
-))]
-pub fn pin_feed_dispatch(
-    is_record: bool,
-    is_missing_expiry: bool,
-    is_invalid_request: bool,
-) -> PinFeedDispatch {
-    if is_record {
-        PinFeedDispatch::Record
-    } else if is_missing_expiry {
-        PinFeedDispatch::OutOfWindow
-    } else if is_invalid_request {
-        PinFeedDispatch::InvalidRequest
-    } else {
-        PinFeedDispatch::Rebound
-    }
 }
 
 /// Whether the feed of a sealed range goes on after a page from `after` through `through`. It ends at the version it was

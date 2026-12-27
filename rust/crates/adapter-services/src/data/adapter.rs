@@ -51,8 +51,7 @@ use crate::protocol::{
 use rtdb_database::MinCut;
 use rtdb_attachment::read_bound::ReplicaRead;
 use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest};
-use crate::protocol::principal::{principal_pin_name, submit_principal};
+use crate::protocol::principal::{submit_principal};
 use rtdb_auth::{AnswerRelease, Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_domain::scope::ScopeFilter;
@@ -546,26 +545,6 @@ impl ReadCall {
             Reading::Catalog(_) => signed_cut(self.attachment(), covers, &self.cancellation).await,
             Reading::Replica { signed_cut, .. } => signed_cut.clone(),
         }
-    }
-
-    pub(crate) async fn place_census(
-        &self, table: rtdb_typed_model::model::TableName, start: rtdb_typed_engine::place_census::Start,
-        limit: std::num::NonZeroUsize, pin_id: Option<u64>, report: &rtdb_typed_engine::read::ReadReport,
-    ) -> Outcome<(rtdb_typed_engine::place_census::ObservedPage, Arc<dyn AdapterReadDelivery>)> {
-        self.admit_census_footprint()?;
-        self.admit_every_place(true)?;
-        self.bound_scope().await?;
-        let scope = self.reader_scope();
-        let hold = pin_id.map(|id| principal_pin_name(&self.principal, id));
-        let request = rtdb_typed_engine::place_census::Request { table, start, limit, hold };
-        let page = self.attachment().place_census(request, &scope, &self.cancellation, report).await
-            .map_err(|error| refusal_of(&error))?;
-        self.bound_scope().await?;
-        Ok(page)
-    }
-
-    fn admit_census_footprint(&self) -> Outcome<()> {
-        self.authorize(RightSet::only(Right::Read).with(Right::ReadFootprint)).map(drop)
     }
 
     /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its
@@ -1129,16 +1108,6 @@ impl WriteCall {
     /// The adapter's lifecycle verbs: only a catalog write call obtains them.
     fn lifecycle(&self) -> Lifecycle<'_> { Lifecycle::of(self.database.placed()) }
 
-    pub(crate) async fn place_row(
-        &self, table: &rtdb_typed_model::model::TableName, key: &[u8],
-    ) -> Outcome<rtdb_domain::cell::Cell> {
-        self.bound_scope().await?;
-        let head = self.attachment().linearizable_head().await.map_err(|error| refusal_of(&error))?;
-        let cell = head.place_row(table, key).map_err(|error| refusal_of(&error))?;
-        self.bound_scope().await?;
-        Ok(cell)
-    }
-
     /// Locates the serving writer and checks a scope when the caller supplied one for the binding itself.
     async fn bind_writer(&self, scope_epoch: Option<u64>) -> Outcome<WriterBinding> {
         let database = self.database_id();
@@ -1676,72 +1645,6 @@ impl WriteCall {
         }
     }
 
-    /// The history pin runs from the feed cursor's batch until `until`, named by the authenticated
-    /// principal and the client's pin id, so that a retry names the same pin. A settlement names its submission by
-    /// the key that submission's receipt is recorded under, scoped to the same principal, so the register settles the
-    /// pin from that receipt. An account is scoped to the principal the same way, so holders never share a quota.
-    pub(crate) async fn pin_feed(
-        &self, request: FeedPinRequest, terms: rtdb_adapter_api::typed::FeedPinTerms,
-    ) -> WriteOutcome<proto::Cut> {
-        let change = self.admit_change().await?;
-        let name = principal_pin_name(&self.principal, request.client_id);
-        let principal = crate::protocol::principal::submit_principal(&self.principal);
-        let terms = rtdb_history::history_pin::PinTerms {
-            settling: terms.settlement.map(|settlement| {
-                let key = rtdb_typed_model::submit::receipt_key(&principal, &settlement.retry_key);
-                rtdb_history::history_pin::PinSettling {
-                    request: rtdb_history::history_pin::settling_key(key.as_bytes()), on: settlement.on, fence: settlement.fence,
-                }
-            }),
-            account: terms.account.map(|account| scoped_pin_account(&principal, &account)),
-        };
-        let recorded = self.lifecycle().change(&change)
-            .pin_feed(name, request.after.0, request.until, request.class, terms, &self.cancellation).await
-            .map_err(|error| write_refused(&error))?;
-        Ok(proto::Cut {
-            database_id: to_wire(request.database),
-            position: Some(recorded.basis.position()),
-            time_micros: Some(recorded.system_time.0),
-        })
-    }
-
-    /// The bound database's pin register: each class's budget and its live members at a fresh keeper witness, and each
-    /// quota account the caller names, scoped to its principal as its pins' accounts are, so it reads only its own.
-    /// It names no other holder but the pin that keeps the oldest history, and that one only to a caller who may learn it.
-    /// `named` are `accounts` as the caller sent them, which the pool statement binds.
-    pub(crate) async fn pin_register(
-        &self, accounts: Vec<rtdb_adapter_api::typed::FeedPinAccount>, named: &[proto::PinAccount],
-    ) -> Outcome<(proto::PinRegister, proto::AnswerEvidence)> {
-        self.bound_scope().await?;
-        let principal = crate::protocol::principal::submit_principal(&self.principal);
-        let asked: Vec<_> = accounts.into_iter().map(|account| rtdb_history::history_pin::PinAccountAsked {
-            account: scoped_pin_account(&principal, &account),
-            holder: account.holder,
-        }).collect();
-        let (mut register, read_at) = self.lifecycle().pin_register(&asked, &self.cancellation).await.map_err(|error| refusal_of(&error))?;
-        if !self.may_learn_names() { register.holding = None; }
-        let register = proto::PinRegister::from(register);
-        let mut evidence = self.answer_evidence(read_at).await?;
-        pool_statement(&self.principal, |origin, signer| {
-            rtdb_adapter_api::evidence::answer::seal_register(&mut evidence, &register, &self.database_id().0, named, origin, signer)
-        })?;
-        Ok((register, evidence))
-    }
-
-    /// Releases the caller's feed pin. An absent pin succeeds.
-    pub(crate) async fn release_feed_pin(&self, pin_id: u64) -> WriteOutcome<()> {
-        let change = self.admit_change().await?;
-        let name = principal_pin_name(&self.principal, pin_id);
-        self.lifecycle().change(&change).release_pin(name, &self.cancellation).await.map_err(|error| write_refused(&error))
-    }
-}
-
-/// A quota account as its holder names it, scoped to the authenticated principal: a pin request and a register read of
-/// the same holder name the same account, and holders of different principals never share one.
-fn scoped_pin_account(
-    principal: &[u8; 32], account: &rtdb_adapter_api::typed::FeedPinAccount,
-) -> rtdb_history::history_pin::PinAccount {
-    rtdb_history::history_pin::PinAccount::of(&[principal.as_slice(), &account.holder].concat(), account.quota)
 }
 
 fn refusal_of(error: &Anomaly) -> Reason {
@@ -2523,7 +2426,6 @@ mod tests {
             let home_seal = seal(0);
             let sealed = seal(1);
             let held_answer = page.answers[1].recorded_answer.clone();
-            let recipe = &page.answers[1].answer_recipe;
             let before = page.cut.unwrap().position.unwrap();
             let port = feed(&writer).await;
             let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
@@ -2536,7 +2438,7 @@ mod tests {
             interests.register_target(9, Target::Witnessed(witness), 1, None).unwrap();
             let mut charge = cell.memory.try_reserve(0).unwrap();
             let witness = port.admit_held_witness(
-                interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut charge).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), &held_answer, true, Arc::get_mut(&mut charge).unwrap(), &Default::default(),
             ).await.unwrap();
             assert!(charge.bytes() > held_answer.len());
             interests.register_target(11, Target::Witnessed(witness), 1, Some(charge)).unwrap();
@@ -2551,14 +2453,9 @@ mod tests {
             assert!(capture_charge.bytes() > 0);
             assert!(witness.interest.rows().unwrap().projection == rtdb_typed_model::interest::ChangeProjection::Ids);
             interests.register_target(12, Target::Witnessed(witness), 1, Some(capture_charge)).unwrap();
-            let mut mismatch = cell.memory.try_reserve(0).unwrap();
-            assert!(matches!(port.admit_held_witness(
-                interests.admission(1).unwrap(), &held_answer, Some(&page.answers[0].answer_recipe), true,
-                Arc::get_mut(&mut mismatch).unwrap(), &Default::default(),
-            ).await, Err(Reason::InvalidReadWitness(_))));
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
             assert_eq!(port.admit_held_witness(
-                interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), &held_answer, true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
             ).await.err().unwrap(), crate::protocol::change_feed::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
@@ -2646,7 +2543,7 @@ mod tests {
             assert!(matches!(admitted.adapter, Some(typed::Evidence::Validated { .. })));
             let mut memory = cell.memory.try_reserve(0).unwrap();
             port.admit_held_witness(
-                interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), current_handle, true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await.unwrap();
 
             cell.pass_writes();
@@ -2655,14 +2552,14 @@ mod tests {
             let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
             assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness { guard: 0, .. }))));
             assert!(matches!(port.admit_held_witness(
-                interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), current_handle, true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
             rtdb_reclaim_ledger::held_answers::HeldAnswers::new(
                 cell.store().ephemeral_custody(), DATABASE, cell.logs().storage().object_names(DATABASE).await.unwrap(),
             )
                 .purge_matching(cell.store(), &cell.object_retirement(), |_, _| Ok(true)).await.unwrap();
             assert!(matches!(port.admit_held_witness(
-                interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), &held_answer, true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
         }
 

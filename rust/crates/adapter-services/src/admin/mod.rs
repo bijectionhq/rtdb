@@ -49,6 +49,8 @@ const MAX_MESSAGE_BYTES: usize = admin_step::message_limit();
 /// What the database administration drives; an absent part refuses its calls `Unsupported`.
 #[derive(Clone, Default)]
 pub struct AdminRoutes {
+    /// The writer route for a retention order under its own database grant.
+    pub retention: Option<crate::data::service::DataService>,
     /// Tenant-controlled births and publication under the original assignment grant.
     pub assignments: Option<Arc<crate::cell::lifecycle::PoolLifecycle>>,
     /// The cell lifecycle route that carries out the orders.
@@ -80,6 +82,15 @@ impl AdminService {
             principal.require_erasure(name).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         }
         Ok((lifecycle, actor))
+    }
+
+    async fn advance_retention_floor(
+        &self, request: Request<crate::protocol::proto::AdvanceRetentionFloorRequest>,
+    ) -> Result<Response<crate::protocol::proto::AdvanceRetentionFloorReply>, WriteStatus> {
+        let writer = self.0.retention.as_ref().ok_or_else(|| WriteStatus::before(
+            Verb::AdvanceRetentionFloor, unsupported_status("admin.retention", "No writer route on this listener"),
+        ))?;
+        writer.advance_retention_floor(request).await
     }
 
     async fn apply_assignment(&self, request: Request<cell::AssignmentRequest>) -> Result<Response<cell::AssignmentReply>, WriteStatus> {
@@ -188,7 +199,10 @@ impl NamedService for AdminService {
 
 impl AdmittedRoutes for AdminService {
     fn route(path: &str) -> Option<Route> {
-        call_at(path).map(|_| Route::Ordinary)
+        call_at(path).map(|call| match call {
+            admin_step::Call::AdvanceRetentionFloor => Route::Writer,
+            _ => Route::Ordinary,
+        })
     }
 
     fn refusal(path: &str, status: Status) -> Status {
@@ -208,6 +222,7 @@ impl AdmittedRoutes for AdminService {
 /// The one reading of a path, by which a call is both admitted and dispatched.
 fn call_at(path: &str) -> Option<admin_step::Call> {
     admin_step::call_named(admin_step::Paths {
+        floor: path == admin_paths::ADVANCE_RETENTION_FLOOR,
         assignment: path == admin_paths::APPLY_ASSIGNMENT,
         create: path == admin_paths::CREATE_DATABASE,
         delete: path == admin_paths::DELETE_DATABASE,
@@ -236,6 +251,8 @@ impl AdminService {
     fn serve(&self, request: http::Request<Body>) -> rtdb_adapter_server::dispatch::HttpReply {
         let service = self.clone();
         match call_at(request.uri().path()) {
+            Some(admin_step::Call::AdvanceRetentionFloor) =>
+                unary_route!(service, request, advance_retention_floor, crate::protocol::proto::AdvanceRetentionFloorRequest, crate::protocol::proto::AdvanceRetentionFloorReply, checked_codec()),
             Some(admin_step::Call::Assignment) =>
                 unary_route!(service, request, apply_assignment, cell::AssignmentRequest, cell::AssignmentReply, crate::protocol::decode::data::checked_codec()),
             Some(admin_step::Call::Create) =>
@@ -262,7 +279,8 @@ impl AdminService {
 mod tests {
     use super::*;
 
-    const PATHS: [&str; 7] = [
+    const PATHS: [&str; 8] = [
+        admin_paths::ADVANCE_RETENTION_FLOOR,
         admin_paths::APPLY_ASSIGNMENT,
         admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
         admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
@@ -295,7 +313,10 @@ mod tests {
 
     #[test]
     fn only_the_database_rpcs_are_admitted_on_the_pool_listener() {
-        for path in PATHS { assert_eq!(AdminService::route(path), Some(Route::Ordinary), "{path}"); }
+        for path in PATHS {
+            let route = if path == admin_paths::ADVANCE_RETENTION_FLOOR { Route::Writer } else { Route::Ordinary };
+            assert_eq!(AdminService::route(path), Some(route), "{path}");
+        }
         assert_eq!(AdminService::route(rtdb_adapter_api::operator_paths::READ_GRANT_ROOTS), None);
     }
 }

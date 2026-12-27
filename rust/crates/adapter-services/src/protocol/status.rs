@@ -36,7 +36,7 @@ mod order;
 mod status_step;
 mod write;
 use class::Class;
-pub(crate) use effect::{FeedPin, has_read_evidence, pin_needs_write, requested_pin};
+pub(crate) use effect::has_read_evidence;
 pub use order::Refused;
 pub use write::WriteRefused;
 pub(crate) use write::WriteStatus;
@@ -125,33 +125,6 @@ pub(crate) fn told_of(write: WriteState) -> RefusalEffect {
     }
 }
 
-/// The refusal that ends a change feed. An open that enrols no cursor pin is a read.
-pub(crate) fn feed_refusal(pin: FeedPin, reason: Reason) -> Refusal {
-    let effect = feed_effect(pin, &reason);
-    let reason = if pin == FeedPin::Asked { pin_reason(reason, effect) } else { reason };
-    Refusal::new(reason, effect)
-}
-
-/// The reason that a refused request for a named pin tells. Where nobody knows whether the writer took the pin's floor, or
-/// gave it up, the refusal says that, and the caller settles it with the same request.
-fn pin_reason(reason: Reason, effect: RefusalEffect) -> Reason {
-    if status_step::pin_untaken(matches!(reason, Reason::Unavailable(_)), effect == RefusalEffect::MayHaveApplied) {
-        Reason::PinFloorUntaken(Empty {})
-    } else {
-        reason
-    }
-}
-
-/// `refusal` as the end of a change feed. It speaks for the cursor pin of the feed too.
-pub(crate) fn ends_feed(pin: FeedPin, mut refusal: Refusal) -> Refusal {
-    let effect = match &refusal.reason {
-        Some(reason) => feed_effect(pin, reason),
-        None => told_of(effect::feed_write(pin, true)),
-    };
-    refusal.effect = Effect::from(effect).into();
-    refusal
-}
-
 /// The refusal of a call that changed nothing: a read, or a call refused before its change was handed on. A keyed write and an
 /// order are never refused with it, because an earlier attempt may stand.
 pub(crate) fn settled_refusal(reason: Reason) -> Refusal { Refusal::new(reason, told_of(WriteState::NotSent)) }
@@ -167,38 +140,13 @@ pub(crate) fn unrecorded_refusal(reason: Reason, effect: RefusalEffect, appended
     Refusal { appended_nothing, ..Refusal::new(reason, effect) }
 }
 
-pub(crate) fn feed_effect(pin: FeedPin, reason: &Reason) -> RefusalEffect {
-    told_of(effect::feed_write(pin, outcome_unknown(reason)))
-}
-
-/// The status that ends a change feed after its open reached the writer. It does not say what became of a pin that the
-/// open asked for, so it never claims that the pin is not held.
-pub(crate) fn feed_status(pin: FeedPin, error: Status) -> Status {
-    let effect = told_of(effect::feed_write(pin, true));
-    if status_step::feed_status_rewrites_unsettled(effect == RefusalEffect::MayHaveApplied) {
-        unsettled_write_status(error)
-    } else {
-        error
-    }
-}
-
-/// The status of an open that the next hop refused. That hop knows what it did, so its typed refusal stands.
-pub(crate) fn feed_open_status(pin: FeedPin, error: Status) -> Status {
-    let effect = told_of(effect::feed_write(pin, true));
-    if status_step::feed_status_rewrites_unsettled(effect == RefusalEffect::MayHaveApplied) {
-        status_from_external(error, effect)
-    } else {
-        error
-    }
-}
-
 /// Every reason is listed, so a new one is classified where it is added. The classes that leave the outcome open or end the
 /// binding are the safe sides: a client asks again for the key, or opens another session. A binding that is wrongly kept
 /// applies nothing either, because the writer confirms it at each ordered append.
 fn class(reason: &Reason) -> Class {
     match reason {
         // This node reaches no writer of a log that another replication policy wrote.
-        Reason::Unavailable(_) | Reason::ReplicationDiffers(_) | Reason::PinFloorUntaken(_) => Class::Lost,
+        Reason::Unavailable(_) | Reason::ReplicationDiffers(_) => Class::Lost,
         Reason::Cancelled(_) => Class::Stopped,
         Reason::Internal(_) => Class::Fault,
         Reason::UnrecordableDecision(_) => Class::OwnRecord,

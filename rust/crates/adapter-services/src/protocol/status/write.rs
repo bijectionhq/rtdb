@@ -7,7 +7,7 @@ use rtdb_value::{error::Anomaly, outcome::Fate};
 use tonic::Status;
 
 use super::{
-    Effect, Reason, Refusal, RefusalEffect, Verb, cancelled_status, decode_status_refusal, effect_behind, lost_effect, pin_reason,
+    Effect, Reason, Refusal, RefusalEffect, Verb, cancelled_status, decode_status_refusal, effect_behind, lost_effect,
     status_before_handoff, status_from_anomaly, status_from_verb_anomaly, status_step, unappended_write_status,
     unsettled_write_status,
 };
@@ -43,11 +43,7 @@ impl WriteRefused {
 
     pub(super) fn told(self, verb: Verb) -> Refusal {
         let effect = self.effect(verb);
-        let reason = match verb {
-            Verb::PinFeed | Verb::ReleaseFeedPin => pin_reason(self.reason, effect),
-            _ => self.reason,
-        };
-        Refusal::new(reason, effect)
+        Refusal::new(self.reason, effect)
     }
 
     pub(crate) fn into_reason(self) -> Reason { self.reason }
@@ -149,19 +145,19 @@ mod tests {
     #[test]
     fn a_handler_that_forgets_the_effect_leaves_its_write_open_and_no_read() {
         let forgotten = || Status::invalid_argument("no effect");
-        assert!(WriteStatus::of_handler(Verb::PinFeed, forgotten()).leaves_open());
-        assert_eq!(effect(WriteStatus::of_handler(Verb::PinFeed, forgotten())), Effect::MayHaveApplied);
-        assert!(decode_status_refusal(&WriteStatus::of_handler(Verb::ReadPinRegister, forgotten()).into_status()).is_none());
-        let settled = WriteStatus::before(Verb::PinFeed, forgotten());
+        assert!(WriteStatus::of_handler(Verb::AdvanceRetentionFloor, forgotten()).leaves_open());
+        assert_eq!(effect(WriteStatus::of_handler(Verb::AdvanceRetentionFloor, forgotten())), Effect::MayHaveApplied);
+        assert!(decode_status_refusal(&WriteStatus::of_handler(Verb::Read, forgotten()).into_status()).is_none());
+        let settled = WriteStatus::before(Verb::AdvanceRetentionFloor, forgotten());
         assert!(!settled.leaves_open());
-        assert!(!WriteStatus::of_handler(Verb::PinFeed, settled.into_status()).leaves_open());
+        assert!(!WriteStatus::of_handler(Verb::AdvanceRetentionFloor, settled.into_status()).leaves_open());
         assert!(WriteStatus::before(Verb::Submit, forgotten()).leaves_open(), "an earlier call under the key can have written");
     }
 
     #[test]
     fn a_definite_handler_status_cannot_settle_an_order() {
         for &verb in Verb::ALL {
-            let status = WriteStatus::before(Verb::PinFeed, Status::invalid_argument("refused")).into_status();
+            let status = WriteStatus::before(Verb::AdvanceRetentionFloor, Status::invalid_argument("refused")).into_status();
             assert_eq!(effect(WriteStatus::of_handler(verb, status)) == Effect::MayHaveApplied, verb.is_order(), "{verb:?}");
         }
     }

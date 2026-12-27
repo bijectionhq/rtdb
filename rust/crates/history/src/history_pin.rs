@@ -303,7 +303,7 @@ impl PinOccupancy {
     }
 }
 
-/// One database's pin register as an operator reads it (R45 `ReadPinRegister`): each class's budget and its live members
+/// One database's pin register as an operator reads it: each class's budget and its live members
 /// at a keeper-witnessed lower bound, and each quota account the reader asked about. The durable fold and the embedded
 /// data plane answer with this one value, built by [`PinRegister::read`].
 ///

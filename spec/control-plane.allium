@@ -1391,7 +1391,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- An empty census, one of more than 1024 entries and one that repeats an identity are refused as invalid before the right is judged.
 -- A RetainedFootprint answer gives the order time of its recorded cut beside the time of the data, as the later of that time and the commit time of the newest in-place restore.
 -- It is never below the time of the data and does not go back with a restore, and it is absent only where neither time is recorded.
--- On Data and Cell the TableStorageTotals, RetainedFootprint, RetainedFloor and RestorableFloors routes require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
+-- The storage totals, retained footprint, retained floor and restorable floor tables of Data.Read require ReadFootprint on the whole target before opening counts, bytes, floors or redirects.
 -- An unauthorized entry carries only its requested identity and the Unauthorized refusal with NotApplied.
 -- Directory storage or routing failures while resolving a footprint target carry Unavailable without target evidence.
 -- The pool feed and feed position are bound to no writer epoch, and naming one is refused Forbidden.

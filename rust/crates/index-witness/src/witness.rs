@@ -16,7 +16,7 @@ use rtdb_text_epochs::epochs::{EpochSelection, TextEpochs};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod parts;
 pub use parts::DerivedFootprint;
-use parts::{ProjectionFootprint, Sections, census_alone, earliest};
+use parts::{ProjectionFootprint, Sections, earliest};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary_stay;
 use summary_stay::{SummaryWindow, stay};
@@ -154,14 +154,6 @@ pub enum ReadPlaces {
     Unknown,
 }
 
-fn decode_projections<'de, D: serde::Deserializer<'de>, A: Deserialize<'de>>(bytes: D) -> std::result::Result<Vec<ProjectionFootprint<A>>, D::Error> {
-    let projections = Vec::deserialize(bytes)?;
-    if !census_alone(&projections) {
-        return Err(serde::de::Error::custom("a place census stands beside another dependency"));
-    }
-    Ok(projections)
-}
-
 /// The evaluation clock and first possible time-only change of a total over the captured cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TotalTime {
@@ -174,35 +166,11 @@ impl<A> Sections<A> {
         let (single, partitions) = match self {
             Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) => (Some(key), None),
             Self::Membership(membership) => (Some(&membership.section), None),
-            Self::PlaceCensus(premise) => (Some(&premise.section), None),
-            Self::PlaceCensusRange(premise) => (Some(&premise.census.section), None),
             Self::Partitioned(partitions) => (None, Some(partitions)),
             Self::Rows { .. } => (None, None),
         };
         single.into_iter().chain(partitions.into_iter().flat_map(BTreeMap::keys))
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlaceCensusPremise {
-    pub section: SectionKey,
-    pub generation: u64,
-    pub erasure: [u8; 32],
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlaceCensusRangePremise {
-    pub census: PlaceCensusPremise,
-    pub range: KeyRange,
-    pub hold: PlaceCensusHold,
-}
-
-/// A durable enrollment of one named feed hold. Renewals preserve this identity.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlaceCensusHold {
-    pub name: String,
-    pub opened: Version,
-    pub from: Version,
 }
 
 /// An ordered interval in a membership section of another table.
@@ -322,25 +290,6 @@ impl SummaryMatch for TotalWitness {
 fn refused() -> Anomaly { DerivedReadToken::invalid() }
 
 impl<A: Clone> DerivedFootprint<A> {
-    pub fn place_census(table: TableRef, generation: u64, erasure: [u8; 32]) -> Self {
-        Self { projections: vec![ProjectionFootprint {
-            sections: Arc::new(Sections::PlaceCensus(PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure })),
-            keys: Arc::new(Footprint::keys(vec![rtdb_index::occupancy::after(None)])),
-            epochs: Arc::default(), live_at: None,
-        }], total_time: None, selection_live_at: None }
-    }
-
-    pub fn place_census_range(
-        table: TableRef, generation: u64, erasure: [u8; 32], range: KeyRange, hold: PlaceCensusHold,
-    ) -> Self {
-        let census = PlaceCensusPremise { section: rtdb_index::occupancy::key(table), generation, erasure };
-        Self { projections: vec![ProjectionFootprint {
-            keys: Arc::new(Footprint::keys(vec![range.clone()])),
-            sections: Arc::new(Sections::PlaceCensusRange(PlaceCensusRangePremise { census, range, hold })),
-            epochs: Arc::default(), live_at: None,
-        }], total_time: None, selection_live_at: None }
-    }
-
     pub fn rows(places: BTreeSet<Vec<u8>>, expiry: Option<Timestamp>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::Rows { places, expiry }),
@@ -388,7 +337,7 @@ impl<A: Clone> DerivedFootprint<A> {
                 ),
                 Sections::Rows { places: rows, .. } => places.extend(rows.iter().cloned()),
                 Sections::Partitioned(partitions) => places.extend(partitions.values().flatten().cloned()),
-                Sections::Membership(_) | Sections::PlaceCensus(_) | Sections::PlaceCensusRange(_) => {}
+                Sections::Membership(_) => {}
             }
         }
         Some(places)
@@ -447,7 +396,6 @@ impl<A: Clone> DerivedFootprint<A> {
     /// The one way a footprint gains a further projection.
     fn add(&mut self, projection: ProjectionFootprint<A>) {
         self.projections.push(projection);
-        assert!(census_alone(&self.projections), "a place census takes no other dependency");
     }
 
     pub fn membership(&self) -> Option<&MembershipRange> {
@@ -612,8 +560,6 @@ impl<A: Clone> DerivedFootprint<A> {
 
     fn visit_watch_other(sections: &Sections<A>, visit: &mut impl FnMut(&SectionKey, Option<&[u8]>)) {
         match sections {
-            Sections::PlaceCensus(premise) => visit(&premise.section, None),
-            Sections::PlaceCensusRange(premise) => visit(&premise.census.section, None),
             _ => {}
         }
     }
@@ -658,8 +604,6 @@ impl<A: Clone> DerivedFootprint<A> {
                     for range in projection.keys.ranges() { visit(section, range); }
                 }
                 Sections::Membership(membership) => visit(&membership.section, &membership.range),
-                Sections::PlaceCensus(premise) => visit(&premise.section, &rtdb_index::occupancy::after(None)),
-                Sections::PlaceCensusRange(premise) => visit(&premise.census.section, &premise.range),
                 Sections::Rows { .. } => {},
                 Sections::Partitioned(partitions) => Self::visit_partitioned_ranges(partitions, &projection.keys, &mut visit),
             }
@@ -674,11 +618,11 @@ impl<A: Clone> DerivedFootprint<A> {
     /// Exact vector reads (`exact_vector_ranges`) are excluded so router-only commits keep them quiet.
     pub fn router_sections(&self) -> impl Iterator<Item = &SectionKey> {
         // The vector planner emits OrderedRanges even for NoActiveRouter.
-        // Partitioned text, registry, census and summary reads never consult routing.
+        // Partitioned text, registry and summary reads never consult routing.
         self.projections.iter().filter_map(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(key) => Some(key),
             Sections::ExactVector(_) | Sections::Partitioned(_) | Sections::Rows { .. }
-            | Sections::Membership(_) | Sections::PlaceCensus(_) | Sections::PlaceCensusRange(_)
+            | Sections::Membership(_)
             | Sections::Summary(..) => None,
         })
     }
@@ -687,12 +631,10 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn parts_at(&self, place: &[u8]) -> Vec<Part> {
         let range = prefix_range(ordered_place(place));
         self.projections.iter().map(|part| match part.sections.as_ref() {
-            Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) | Sections::PlaceCensusRange(_) => {
+            Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) => {
                 Part::Entries(part.keys.ranges_in(&range).next().is_some())
             }
             Sections::Membership(_) => Part::Registry,
-            // A census reads every place.
-            Sections::PlaceCensus(_) => Part::Entries(true),
             Sections::Rows { places, .. } => Part::Rows(places.contains(place)),
             Sections::Partitioned(partitions) => Part::Entries(partitions.values().any(|places| places.contains(place))),
         }).collect()
@@ -911,9 +853,6 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
                 Self::commit_section_writes(matcher, writes, section, sections.kept_rows(kept), admitted)
             }
             Sections::Rows { .. } | Sections::Membership(_) => Effect::Stable,
-            Sections::PlaceCensus(premise) => Self::commit_section_writes(matcher, writes, &premise.section, 0, admitted),
-            // The ordered census judge resolves the first retained put across all admitted runs.
-            Sections::PlaceCensusRange(_) => Effect::Recheck,
             Sections::Partitioned(places) => Self::commit_partitioned_writes(matcher, writes, places, admitted),
         }
     }
@@ -1008,33 +947,6 @@ mod tests {
         assert_eq!(DerivedFootprint::<()>::rows(granted.clone(), None).with_membership(membership.clone()).read_places(&table),
             ReadPlaces::Captured(granted));
         assert_eq!(ranges((Vec::new(), Vec::new())).with_membership(membership).read_places(&table), ReadPlaces::Unknown);
-    }
-
-    #[test]
-    fn a_place_census_stands_beside_no_other_dependency() {
-        let table = TableRef::new("app", "data");
-        let range = || prefix_range(ordered_place(b"place"));
-        let hold = PlaceCensusHold { name: "held".into(), opened: Version(2), from: Version(1) };
-        let census = DerivedFootprint::<()>::place_census_range(table.clone(), 1, [0; 32], range(), hold);
-        let whole = DerivedFootprint::<()>::place_census(table.clone(), 1, [0; 32]);
-        let other = DerivedFootprint::ranges(SectionKey { table, identity: [8; 32], generation: 1 }, vec![range()]);
-        for census in [census, whole] {
-            let alone = witness_encoding().serialize(&census).unwrap();
-            assert_eq!(witness_encoding().deserialize::<DerivedFootprint<()>>(&alone).unwrap(), census);
-            for (left, right) in [(&census, &other), (&other, &census)] {
-                let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| left.clone().combine(right.clone())));
-                assert!(built.is_err(), "no caller builds one");
-                let forged = DerivedFootprint {
-                    projections: left.projections.iter().chain(&right.projections).cloned().collect(), total_time: None,
-                    selection_live_at: None,
-                };
-                let bytes = witness_encoding().serialize(&forged).unwrap();
-                assert!(witness_encoding().deserialize::<DerivedFootprint<()>>(&bytes).is_err(), "no decode admits one");
-            }
-        }
-        let pair = other.clone().combine(other);
-        let bytes = witness_encoding().serialize(&pair).unwrap();
-        assert_eq!(witness_encoding().deserialize::<DerivedFootprint<()>>(&bytes).unwrap(), pair);
     }
 
     #[test]

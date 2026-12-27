@@ -18,14 +18,6 @@ pub(super) struct FeedAsk {
     pub(super) within: bool,
     /// The event that it goes on from is one that a page can name.
     pub(super) event_formed: bool,
-    /// Its cursor becomes a pin.
-    pub(super) enrolls: bool,
-    /// The pin counts for an account.
-    pub(super) accounted: bool,
-    /// It reads under a pin that stands.
-    pub(super) pinned: bool,
-    /// It follows the cells of one owner.
-    pub(super) of_owner: bool,
 }
 
 /// Why a feed is not opened.
@@ -35,17 +27,12 @@ pub(super) struct FeedAsk {
 pub(super) enum FeedFault {
     Event,
     EndsBeforeStart,
-    AccountWithoutPin,
-    TwoPins,
-    OwnerEnrolls,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is None <==> (
         (ask.within ==> ask.after > 0 && ask.event_formed)
         && (ask.through is Some ==> ask.after < ask.through->0)
-        && (ask.accounted ==> ask.enrolls)
-        && !(ask.enrolls && (ask.pinned || ask.of_owner))
     ),
 ))]
 pub(super) fn feed_fault(ask: FeedAsk) -> Option<FeedFault> {
@@ -53,9 +40,6 @@ pub(super) fn feed_fault(ask: FeedAsk) -> Option<FeedFault> {
     if let Some(through) = ask.through {
         if ask.after >= through { return Some(FeedFault::EndsBeforeStart); }
     }
-    if ask.accounted && !ask.enrolls { return Some(FeedFault::AccountWithoutPin); }
-    if ask.pinned && ask.enrolls { return Some(FeedFault::TwoPins); }
-    if ask.of_owner && ask.enrolls { return Some(FeedFault::OwnerEnrolls); }
     None
 }
 
@@ -260,39 +244,12 @@ pub(super) fn armed_fault(ask: ArmedAsk) -> Option<ArmedFault> {
     None
 }
 
-/// What a request to pin a feed makes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum PinOrder {
-    Record,
-    MissingExpiry,
-    Unclassed,
-    InvalidSettlement,
-    UnboundDatabase,
-}
-
-/// `settles` says that the settlement which the request arms, if it arms one, is well formed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Record <==> expires && classed && settles && bound,
-    out is MissingExpiry <==> !expires,
-    out is Unclassed <==> expires && !classed,
-    out is InvalidSettlement <==> expires && classed && !settles,
-))]
-pub(super) fn pin_order(expires: bool, classed: bool, settles: bool, bound: bool) -> PinOrder {
-    if !expires { return PinOrder::MissingExpiry; }
-    if !classed { return PinOrder::Unclassed; }
-    if !settles { return PinOrder::InvalidSettlement; }
-    if bound { PinOrder::Record } else { PinOrder::UnboundDatabase }
-}
-
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
 
     const PLAIN: FeedAsk = FeedAsk {
-        after: 4, through: None, within: false, event_formed: false, enrolls: false, accounted: false, pinned: false,
-        of_owner: false,
+        after: 4, through: None, within: false, event_formed: false,
     };
 
     #[test]
@@ -331,14 +288,6 @@ mod tests {
         assert_eq!(armed_fault(ArmedAsk { through: 4, ..ask }), Some(ArmedFault::EndsBeforeStart));
     }
 
-    #[test]
-    fn a_pin_is_recorded_only_whole() {
-        assert_eq!(pin_order(true, true, true, true), PinOrder::Record);
-        assert_eq!(pin_order(false, false, false, false), PinOrder::MissingExpiry);
-        assert_eq!(pin_order(true, false, false, false), PinOrder::Unclassed);
-        assert_eq!(pin_order(true, true, false, false), PinOrder::InvalidSettlement);
-        assert_eq!(pin_order(true, true, true, false), PinOrder::UnboundDatabase);
-    }
 
     #[test]
     fn a_consent_belongs_to_a_fresh_audience() {

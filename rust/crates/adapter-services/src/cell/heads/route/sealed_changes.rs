@@ -6,16 +6,14 @@ use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefin
     read_feed_definition, read_sealed_registry_window};
 use rtdb_adapter_feeds::read_capture::CapturedHead;
 use rtdb_frame_evidence::certificate::Selection;
-use rtdb_index_witness::witness::PlaceCensusHold;
 use rtdb_domain::cell::CellRange;
 use rtdb_typed_engine::interest::RegistryPin;
 use rtdb_typed_model::model::TableName;
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::protocol::principal::principal_pin_name;
 use crate::protocol::decode::data::SealedChangeRange;
-use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, live_hold, project_typed_changes};
+use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, project_typed_changes};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, database::to_wire, interests::InterestIndex};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -72,16 +70,6 @@ impl BoundHeads {
         Ok((binding.database, binding.pool, name))
     }
 
-    async fn archive_pin(
-        &self, request: SealedChangeRange, pool: &str, home: &CapturedHead, bound: Option<&PlaceCensusHold>,
-    ) -> Reply<Option<PlaceCensusHold>> {
-        let Some(id) = request.pin_id else { return Ok(None) };
-        let name = principal_pin_name(&self.principal, id);
-        let database = uuid::Uuid::from_bytes(request.database.0);
-        let time = self.heads.access.feed_pin_witness(pool, database).await.map_err(|error| refusal(&error))?;
-        live_hold(request.database, home.named_feed_hold(&name, request.after, time, bound)).map(Some)
-    }
-
     pub(super) async fn sealed_changes_read(
         &self, decoded: DecodedSealedChanges,
     ) -> Reply<(Cleared<SealedChangeResponse>, InterestIndex, AnswerRelease)> {
@@ -97,7 +85,6 @@ impl BoundHeads {
             return Ok((page, interests, release));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
-        let pin = self.archive_pin(request, &pool, sealed.head(), None).await?;
         let terminal = sealed.terminal();
         if let Some(beyond) = beyond_terminal(request.after, request.through, terminal) {
             return Err(unsealable(database, beyond));
@@ -196,7 +183,6 @@ impl BoundHeads {
         let response = sealed.clear_family(&decoded.work, response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
         self.confirm_reader(id, admitted, &pool, &scope).await?;
-        if pin.is_some() { self.archive_pin(request, &pool, sealed.head(), pin.as_ref()).await?; }
         let release = self.sealed_read_release(id).await?;
         Ok((response, interests, release))
     }
@@ -212,7 +198,6 @@ impl BoundHeads {
         let id = uuid::Uuid::from_bytes(request.database.0);
         let mut archive = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
         let home = archive.home();
-        let pin = self.archive_pin(request, pool, home, None).await?;
         let floor = archive.floor();
         if range_step::is_below_floor(request.after, floor.position) {
             return Err(below_archive_floor(home, request.database, request.after, floor));
@@ -238,10 +223,6 @@ impl BoundHeads {
             self.heads.access.confirm_sealed_hold(reader, pool, admitted).await.map_err(sealed_error())?;
         }
         self.confirm_reader(id, admitted, pool, scope).await?;
-        if pin.is_some() {
-            let current = self.heads.access.open_owner_archive(reader, pool, admitted).await.map_err(sealed_error())?;
-            self.archive_pin(request, pool, current.home(), pin.as_ref()).await?;
-        }
         let release = self.sealed_read_release(id).await?;
         Ok((response, release))
     }

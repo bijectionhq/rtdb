@@ -5,7 +5,7 @@ use rtdb_typed_model::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, quer
 use rtdb_value::{coord::{Cut, DatabaseId, TimedCut, Version}, error::UnavailableKind, id::Iid};
 
 use super::*;
-use crate::{Answered, Feed, Follow, JoinRequest, JoinedPage, Pin, ReadPage, tests::{ID, applied, lost, wait}};
+use crate::{Answered, Feed, Follow, JoinRequest, JoinedPage, ReadPage, tests::{ID, applied, lost, wait}};
 
 fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
@@ -138,8 +138,6 @@ impl Database for Model {
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { Ok(Timestamp(self.0.lock().unwrap().now)) }
     async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { apply(self, self, schema).await }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
-    async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { unimplemented!() }
-    async fn unpin(&self, _: u64) -> Result<(), Anomaly> { unimplemented!() }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
 }

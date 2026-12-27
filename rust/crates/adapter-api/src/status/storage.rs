@@ -67,7 +67,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         InvalidMutation, InvalidPredicate, InvalidReadWitness, KeyConflict, KeyExpired, KeyMissing, LeadsTooFar,
         LifecycleCapabilityRequired, LimitExceeded, LogRegressed, MemberIpv4, Moved, NameTaken, NoBirthPool,
         NoDecision, NoStableActor, NotAFounder, NotAfterPredecessor, NotErasable, NotForkedAt, NotResident, NotSeat,
-        NotWriter, NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PinFloorUntaken, PoolClosed,
+        NotWriter, NothingLost, OutOfWindow, OutsideWindow, Overloaded, PinConflict, PoolClosed,
         PoolNotEmpty, ProtectedRowUnreadable, PublicationWrongDatabase, RankedContinuationStale, ReadOvertaken,
         Redirect, ReplicationDiffers, ReservationDisabled, ReservationStockExhausted, RestoreGivenUp,
         RetryAnotherPlace, RetryBirthRebound, RetryHistoryLost, RetryUnverifiable, RowAbsent, RowPageUnbounded,

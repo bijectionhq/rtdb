@@ -3,9 +3,8 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
 use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
 use futures::StreamExt;
-use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream};
+use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream};
 use rtdb_embedded::{Bound, EmbeddedDatabase};
-use rtdb_client_api::PinClass;
 use rtdb_typed_model::{
     changes::ChangeAction, filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
@@ -372,17 +371,10 @@ fn a_retired_scope_takes_its_rows_and_no_others() {
 }
 
 #[test]
-fn a_pin_keeps_the_history_that_a_raise_would_take() {
+fn advancing_the_floor_expires_an_older_feed_cursor() {
     let (_parent, session) = open();
     let after = commit(&session, 1, vec![define()]);
     let head = commit(&session, 2, vec![put(1, "a")]);
-    let now = wait(session.read(&notes(ReadAt::Head))).unwrap().cut.system_time;
-    let pin = Pin { id: 7, after, until: Timestamp(now.0 + HOUR), class: PinClass::Durable };
-    wait(session.pin(pin)).unwrap();
-    assert!(wait(session.raise_floor(head)).unwrap().clamp.is_some());
-    assert!(wait(session.retained_floor()).unwrap() <= after);
-    wait(session.unpin(7)).unwrap();
-    wait(session.unpin(7)).unwrap();
     assert_eq!(wait(session.raise_floor(head)).unwrap().floor.basis.version(), head);
     assert_eq!(wait(session.retained_floor()), Ok(head));
     assert!(matches!(wait(session.changes(&follow(after, 0))), Ok(Feed::Expired(rebuild)) if rebuild.at_least >= Some(head)));

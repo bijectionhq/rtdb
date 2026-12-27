@@ -3,6 +3,7 @@ package rtdb.admin.v1;
 
 import public "admin/messages.proto";
 import "cell/lifecycle.proto";
+import "data/erasure_and_retention.proto";
 
 // A tonic gRPC service (Pass N §3.3): the whole lifecycle of a named database, on the pool's one HTTP/2 listener beside
 // Flight SQL, behind the listener's shared admission and the host's database administration grant. An administrator
@@ -14,6 +15,9 @@ import "cell/lifecycle.proto";
 // request under the same key answers the first outcome until the key expires, about a day after that time. An expired
 // key is refused KeyExpired, which leaves open whether an earlier attempt took effect.
 service Admin {
+  // Requires control authority or an assignment with the floor right on this exact database.
+  rpc AdvanceRetentionFloor(rtdb.data.v1.AdvanceRetentionFloorRequest) returns (rtdb.data.v1.AdvanceRetentionFloorReply);
+
   // Tenant orders under a TLS-bound assignment grant, with explicit birth, copy and publication evidence.
   // The host's named database grant cannot stand in for the tenant.
   rpc ApplyAssignment(rtdb.cell.v1.AssignmentRequest) returns (rtdb.cell.v1.AssignmentReply);

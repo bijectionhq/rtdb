@@ -24,7 +24,7 @@ pub open spec fn end_mismatch(common: usize, left: usize, right: usize) -> Optio
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 #[derive(Clone, Copy, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
-pub enum Call { Submit, Read, Join, Changes, Pin, Unpin, RetainedFloor, RaiseFloor, WitnessedTime, Archive }
+pub enum Call { Submit, Read, Join, Changes, RetainedFloor, RaiseFloor, WitnessedTime, Archive }
 
 /// How a call ended for its caller.
 #[cfg_attr(verus_keep_ghost, verus_verify)]

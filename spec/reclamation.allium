@@ -1337,7 +1337,7 @@ rule UpdateCensusAtCommitTime {
 }
 
 rule AnswerTableStorageTotals {
-    -- TableStorageTotals answers the live rows and the logical bytes of keys, values and index entries of each table at a cut, together with the moment as_of.
+    -- A Read of rtdb.sys.table_storage_totals answers the live rows and the logical bytes of keys, values and index entries of each table at a cut, together with the moment as_of.
     -- The census holds a table by its keyed id, and the answer names it from the definitions at the same cut.
     -- A caller that measures a period gives the head version it knows. A head at another version is answered HeadChanged, with the version it has, and no totals.
     -- No batch after the cut has a census moment or a commit time below as_of.

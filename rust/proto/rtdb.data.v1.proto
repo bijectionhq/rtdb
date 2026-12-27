@@ -36,8 +36,7 @@ import public "data/types.proto";
 //                                       one typed change feed over a
 //                                       persistent interest index, or the changes
 //                                       of a sealed database through its last cut
-//   /rtdb.data.v1.Data/PendingRowDues,
-//     EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, TableStorageTotals
+//   /rtdb.data.v1.Data/PendingRowDues
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
 // Cell lifecycle, head inspection, the watch session and the pool feed live in
@@ -74,7 +73,7 @@ import public "data/types.proto";
 // database id. A request reaching a rebound name is refused Gone, with its
 // rescope.
 //
-// Managed Read, Changes (in each interest's InterestAuthority), Submit, EraseStatus and the
+// Managed Read, Changes (in each interest's InterestAuthority), Submit, erasure status and the
 // directory reads carry the writer_epoch field. The named epoch must match the current writer epoch. A
 // retired epoch is refused Gone. Any other mismatch is refused
 // WriterEpochStale. An otherwise matching writer-scoped request while suspended
@@ -100,21 +99,8 @@ import public "data/types.proto";
 
 service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
-  rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
-  rpc Place(PlaceRequest) returns (PlaceReply);
-  rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
-  rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
-  rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
-  rpc ReadPinRegister(ReadPinRegisterRequest) returns (ReadPinRegisterReply);
-  rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
-  rpc ReadRecoveryCertificate(ReadRecoveryCertificateRequest) returns (ReadRecoveryCertificateReply);
-  rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);
-  rpc RestorableFloors(RestorableFloorsRequest) returns (RestorableFloorsReply);
-  rpc RetainedFloor(RetainedFloorRequest) returns (RetainedFloorReply);
-  rpc RaiseFloor(RaiseFloorRequest) returns (RaiseFloorReply);
-  rpc TableStorageTotals(TableStorageTotalsRequest) returns (TableStorageTotalsReply);
   rpc Capabilities(Empty) returns (rtdb.data.v1.Capabilities);
 }

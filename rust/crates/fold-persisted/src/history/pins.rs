@@ -62,7 +62,7 @@ impl DbHead {
         self.index.retention.pins.iter().filter(|(_, pin)| pin.holds(self.witnessed_lower())).map(|(name, pin)| (name, *pin))
     }
 
-    /// The pin register as an operator reads it (`ReadPinRegister`): each class's budget and its live members, and each
+    /// The pin register as an operator reads it: each class's budget and its live members, and each
     /// asked quota account's, judged as [`Self::live_pins`] judges ([`PinRegister::read`]).
     pub fn pin_register(&self, asked: &[PinAccountAsked], witnessed: Option<WitnessedLower>) -> PinRegister {
         PinRegister::read(self.index.limits.pins, &self.index.retention.pins, asked, self.furthest_lower(witnessed))

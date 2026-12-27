@@ -9,7 +9,6 @@ mod submit;
 
 use std::{
     collections::BTreeMap,
-    num::NonZeroUsize,
     time::{Duration, SystemTime},
 };
 
@@ -21,7 +20,6 @@ use rtdb_adapter_api::{
     typed,
 };
 use rtdb_typed_model::{interest::Selection, model::{Defined, TableName}, query::{Answer, Query}};
-use rtdb_typed_engine::place_census::{Next, Start};
 use rtdb_value::{
     coord::DatabaseId,
     place::{place_key_range, split_key},
@@ -31,7 +29,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Result, Runner, SealedWindow};
+use crate::{Batch, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Result, Runner, SealedWindow};
 
 #[derive(Clone)]
 pub struct Target {
@@ -124,7 +122,7 @@ impl Adapter {
 
     /// Follow one interest from `after` until its feed is complete through `through`, then unregister it.
     /// Unregistering fences the stream, so an invalidation due at the bound is delivered before the acknowledgement.
-    fn open(&self, after: u64, positioned: bool, cursor_pin: Option<u64>) -> wire::ChangesOpen {
+    fn open(&self, after: u64, positioned: bool) -> wire::ChangesOpen {
         wire::ChangesOpen {
             database_id: Bytes::copy_from_slice(&self.target.id),
             after,
@@ -132,18 +130,13 @@ impl Adapter {
             require_seal_evidence: false,
             database: self.target.name.clone(),
             event_pages: positioned.then(wire::ChangePageOptions::default),
-            cursor_pin_id: cursor_pin,
-            cursor_account: cursor_pin.map(|_| wire::PinAccount {
-                holder: Bytes::from_static(b"conformance-cursors"), quota: Some(4),
-            }),
             owner_scope: None,
             until: Some(wire::changes_open::Until::of(None)),
-            pin_id: None,
         }
     }
 
     async fn feed(
-        &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool, cursor_pin: Option<u64>,
+        &mut self, after: u64, through: u64, target: wire::interest::Target, positioned: bool,
     ) -> Result<InterestEvents> {
         use wire::{changes_command::Command, changes_reply::Outcome};
         use rtdb_typed_model::interest::ChangeProjection;
@@ -160,7 +153,7 @@ impl Adapter {
             _ => ChangeProjection::Full,
         };
         let (send, receive) = tokio::sync::mpsc::channel(3);
-        send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned, cursor_pin))) }).await?;
+        send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, positioned))) }).await?;
         send.send(typed::changes::register_authority(1, wire::InterestAuthority {
             capability_chain: self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
                 Bytes::copy_from_slice(value.as_encoded_bytes())
@@ -183,8 +176,6 @@ impl Adapter {
                 Outcome::AuthorityRegistered(registered) if registered.handle == 1 => {}
                 Outcome::Registered(registered) if registered.id == 1 && registered.after == after => {}
                 Outcome::Ended(ended) if ended.id == 1 => {}
-                Outcome::CursorPinned(pinned) if cursor_pin.is_some()
-                    && pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == Some(after)) => {}
                 Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) => {}
                 Outcome::WitnessInvalidated(invalidated) if invalidated.id == 1 && observed.invalidated.is_none() => {
                     let cut = invalidated.observed.ok_or("an invalidation lacks its observed cut")?.told().map_err(|refused| refused.to_string())?;
@@ -312,41 +303,6 @@ impl Adapter {
 }
 
 impl Runner for Adapter {
-    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize, hold: Option<u64>) -> Result<CensusPage> {
-        use wire::{place_census_reply, place_census_request};
-
-        let epoch = match self.target.writer_epoch {
-            Some(epoch) => epoch,
-            None => self.current_serving_epoch(None).await?,
-        };
-        let request = self.request(wire::PlaceCensusRequest {
-            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
-            writer_epoch: Some(epoch), table: Some(typed::table_to_wire(table)),
-            limit: u32::try_from(limit.get())?,
-            start: match start {
-                Start::Head => None,
-                Start::At(at) => Some(place_census_request::Start::At(at)),
-                Start::Resume(token) => Some(place_census_request::Start::Continuation(token.into())),
-            },
-            pin_id: hold,
-        });
-        let reply = self.data.place_census(request).await?.into_inner();
-        let cut = reply.cut.ok_or("census omitted its cut")?.told().map_err(|refused| refused.to_string())?;
-        if cut.database != self.target.id {
-            return Err("census named another database".into());
-        }
-        let next = match (reply.next, reply.range_witness, hold) {
-            (Some(place_census_reply::Next::Continuation(token)), None, None) => Next::Continuation(token.to_vec()),
-            (Some(place_census_reply::Next::Witness(token)), None, None) => Next::Witness(token.to_vec()),
-            (Some(place_census_reply::Next::Continuation(token)), Some(witness), Some(_)) => {
-                Next::HeldRange { continuation: Some(token.to_vec()), witness: witness.to_vec() }
-            }
-            (None, Some(witness), Some(_)) => Next::HeldRange { continuation: None, witness: witness.to_vec() },
-            _ => return Err("the census page does not match its hold".into()),
-        };
-        Ok(CensusPage { position: cut.position, places: reply.places.into_iter().map(|place| place.to_vec()).collect(), next })
-    }
-
     async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
         self.submit_batch(batch).await
     }
@@ -368,21 +324,6 @@ impl Runner for Adapter {
 
     fn binding_cell(&self, _place: &[u8], _subject: &[u8; 32]) -> Result<u64> {
         Err("binding cell lookup requires the embedded engine".into())
-    }
-
-    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
-        use wire::pin_feed_reply::Outcome;
-
-        let request = self.request(wire::PinFeedRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: Some(pin), after: Some(after),
-            until_micros: Some(until.0), database: self.target.name.clone(),
-            pin_class: rtdb_history::history_pin::PinClass::Read.number(), settlement: None, account: None,
-        });
-        let reply = self.data.pin_feed(request).await?.into_inner();
-        match reply.outcome {
-            Some(Outcome::Recorded(cut)) if cut.database_id.as_ref() == self.target.id => Ok(()),
-            other => Err(format!("unexpected feed pin outcome {other:?}").into()),
-        }
     }
 
     async fn seal(&mut self) -> Result<()> {
@@ -429,18 +370,6 @@ impl Runner for Adapter {
         }
     }
 
-    async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
-        use wire::release_feed_pin_reply::Outcome;
-
-        let request = self.request(wire::ReleaseFeedPinRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id), pin_id: Some(pin), database: self.target.name.clone(),
-        });
-        match self.data.release_feed_pin(request).await?.into_inner().outcome {
-            Some(Outcome::Released(_)) => Ok(()),
-            other => Err(format!("unexpected feed pin release outcome {other:?}").into()),
-        }
-    }
-
     async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
         let target = match database {
             Database::Parent => &self.target,
@@ -458,6 +387,7 @@ impl Runner for Adapter {
             wait_millis: 10_000,
             report_work: false,
             require_audit_proof: false,
+            lookup: None,
             expect_versions: None,
             max_page_bytes: None,
             // The harness presents answers it observes as guards and held interests: every read is transactional.
@@ -477,6 +407,7 @@ impl Runner for Adapter {
             return Err("adapter read names another database".into());
         }
         let page = match reply.outcome.ok_or("missing adapter read outcome")? {
+            wire::read_reply::Outcome::Lookup(_) => return Err("unexpected lookup result".into()),
             wire::read_reply::Outcome::Page(page) => page,
             wire::read_reply::Outcome::Refusal(refusal) => {
                 return refused_read(
@@ -548,7 +479,7 @@ impl Runner for Adapter {
         selection: &Selection,
     ) -> Result<Vec<Change>> {
         let target = wire::interest::Target::Selection(typed::selection_to_wire(selection));
-        let observed = self.feed(after, through, target, false, None).await?;
+        let observed = self.feed(after, through, target, false).await?;
         if observed.invalidated.is_some() {
             return Err("an ordinary selection was invalidated".into());
         }
@@ -558,33 +489,9 @@ impl Runner for Adapter {
     async fn interest_events(&mut self, after: u64, through: u64, interest: &Interest) -> Result<InterestEvents> {
         let target = match interest {
             Interest::Selection(selection) => wire::interest::Target::Selection(typed::selection_to_wire(selection)),
-            Interest::HeldAnswer { sealed, recipe: None } => wire::interest::Target::HeldAnswer(Bytes::copy_from_slice(sealed)),
-            Interest::HeldAnswer { sealed, recipe: Some(recipe) } => {
-                wire::interest::Target::HeldAnswerWithRecipe(wire::interest::HeldAnswerWithRecipe {
-                    handle: Bytes::copy_from_slice(sealed), answer_recipe: Bytes::copy_from_slice(recipe),
-                })
-            }
+            Interest::HeldAnswer { sealed } => wire::interest::Target::HeldAnswer(Bytes::copy_from_slice(sealed)),
         };
-        self.feed(after, through, target, true, None).await
-    }
-
-    async fn enroll_cursor(&mut self, pin: u64, after: u64) -> Result<()> {
-        use wire::{changes_command::Command, changes_reply::Outcome};
-        let (send, receive) = tokio::sync::mpsc::channel(1);
-        send.send(wire::ChangesCommand { command: Some(Command::Open(self.open(after, false, Some(pin)))) }).await?;
-        let request = self.request(ReceiverStream::new(receive));
-        let mut feed = self.data.changes(request).await?.into_inner();
-        match feed.message().await?.and_then(|reply| reply.outcome) {
-            Some(Outcome::CursorPinned(pinned))
-                if pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == Some(after) && cursor.event.is_none()) => Ok(()),
-            other => Err(format!("expected the enrolled cursor pin, received {other:?}").into()),
-        }
-    }
-
-    async fn pinned_changes(&mut self, pin: u64, after: u64, through: u64, selection: &Selection) -> Result<Vec<Change>> {
-        let target = wire::interest::Target::Selection(typed::selection_to_wire(selection));
-        let observed = self.feed(after, through, target, false, Some(pin)).await?;
-        Ok(observed.events.into_iter().map(|(_, change)| change).collect())
+        self.feed(after, through, target, true).await
     }
 
     async fn dues(
@@ -639,14 +546,14 @@ impl Runner for Adapter {
     }
 
     async fn raise_floor(&mut self, through: u64) -> Result<rtdb_history::history_pin::RaisedFloor<u64>> {
-        let request = self.request(wire::RaiseFloorRequest {
+        let request = self.request(wire::AdvanceRetentionFloorRequest {
             database: self.target.name.clone(),
             database_id: Bytes::copy_from_slice(&self.target.id),
             writer_epoch: self.target.writer_epoch,
             floor: Some(through),
         });
-        let reply = self.data.raise_floor(request).await?.into_inner();
-        let Some(wire::raise_floor_reply::Outcome::Raised(raised)) = reply.outcome else {
+        let reply = self.admin.advance_retention_floor(request).await?.into_inner();
+        let Some(wire::advance_retention_floor_reply::Outcome::Raised(raised)) = reply.outcome else {
             return Err(format!("floor raise was refused: {reply:?}").into());
         };
         let answer = rtdb_adapter_api::evidence::floors::admit_raise(&self.target.id, through, &raised)?;

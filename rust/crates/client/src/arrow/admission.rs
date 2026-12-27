@@ -60,6 +60,7 @@ impl Asked<'_> {
         let page = match reply_step::envelope(reply.database_id.as_ref(), database, reply.outcome) {
             Envelope::Foreign => return Err(ReadError::SelectionUnavailable),
             Envelope::Missing => return Err(Protocol("ReadReply has no outcome")),
+            Envelope::Addressed(Outcome::Lookup(_)) => return Err(Protocol("unexpected lookup result")),
             Envelope::Addressed(Outcome::Page(page)) => page,
             Envelope::Addressed(Outcome::Refusal(refusal)) => return Ok(Reply::Refused(refusal)),
         };

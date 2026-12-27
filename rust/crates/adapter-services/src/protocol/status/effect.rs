@@ -10,7 +10,6 @@
 //! - a lifecycle order of which this process does not know that no attempt was ever recorded, at every boundary;
 //! - a mutating verb refused after hand-off with a reason that leaves the backend's outcome unknown.
 //!
-//! Changes reads, but an open that enrols a cursor pin changes state, so [`FeedPin`] decides the effect of what ends a feed.
 //!
 //! `verification/verus/refusal_effect` mounts this file.
 
@@ -146,40 +145,6 @@ pub(crate) fn ends_session(unbound: bool, may_have_applied: bool, retry_is_final
     unbound || (may_have_applied && !retry_is_final)
 }
 
-/// The cursor pin that an open of Changes asks its writer for. The verb reads, but an open that enrols a pin changes state.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum FeedPin {
-    Unasked,
-    /// The writer may have enrolled the pin.
-    Asked,
-    /// The writer granted the pin.
-    Held,
-}
-
-/// Presence alone asks for enrolment, including a request whose id is zero.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Asked <==> cursor is Some,
-        out is Unasked <==> cursor is None,
-        !(out is Held),
-))]
-pub(crate) fn requested_pin(cursor: Option<u64>) -> FeedPin {
-    match cursor {
-        Some(_) => FeedPin::Asked,
-        None => FeedPin::Unasked,
-    }
-}
-
-/// Owner-scoped reads do not enter the writer's enrolment path.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !owner_scoped && cursor is Some,
-))]
-pub(crate) fn pin_needs_write(owner_scoped: bool, cursor: Option<u64>) -> bool {
-    !owner_scoped && matches!(requested_pin(cursor), FeedPin::Asked)
-}
-
 /// A registry-only read still owes the caller its dependencies on refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> cover || owners > 0,
@@ -188,34 +153,9 @@ pub(crate) fn has_read_evidence(cover: bool, owners: usize) -> bool {
     cover || owners != 0
 }
 
-/// The state of the pin behind a refusal that ends a change feed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Reads == (pin is Unasked),
-        out is NotSent == (pin is Asked && !unknown_outcome),
-        out is MaybeHeld == (pin is Asked && unknown_outcome),
-        out is Committed == (pin is Held),
-))]
-pub(crate) fn feed_write(pin: FeedPin, unknown_outcome: bool) -> WriteState {
-    match pin {
-        FeedPin::Unasked => WriteState::Reads,
-        FeedPin::Asked => if unknown_outcome { WriteState::MaybeHeld } else { WriteState::NotSent },
-        FeedPin::Held => WriteState::Committed,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_zero_pin_still_needs_write_authority_and_may_have_been_enrolled() {
-        assert!(pin_needs_write(false, Some(0)));
-        assert!(!pin_needs_write(true, Some(0)));
-        assert!(!pin_needs_write(false, None));
-        assert!(matches!(feed_write(requested_pin(Some(0)), true), WriteState::MaybeHeld));
-        assert!(matches!(feed_write(requested_pin(None), true), WriteState::Reads));
-    }
 
     #[test]
     fn either_cover_requires_refusal_evidence() {

@@ -48,7 +48,6 @@ static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
         data::ReadPage,
         data::RowChangePage,
         data::WitnessInvalidated,
-        data::PlaceCensusReply,
     ];
     let descriptors: [(&[u8], &[(&str, usize)]); 2] = [
         (include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")), MESSAGE_SIZES),
@@ -186,7 +185,6 @@ mod tests {
         let replies = |edep_evidence: Option<data::EdepEvidence>| {
             let cut = Some(data::Cut { database_id: vec![0; 16].into(), position: Some(0), ..Default::default() });
             [
-                check_reply(data::PlaceCensusReply { cut: cut.clone(), edep_evidence: edep_evidence.clone(), ..Default::default() }),
                 check_reply(data::ChangesReply {
                     outcome: Some(data::changes_reply::Outcome::WitnessInvalidated(data::WitnessInvalidated {
                         observed: cut, edep_evidence: edep_evidence.clone(), ..Default::default()
@@ -216,7 +214,6 @@ mod tests {
             encode(tag, &bytes.to_vec(), &mut out);
             out
         };
-        assert_unsupported_cut(check_request_fields::<data::PlaceCensusReply>(&field(8, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::WitnessInvalidated>(&field(5, &placed)).unwrap_err());
         assert_unsupported_cut(check_request_fields::<data::Refusal>(&field(141, &placed)).unwrap_err());
     }

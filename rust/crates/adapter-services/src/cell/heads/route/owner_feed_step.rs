@@ -29,16 +29,6 @@ pub enum CertifyStep {
     Refused,
 }
 
-/// Step after capturing a live owner snapshot for an open feed port.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum OwnerCaptureStep {
-    Moved,
-    VerifyPin,
-    Ready,
-}
-
 /// Whether an `Unauthorized` refusal without a grant-root id is masked as `Forbidden` (unknown database).
 #[cfg_attr(verus_keep_ghost, verus_spec(mask =>
     ensures
@@ -146,19 +136,3 @@ pub fn owner_feed_table_admitted(table_matches: bool, has_authority: bool) -> bo
     table_matches && has_authority
 }
 
-/// Decides the next step after capturing an owner snapshot (moved owner, pin check, or ready).
-#[cfg_attr(verus_keep_ghost, verus_spec(step =>
-    ensures
-        step is Moved <==> !same_owner_ok,
-        step is VerifyPin <==> (same_owner_ok && has_pin),
-        step is Ready <==> (same_owner_ok && !has_pin),
-))]
-pub fn owner_feed_capture_step(same_owner_ok: bool, has_pin: bool) -> OwnerCaptureStep {
-    if !same_owner_ok {
-        OwnerCaptureStep::Moved
-    } else if has_pin {
-        OwnerCaptureStep::VerifyPin
-    } else {
-        OwnerCaptureStep::Ready
-    }
-}

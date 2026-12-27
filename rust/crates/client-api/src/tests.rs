@@ -34,8 +34,6 @@ impl Database for Scripted {
     async fn read(&self, _: &ReadRequest) -> Result<ReadPage, Anomaly> { unimplemented!() }
     async fn query_join(&self, _: &JoinRequest) -> Result<JoinedPage, Anomaly> { unimplemented!() }
     async fn changes(&self, _: &Follow) -> Result<Feed, Anomaly> { unimplemented!() }
-    async fn pin(&self, _: Pin) -> Result<TimedCut, Anomaly> { unimplemented!() }
-    async fn unpin(&self, _: u64) -> Result<(), Anomaly> { unimplemented!() }
     async fn retained_floor(&self) -> Result<Version, Anomaly> { unimplemented!() }
     async fn raise_floor(&self, _: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> { unimplemented!() }
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> { unimplemented!() }

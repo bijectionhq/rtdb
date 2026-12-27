@@ -3,7 +3,7 @@
 //! Covers authorization prechecks, scan-permit deadline gating, certified read-index
 //! admission and position bounds, relayed-page database checks, opening-head and demand
 //! counting rules, witness forwarding/mode selection, submit
-//! session frame matching, and RPC dispatch grouping.
+//! and session frame matching.
 //!
 //! `verification/verus/cell_idx_engine_steps` mounts this file and `rust/crates/adapter-server` verifies it in place.
 
@@ -12,7 +12,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Admission outcome for a peer `ReadIndex` RPC before binding the local writer.
+/// Admission outcome for a peer indexed Read before binding the local writer.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -30,16 +30,6 @@ pub enum FeedWitnessMode {
     Unrouted,
     Origin,
     MissingOrigin,
-}
-
-/// Route family group used by `DataService::dispatch`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum DispatchGroup {
-    DataOps,
-    LifecycleOps,
-    Unknown,
 }
 
 /// Whether catalog-mode authorization must also verify `Right::Read` alongside a non-read/erase right.
@@ -220,30 +210,6 @@ pub fn feed_witness_mode(routed: bool, has_origin: bool) -> FeedWitnessMode {
 ))]
 pub fn submit_frame_matches_session(same_database: bool, same_epoch: bool) -> bool {
     same_database && same_epoch
-}
-
-/// Whether a place census request carries its required writer epoch.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == has_writer_epoch,
-))]
-pub fn place_census_has_epoch(has_writer_epoch: bool) -> bool {
-    has_writer_epoch
-}
-
-/// Maps a data-service path category code (`1..=2`) to its top-level dispatch group.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        code == 1u8 ==> out is DataOps,
-        code == 2u8 ==> out is LifecycleOps,
-        (code == 0u8 || code > 2u8) ==> out is Unknown,
-))]
-pub fn dispatch_group_of(code: u8) -> DispatchGroup {
-    match code {
-        1 => DispatchGroup::DataOps,
-        2 => DispatchGroup::LifecycleOps,
-        _ => DispatchGroup::Unknown,
-    }
 }
 
 /// A relayed stream may carry only the witness installed at this hop.

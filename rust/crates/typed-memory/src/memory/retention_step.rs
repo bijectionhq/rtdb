@@ -1,5 +1,4 @@
-//! Pure verified decision steps for `memory/retention.rs`, `memory/ended_rows.rs`,
-//! and `memory/place_census.rs`.
+//! Pure verified decision steps for `memory/retention.rs` and `memory/ended_rows.rs`.
 //!
 //! Covers retained-floor collection monotonicity, sealed change-page bounds and
 //! partial-commit truncation, cursor-pin enrollment/advancement/stand transitions,

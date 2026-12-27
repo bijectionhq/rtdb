@@ -2,23 +2,6 @@
 use rtdb_history::history_pin as history;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PinClass { Read, Durable, System }
-
-impl PinClass {
-    pub fn number(self) -> i32 { history::PinClass::from(self).number() }
-}
-
-impl From<PinClass> for history::PinClass {
-    fn from(class: PinClass) -> Self {
-        match class {
-            PinClass::Read => Self::Read,
-            PinClass::Durable => Self::Durable,
-            PinClass::System => Self::System,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FloorHolder { Hold, ScopedHold, PinnedCut, ForkBirth, TieGroup }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

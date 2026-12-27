@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
 use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
-use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
+use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::DerivedFootprint};
 use serde::{Deserialize, Serialize};
 use rtdb_value::{codec::{CanonicalCodec, image}, hash::Digest, id::TableRef, index_key::{KeyRange, KeySpan, prefix_range}, timestamp::Timestamp};
 
@@ -109,26 +109,6 @@ pub enum Footprint {
     Signed { predicate: Predicate, dependency: DerivedFootprint<SummaryWitness> },
 }
 
-/// A candidate place whose occupancy must be read at the ordered predecessor.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct OccupancyProbe<'a> {
-    pub table: &'a TableRef,
-    pub generation: u64,
-    pub key: &'a [u8],
-}
-
-impl OccupancyProbe<'_> {
-    pub fn range(&self) -> KeyRange { prefix_range(self.key.to_vec()) }
-}
-
-fn census_probes<'a>(page: &'a PlaceCensusRangePremise, delta: &'a IndexDelta) -> impl Iterator<Item = OccupancyProbe<'a>> {
-    let range = KeySpan::of(&page.range);
-    delta.get(&page.census.section).into_iter().flatten().filter_map(move |entry| {
-        (entry.sign == Sign::Plus && entry.at >= page.census.generation && range.holds(&entry.key))
-            .then_some(OccupancyProbe { table: &page.census.section.table, generation: page.census.generation, key: &entry.key })
-    })
-}
-
 impl Footprint {
     fn codec() -> impl bincode::Options { bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes().with_limit(MAX_FOOTPRINT_BYTES) }
 
@@ -173,14 +153,8 @@ impl Footprint {
         }
     }
 
-    /// Whether the candidate changes what this guard reads, given positive occupancy evidence from its predecessor.
-    fn changed(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta, occupied: &BTreeSet<OccupancyProbe<'_>>) -> bool {
-        if let Self::Signed { dependency, .. } = self && let Some(page) = dependency.place_census_range_premise() {
-            let table = &page.census.section.table;
-            let wholesale = TableName::new(&table.schema, &table.table).and_then(|table| changes.get(&table))
-                .is_some_and(|change| change.wholesale.is_some());
-            return wholesale || census_probes(page, delta).any(|probe| !occupied.contains(&probe));
-        }
+    /// Whether the candidate changes what this guard reads.
+    fn changed(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> bool {
         let predicate = self.predicate();
         let change = changes.get(&predicate.table);
         if change.is_some_and(|change| change.wholesale.is_some()) { return true; }
@@ -204,25 +178,12 @@ impl Footprint {
 }
 
 impl Check {
-    /// Only candidate puts in an earlier turn's authenticated census interval need occupancy evidence.
-    pub fn occupancy_probes<'a>(&'a self, delta: &'a IndexDelta) -> BTreeSet<OccupancyProbe<'a>> {
-        self.rivals.iter().flat_map(|rival| &rival.footprint).filter_map(|footprint| match footprint {
-            Footprint::Signed { dependency, .. } => dependency.place_census_range_premise(),
-            Footprint::Predicate(_) => None,
-        }).flat_map(|page| census_probes(page, delta)).collect()
-    }
-
-    /// Orders a candidate without predecessor occupancy evidence. An overlapping put without that evidence is held.
-    pub fn defer(&self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta) -> Option<Timestamp> {
-        self.defer_with_occupancy(changes, delta, &BTreeSet::new())
-    }
-
     /// Where the decision, whose candidate changes are `changes` and `delta`, yields: the instant of the first rival whose footprint
     /// it would change (or the attempt's own lapse, if earlier). `None` where nothing an earlier turn holds changes.
-    pub fn defer_with_occupancy(
-        &self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta, occupied: &BTreeSet<OccupancyProbe<'_>>,
+    pub fn defer(
+        &self, changes: &BTreeMap<TableName, TableChanges>, delta: &IndexDelta,
     ) -> Option<Timestamp> {
-        self.rivals.iter().find(|rival| rival.footprint.iter().any(|footprint| footprint.changed(changes, delta, occupied)))
+        self.rivals.iter().find(|rival| rival.footprint.iter().any(|footprint| footprint.changed(changes, delta)))
             .map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))
     }
 }
@@ -278,41 +239,6 @@ mod tests {
         assert_eq!(DecidingConflict::decode(&wide), Err(Refusal::InvalidFootprint));
     }
 
-    #[test]
-    fn census_reservation_uses_the_authenticated_table_and_half_open_key_interval() {
-        use rtdb_index::{occupancy, projection::VersionId};
-        use rtdb_index_witness::witness::PlaceCensusHold;
-        use rtdb_value::{coord::Version, index_key::ordered_place};
-
-        let held = TableRef::new("app", "census");
-        let predicate = footprint(b"outside").predicate().clone();
-        let other = predicate.table.table_ref();
-        let dependency = DerivedFootprint::place_census_range(held.clone(), 2, [0; 32],
-            (ordered_place(b"b"), ordered_place(b"d")),
-            PlaceCensusHold { name: "held".into(), opened: Version(2), from: Version(1) });
-        let check = Check { rivals: vec![Rival {
-            sequence: 1, lapse: Timestamp(10), footprint: vec![Footprint::Signed { predicate, dependency }],
-        }], ..Check::default() };
-        let posting = |place: &[u8], at| occupancy::posting(place,
-            VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 }, at, i64::MIN, []);
-        let section = occupancy::key(held.clone());
-        let mut delta = IndexDelta::from([
-            (section.clone(), vec![posting(b"a", 3), posting(b"c", 1), posting(b"d", 3)]),
-            (occupancy::key(other), vec![posting(b"b", 3)]),
-        ]);
-        let changes = BTreeMap::new();
-        assert!(check.occupancy_probes(&delta).is_empty());
-        assert_eq!(check.defer(&changes, &delta), None);
-
-        delta.get_mut(&section).unwrap().push(posting(b"b", 3));
-        let occupied = check.occupancy_probes(&delta);
-        let key = ordered_place(b"b");
-        assert_eq!(occupied, BTreeSet::from([OccupancyProbe { table: &held, generation: 2, key: &key }]));
-        assert_eq!(check.defer(&changes, &delta), Some(Timestamp(10)));
-        assert_eq!(check.defer_with_occupancy(&changes, &delta, &occupied), None);
-    }
-
-    /// A text guard read at 15 holds no posting that expired by then, so a sweep of one does not wait for its turn.
     #[test]
     fn a_reservation_ignores_the_withdrawal_of_a_posting_expired_when_its_guard_read() {
         use rtdb_index::projection::VersionId;
@@ -377,7 +303,7 @@ mod tests {
 
         let version = rtdb_index::projection::VersionId { iid: [1; 16], system_from: 7, version: 1, ordinal: 0 };
         let delta = IndexDelta::from([(section, vec![rtdb_index::occupancy::posting(b"another-key", version, 1, i64::MIN, [])])]);
-        let changed = |footprint: &[Footprint]| footprint.iter().any(|one| one.changed(&BTreeMap::new(), &delta, &BTreeSet::new()));
+        let changed = |footprint: &[Footprint]| footprint.iter().any(|one| one.changed(&BTreeMap::new(), &delta));
         assert!(changed(&wide) && !changed(&held));
         assert_eq!(Footprint::encode_all(&Footprint::widened(&wide)).unwrap(), bytes, "widening twice changes nothing");
     }
@@ -387,7 +313,7 @@ mod tests {
     #[test]
     fn a_commit_that_changes_a_footprint_of_any_shape_changes_it_widened() {
         use rtdb_index::projection::VersionId;
-        use rtdb_index_witness::witness::{MembershipRange, PlaceCensusHold};
+        use rtdb_index_witness::witness::MembershipRange;
         use rtdb_value::{coord::Version, index_key::{FieldValue, ordered_field, ordered_place}};
 
         let items = footprint(b"a").predicate().clone();
@@ -411,8 +337,6 @@ mod tests {
         let changed_whole = |table: &TableRef| BTreeMap::from([(TableName::new(&table.schema, &table.table).unwrap(),
             TableChanges { wholesale: Some(Version(9)), ..Default::default() })]);
         let posted = |section: &SectionKey, key| (BTreeMap::new(), IndexDelta::from([(section.clone(), vec![entry(key)])]));
-        let census = || DerivedFootprint::place_census_range(registry.clone(), 2, [0; 32],
-            (ordered_place(b"a"), ordered_place(b"b")), PlaceCensusHold { name: "held".into(), opened: Version(2), from: Version(1) });
         let registered = || DerivedFootprint::rows(BTreeSet::new(), None).with_membership(membership());
         type Commit = (BTreeMap<TableName, TableChanges>, IndexDelta);
         let shapes: Vec<(&str, DerivedFootprint<SummaryWitness>, Commit)> = vec![
@@ -424,13 +348,11 @@ mod tests {
                 rtdb_index_witness::footprint::Footprint::keys(range())), posted(&own, ordered_place(b"a"))),
             ("registry entry", registered(), posted(&members, member())),
             ("registry table", registered(), (changed_whole(&registry), IndexDelta::new())),
-            ("census", census(), posted(&rtdb_index::occupancy::key(registry.clone()), ordered_place(b"a"))),
-            ("census table", census(), (changed_whole(&registry), IndexDelta::new())),
             ("rows", DerivedFootprint::rows([b"a".to_vec()].into(), None), (changed_whole(&own.table), IndexDelta::new())),
         ];
         let away = SectionKey { table: TableRef::new("app", "away"), ..own.clone() };
         let changed = |footprint: &[Footprint], (changes, delta): &Commit| {
-            footprint.iter().any(|one| one.changed(changes, delta, &BTreeSet::new()))
+            footprint.iter().any(|one| one.changed(changes, delta))
         };
         for (shape, dependency, commit) in shapes {
             let held = [Footprint::Signed { predicate: items.clone(), dependency }];

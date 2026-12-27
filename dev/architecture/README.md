@@ -404,7 +404,7 @@ The control plane implements the port in `rtdb-cell-due`, which names no writer.
 Signed readers repair from retained history inside the capture and propagate admission or unrecoverable read anomalies.
 Bound SQL operands requiring exact evaluation keep their candidate IIDs in the signed sections.
 
-`rtdb-typed-engine` executes the typed model ([read.md](read.md)): the planner and the optimizer, the evaluation of a page over sections and rows, ranked and joined windows, the columnar execution of a series, maintained answers, the place census, the judge of a typed write, purge and erasure steps, and the shape of a change page.
+`rtdb-typed-engine` executes the typed model ([read.md](read.md)): the planner and the optimizer, the evaluation of a page over sections and rows, ranked and joined windows, the columnar execution of a series, maintained answers, the judge of a typed write, purge and erasure steps, and the shape of a change page.
 It reads storage through its own ports and knows no store.
 
 **Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL syntax confined to binding and request resolution.
@@ -480,7 +480,7 @@ The writer takes a transaction that is already resolved.
 
 **Crates.** `rtdb-database`, `rtdb-adapter-feeds`, `rtdb-typed-memory`, `rtdb-embedded`.
 
-**Owns.** `rtdb-adapter-feeds` owns captured reads, file access, typed reads, place census pages and change pages.
+**Owns.** `rtdb-adapter-feeds` owns captured reads, file access, typed reads and change pages.
 `rtdb-database` owns serving handles, followed replicas, recorded erase status, and the node-local attachment catalog, which publishes the `rtdb-attachment` identity of each placement.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.

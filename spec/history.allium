@@ -735,7 +735,7 @@ entity CustodyEdepHistory {
 }
 
 entity IncarnationFloor {
-    -- The restorable floor of one writer incarnation of a database (rtdb.data.v1 RestorableFloors, wave 46 R2), read in one head observation and sealed by the pool signer under its own domain.
+    -- The restorable floor of one writer incarnation of a database (Data.Read of rtdb.sys.restorable_floors, wave 46 R2), read in one head observation and sealed by the pool signer under its own domain.
     -- The admitted RestorableFloors and RetainedFloor requests provide a decoded database identity to the evidence route.
     -- Producer and consumer admit the same inventory shape even when the signer is trusted.
     -- The live entry comes first, home markers and retirement versions descend separately, each retired floor is the lesser of the live floor and its cap, and promotable identities are nonzero, distinct, ordered and exclude the database itself.
@@ -766,8 +766,8 @@ entity IncarnationFloor {
 }
 
 entity RaisedFloor {
-    -- A database's history floor raised by one act (rtdb.data.v1 RaiseFloor, wave 46 R1): a HistoryFloorRaised control record at the batch it raises to, with that batch's system time, folded into the retention register and, in the same fold, into the head catalog's read floor.
-    -- Hosted RaiseFloor orders the decoded cut on the bound database and accepts a reply only for that database and requested cut.
+    -- A database's history floor raised by one act (Admin.AdvanceRetentionFloor, wave 46 R1): a HistoryFloorRaised control record at the batch it raises to, with that batch's system time, folded into the retention register and, in the same fold, into the head catalog's read floor.
+    -- Admin.AdvanceRetentionFloor orders the decoded cut on the bound database and accepts a reply only for that database and requested cut.
     -- Once the raise is recorded, here or by an earlier call, an error of its later steps says that the outcome is open. A repeat or a later writer finishes the raise.
     -- A collection that the act cannot report does not refuse the raise, because the next root or the park reports it again.
     -- From the record on, a read below the raised time or at an exact version below the raised version is refused, on the writer, on every follower that applied the record and on every later writer.
@@ -851,11 +851,10 @@ entity ReplayCursor {
 }
 
 entity FeedPin {
-    -- PinFeed records one named history pin on its database as its own control record.
-    -- Hosted PinFeed and ReleaseFeedPin dispatch only after the decoded database id matches the admitted writer route.
+    -- This record belongs to the storage retention register.
+    -- Data.Changes never enrolls, advances or releases a durable hold.
     -- A recorded release succeeds even if the floor can not advance past the pin at once, because every collection advances it again.
     -- An error after a pin is recorded says that the outcome is open.
-    -- PinFeed missing its expiry returns OutOfWindow before interpreting the database binding.
     -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.
     -- A change interest holds no history. It says that something changed, so its handler reads its source at a cut of its own, or from a cursor that a pin of its own holds.
     -- Raising the keeper floor explicitly, projecting its window for collection and publishing the readable root honor every pin.
@@ -863,8 +862,6 @@ entity FeedPin {
     -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.
-    -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.
-    -- A recorded PinFeedReply follows the read timing rule (configured principals without fleet observations receive no timed authority) and with fleet observations carries authenticated conservative X-7 ClockBoundsEvidence from DatabaseLog::fleet_clock_bounds() bound to the recorded cut (sealed by PoolSigner on capability routes, unsealed on configured-principal routes; capability routes fail closed Unavailable when bounds or signer are absent).
     -- The pin expires when the folded keeper-witnessed lower bound on now reaches until (reclamation.allium claim ends: the one lapse law).
     -- A repeat at the same after renews to a later until, and the same pin id at another after refuses PinConflict.
     -- The hosted and local registers compare the live cursor, class and account before judging the requested end, including a repeat requiring no append.
@@ -874,8 +871,6 @@ entity FeedPin {
     -- An until that is not after the pinned time refuses OutOfWindow too, and that refusal names the earliest until that can be admitted.
     -- An until that the witness has reached refuses InvalidRequest whose remedy PIN_END_TOO_EARLY names the earliest until that can be admitted, on a new pin and on a repeat alike.
     -- A hold that was settled before its repeat refuses InvalidRequest whose remedy PIN_SETTLED says that the same request can be sent again.
-    -- A cursor that a Changes feed enrolls names no until, because the register sets its deadline.
-    -- An acknowledgement of a cursor past the head refuses InvalidRequest whose remedy CUT_PAST_HEAD names no position, because a scoped reader may not learn the head.
     -- R45. Ordering counts one member per live key, in the class the pin names, in the database's pin register under the keeper witness (PinRegisterBudget).
     -- A new ordinary or cursor pin needs a free slot of its class, and a renewal or acknowledgement retains that key's slot in the class that admitted it.
     -- A full class refuses CapacityExceeded naming the class and the requesting holder, without a count or another holder's details.
@@ -887,18 +882,11 @@ entity FeedPin {
     -- Its compaction horizon, restorable floor raise, flush and collection use the same durable register.
     -- The hold stays on the database through writer takeover and pool movement.
     -- An unhold releases the durable floor before answering.
-    -- A hold or an unhold whose outcome the writer cannot tell refuses PinFloorUntaken with MAY_HAVE_APPLIED, and the same request under the same pin id settles it.
-    -- Unavailable is told of a hold or an unhold only with NOT_APPLIED, or by a status that no RTDB node typed.
     -- Before queue admission a cancelled caller has ordered nothing.
     -- Once queued the writer owns release independently of reply delivery.
     -- Absence orders a close unless the name is already closed, so a delayed acquisition cannot take the slot while that close is retained.
     -- A lost reply or writer exit is not evidence that the close folded.
     -- A successor uses the folded register and its own authority.
-    -- R112 live and sealed change requests can name the reader's admitted pin and start at or above its pinned cursor.
-    -- The page checks the same enrollment before and after the read under a keeper-witnessed lower bound.
-    -- That end of the witness never lets the history of a hold go early. An erase that waits for the hold can wait past its expiry by the width of the witness.
-    -- A released, replaced or expired enrollment refuses FeedPinLapsed, which names no floor: the cursor may still be readable, and the reader takes a new pin there.
-    -- A cursor before the pinned cursor, or before the retained history, refuses CursorExpired and names the start of that pin or history, which lies after the cursor. Before the pin the answer is to read anew, and before the retained history it is retired.
     database: DatabaseId
     after: LogPosition
     -- The pin is live and its database is not disposed.
@@ -994,7 +982,7 @@ entity PinRegister {
     -- Two times at which the same version stands name the same pin. A time before the first commit refuses BasisRetired.
     -- system: holds the database's host takes for its own machinery (deployments, fork reservations, copies), until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry.
     -- The system class is the host's reserve: an application pin never occupies it, and a system hold never takes an application pin's slot, so a holder that admits its application pins against its own quotas within the durable budget is never refused by the class.
-    -- A pin names its class on the request (PinFeed pin_class) and records it in its HistoryPin record and the retention snapshot.
+    -- A pin names its class on the request (the storage class) and records it in its HistoryPin record and the retention snapshot.
     -- A record or snapshot without a class is invalid.
     database: DatabaseId
     read_budget: Integer
@@ -1070,28 +1058,6 @@ rule PinRegisterBudget {
         register.system_live <= register.system_budget + register.system_unsettled_handovers
 }
 
-rule ReadPinRegister {
-    -- R45. The one occupancy figure of a database's pin register, register-wide, for hosted and embedded databases alike.
-    -- It reports each class's budget and its live keys, counted as PinRegisterBudget counts them: at a fresh keeper-witnessed lower bound, after lapsed pins stop counting, though nothing folded their lapse.
-    -- It also reports each quota account the reader names (owner decision 5, Phase 21): the holder's name, the quota asked, and the account's live keys, the charges a new pin of that account is judged against when no request hands one over, at the same witness and in the order named.
-    -- A hosted reader names its accounts as its pins name them, scoped to its own principal (PinAccount::of over principal and holder), so it reads only its own accounts.
-    -- Each reading is a Budget reading (Logkeeper Budget.classes for the classes, Budget.slots quota for an account): a budget and the charged count held against it; while a handover is unsettled a live count may exceed its budget by the unsettled handovers (PinRegisterBudget).
-    -- It names the live pin that keeps the oldest history, with its time and its expiry, and says how many live pins there are.
-    -- Only a caller who may read the whole database is told that name. To any other it discloses nothing about another principal's pin but the count of its class.
-    -- It changes nothing and takes no slot.
-    -- The durable fold (DbHead::pin_register), the hosted data verb ReadPinRegister and the embedded data plane (pin_register) answer with the same PinRegister value (history_pin::PinRegister::read).
-    -- A caller never counts the register's members itself.
-    -- The hosted answer names the cut it was counted at with the writer's signed cut, and the pool signer states the register, the accounts asked and that cut together.
-    -- The counts themselves are the serving node's word.
-    when: PinRegisterRead(register, witnessed_lo, accounts)
-    ensures:
-        PinRegisterAnswered(
-            read_budget: register.read_budget, read_live: register.read_live,
-            durable_budget: register.durable_budget, durable_live: register.durable_live,
-            system_budget: register.system_budget, system_live: register.system_live,
-            accounts: accounts)
-}
-
 rule PinLeaseSettlement {
     -- The one lifecycle of a history pin as a caller holds it: a pin lease, settled by the append that records or ends it (Lean `RTDB.Core.PinSettlement.settlePin`).
     -- A placement under a fresh identity arms its release before the request, so a refused, unanswered or abandoned request gives back any slot it took; releasing an absent key succeeds (PinRegisterBudget).
@@ -1119,7 +1085,7 @@ rule PinLeaseSettlement {
 }
 
 rule PinReceiptSettlement {
-    -- A PinFeed request may arm a settlement: the submission (by its retry key, scoped to the principal as its receipt is) and the receipt that frees the pin.
+    -- A storage hold may arm a settlement: the submission (by its retry key, scoped to the principal as its receipt is) and the receipt that frees the pin.
     -- Armed on refusal (a placement its submission records): a refused submission frees the pin; an applied one records it, disarmed.
     -- Armed on commit (a recorded pin its submission releases): an applied submission frees the pin; a refused one leaves it held, disarmed.
     -- Pins belong to the primary arm.
@@ -1175,7 +1141,7 @@ rule PinFenceSettlement {
 }
 
 rule PinAccountQuota {
-    -- A PinFeed request may name the quota account its pin is charged to: the holder's name for it, scoped to the principal, and its installed quota.
+    -- A storage hold may name the quota account its pin is charged to: the holder's name for it, scoped to the principal, and its installed quota.
     -- The account's charge is the count of its live pins (rtdb_history::history_pin::PinAccount): there is no separate counter that could drift from the register.
     -- A new pin that would take the account past its quota is refused CapacityExceeded naming the account (pin-account, pin-quota), before its class is judged.
     -- A live pin the asking pin's own settling submission releases (armed on its commit) is not charged against it: a replacement within one submission takes the slot over.
@@ -1184,7 +1150,6 @@ rule PinAccountQuota {
     -- A renewal that supplies different quota terms, including an account on a previously uncharged pin, is refused PinConflict.
     -- Both engines append a renewal only for an extension or a new arming accepted by the register.
     -- Settlement disarms a surviving pin and keeps its account charged until the pin ends.
-    -- A change-cursor enrollment may name a quota account too (ChangesOpen.cursor_account scoped by the authenticated opener, or the embedded enroll_cursor account): it is charged and refused exactly as a feed pin's, by the one account admission of every new key (history_pin take_slot), so a reader composes its cursor enrollments inside the read class as an account (Budget.quotas_compose).
     -- A live cursor reopen preserves omitted terms and rejects a different account or quota, including across writer recovery.
     -- Acknowledgement and supersession preserve the recorded account without readmission.
     -- Native capacity limits distinguish PinRead, PinDurable, PinSystem and PinAccount; data CapacityExceeded retains the class or scoped account.

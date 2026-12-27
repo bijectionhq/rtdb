@@ -363,10 +363,11 @@ The adapter checks that the returned floor names the admitted database and that 
 Created and empty-loss births have aligned offset zero, while a fork, filtered or not, begins at the version after that of the root it is born on, which can lie above its physical position.
 A fork filter's canonical form is the compact JSON of its sorted (table, place selector, optional id range) entries, committed in the signed birth as `SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical_filter)`; the domain moved to v3 when byte-range filters were removed.
 
-## Feed history pins
+## Storage history pins
 
-`PinFeed` creates a named history pin in one database's retention register and logs its own `HistoryPin` control record.
-The adapter admits `PinFeed` and `ReleaseFeedPin` against that writer before applying the principal-scoped id.
+The storage retention register tracks durable holds independently of Changes.
+Reading a stream creates no entry in this register.
+An authorized caller orders an explicit floor advance through Admin.AdvanceRetentionFloor.
 Ordering reads membership and the count together from the pin register at the keeper witness.
 A closed name takes precedence over a previously refused settling key after the arm fence check.
 A conflict can still supply the first known end of an early close or a later end for either fence.
@@ -384,8 +385,7 @@ A [change interest](control-plane.md#declared-change-interests-r73) holds no his
 A new pin in a full class returns `CapacityExceeded` naming that class and the requesting holder's own key (on the wire, the class; the request's pin id names the holder), never another holder or a count.
 A full class never refuses another class: the `read` class is the read headroom, which no durable or system holder can take, and the `system` class is the host's reserve, which no application pin can take.
 The default budget (`DEFAULT_PIN_LIMITS`) is 64 `read`, 192 `durable` and 64 `system` slots per database; the `durable` and `system` budgets together match the scoped-hold cap.
-`DbHead::pin_register` and the embedded `pin_register` answer one `PinRegister`, built by `PinRegister::read`: each class's budget and its live members at a keeper-witnessed lower bound, and each quota account the reader names with its live members (`ReadPinRegister` in `spec/history.allium`).
-The data verb `ReadPinRegister` exports it per database through the serving writer (`AdapterLifecyclePort::pin_register`, at a fresh keeper witness); it changes nothing, and a hosted reader names only its own accounts (scoped to its principal as its pins' accounts are), so it names no other holder but one: the live pin that keeps the oldest history, with its time, its expiry and the number of live pins, to a caller who may read the whole database.
+`DbHead::pin_register` and the embedded `pin_register` answer one `PinRegister`, built by `PinRegister::read`: each class's budget and its live members at a keeper-witnessed lower bound, and each quota account the reader names with its live members.
 A raise of the floor that a pin clamps names the pin to the same callers, and counts those that hold below the requested cut.
 The control-fold backstop and recovery bound the largest possible settled count in each class.
 Each request contributes the larger of its placement and release counts, since a single receipt decides them all.

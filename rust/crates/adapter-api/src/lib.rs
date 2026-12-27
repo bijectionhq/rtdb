@@ -84,8 +84,7 @@ pub mod data {
         }
         identities! {
             read_request, "read.identity";
-            read_index_request, "read_index.identity";
-            place_request, "place.identity";
+            indexed_query, "indexed.identity";
         }
 
         /// Under which condition on what is there a write goes ahead: the one of a value, or none, which the caller has to say.

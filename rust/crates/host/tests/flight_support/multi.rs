@@ -260,6 +260,10 @@ impl Running {
             );
             let data = grpc.data.map(|routes| DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), routes, admission.chains().cloned(), std::time::Duration::from_secs(300)));
             let family = data.as_ref().map(|data| admission.admit(data.family()));
+            let admin = grpc.admin.or_else(|| data.as_ref().map(|_| Default::default())).map(|mut routes| {
+                routes.retention = data.clone();
+                admission.admit(rtdb_adapter_services::admin::AdminService::new(routes))
+            });
             let data = data.map(|data| admission.admit(data));
             let cell = grpc.cell.map(|routes| {
                 admission.admit(CellService::new(routes, admission.chains().cloned(), node.monotonic(), Arc::clone(node.clock())))
@@ -271,7 +275,6 @@ impl Running {
                     None => service,
                 })
             });
-            let admin = grpc.admin.map(|routes| admission.admit(rtdb_adapter_services::admin::AdminService::new(routes)));
             for service in [native, data, family, cell, admin].into_iter().flatten() {
                 router.register_admitted(service);
             }

@@ -582,11 +582,6 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     assert_eq!(masked.custody_edep, Some(erase));
     assert_eq!(masked.result.answers[0].answer, Answer::Count(0));
 
-    use rtdb_typed_engine::place_census::Start;
-    let census = complete(db.place_census(rtdb_typed_engine::place_census::Request {
-        table: table(), start: Start::At(committed), limit: 1usize.try_into().unwrap(), hold: None,
-    }, &ScopeFilter::Unrestricted)).unwrap();
-    assert_eq!(census.custody_edep, Some(erase.clone()));
     let unknown = Query {
         predicate: Predicate { table: TableName::new("app", "missing").unwrap(), ..text().predicate },
         shape: Shape::Count, ..text()
@@ -2100,14 +2095,6 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
     }
 }
 
-fn census_page(
-    db: &MemoryDatabase, start: rtdb_typed_engine::place_census::Start, limit: usize,
-) -> Result<rtdb_typed_engine::place_census::Page, read::ReadRefusal> {
-    complete(db.place_census(rtdb_typed_engine::place_census::Request {
-        table: table(), limit: limit.try_into().unwrap(), start, hold: None,
-    }, &ScopeFilter::Unrestricted)).map(|observed| observed.page)
-}
-
 fn census_guard(db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>) -> Result<Evidence, Refusal> {
     let submit = Submit {
         fence_lineage: None, blinding: None,
@@ -2115,45 +2102,6 @@ fn census_guard(db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>) -> Result<Ev
         guards: vec![Guard::Witnessed { sealed }], ops: Vec::new(), within: None,
     };
     db.submit(&submit, [4; 32], &DecisionScope::unrestricted(), Timestamp(i64::from(time)))
-}
-
-#[test]
-fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed_range() {
-    use rtdb_typed_engine::place_census::{Next, Request, Start};
-    use rtdb_history::history_pin::{FeedPinRequest, feed_pin_name};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![census_put(b"b", 1, b"fixture/x"), census_put(b"z", 2, b"fixture/y")]);
-    let after = db.cut().basis.version();
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after, until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
-    db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
-    let page = |db: &MemoryDatabase, start, limit: usize| complete(db.place_census(Request {
-        table: table(), start, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
-    }, &ScopeFilter::Unrestricted)).map(|observed| observed.page);
-
-    let first = page(&db, Start::Head, 1).unwrap();
-    assert_eq!(first.places, [b"b".to_vec()]);
-    let Next::HeldRange { continuation: Some(cursor), witness: prefix } = first.next else { panic!("expected a continuation") };
-    apply(&mut db, 4, vec![census_put(b"b", 3, b"unit/extra"), census_put(b"c", 1, b"transient")]);
-    apply(&mut db, 5, vec![Mutation::Delete { table: table(), place: b"c".to_vec(), id: vec![1], units: Default::default() }]);
-    assert_eq!(db.reclaim(db.cut().basis.version()).unwrap().floor.basis.version(), after);
-    assert!(matches!(census_guard(&mut db, 6, prefix.clone()), Ok(Evidence::Validated { .. })));
-
-    let last = page(&db, Start::Resume(cursor.clone()), 2).unwrap();
-    assert!(last.cut.basis.version() > first.cut.basis.version());
-    assert_eq!(last.places, [b"c".to_vec(), b"z".to_vec()]);
-    let Next::HeldRange { continuation: None, witness: tail } = last.next else { panic!("expected the final range") };
-    apply(&mut db, 7, vec![census_put(b"a", 1, b"unit/prefix")]);
-    assert!(matches!(census_guard(&mut db, 8, prefix), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
-    assert!(matches!(census_guard(&mut db, 9, tail.clone()), Ok(Evidence::Validated { .. })));
-
-    db.pin_feed(FeedPinRequest { until: Timestamp(200), ..hold }, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(10)).unwrap();
-    assert!(page(&db, Start::Resume(cursor.clone()), 2).is_ok());
-    db.release_feed_pin(7, b"reader", Timestamp(11)).unwrap();
-    db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(12)).unwrap();
-    assert!(page(&db, Start::Resume(cursor), 2).is_err());
-    assert_eq!(census_guard(&mut db, 13, tail), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
 }
 
 #[test]
@@ -2203,152 +2151,6 @@ fn early_feed_close_absorbs_replayed_placements_until_the_latest_expiry() {
     assert!(db.retention.is_closed(&name));
     db.witness_time(Timestamp(80));
     assert!(!db.retention.is_closed(&name));
-}
-
-#[test]
-fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table() {
-    use rtdb_typed_engine::place_census::{Next, Request, Start};
-    use rtdb_history::history_pin::{FeedPinRequest, feed_pin_name};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(reservation::Limits {
-        outstanding: std::num::NonZeroU32::new(1).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(100).unwrap(),
-    });
-    apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![census_put(b"b", 1, b"unit/base"), census_put(b"z", 2, b"unit/tail")]);
-    let hold = FeedPinRequest { database: DatabaseId(db.id), client_id: 7, after: db.cut().basis.version(), until: Timestamp(100), class: rtdb_history::history_pin::PinClass::Read };
-    db.pin_feed(hold, b"reader", rtdb_history::history_pin::PinTerms::default(), Timestamp(3)).unwrap();
-    let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
-        table: table(), start: Start::Head, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
-    }, &ScopeFilter::Unrestricted)).unwrap().page;
-    let Next::HeldRange { witness, continuation: Some(_) } = page(&db, 1).next else { panic!("expected a passed prefix") };
-    let database_id = LogId::of(DatabaseId(db.id)).bytes();
-    let guarded = |retry, sealed| Submit {
-        fence_lineage: None, blinding: None,
-        database_id, retry_key: perpetual_key(retry), guards: vec![Guard::Witnessed { sealed }],
-        ops: vec![census_put(b"b", 10, b"publication")], within: None,
-    };
-    let visibility = DecisionScope::unrestricted();
-    let holder = [4; 32];
-    apply(&mut db, 4, vec![census_put(b"a", 3, b"first conflict")]);
-    let SubmitOrder::Conflict { refusal: Refusal::AssertFailed { guard: 0, competitor: Some(_) }, previous } = db.submit_ordered(
-        &guarded(5, witness), holder, &visibility, Timestamp(5), &reservation::Order::default(),
-    ) else { panic!("expected a census conflict") };
-    let grant = db.reserve_after_conflict(previous, Timestamp(5), Timestamp(50)).unwrap();
-    assert_eq!(grant.count, 1);
-
-    apply(&mut db, 6, vec![Mutation::Delete { table: table(), place: b"b".to_vec(), id: vec![1], units: Default::default() }]);
-    apply(&mut db, 7, vec![census_put(b"b", 4, b"different row at a retained place")]);
-    apply(&mut db, 8, vec![census_put(b"a", 5, b"occupied since the original page"), census_put(b"d", 6, b"unit/unread")]);
-    let fresh = page(&db, 2);
-    assert_eq!(fresh.places, [b"a".to_vec(), b"b".to_vec()]);
-    let Next::HeldRange { witness, continuation: Some(_) } = fresh.next else { panic!("expected a refreshed prefix") };
-    apply(&mut db, 9, vec![census_put(b"e", 7, b"still growing")]);
-
-    let competitor = Submit {
-        fence_lineage: None, blinding: None,
-        database_id, retry_key: perpetual_key(10), guards: Vec::new(),
-        ops: vec![census_put(b"aa", 8, b"inside the prefix")], within: None,
-    };
-    let before = db.cut();
-    assert_eq!(db.submit(&competitor, [6; 32], &visibility, Timestamp(10)), Err(Refusal::ReservationDeferred { until: grant.lapse }));
-    assert_eq!(db.cut(), before);
-    let order = reservation::Order { attempt: Some(&grant.ticket) };
-    assert!(matches!(db.submit_ordered(&guarded(11, witness), holder, &visibility, Timestamp(11), &order),
-        SubmitOrder::Settled(Evidence::Applied { .. })));
-    assert!(matches!(db.submit(&competitor, [6; 32], &visibility, Timestamp(12)), Ok(Evidence::Applied { .. })));
-}
-
-#[test]
-fn embedded_place_census_pages_retained_history_and_guards_the_ordered_predecessor() {
-    use rtdb_typed_engine::place_census::{Next, Start};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.indexes.clear();
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let empty = census_page(&db, Start::Head, 1).unwrap();
-    assert!(empty.places.is_empty());
-    assert!(matches!(empty.next, Next::Witness(_)));
-
-    apply(&mut db, 2, vec![census_put(b"a", 1, b"fixture/x"), census_put(b"b", 2, b"fixture/y")]);
-    apply(&mut db, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1], units: Default::default() }]);
-    let first = census_page(&db, Start::Head, 1).unwrap();
-    assert_eq!(first.places, vec![b"a".to_vec()]);
-    let Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
-
-    apply(&mut db, 4, vec![census_put(b"b", 3, b"fixture/y")]);
-    let second = census_page(&db, Start::Resume(cursor.clone()), 1).unwrap();
-    assert_eq!(second.cut, first.cut);
-    assert_eq!(second.places, vec![b"b".to_vec()]);
-    let Next::Witness(sealed) = second.next else { panic!("expected a witness") };
-    assert!(matches!(census_guard(&mut db, 5, sealed.clone()), Ok(Evidence::Validated { .. })));
-
-    apply(&mut db, 6, vec![census_put(b"c", 1, b"fixture/z")]);
-    let repeated = census_page(&db, Start::Resume(cursor), 2).unwrap();
-    assert_eq!(repeated.cut, first.cut);
-    assert_eq!(repeated.places, vec![b"b".to_vec()]);
-    assert!(matches!(census_guard(&mut db, 7, sealed), Err(Refusal::AssertFailed { guard: 0, competitor: Some(_) })));
-    assert_eq!(census_page(&db, Start::Head, 3).unwrap().places,
-        vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
-}
-
-#[test]
-fn embedded_place_census_on_a_fork_includes_its_inherited_cap_and_own_history() {
-    use rtdb_typed_engine::place_census::Start;
-    use rtdb_value::place::Selector;
-
-    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut parent, 1, vec![definition()]);
-    apply(&mut parent, 2, vec![census_put(b"a", 1, b"unit/subject"), census_put(b"b", 2, b"unit/other")]);
-    apply(&mut parent, 3, vec![Mutation::Delete { table: table(), place: b"a".to_vec(), id: vec![1], units: Default::default() }]);
-    let cap = parent.cut().basis.position();
-    apply(&mut parent, 4, vec![census_put(b"parent-later", 3, b"unit/other")]);
-
-    let filter = ForkScopeFilter::builder().select(table().table_ref(), Selector::Places([b"a".to_vec()].into())).unwrap().build().unwrap();
-    let mut child = parent.fork([2; 16], cap, [8; 32], ForkShare::Branch(Some(&filter))).unwrap();
-    apply(&mut child, 5, vec![census_put(b"c", 4, b"unit/other")]);
-    assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, vec![b"a".to_vec()]);
-    assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"a".to_vec(), b"c".to_vec()]);
-
-    let first = census_page(&child, Start::Head, 1).unwrap();
-    let rtdb_typed_engine::place_census::Next::Continuation(cursor) = first.next else { panic!("expected a continuation") };
-    let last = census_page(&child, Start::Resume(cursor.clone()), 1).unwrap();
-    let rtdb_typed_engine::place_census::Next::Witness(sealed) = last.next else { panic!("expected a witness") };
-
-    apply(&mut parent, 6, vec![Mutation::Erase(EraseUnits {
-        units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None,
-        requested_at: None,
-    })]);
-    assert!(census_page(&child, Start::Resume(cursor), 1).is_err());
-    assert_eq!(census_guard(&mut child, 7, sealed), Err(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }));
-    assert_eq!(census_page(&child, Start::At(cap), 8).unwrap().places, Vec::<Vec<u8>>::new());
-    assert_eq!(census_page(&child, Start::Head, 8).unwrap().places, vec![b"c".to_vec()]);
-}
-
-#[test]
-fn embedded_place_census_authenticates_the_cursor_and_binds_the_read_scope() {
-    use rtdb_typed_engine::place_census::{Next, Request, Start};
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    apply(&mut db, 2, vec![census_put(b"a", 1, b"fixture/x"), census_put(b"b", 2, b"fixture/y")]);
-    let Next::Continuation(cursor) = census_page(&db, Start::Head, 1).unwrap().next else {
-        panic!("expected a continuation")
-    };
-    let wrong_scope = complete(db.place_census(Request {
-        table: table(), start: Start::Resume(cursor.clone()), limit: 1usize.try_into().unwrap(), hold: None,
-    }, &ScopeFilter::PublicOnly));
-    assert!(wrong_scope.is_err());
-
-    let mut tampered = cursor;
-    let byte = tampered.last_mut().unwrap();
-    *byte ^= 1;
-    assert!(census_page(&db, Start::Resume(tampered), 1).is_err());
-
-    let governed = complete(db.place_census(Request {
-        table: retention_hold_definition().table, start: Start::Head, limit: 1usize.try_into().unwrap(), hold: None,
-    }, &ScopeFilter::PublicOnly));
-    assert_eq!(governed.err().unwrap().reason.kind, Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize};
+use std::{collections::{BTreeMap, BTreeSet}};
 
 use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
@@ -48,9 +48,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.bound_prefixes());
     vectors.push(f.bound_exact_after_reclaim());
     vectors.push(f.held_interests());
-    vectors.push(f.held_aggregate_witness());
     vectors.push(f.answer_guard());
-    vectors.push(f.place_census());
     vectors.push(f.complete_summary_witnesses());
     vectors.push(f.summary_contributor_witnesses());
     vectors.push(f.count_contributor_redemption());
@@ -66,8 +64,6 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.instant_series());
     vectors.push(f.change_interests());
     vectors.push(f.indexed_sealed_changes());
-    vectors.push(f.change_cursor_pin());
-    vectors.push(f.held_census_ranges());
     vectors.push(f.erased_put());
     vectors.push(f.erased_delete());
     vectors.push(f.closed_delete());
@@ -186,7 +182,7 @@ impl Fixture {
         Vector {
             name: "held answers and an indexed union follow the same destinations until membership changes",
             features: &[
-                "typed.held-answer-interest", "typed.held-answer-interest-recipe", "typed.place-set-indexed-interest",
+                "typed.held-answer-interest", "typed.place-set-indexed-interest",
                 "typed.positioned-witness-events", "typed.range-completeness",
             ],
             setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
@@ -202,34 +198,7 @@ impl Fixture {
                 applied(self.batch(3, vec![put(&def, row(HERE, 1, "changed"))]), "row"),
                 applied(self.batch(4, vec![grant(4, 6, gap)]), "admitted"),
                 follow(InterestTarget::HeldAnswer("held"), "row"),
-                follow(InterestTarget::HeldAnswerWithRecipe("held"), "row"),
                 follow(InterestTarget::Selection(selection), "admitted"),
-            ],
-        }
-    }
-
-    fn held_aggregate_witness(&self) -> Vector {
-        let mut def = self.def("held_aggregate");
-        def.indexes.push(total_index(OnExpire::Drop));
-        Vector {
-            name: "a held complete total follows its place until a contributor changes",
-            features: &["typed.held-aggregate-witness"],
-            setup: vec![self.batch(1, vec![define(&def)])],
-            operation: vec![
-                applied(self.batch(2, vec![put(&def, row(HERE, 1, "first"))]), "initial"),
-                Check { operation: Operation::RecordedRead { query: total(&def, None), save: "held" }, expected: count(1) },
-                applied(self.batch(3, vec![put(&def, row(THERE, 2, "elsewhere"))]), "outside"),
-                applied(self.batch(4, vec![put(&def, row(HERE, 2, "second"))]), "inside"),
-                Check {
-                    operation: Operation::InterestEvents {
-                        after: "initial", through: "inside", target: InterestTarget::HeldAnswerWithRecipe("held"),
-                    },
-                    expected: Expected::InterestEvents {
-                        events: vec![("inside", HERE.to_vec(), vec![2], EventKind::Put)],
-                        ranges: vec![(HERE.to_vec(), "inside")],
-                        invalidated: Some("inside"),
-                    },
-                },
             ],
         }
     }
@@ -273,42 +242,6 @@ impl Fixture {
                 applied(self.batch(6, vec![Mutation::Delete { table: def.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default() }]), "credit"),
                 applied(self.batch(7, vec![insert(3, 3)]), "refilled"),
                 read(Some("refilled"), total(&def, None), summed(2, 5)),
-            ],
-        }
-    }
-
-    fn place_census(&self) -> Vector {
-        let def = self.def("place_census");
-        let insert = |place: &[u8], id| put(&def, row(place, id, "occupied"));
-        let census = |at, witness, places: &[&[u8]]| Check {
-            operation: Operation::PlaceCensus { at, table: def.table.clone(), witness },
-            expected: Expected::CensusPages(if places.is_empty() {
-                vec![vec![]]
-            } else {
-                places.iter().map(|place| vec![place.to_vec()]).collect()
-            }),
-        };
-        let guard = |retry, expected| Check {
-            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness: "before" }, expected,
-        };
-        Vector {
-            name: "retained place census and ordered witness redemption",
-            features: &["typed.place-census"],
-            setup: vec![],
-            operation: vec![
-                applied(self.batch(1, vec![Mutation::Define(def.clone())]), "defined"),
-                census("defined", "empty", &[]),
-                applied(self.batch(2, vec![insert(b"z", 2), insert(b"a", 1)]), "occupied"),
-                applied(self.batch(3, vec![Mutation::Delete {
-                    table: def.table.clone(), place: b"a".to_vec(), id: vec![1], units: Default::default(),
-                }]), "deleted"),
-                census("deleted", "before", &[b"a", b"z"]),
-                applied(self.batch(4, vec![insert(b"z", 3)]), "same-place"),
-                guard(5, Expected::Validated),
-                applied(self.batch(6, vec![insert(b"m", 4)]), "new-place"),
-                guard(7, Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
-                census("deleted", "retained", &[b"a", b"z"]),
-                census("new-place", "current", &[b"a", b"m", b"z"]),
             ],
         }
     }
@@ -2369,66 +2302,6 @@ impl Fixture {
                 applied(self.batch(8, vec![Mutation::Interest(InterestEdit::Withdraw { deadline: address })]), "withdrawn"),
                 applied(self.batch(9, vec![put(&seats, row(HERE, 3, "third"))]), "third"),
                 dues(self.time(9), false),
-            ],
-        }
-    }
-
-    fn change_cursor_pin(&self) -> Vector {
-        let def = self.def("change_cursor_pin");
-        let selection = Selection {
-            table: def.table.clone(), places: [HERE.to_vec()].into(), families: BTreeSet::new(), filter: None, projection: rtdb_typed_model::interest::ChangeProjection::Full,
-        };
-        Vector {
-            name: "an enrolled change cursor holds the floor and resumes under its pin",
-            features: &["typed.change-cursor-pin"],
-            setup: vec![self.batch(1, vec![define(&def)])],
-            operation: vec![
-                applied(self.batch(2, vec![put(&def, row(HERE, 1, "start"))]), "start"),
-                Check { operation: Operation::EnrollCursor { pin: 11, at: "start" }, expected: Expected::Done },
-                applied(self.batch(3, vec![put(&def, row(HERE, 2, "second"))]), "second"),
-                Check { operation: Operation::EnrollCursor { pin: 12, at: "second" }, expected: Expected::Done },
-                applied(self.batch(4, vec![put(&def, row(HERE, 3, "third"))]), "third"),
-                Check { operation: Operation::RaiseFloor { through: "third" }, expected: Expected::FloorAtMost("start") },
-                Check {
-                    operation: Operation::PinnedChanges { pin: 12, after: "second", through: "third", selection: selection.clone() },
-                    expected: Expected::Changes(vec![(HERE.to_vec(), vec![3])]),
-                },
-                Check {
-                    operation: Operation::PinnedChanges { pin: 11, after: "start", through: "third", selection },
-                    expected: Expected::Changes(vec![(HERE.to_vec(), vec![2]), (HERE.to_vec(), vec![3])]),
-                },
-            ],
-        }
-    }
-
-    fn held_census_ranges(&self) -> Vector {
-        let def = self.def("held_census");
-        let place = |name: &str| [b"tenant\0".as_slice(), name.as_bytes()].concat();
-        let insert = |name: &str, id| put(&def, row(&place(name), id, "occupied"));
-        let census = |resume, witness, continuation, places: &[&str], more| Check {
-            operation: Operation::HeldCensus {
-                pin: 7, table: def.table.clone(), resume, limit: NonZeroUsize::new(2).unwrap(), witness, continuation,
-            },
-            expected: Expected::HeldCensusPage { places: places.iter().map(|name| place(name)).collect(), more },
-        };
-        let guard = |retry, expected| Check {
-            operation: Operation::WitnessGuard { check: self.batch(retry, vec![]), witness: "first" }, expected,
-        };
-        Vector {
-            name: "a held census page witnesses only the range it passed and resumes at the fresh head",
-            features: &["typed.place-census-held-ranges"],
-            setup: vec![],
-            operation: vec![
-                applied(self.batch(1, vec![define(&def)]), "defined"),
-                applied(self.batch(2, vec![insert("a", 1), insert("m", 2), insert("z", 3)]), "occupied"),
-                Check { operation: Operation::PinFeed { pin: 7, after: "defined", until: self.time(300) }, expected: Expected::Done },
-                census(None, "first", "resume", &["a", "m"], true),
-                applied(self.batch(3, vec![insert("q", 4)]), "outside"),
-                guard(4, Expected::Validated),
-                applied(self.batch(5, vec![insert("b", 5)]), "inside"),
-                guard(6, Expected::Refused(Refusal::AssertFailed { guard: 0, competitor: None })),
-                census(Some("resume"), "last", "unused", &["q", "z"], false),
-                Check { operation: Operation::ReleaseFeedPin { pin: 7 }, expected: Expected::Done },
             ],
         }
     }

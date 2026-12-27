@@ -20,7 +20,6 @@ pub use family_member::{
 pub use rtdb_writer::cut_evidence::{CutOpening, INHERITED_THROUGH};
 
 use rtdb_typed_model::{filter::WitnessSelection, summary_witness::SummaryWitness};
-use rtdb_typed_engine::changes::feed_hold_step::hold_judged_at;
 use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -439,43 +438,15 @@ pub struct LifecyclePort<'a>(&'a HostedDatabase);
 #[derive(Clone, Copy)]
 pub struct HealthPort<'a>(&'a HostedDatabase);
 
-/// The adapter's lifecycle verbs on one catalog attachment: feed holds, pin release, floor raises and erase status. Only a catalog
+/// The adapter's lifecycle verbs on one catalog attachment: floor raises and erase status. Only a catalog
 /// attachment hands one out (`crate::node_runtime::Database::adapter_lifecycle`); a pool reader has none.
 pub struct AdapterLifecyclePort<'a>(&'a HostedDatabase);
 
 impl AdapterLifecyclePort<'_> {
-    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`, counted in the
-    /// register class its holder declared.
-    pub async fn pin_feed(
-        &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
-        terms: rtdb_history::history_pin::PinTerms, cancellation: &CancellationToken,
-    ) -> Result<rtdb_value::coord::TimedCut> {
-        self.0.pin_feed(name, after, until, class, terms, cancellation).await
-    }
-
-    pub async fn update_cursor_pin(
-        &self, name: String, command: rtdb_history::history_pin::CursorPinCommand,
-    ) -> Result<rtdb_history::history_pin::CursorPinGrant> {
-        self.0.handle.update_cursor_pin(name, command).await
-    }
-
-    /// Release a feed pin by its scoped name. Releasing an absent pin succeeds.
-    pub async fn release_pin(&self, name: String, cancellation: &CancellationToken) -> Result<()> {
-        self.0.release_pin(name, cancellation).await
-    }
-
     /// A submission's definite refusal with no receipt settles the pins armed on it and fences its key
     /// (`HistoryPinRequestRefused`). `false` when a receipt of the key recorded them first: the key applied after all.
     pub async fn refuse_pin_request(&self, transaction_key: Vec<u8>, _cancellation: &CancellationToken) -> Result<bool> {
         self.0.handle.refuse_pin_request(&transaction_key).await
-    }
-
-    /// The database's pin register at a fresh keeper witness: each class's budget and its live members, and each asked
-    /// quota account's (`ReadPinRegister`).
-    pub async fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], cancellation: &CancellationToken,
-    ) -> Result<(rtdb_history::history_pin::PinRegister, rtdb_value::coord::TimedCut)> {
-        self.0.pin_register(asked, cancellation).await
     }
 
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it.
@@ -622,56 +593,6 @@ impl HostedDatabase {
             }
         };
         Ok((self.handle.admit_head(floor, &head).await?, head))
-    }
-
-    async fn resolve_place_census_start(
-        &self, request: &rtdb_typed_engine::place_census::Request,
-    ) -> Result<(Option<u64>, Option<rtdb_typed_engine::place_census::Cursor>, UnopenedHead)> {
-        use rtdb_typed_engine::place_census::Start;
-        let (at, cursor, captured_head) = match &request.start {
-            Start::Head => {
-                let head = self.handle.confirm_head_read_captured().await?;
-                (None, None, Some(head))
-            }
-            Start::At(at) => (Some(*at), None, None),
-            Start::Resume(token) => {
-                let cursor = self.tokens.open_place_census_cursor(token).await?;
-                let (at, head) = if request.hold.is_some() {
-                    (None, Some(self.handle.confirm_head_read_captured().await?))
-                } else {
-                    (Some(cursor.cut.basis.position()), None)
-                };
-                (at, Some(cursor), head)
-            }
-        };
-        let captured_head = match captured_head {
-            Some(head) => head,
-            None => self.handle.applied_head().await?,
-        };
-        Ok((at, cursor, captured_head))
-    }
-
-    /// Reads one retained place page under the same capture and delivery admission as typed rows.
-    pub async fn place_census(
-        &self, request: rtdb_typed_engine::place_census::Request, scope: &ScopeFilter, cancellation: &CancellationToken,
-        report: &rtdb_typed_engine::read::ReadReport,
-    ) -> Result<(rtdb_typed_engine::place_census::ObservedPage, Arc<dyn crate::delivery::adapter::AdapterReadDelivery>)> {
-        let request = &request;
-        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {
-            request.check_limit()?;
-            let (at, cursor, captured_head) = self.resolve_place_census_start(request).await?;
-            let floor = self.handle.read_floor(at).await?;
-            let admission = &self.handle.admit_head(floor, &captured_head).await?;
-            let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                captured_head, None, Some(report), |head, read_ctx| async move {
-                    let storage = self.storage.with_read_context(&read_ctx);
-                    let cut = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
-                    admission.require_cut(cut.basis.position())?;
-                    rtdb_adapter_feeds::place_census::page(&head, &storage, &self.tokens, scope, request.table.clone(),
-                        cut, cursor, request.limit, request.hold.clone(), report).await
-                }).await?;
-            Ok((page, delivery as Arc<dyn crate::delivery::adapter::AdapterReadDelivery>))
-        })).await.ok_or_else(interrupted)?
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1043,14 +964,6 @@ impl HostedDatabase {
         Ok(self.handle.writes.keeper_time().await?.witness().await?.lower())
     }
 
-    pub async fn live_feed_hold(
-        &self, name: &str, after: u64, bound: Option<&rtdb_index_witness::witness::PlaceCensusHold>,
-    ) -> Result<rtdb_adapter_feeds::read_capture::FeedHold> {
-        let time = self.handle.writes.keeper_time().await?.witness().await?;
-        let judged = rtdb_domain::lapse::WitnessedLower::from_persisted_widened(Timestamp(hold_judged_at(time.lower().0, time.upper().0)));
-        Ok(self.handle.linearizable_head().await?.named_feed_hold(name, after, judged, bound))
-    }
-
     pub async fn admitted_feed_head(&self) -> Result<CapturedHead> {
         Ok(self.admitted_change_head().await?.0)
     }
@@ -1363,26 +1276,6 @@ impl HostedDatabase {
 /// A verb here that ignores its `_cancellation` runs until the transport drops it: `DataService` runs every unary call under
 /// the call's token, and it alone knows whether a dropped verb may have applied.
 impl HostedDatabase {
-    async fn pin_feed(
-        &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,
-        terms: rtdb_history::history_pin::PinTerms, _cancellation: &CancellationToken,
-    ) -> Result<rtdb_value::coord::TimedCut> {
-        self.handle.pin_feed(&name, after, until, class, terms).await
-    }
-
-    async fn release_pin(&self, name: String, _cancellation: &CancellationToken) -> Result<()> {
-        self.handle.release_pin(&name).await
-    }
-
-    /// Reads the register from the linearizable head, judged at a fresh keeper witness like every retention decision.
-    async fn pin_register(
-        &self, asked: &[rtdb_history::history_pin::PinAccountAsked], _cancellation: &CancellationToken,
-    ) -> Result<(rtdb_history::history_pin::PinRegister, rtdb_value::coord::TimedCut)> {
-        let witnessed = self.handle.writes.keeper_time().await?.witness().await?.witnessed_lower();
-        let head = self.handle.linearizable_head().await?;
-        Ok((head.pin_register(asked, witnessed), head.cut()))
-    }
-
     async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_tx::floor::FloorRaise> {
         self.handle.raise_floor(requested).await
     }

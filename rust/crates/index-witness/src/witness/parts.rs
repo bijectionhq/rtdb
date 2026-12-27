@@ -15,19 +15,15 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 #[cfg(not(answer_footprint_model))]
 use serde::{Deserialize, Serialize};
 
-use super::{MembershipRange, PlaceCensusPremise, PlaceCensusRangePremise, TotalTime};
+use super::{MembershipRange, TotalTime};
 use crate::footprint::Footprint;
 
 #[cfg(all(verus_keep_ghost, answer_footprint_model))]
 use vstd::prelude::*;
 
 /// The signed-section dependencies of one read.
-///
-/// A place census is judged by its own rule and not by the signed matcher, so its premise is always the only projection
-/// ([`census_alone`]). Every way to add a projection checks it, and so does a decode.
 #[cfg_attr(not(answer_footprint_model), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 pub struct DerivedFootprint<A> {
-    #[cfg_attr(not(answer_footprint_model), serde(deserialize_with = "super::decode_projections", bound(deserialize = "A: Deserialize<'de>")))]
     pub(super) projections: Vec<ProjectionFootprint<A>>,
     pub(super) total_time: Option<TotalTime>,
     /// The instant that a place selection judged expiry at, where it is later than the cut.
@@ -56,10 +52,6 @@ pub enum Sections<A> {
     Membership(MembershipRange),
     /// The caller checks admitted row histories for these places.
     Rows { places: BTreeSet<Vec<u8>>, expiry: Option<Timestamp> },
-    /// Publication premise over retained occupancy, with the erase state that keeps the interval judgeable.
-    PlaceCensus(PlaceCensusPremise),
-    /// The one range passed by a page of a census under a named hold.
-    PlaceCensusRange(PlaceCensusRangePremise),
     /// Exact vector ranges whose answer never consults a learned router or calibration.
     ExactVector(SectionKey),
 }
@@ -68,10 +60,6 @@ pub enum Sections<A> {
 verus! {
 
 impl<A> Sections<A> {
-    pub open spec fn censused(self) -> bool {
-        self is PlaceCensus || self is PlaceCensusRange
-    }
-
     /// The one section whose key ranges the part holds.
     pub open spec fn ranges_of(self) -> Option<SectionKey> {
         match self {
@@ -106,11 +94,6 @@ impl<A> ProjectionFootprint<A> {
         &&& self.sections == before.sections && self.keys == before.keys && self.epochs == before.epochs
         &&& self.live_at == if *before.sections is Membership { before.live_at } else { Some(instant) }
     }
-}
-
-/// Whether no census stands beside another part.
-pub open spec fn alone<A>(parts: Seq<ProjectionFootprint<A>>) -> bool {
-    parts.len() <= 1 || forall|i: int| 0 <= i < parts.len() ==> !(*(#[trigger] parts[i]).sections).censused()
 }
 
 /// The first part whose rows came from their histories.
@@ -186,40 +169,15 @@ pub(super) fn earliest(instants: &[Option<Timestamp>]) -> Option<Timestamp> {
     Some(first)
 }
 
-/// Whether no census premise stands beside another projection.
-#[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures out == alone(projections@)))]
-pub(super) fn census_alone<A>(projections: &[ProjectionFootprint<A>]) -> bool {
-    if projections.len() <= 1 { return true; }
-    let mut i: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(
-        invariant
-            projections@.len() > 1, i <= projections@.len(),
-            forall|j: int| 0 <= j < i ==> !(*(#[trigger] projections@[j]).sections).censused(),
-        decreases projections@.len() - i,
-    ))]
-    while i < projections.len() {
-        if projections[i].sections.is_census() {
-            #[cfg(all(verus_keep_ghost, answer_footprint_model))]
-            proof! { assert((*projections@[i as int].sections).censused()); }
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
 #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_verify)]
 impl<A> Sections<A> {
-    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures out == (*self).censused()))]
-    pub fn is_census(&self) -> bool { matches!(self, Self::PlaceCensus(_) | Self::PlaceCensusRange(_)) }
-
     /// Whether wider ranges only judge the read more often. The ranges of a summary are the domain of its arithmetic, and
     /// those of a registry name its grants.
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
         out == !(*self is Summary || *self is Membership || *self is Rows),
     ))]
     pub fn allows_coalescing(&self) -> bool {
-        matches!(self, Self::OrderedRanges(_) | Self::ExactVector(_) | Self::Partitioned(_) | Self::PlaceCensus(_) | Self::PlaceCensusRange(_))
+        matches!(self, Self::OrderedRanges(_) | Self::ExactVector(_) | Self::Partitioned(_))
     }
 
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
@@ -282,30 +240,6 @@ impl<A> DerivedFootprint<A> {
 
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures out == (self.parts().len() == 0)))]
     pub fn is_place_selection(&self) -> bool { self.projections.is_empty() }
-
-    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
-        out matches Some(premise) ==> self.parts().len() == 1 && *self.parts()[0].sections == Sections::<A>::PlaceCensus(*premise),
-        out is None ==> !(self.parts().len() == 1 && *self.parts()[0].sections is PlaceCensus),
-    ))]
-    pub fn place_census_premise(&self) -> Option<&PlaceCensusPremise> {
-        if self.projections.len() != 1 { return None; }
-        match &*self.projections[0].sections {
-            Sections::PlaceCensus(premise) => Some(premise),
-            _ => None,
-        }
-    }
-
-    #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
-        out matches Some(premise) ==> self.parts().len() == 1 && *self.parts()[0].sections == Sections::<A>::PlaceCensusRange(*premise),
-        out is None ==> !(self.parts().len() == 1 && *self.parts()[0].sections is PlaceCensusRange),
-    ))]
-    pub fn place_census_range_premise(&self) -> Option<&PlaceCensusRangePremise> {
-        if self.projections.len() != 1 { return None; }
-        match &*self.projections[0].sections {
-            Sections::PlaceCensusRange(premise) => Some(premise),
-            _ => None,
-        }
-    }
 
     #[cfg_attr(all(verus_keep_ghost, answer_footprint_model), verus_spec(out => ensures
         out matches Some(i) ==> first_rowed(self.parts(), i as int),

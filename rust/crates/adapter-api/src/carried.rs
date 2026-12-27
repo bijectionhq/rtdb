@@ -23,8 +23,8 @@ use crate::{
         RegionLoss, RestoreRequest, SealTerminalRequest},
     data::v1::{
         changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
-        ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, AtomicAdd, HistoryWindow, Hold, NamedCut, PinFeedRequest,
-        RaiseFloorRequest, ReadFootprint, Retract, SealedRange, UnitBindingRef, ValidTimeBound,
+        ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, AtomicAdd, HistoryWindow, Hold, NamedCut,
+        AdvanceRetentionFloorRequest, ReadFootprint, Retract, SealedRange, UnitBindingRef, ValidTimeBound,
         read_footprint::Dependency, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
 };
@@ -105,22 +105,13 @@ pub struct SealForm<'a> {
 pub struct FeedForm {
     pub after: u64,
     pub until: Option<Reach<u64>>,
-    pub pin_id: Option<u64>,
-    pub cursor_pin_id: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
 pub struct SealedForm {
     pub after: u64,
     pub until: Option<Reach<u64>>,
-    pub pin_id: Option<u64>,
     pub writer_epoch: Option<u64>,
-}
-
-#[derive(Clone, Copy)]
-pub struct PinForm {
-    pub pin_id: Option<u64>,
-    pub after: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
@@ -410,7 +401,7 @@ pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.after == wire.after, out.pin_id == wire.pin_id, out.cursor_pin_id == wire.cursor_pin_id,
+    out.after == wire.after,
     out.until == (match wire.until {
         Some(changes_open::Until::Live(_)) => Some(Reach::Everything),
         Some(changes_open::Until::Through(version)) => Some(Reach::To(version)),
@@ -419,8 +410,7 @@ pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
 ))]
 pub fn feed(wire: &ChangesOpen) -> FeedForm {
     let ChangesOpen {
-        database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, cursor_pin_id,
-        cursor_account: _, owner_scope: _, pin_id, until,
+        database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, owner_scope: _, until,
     } = wire;
     FeedForm {
         after: *after,
@@ -429,13 +419,11 @@ pub fn feed(wire: &ChangesOpen) -> FeedForm {
             Some(changes_open::Until::Through(version)) => Some(Reach::To(*version)),
             Some(changes_open::Until::Sealed(_)) | None => None,
         },
-        pin_id: *pin_id,
-        cursor_pin_id: *cursor_pin_id,
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.after == open.after, out.pin_id == open.pin_id, out.writer_epoch == range.writer_epoch,
+    out.after == open.after, out.writer_epoch == range.writer_epoch,
     out.until == (match range.until {
         Some(sealed_range::Until::Terminal(_)) => Some(Reach::Everything),
         Some(sealed_range::Until::Through(version)) => Some(Reach::To(version)),
@@ -444,8 +432,7 @@ pub fn feed(wire: &ChangesOpen) -> FeedForm {
 ))]
 pub fn sealed_changes(open: &ChangesOpen, range: &SealedRange) -> SealedForm {
     let ChangesOpen {
-        database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, cursor_pin_id: _,
-        cursor_account: _, owner_scope: _, pin_id, until: _,
+        database_id: _, after, limit_groups: _, require_seal_evidence: _, database: _, event_pages: _, owner_scope: _, until: _,
     } = open;
     let SealedRange { until, interests: _, writer_epoch, expected_registry_digest: _ } = range;
     SealedForm {
@@ -455,22 +442,13 @@ pub fn sealed_changes(open: &ChangesOpen, range: &SealedRange) -> SealedForm {
             Some(sealed_range::Until::Through(version)) => Some(Reach::To(*version)),
             None => None,
         },
-        pin_id: *pin_id,
         writer_epoch: *writer_epoch,
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.pin_id == wire.pin_id, out.after == wire.after))]
-pub fn pin(wire: &PinFeedRequest) -> PinForm {
-    let PinFeedRequest {
-        database_id: _, pin_id, after, until_micros: _, database: _, pin_class: _, settlement: _, account: _,
-    } = wire;
-    PinForm { pin_id: *pin_id, after: *after }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.writer_epoch == wire.writer_epoch, out.floor == wire.floor))]
-pub fn floor(wire: &RaiseFloorRequest) -> FloorForm {
-    let RaiseFloorRequest { database_id: _, database: _, writer_epoch, floor } = wire;
+pub fn floor(wire: &AdvanceRetentionFloorRequest) -> FloorForm {
+    let AdvanceRetentionFloorRequest { database_id: _, database: _, writer_epoch, floor } = wire;
     FloorForm { writer_epoch: *writer_epoch, floor: *floor }
 }
 

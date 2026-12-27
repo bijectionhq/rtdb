@@ -18,7 +18,6 @@ use rtdb_typed_engine::read::ReadReport;
 pub(crate) struct FeedPort {
     opened: ReadCall,
     family_basis: tokio::sync::OnceCell<Option<FeedFamilyBasis>>,
-    history_pin: Option<rtdb_index_witness::witness::PlaceCensusHold>,
     /// The listener's chain admission; absent, it admits no capability chain.
     chains: Option<ChainAdmission>,
     /// The stream's origin, whose proved client key each interest's chain is admitted against.
@@ -35,7 +34,7 @@ impl FeedPort {
         opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>,
         floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
     ) -> Self {
-        Self { opened, family_basis: tokio::sync::OnceCell::new(), history_pin: None, chains, origin, pool, floors }
+        Self { opened, family_basis: tokio::sync::OnceCell::new(), chains, origin, pool, floors }
     }
 
     /// The database the feed is bound to.
@@ -43,23 +42,6 @@ impl FeedPort {
 
     pub(crate) fn database_id(&self) -> DatabaseId { self.opened.database_id() }
 
-    pub(crate) async fn bind_history_pin(&mut self, id: u64, after: u64) -> Outcome<()> {
-        self.opened.bound_scope().await?;
-        let name = principal_pin_name(&self.opened.principal, id);
-        let hold = self.opened.attachment().live_feed_hold(&name, after, None).await.map_err(|error| refusal_of(&error))?;
-        self.history_pin = Some(crate::protocol::pages::live_hold(self.database_id(), hold)?);
-        Ok(())
-    }
-
-    async fn require_history_pin(&self, after: u64) -> Outcome<()> {
-        if let Some(expected) = &self.history_pin {
-            let held = self.opened.attachment().live_feed_hold(&expected.name, after, Some(expected)).await.map_err(|error| refusal_of(&error))?;
-            crate::protocol::pages::live_hold(self.database_id(), held)?;
-        }
-        Ok(())
-    }
-
-    /// Clears what was read since the feed opened, unless an ancestor's erase advanced past the feed's baseline.
     async fn clear_feed_family<T>(&self, read: T) -> Outcome<Cleared<T>> {
         let attachment = self.opened.attachment();
         let basis = self.family_basis.get_or_try_init(|| attachment.adapter_feed_family_basis()).await
@@ -124,7 +106,6 @@ impl FeedPort {
         let lapsed = interests_lapsed(request.interests, self.opened.wall.now()).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         self.clear_feed_family(()).await.map(drop)?;
-        self.require_history_pin(request.after).await?;
         let attachment = self.opened.attachment();
         let head = if request.interests.has_witnesses() {
             Some(attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?)
@@ -142,7 +123,6 @@ impl FeedPort {
         };
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
         let page = self.clear_feed_family(page).await?;
-        self.require_history_pin(request.after).await?;
         page.transpose().map(|page| FeedPage::Read(page, advances, release))
     }
 
@@ -302,29 +282,6 @@ impl ReadCall {
 
 #[async_trait::async_trait]
 impl ChangeFeedPort for FeedPort {
-    fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { Arc::clone(&self.opened.monotonic) }
-
-
-    fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason> {
-        Ok(scoped_pin_account(&crate::protocol::principal::submit_principal(&self.opened.principal), account))
-    }
-
-    async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant> {
-        self.opened.bound_scope().await?;
-        let name = format!("cursor:{}", principal_pin_name(&self.opened.principal, id));
-        self.opened.attachment().adapter_lifecycle().update_cursor_pin(name, command).await
-            .map_err(|error| match change_feed_step::cursor_failure(error.is(&Kind::NotFound(NotFoundKind::CutRetired))) {
-                change_feed_step::CursorFailure::Expired => Reason::BasisRetired(proto::refusal::BasisRetired {
-                    cause: proto::refusal::RetiredCause::HoldExpired.into(),
-                    floor: None,
-                    guard_index: None,
-                }),
-                change_feed_step::CursorFailure::Forward => refusal_of(&error),
-            })
-    }
-
-    type Authority = ReadCall;
-
     async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
         let principal = self.interest_principal(&authority.capability_chain).await?;
@@ -380,7 +337,7 @@ impl ChangeFeedPort for FeedPort {
     }
 
     async fn admit_held_witness(
-        &self, admission: &Admission<ReadCall>, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
+        &self, admission: &Admission<ReadCall>, sealed: &[u8], positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
     ) -> Outcome<WatchedWitness> {
         admission.authority.interest_scope().await?;
@@ -388,7 +345,7 @@ impl ChangeFeedPort for FeedPort {
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = head.cut().system_time;
         let (witness, filter) = attachment.read_tokens().open_held_answer_witness(
-            sealed, recipe, &head, &admission.scope, charge,
+            sealed, None, &head, &admission.scope, charge,
         ).await.map_err(|error| match change_feed_step::held_failure(error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED) {
             change_feed_step::HeldFailure::Bytes => crate::protocol::change_feed::change_feed_bytes_refusal(),
             change_feed_step::HeldFailure::Forward => refusal_of(&error),

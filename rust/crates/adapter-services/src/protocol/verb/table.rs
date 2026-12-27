@@ -13,23 +13,11 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Verb {
     Read,
-    ReadIndex,
     DescendantBindingProbe,
-    Place,
-    PlaceCensus,
     Submit,
     Changes,
     PendingRowDues,
-    PinFeed,
-    ReleaseFeedPin,
-    ReadPinRegister,
-    EraseStatus,
-    ReadRecoveryCertificate,
-    RetainedFootprint,
-    RestorableFloors,
-    RetainedFloor,
-    RaiseFloor,
-    TableStorageTotals,
+    AdvanceRetentionFloor,
     Capabilities,
     WatchSession,
     Heads,
@@ -95,19 +83,16 @@ pub(crate) enum Work {
 pub(crate) fn work(verb: Verb) -> Work {
     match verb {
         Verb::Submit => Work::ChangesUnderKey,
-        Verb::PinFeed | Verb::ReleaseFeedPin
-        | Verb::RaiseFloor
+        Verb::AdvanceRetentionFloor
         | Verb::RotateGrantRoot
         | Verb::RegisterGrantRoot | Verb::RemoveGrantRoot | Verb::WidenGrantRoot | Verb::RevokePrincipal => Work::Changes,
         Verb::RetirePool | Verb::ApplyAssignment | Verb::Create | Verb::Drop | Verb::Fork | Verb::DiscardFork | Verb::Attach | Verb::Restore
         | Verb::SealTerminal | Verb::Suspend | Verb::Resume | Verb::CreateDatabase
         | Verb::DeleteDatabase | Verb::ForkDatabase | Verb::RestoreDatabase | Verb::SuspendDatabase | Verb::ResumeDatabase => Work::ChangesByOrder,
-        Verb::Read | Verb::ReadIndex
+        Verb::Read
         | Verb::DescendantBindingProbe
-        | Verb::Place | Verb::PlaceCensus | Verb::Changes
+        | Verb::Changes
         | Verb::PendingRowDues
-        | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
-        | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::TableStorageTotals
         | Verb::Capabilities | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots
         | Verb::FeedPosition | Verb::PoolWatch | Verb::ArmedDeadlines

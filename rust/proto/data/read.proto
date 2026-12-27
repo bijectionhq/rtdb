@@ -7,44 +7,7 @@ import "data/submit.proto";
 import "data/types.proto";
 import "rtdb.session.v1.proto";
 
-// Selects one typed table under the writer's epoch and complete table read authority.
-message PlaceCensusRequest {
-  string database = 1;
-  bytes database_id = 2;
-  optional uint64 writer_epoch = 3;
-  Table table = 4;
-  uint32 limit = 5;
-  // An absent start opens at the writer's confirmed head.
-  oneof start {
-    uint64 at = 6;
-    bytes continuation = 7;
-  }
-  // Selects a live feed pin of this principal. Each continuation reads at a fresh cut.
-  optional uint64 pin_id = 8;
-}
-
-message PlaceCensusReply {
-  Cut cut = 1;
-  // Distinct occupied place keys, sorted in ascending byte order.
-  repeated bytes places = 2;
-  oneof next {
-    bytes continuation = 3;
-    // On the final page. Pass this seal to Guard.witnessed on Submit.
-    bytes witness = 4;
-  }
-  // With pin_id, each page carries the Guard.witnessed seal for the range it passed.
-  // The pinned census ends when the reply carries no continuation.
-  optional bytes range_witness = 5;
-  reserved 6;
-  reserved "edep_max";
-  reserved 7;
-  reserved "edep_cover";
-  EdepEvidence edep_evidence = 8;
-  // Authenticated conservative X-7 keeper clock bounds in force for this census cut.
-  ClockBoundsEvidence clock_bounds = 9;
-  // The time at which to judge expiry over this page, as ReadPage.order_time_micros. cut.time_micros is the time of the data.
-  optional sint64 order_time_micros = 10;
-}
+import "data/erasure_and_retention.proto";
 
 // Capabilities takes Empty and returns Capabilities with no rows.
 message Capabilities {
@@ -586,6 +549,27 @@ message ReadRequest {
   // When present, the read requires these versions at the cut it answers at, which a historical cut checks against its own;
   // a mismatch is refused VersionMismatch, and a hit returns them in ReadPage.versions.
   VersionExpectation expect_versions = 25;
+
+  // A lookup is the entire read. Its keys carry the target, so set no other ReadRequest fields.
+  // It returns one terminal LookupRows, preserving per-database outcomes and signed evidence.
+  oneof lookup {
+    IndexedQuery indexed = 26;
+    SystemQuery system = 27;
+  }
+}
+
+// A read-only system table. The fully qualified table must match its key type.
+// Directory tables accept batched keys without attaching the databases.
+message SystemQuery {
+  string table = 1;
+  oneof keys {
+    EraseStatusRequest erasure_status = 2;
+    ReadRecoveryCertificateRequest recovery_certificate = 3;
+    RetainedFootprintRequest retained_footprint = 4;
+    RestorableFloorsRequest restorable_floors = 5;
+    RetainedFloorRequest retained_floor = 6;
+    TableStorageTotalsRequest table_storage_totals = 7;
+  }
 }
 
 // Two to eight tables joined by equality at the cut of the read, and answered as rows or as groups. The server runs the
@@ -659,7 +643,7 @@ message Join {
 }
 
 // Internal exchange between authenticated pool members under the caller's authority.
-message ReadIndexRequest {
+message IndexedQuery {
   string database = 1;
   // Required.
   oneof identity {
@@ -674,7 +658,7 @@ message ReadIndexRequest {
   bool want_signed_cut = 5;
 }
 
-message ReadIndexReply {
+message CertifiedIndex {
   reserved 1;
   reserved "cut";
   bytes database_id = 6;
@@ -685,29 +669,4 @@ message ReadIndexReply {
   reserved 4;
   reserved "covering_seal";
   SignedCut signed_cut = 5;
-}
-
-message PlaceRequest {
-  string database = 1;
-  // Required.
-  oneof identity {
-    // The question is for this database alone. If the name was bound to another one, it is refused Gone.
-    bytes database_id = 2;
-    // The question is for whichever database has the name when it arrives.
-    Empty by_name = 5;
-  }
-  Table table = 3;
-  // The canonical storage key of the typed base row.
-  bytes key = 4;
-}
-
-message PlaceReply {
-  // A 64-bit placement cell, absent for a row in Home.
-  optional fixed64 cell = 1;
-  reserved 2;
-  reserved "owner_hint";
-  // The first eight bytes, big-endian, of a unit anchored with this row.
-  // This is cell for a placed row and HOME_UNIT_PREFIX for a row in Home.
-  // Present whenever the feature units.home-prefix is advertised.
-  optional fixed64 unit_prefix = 3;
 }

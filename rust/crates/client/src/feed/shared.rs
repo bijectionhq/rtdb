@@ -197,7 +197,6 @@ impl SharedCursor {
             | Outcome::Registered(_) | Outcome::InterestRefused(_) | Outcome::Unregistered(_) | Outcome::Ended(_)
             | Outcome::Page(_) | Outcome::Restored(_) => return Err(malformed()),
             Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) | Outcome::WitnessInvalidated(_)
-            | Outcome::CursorPinned(_) | Outcome::CursorPinLapsing(_) | Outcome::CursorAcknowledged(_)
             | Outcome::AuthorityRegistered(_) | Outcome::AuthorityRenewed(_) => None,
         })
     }

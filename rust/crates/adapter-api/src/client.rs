@@ -45,6 +45,7 @@ pub mod cell_paths {
 /// gRPC paths of `rtdb.admin.v1.Admin`.
 pub mod admin_paths {
     pub const SERVICE: &str = "rtdb.admin.v1.Admin";
+    pub const ADVANCE_RETENTION_FLOOR: &str = "/rtdb.admin.v1.Admin/AdvanceRetentionFloor";
     pub const APPLY_ASSIGNMENT: &str = "/rtdb.admin.v1.Admin/ApplyAssignment";
     pub const CREATE_DATABASE: &str = "/rtdb.admin.v1.Admin/CreateDatabase";
     pub const DELETE_DATABASE: &str = "/rtdb.admin.v1.Admin/DeleteDatabase";
@@ -137,9 +138,56 @@ macro_rules! client {
     };
 }
 
+/// A complete keyed read and the only row type that may answer it.
+pub trait ReadLookup {
+    type Rows;
+    fn lookup(self) -> data::read_request::Lookup;
+    fn rows(rows: data::lookup_rows::Rows) -> Option<Self::Rows>;
+}
+
+impl ReadLookup for data::IndexedQuery {
+    type Rows = data::CertifiedIndex;
+    fn lookup(self) -> data::read_request::Lookup { data::read_request::Lookup::Indexed(self) }
+    fn rows(rows: data::lookup_rows::Rows) -> Option<Self::Rows> {
+        let data::lookup_rows::Rows::Indexed(index) = rows else { return None };
+        Some(index)
+    }
+}
+
+macro_rules! system_tables {
+    ($($keys:ident => $table:literal, $arm:ident, $rows:ident;)+) => {
+        impl data::system_query::Keys {
+            pub fn table(&self) -> &'static str {
+                match self { $(Self::$arm(_) => $table,)+ }
+            }
+        }
+        $(
+            impl ReadLookup for data::$keys {
+                type Rows = data::$rows;
+                fn lookup(self) -> data::read_request::Lookup {
+                    let keys = data::system_query::Keys::$arm(self);
+                    data::read_request::Lookup::System(data::SystemQuery { table: keys.table().into(), keys: Some(keys) })
+                }
+                fn rows(rows: data::lookup_rows::Rows) -> Option<Self::Rows> {
+                    let data::lookup_rows::Rows::$arm(rows) = rows else { return None };
+                    Some(rows)
+                }
+            }
+        )+
+    };
+}
+
+system_tables! {
+    EraseStatusRequest => "rtdb.sys.erasure_status", ErasureStatus, EraseStatusReply;
+    ReadRecoveryCertificateRequest => "rtdb.sys.recovery_certificate", RecoveryCertificate, ReadRecoveryCertificateReply;
+    RetainedFootprintRequest => "rtdb.sys.retained_footprint", RetainedFootprint, RetainedFootprintReply;
+    RestorableFloorsRequest => "rtdb.sys.restorable_floors", RestorableFloors, RestorableFloorsReply;
+    RetainedFloorRequest => "rtdb.sys.retained_floor", RetainedFloor, RetainedFloorReply;
+    TableStorageTotalsRequest => "rtdb.sys.table_storage_totals", TableStorageTotals, TableStorageTotalsReply;
+}
+
 client!(
-    /// The client of `rtdb.data.v1.Data`: byte-table reads, submits, the typed change feed, holds, erase
-    /// status and census.
+    /// The client of the transactional data service.
     DataClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
@@ -214,26 +262,25 @@ where
         self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), CheckedReplyCodec::new()).await
     }
 
-    unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
-    unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
+    /// Consume exactly one keyed answer and its final status. Preserve relay evidence on the response.
+    pub async fn read_lookup<Q: ReadLookup>(&mut self, request: tonic::Request<Q>) -> Result<Response<Q::Rows>, Status> {
+        let request = request.map(|query| data::ReadRequest { lookup: Some(query.lookup()), ..Default::default() });
+        let mut response = self.read(request).await?;
+        let missing = || Status::data_loss("Expected exactly one matching Read lookup result");
+        let reply = response.get_mut().message().await?.ok_or_else(missing)?;
+        let Some(data::read_reply::Outcome::Lookup(result)) = reply.outcome else { return Err(missing()) };
+        let rows = result.rows.and_then(Q::rows).ok_or_else(missing)?;
+        if response.get_mut().message().await?.is_some() { return Err(missing()); }
+        Ok(response.map(|_| rows))
+    }
+
+    /// Switch the same authenticated relay to the administrative service.
+    pub fn into_admin(self) -> AdminClient<T> { AdminClient { inner: self.inner } }
+
     unary!(
         /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
         pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
     );
-    unary!(pin_feed, data_paths::PIN_FEED, data::PinFeedRequest, data::PinFeedReply);
-    unary!(release_feed_pin, data_paths::RELEASE_FEED_PIN, data::ReleaseFeedPinRequest, data::ReleaseFeedPinReply);
-    unary!(
-        /// One database's pin register: each class's budget and live members (R45 `ReadPinRegister`).
-        read_pin_register, data_paths::READ_PIN_REGISTER, data::ReadPinRegisterRequest, data::ReadPinRegisterReply
-    );
-    unary!(erase_status, data_paths::ERASE_STATUS, data::EraseStatusRequest, data::EraseStatusReply);
-    unary!(read_recovery_certificate, data_paths::READ_RECOVERY_CERTIFICATE, data::ReadRecoveryCertificateRequest, data::ReadRecoveryCertificateReply);
-    unary!(retained_footprint, data_paths::RETAINED_FOOTPRINT, data::RetainedFootprintRequest, data::RetainedFootprintReply);
-    unary!(retained_floor, data_paths::RETAINED_FLOOR, data::RetainedFloorRequest, data::RetainedFloorReply);
-    unary!(restorable_floors, data_paths::RESTORABLE_FLOORS, data::RestorableFloorsRequest, data::RestorableFloorsReply);
-    unary!(raise_floor, data_paths::RAISE_FLOOR, data::RaiseFloorRequest, data::RaiseFloorReply);
-    unary!(table_storage_totals, data_paths::TABLE_STORAGE_TOTALS, data::TableStorageTotalsRequest, data::TableStorageTotalsReply);
-    unary!(place_census, data_paths::PLACE_CENSUS, data::PlaceCensusRequest, data::PlaceCensusReply);
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
 }
 
@@ -347,6 +394,7 @@ where
     T::ResponseBody: Body<Data = Bytes> + Send + 'static,
     <T::ResponseBody as Body>::Error: Into<StdError> + Send,
 {
+    unary!(advance_retention_floor, admin_paths::ADVANCE_RETENTION_FLOOR, data::AdvanceRetentionFloorRequest, data::AdvanceRetentionFloorReply);
     unary!(apply_assignment, admin_paths::APPLY_ASSIGNMENT, cell::AssignmentRequest, cell::AssignmentReply);
     unary!(create_database, admin_paths::CREATE_DATABASE, admin::CreateDatabaseRequest, admin::NamedDatabase);
     unary!(delete_database, admin_paths::DELETE_DATABASE, admin::DeleteDatabaseRequest, admin::ErasureProof);
@@ -439,27 +487,30 @@ mod tests {
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
-        client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
-        client.release_feed_pin(data::ReleaseFeedPinRequest::default()).await.unwrap_err();
-        client.read_pin_register(data::ReadPinRegisterRequest::default()).await.unwrap_err();
-        client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
-        client.read_recovery_certificate(data::ReadRecoveryCertificateRequest::default()).await.unwrap_err();
-        client.read_index(data::ReadIndexRequest::default()).await.unwrap_err();
-        client.place(data::PlaceRequest::default()).await.unwrap_err();
-        client.retained_footprint(data::RetainedFootprintRequest::default()).await.unwrap_err();
-        client.restorable_floors(data::RestorableFloorsRequest::default()).await.unwrap_err();
-        client.retained_floor(data::RetainedFloorRequest::default()).await.unwrap_err();
-        client.raise_floor(data::RaiseFloorRequest::default()).await.unwrap_err();
-        client.table_storage_totals(data::TableStorageTotalsRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
-            data_paths::PENDING_ROW_DUES, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
-            data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
-            data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
-            data_paths::RAISE_FLOOR,
-            data_paths::TABLE_STORAGE_TOTALS, data_paths::CAPABILITIES,
+            data_paths::PENDING_ROW_DUES, data_paths::CAPABILITIES,
         ]);
+    }
+
+    #[tokio::test]
+    async fn indexed_and_system_queries_share_the_read_stream() {
+        let (paths, service) = recording();
+        let mut client = DataClient::new(service);
+        macro_rules! read {
+            ($query:ident) => {
+                client.read_lookup(tonic::Request::new(data::$query::default())).await.unwrap_err()
+            };
+        }
+        read!(IndexedQuery);
+        read!(EraseStatusRequest);
+        read!(ReadRecoveryCertificateRequest);
+        read!(RetainedFootprintRequest);
+        read!(RestorableFloorsRequest);
+        read!(RetainedFloorRequest);
+        read!(TableStorageTotalsRequest);
+        assert_eq!(*paths.lock().unwrap(), [data_paths::READ; 7]);
     }
 
     #[tokio::test]
@@ -516,6 +567,7 @@ mod tests {
     async fn every_deployment_rpc_travels_on_its_own_path() {
         let (paths, service) = recording();
         let mut client = AdminClient::new(service);
+        client.advance_retention_floor(data::AdvanceRetentionFloorRequest::default()).await.unwrap_err();
         client.apply_assignment(cell::AssignmentRequest::default()).await.unwrap_err();
         client.create_database(admin::CreateDatabaseRequest::default()).await.unwrap_err();
         client.delete_database(admin::DeleteDatabaseRequest::default()).await.unwrap_err();
@@ -524,7 +576,7 @@ mod tests {
         client.suspend_database(admin::SuspendDatabaseRequest::default()).await.unwrap_err();
         client.resume_database(admin::ResumeDatabaseRequest::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ]);
     }
@@ -576,7 +628,7 @@ mod tests {
             assert!(path.starts_with(&format!("/{}/", operator_paths::SERVICE)));
         }
         for path in [
-            admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
+            admin_paths::ADVANCE_RETENTION_FLOOR, admin_paths::APPLY_ASSIGNMENT, admin_paths::CREATE_DATABASE, admin_paths::DELETE_DATABASE, admin_paths::FORK_DATABASE,
             admin_paths::RESTORE_DATABASE, admin_paths::SUSPEND_DATABASE, admin_paths::RESUME_DATABASE,
         ] {
             assert!(path.starts_with(&format!("/{}/", admin_paths::SERVICE)));

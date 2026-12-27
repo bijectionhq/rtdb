@@ -458,20 +458,15 @@
 -- It chooses those runs by position alone. A run is filed under a date of valid time, so a commit that writes into the past is read from its run however old that date is.
 -- The typed feeds ask for the archived runs of every date up to their head, both to find the rows that a window changed and to read the histories of those rows.
 -- Ancestral erases keep their full valid interval.
--- Data.Place opens a cell and its unit prefix from one catalog capture without reading the addressed row.
--- For an exact rtdb.unit_bindings key, a Write grant on its logical place admits this address lookup.
--- Other placement requests require the ordinary database Read admission.
--- R77 PlaceCensus admits one typed table under its writer's epoch and authority over every row of that table.
--- Data.PlaceCensus also requires ReadFootprint alongside Read on the authenticated database birth before opening occupancy or issuing a continuation or witness.
--- An initial page selects the confirmed head or a retained exact cut, and a continuation binds the database, table, authority, incarnation, retained inventory and that same cut.
--- Each page returns distinct occupied places in ascending byte order, starting strictly after the last place in the continuation.
--- A hosted page merges sorted occupancy runs with at most its limit plus one distinct place in the frontier.
--- Exhausting the frontier in one run still requires coverage from every remaining run.
--- Both held and plain census continuations and their publication witnesses bind the occupancy section identity.
--- The retained file inventory binds the inherited position, system time and optional valid-time limit of each capped file.
--- A change to the captured inventory or lineage mask requires a fresh census.
--- The final page mints the whole selection's publication witness under the derived read-token key, even for an empty selection.
--- Every store serves its census through one page of the storage port, so the order of the window, occupancy, cursor and witness is the same for each store.
+-- Data.Read, Data.Submit, Data.Changes and Data.Capabilities form the transactional interface.
+-- A Read selects ordinary queries at a cut, an indexed head certification for a pool peer, or a read-only system table.
+-- An indexed or system lookup occupies the whole request and returns one terminal result on the Read stream.
+-- A mismatched table and key type or a lookup combined with any other read constraint is InvalidRequest.
+-- rtdb.sys.erasure_status uses the writer's erasure authority.
+-- rtdb.sys.recovery_certificate requires unrestricted read authority at the requested writer epoch.
+-- rtdb.sys.retained_footprint and rtdb.sys.table_storage_totals admit batches of database keys.
+-- rtdb.sys.restorable_floors and rtdb.sys.retained_floor take one database identity.
+-- All four directory tables check footprint authority before exposing any result.
 -- Hosted and embedded Data serving share capture and plaintext delivery admission.
 -- The C cursor re-admits the producing session and held statement after preparing each schema or row batch, before assigning the C output.
 -- Losing the producing attachment before that claim withholds both cached schema and prepared row buffers.
@@ -483,20 +478,6 @@
 -- Without a shared record each indexed component must supply its own observation before hosted delivery.
 -- Both require an exact cut and a single query to redeem a held count.
 -- An exact typed read above the captured head retains the history selector's BasisAhead refusal in both engines.
--- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
--- The census page carries the maximum cover observed across the retained Home register and the admitted mask.
--- The native census sizes a document without its null and omitted fields, as its index entries are sized, so a stored document's padded nulls size as the authored document.
--- R81 PlaceCensus with pin_id binds the caller's live R76 named feed pin, including its original enrollment and lower version H.
--- A renewal preserves the enrollment, and release, lapse or replacement invalidates its continuations and range witnesses.
--- A held traversal opens at the head or at a retained cut at or above H, and each continuation captures the confirmed head at or above the prior page cut.
--- Each held page passes the interval strictly above its input cursor through its last emitted place, inclusive, or through the end of the keyspace if there is no continuation.
--- For a page at C, every place in its passed interval occupied at any admitted version in [H, C] has a retained unerased occupancy posting and is emitted once on that page.
--- Retained puts originating before H can contribute to the census.
--- A deletion leaves the earlier put's occupancy evidence available while the hold keeps that version, and an erasure still masks its evidence.
--- A continuation binds the table generation, incarnation, authority, hold enrollment, erase state and prior frontier, and a flush or compaction does not invalidate it.
--- Each page emits a witness of its own interval, including a final page with zero places.
--- Readers can release each page's results after consumption, and the census carries no result set or pinned snapshot between calls.
--- Each owner's admitted runs are visited one at a time, filtered to the cells that owner holds at the page's cut, and merged into the one bounded page frontier; the cursor binds no owner's file inventory.
 
 use "./history.allium" as history
 
@@ -1600,7 +1581,7 @@ entity SealedSnapshotRead {
 -- Native scoped query requests for explicit cut selection, tracking, pagination or applied positions refuse before capturing the query.
 -- Data Read's evidence-bearing response requires an unrestricted reader until its fields can be projected over the admitted view.
 -- Scoped Data Read refuses before opening a database, requesting a read index or relaying the request.
--- R103 a Read or PlaceCensus refusal reports the maximum of the owner registers and masks examined before it refused.
+-- R103 a Read refusal reports the maximum of the owner registers and masks examined before it refused.
 -- Before any observation, a refusal may be silent. Present evidence must have an observation.
 -- A registry owner must name its identity. Single-log evidence is never evidence for a placed registry owner.
 -- Change pages and owner progress answer for their own positions. Their combined dependency is the maximum admitted
@@ -1664,7 +1645,6 @@ entity EmbeddedTypedFeedPage {
     -- A partial page resumes immediately after its last event receipt.
     -- A page marks complete-through for each named place's storage-key range.
     -- A partial page marks at most the version strictly before its final partial commit.
-    -- A read under a cursor pin answers a page, Lapsed where the pin no longer stands or another enrollment took its name, or Before with the floor where the cursor lies below the pin or the retained history. The hosted feed asks the same step about a named hold.
     -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
     -- R113. A delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
@@ -2021,7 +2001,7 @@ entity TypedChangeFeed {
     -- Witnesses are indexed by the tables and places of their row, section, summary and membership premises.
     -- Each captured text partition and each published corpus epoch contributes its logical place even without a matching posting.
     -- Membership contributes its registry place directly, including when a data range has identical bytes.
-    -- Registry, partitioned text, summary and census premises alone never add router dependencies.
+    -- Registry, partitioned text, and summary premises alone never add router dependencies.
     -- A model-only calibration selects router watchers even when no generation or selected row changed.
     -- Read only candidate router tables at the held head and require judgment if a candidate cannot be inspected.
     -- Each live registration contributes its applied table, place, router and control postings once.
@@ -2089,21 +2069,11 @@ entity TypedChangeFeed {
     -- Each admitting handle contributes once after the observation, and a registration catch-up uses only the registering interest's handle.
     -- No advance leaves without an admitting interest or after a required seal fails.
     -- Multiple collection advances between observations can coalesce into the newest boundary.
-    -- R62. A pinned Changes open additionally requires Write and yields CursorPinned before reading any interest.
-    -- An open with cursor_pin_id changes state, and an open without it is a read whose refusals are NOT_APPLIED.
-    -- A refused enrollment answers MAY_HAVE_APPLIED exactly when its reason leaves the outcome unknown, as PinFeed does.
-    -- Where the writer had it and nothing tells whether the floor was taken, its reason is PinFloorUntaken.
-    -- After the grant, every refusal or status that ends the feed answers MAY_HAVE_APPLIED, because the pin exists.
-    -- A status that ends a pinned feed before its enrollment is answered also says MAY_HAVE_APPLIED, here and through every relay.
-    -- A refusal of one interest or authority speaks of a read and stays NOT_APPLIED.
-    -- A reader that lost the outcome opens again with the same cursor_pin_id: enrollment is idempotent for one principal, id, account and cursor.
-    -- ChangesOpen.cursor_account requires cursor_pin_id and a nonempty holder, scoped as PinFeedRequest.account.
-    -- The writer charges enrollment against that account before the read class and preserves its terms on acknowledgement and reopen.
-    -- An acknowledgement may advance only through delivered coverage, and a partial cursor retains its whole commit.
-    -- The writer is called under the opener's own authority for the pin controls.
-    -- An eligible acknowledgement can succeed after another stream has already advanced the same enrollment farther.
-    -- This reply leaves the writer's retained commit and fixed window at the existing values.
-    -- The stream emits one typed CursorPinLapsing with the acknowledged cursor and fixed keeper deadline, even when idle.
+    -- Changes is a read and refuses with NOT_APPLIED.
+    -- The stream owns the cursor, its selections, authority handles and charged memory.
+    -- Closing, cancelling or timing out the stream releases all its registrations without a durable history order.
+    -- A new stream supplies its own exclusive cursor and registers its selections again.
+    -- A cursor below retained history is refused CursorExpired.
     -- Changes replies contain no keeper evidence.
     -- Only a peer connection carries the delivery prefix that each hop consumes before decoding a reply.
     -- A command stream that fails ends the feed with that failure, at the serving writer and through every relay.
@@ -2271,7 +2241,7 @@ entity PoolRead {
     writer_head_at_call: Integer
     pool_ingress_head: Boolean
     certified_cut: Integer?
-    -- Hosted ReadIndex binds the decoded database to the certifying writer and to any explicitly named database in a relayed reply.
+    -- An indexed Read binds the decoded database to the certifying writer and to any explicitly named database in a relayed reply.
     certified_by_writer: Boolean
 
     invariant ConsistencyDecidedOnce {
@@ -2467,7 +2437,6 @@ entity FollowedRead {
 -- A retained state can still name a row written below that floor.
 -- An answer handle does not pin its basis and redemption still checks the closed units.
 -- Preserve pin identities for later release and repeat collection, even when several pins currently impose the same floor.
--- Releasing a live embedded feed pin publishes a control cut at the next version and a strictly later time before the next collection.
 -- Embedded Exact rejects a restore interior before floor selection.
 -- Series ASOF consumes authorized samples at the selected cut and does not select a database version.
 
@@ -2858,7 +2827,7 @@ surface ReadSurface {
 -- The critical placed dependency arm refuses typed before any client floor changes.
 -- An expired cursor projects the captured restore.
 -- It omits the cap instant at position zero and at an untimed positive position.
--- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation, place census or refusal to the caller.
+-- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation or refusal to the caller.
 -- This includes refusal details carried by gRPC status and each examined registry owner within a refusal.
 -- Refusals include each examined registry owner and the observation accumulated before refusal.
 
@@ -3114,7 +3083,7 @@ entity ReadWithVersions {
 -- The opening's witnessed_lo_micros is at least the lower end of that same round, so a caller learns a time that has passed from an idle database too.
 -- `Database::witnessed_time` of both clients is this bound, and it is an error where there is neither a round nor a folded floor.
 -- This upper bound on the opening start is independent of the folded floor and is never reusable for a later opening.
--- With a fleet observation, every cut-bearing `ReadPage` (including Genesis reads, ordinary committed reads with zero idle beacons, `ReadWithEpoch`, `StrictScan`, speculative reads, and reads of a sealed database) and every `PlaceCensusReply` carries conservative X-7 `ClockBoundsEvidence` derived from `DatabaseLog::fleet_clock_bounds()` (`policy_floor ∪ observed_clock_bounds`), sealed by the pool's `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` binding `(activation, cell, pool, database_id, cut_position, cut_time_micros, bounds)` on capability routes and left unsealed on configured-principal routes. Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent or invalid.
+-- With a fleet observation, every cut-bearing `ReadPage` (including Genesis reads, ordinary committed reads with zero idle beacons, `ReadWithEpoch`, `StrictScan`, speculative reads, and reads of a sealed database) carries conservative X-7 `ClockBoundsEvidence` derived from `DatabaseLog::fleet_clock_bounds()` (`policy_floor ∪ observed_clock_bounds`), sealed by the pool's `PoolSigner` under `"rtdb.data.v1/clock-bounds/v1"` binding `(activation, cell, pool, database_id, cut_position, cut_time_micros, bounds)` on capability routes and left unsealed on configured-principal routes. Capability routes fail closed (`Unavailable`) if bounds or the pool signer are absent or invalid.
 -- A stateless analytical reader (`StatelessAnalyticalReader`) opens any retained cut directly from shared sealed storage (`UnitStore` + `rtdb-read-tiers`) under a dedicated analytical memory budget and isolated `BufferPool` cache budget, never contending with or evicting an OLTP writer's RAM budget.
 -- On a `StatelessAnalytical` node with no pre-attached writer catalog, `StatelessAnalyticalPort` authorizes pool databases on demand and opens each read as a `CutView` through `CutViews` and `Node::admit_analytical_statement`, re-verifying birth identity and caller `AnswerRelease` on every delivered batch.
 -- Such a node runs only under an analytical reader certificate (`PoolRole::AnalyticalReader`), which starts nothing else and sends no cell act.

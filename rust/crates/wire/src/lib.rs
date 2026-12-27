@@ -89,22 +89,9 @@ pub mod pool_relay;
 pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = crate::requirement::DATA_READ_PATH;
-    pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
-    pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
-    pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
-    pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
-    pub const READ_PIN_REGISTER: &str = "/rtdb.data.v1.Data/ReadPinRegister";
-    pub const ERASE_STATUS: &str = "/rtdb.data.v1.Data/EraseStatus";
-    pub const READ_RECOVERY_CERTIFICATE: &str = "/rtdb.data.v1.Data/ReadRecoveryCertificate";
-    pub const RETAINED_FOOTPRINT: &str = "/rtdb.data.v1.Data/RetainedFootprint";
-    pub const RETAINED_FLOOR: &str = "/rtdb.data.v1.Data/RetainedFloor";
-    pub const RESTORABLE_FLOORS: &str = "/rtdb.data.v1.Data/RestorableFloors";
-    pub const RAISE_FLOOR: &str = "/rtdb.data.v1.Data/RaiseFloor";
-    pub const TABLE_STORAGE_TOTALS: &str = "/rtdb.data.v1.Data/TableStorageTotals";
-    pub const PLACE_CENSUS: &str = "/rtdb.data.v1.Data/PlaceCensus";
     pub const CAPABILITIES: &str = "/rtdb.data.v1.Data/Capabilities";
 }
 

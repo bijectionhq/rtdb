@@ -902,6 +902,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - fix(graph): fix gate inputs and local key failures (unverified) — Run `cargo test --locked -p rtdb-crypto signing_key`, `cargo test --locked -p rtdb-sql --test set_equality`, `cargo check --locked -p rtdb-host -p rtdb-dues --tests` and `dev/check-static.sh`.
 
+- **refactor(data): fold inspections into read and scope changes to the stream (unverified)**
+  Cuts #63a and #56 received source and diff review only.
+  From rust/ run `cargo test --locked -p rtdb-adapter-api client::tests`, `cargo test --locked -p rtdb-adapter-services data::service`, `cargo test --locked -p rtdb-adapter-services verbs::tests`, `cargo test --locked -p rtdb-adapter-services admin::tests`, `cargo test --locked -p rtdb-host --test sealed_changes`, `cargo test --locked -p rtdb-client feed`, `cargo test --locked -p rtdb-embedded --test session`, `cargo test --locked -p rtdb-index-witness witness`, `cargo test --locked -p rtdb-typed-model reservation` and `cargo test --locked -p rtdb-conformance`.
+  Regenerate and review descriptors and persisted names, qualify the six system tables and peer certification across authenticated relays, prove mixed queries fail closed, check the admin grant and retry effects, and exercise cancellation, expiry, partial event resume and memory reclamation on all feed routes.
+  Reconcile the retired census and cursor protocol proof mounts, refusal and ingress models and negative controls before running `dev/check-static.sh` and the final proof queue from the repository root.
+
 - **refactor(cell): move lifecycle, routing and grant roots to their owning services (unverified)** Cut #55 leaves 13 Cell calls, seven PeerPort calls including Mark, seven Admin calls plus RegionAdmin.FailoverRegion and 13 Operator calls.
   Source review only. All compilation, generated descriptors, tests, static checks and proofs are outstanding.
   From the Cargo workspace run `cargo build --locked --all-targets -p rtdb-wire -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell -p rtdb-client -p rtdb-conformance -p rtdb-grpc -p rtdb-host -p rtdb-trust` and `cargo test --locked -p rtdb-wire -p rtdb-adapter-api -p rtdb-adapter-server -p rtdb-cell -p rtdb-client -p rtdb-conformance -p rtdb-grpc -p rtdb-host -p rtdb-trust`.

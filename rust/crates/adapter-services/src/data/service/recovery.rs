@@ -1,6 +1,5 @@
 //! Authenticated reads of recovery coverage at the database's current writer.
 
-use crate::protocol::ingress_step::WriterRead;
 use super::*;
 
 impl DataService {
@@ -25,12 +24,12 @@ impl DataService {
 
         rtdb_trust::principal::require_unrestricted_read(&request.admitted.principal().reader_scope(&body.database)).map_err(pre)?;
         self.unary_writer_read(
-            WriterRead::ReadRecoveryCertificate, request,
+            request,
             |body| (&body.database, Some(body.expected_writer_epoch), &body.database_id),
             "Recovery certificate read refused",
             |call, _, _| async move {
                 let outcome = match call.bound_scope().await {
-                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadRecoveryCertificate, reason, false)),
+                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, false)),
                     Ok(()) => {
                         rtdb_trust::principal::require_unrestricted_read(&call.reader_scope()).map_err(pre)?;
                         // The disabled E2 assembly has no certificate publication authority.
@@ -40,7 +39,7 @@ impl DataService {
                 // Neither outcome carries an answer.
                 Ok(UnaryAnswer::refused(proto::ReadRecoveryCertificateReply { outcome: Some(outcome) }))
             },
-            |mut client, request| async move { client.read_recovery_certificate(request).await },
+            |mut client, request| async move { client.read_lookup(request).await },
         ).await
     }
 }

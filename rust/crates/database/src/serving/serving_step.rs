@@ -1,6 +1,6 @@
 //! Pure decision rules carved out of [`super`] (`serving.rs`) for Verus
 //! verification: strict-scan admission, cut-opening judgment, speculative
-//! read gating, place-census resume selection, witness activity/cause
+//! read gating, witness activity/cause
 //! routing, and floor-raise wakeup.
 //!
 //! `verification/verus/w7_db_cell_sql_steps` mounts this file and `rust/crates/database` verifies it in place.
@@ -125,20 +125,6 @@ pub fn speculative_read_admitted(has_named_database: bool, allow_speculative: bo
 ))]
 pub fn should_recheck_family_on_read_err(read_failed: bool, report_enabled: bool) -> bool {
     read_failed && report_enabled
-}
-
-/// Whether a resumed place-census read must confirm head (`has_hold`) or pin `cursor_position`.
-#[cfg_attr(verus_keep_ghost, verus_spec(at =>
-    ensures
-        has_hold ==> (at is None),
-        !has_hold ==> (at matches Some(pos) && pos == cursor_position),
-))]
-pub fn place_census_resume_at(has_hold: bool, cursor_position: u64) -> Option<u64> {
-    if has_hold {
-        None
-    } else {
-        Some(cursor_position)
-    }
 }
 
 /// Decides whether `adapter_witness_activity` must force judgment, return empty, or scan applied history.

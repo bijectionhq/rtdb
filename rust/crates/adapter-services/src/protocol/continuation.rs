@@ -30,7 +30,7 @@ fn page_event(reason: &Reason) -> Event {
         CutRetired(_) | BasisRetired(_) | InvalidReadWitness(_) => Event::Retire,
         Undone(_) | IncarnationChanged(_) => Event::Restore,
         RankedContinuationStale(_) => Event::Stale,
-        Unavailable(_) | ReplicationDiffers(_) | PinFloorUntaken(_) | Cancelled(_) | Internal(_) | UnrecordableDecision(_)
+        Unavailable(_) | ReplicationDiffers(_) | Cancelled(_) | Internal(_) | UnrecordableDecision(_)
         | SealUnavailable(_) | RetryHistoryLost(_) | RetryAnotherPlace(_) | KeyMissing(_) | RetryUnverifiable(_)
         | KeyExpired(_) | Fenced(_) | WriterEpochStale(_) | LogRegressed(_) | HistoryTruncated(_) | Gone(_) | Moved(_)
         | NotWriter(_) | Redirect(_) | AppendEnvelopeExceeded(_) | Unauthorized(_) | FenceEnrolledCellMove(_)

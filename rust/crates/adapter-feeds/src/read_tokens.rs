@@ -16,7 +16,6 @@ use rtdb_unit_store::ephemeral::EphemeralCustody;
 use rtdb_reclaim_ledger::held_answers::HeldAnswers;
 use {rtdb_value::{coord::{Cut as Basis, PageToken, Version}, error::Result, timestamp::Timestamp}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
 use uuid::Uuid;
-use rtdb_typed_engine::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
 
 mod custody;
 use custody::AnswerCustody;
@@ -173,19 +172,6 @@ impl ReadTokens {
         let token = issuer.seal_read_token::<SectionCursorToken>(&cursor.encode()?)?;
         issuer.check_readable().await?;
         Ok(token)
-    }
-
-    pub async fn seal_place_census_cursor(&self, cursor: &PlaceCensusCursor) -> Result<Vec<u8>> {
-        if !self.is_own(cursor.cut.basis.database_id()) { return Err(PlaceCensusPageToken::invalid()); }
-        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
-        let token = issuer.seal_read_token::<PlaceCensusPageToken>(&cursor.encode())?;
-        issuer.check_readable().await?;
-        Ok(token)
-    }
-
-    pub async fn open_place_census_cursor(&self, token: &[u8]) -> Result<PlaceCensusCursor> {
-        let payload = tokens::open_read_token::<PlaceCensusPageToken>(self.database_id, self.keys.as_ref(), token).await?;
-        PlaceCensusCursor::decode(&payload)
     }
 
     pub async fn open_section_cursor(&self, cut: Basis, token: &[u8]) -> Result<SectionCursor> {

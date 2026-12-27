@@ -68,10 +68,6 @@ pub enum CountRange {
     LargestGroup { column: String, prefix_bytes: Option<u32>, equals: BTreeMap<String, Vec<u8>>, valid_at: Option<Timestamp> },
     /// Live holders of one complete logical key prefix in a signed ordered section.
     OrderedPrefix { identity: [u8; 32], generation: u64, prefix: Vec<u8>, at: Timestamp, sliced: bool },
-    /// Places whose first retained put in this table generation follows the census cut.
-    NewlyOccupiedPlaces { generation: u64, since: u64 },
-    /// A bounded existence check over the range passed by one held census page.
-    CensusPage { generation: u64, since: u64, range: rtdb_value::index_key::KeyRange },
 }
 
 impl CountRange {
@@ -79,7 +75,6 @@ impl CountRange {
         match self {
             Self::Keys { valid_at, .. } | Self::Present { valid_at, .. } | Self::LargestGroup { valid_at, .. } => *valid_at,
             Self::OrderedPrefix { at, .. } => Some(*at),
-            Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => None,
         }
     }
 
@@ -95,7 +90,7 @@ impl CountRange {
             Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
                 key_bounds::equals(binary_cell(cells.get(column)), expected)
             }),
-            Self::OrderedPrefix { .. } | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
+            Self::OrderedPrefix { .. } => {
                 unreachable!("this count uses signed sections")
             }
         }

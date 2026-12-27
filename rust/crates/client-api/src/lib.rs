@@ -37,20 +37,9 @@ pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, Tab
 pub use view::{ViewPage, ViewRequest};
 /// The strength of a [`CommitReceipt`].
 pub use rtdb_frame_evidence::writer_evidence::CommitEvidence;
-/// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
+/// What [`Database::raise_floor`] speaks of, so that a caller names no storage crate.
 mod retention;
-pub use retention::{FloorClamp, FloorHolder, PinClass, RaisedFloor};
-
-/// A hold on the history after one version, under a name of the caller's choice.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Pin {
-    /// Scoped to the authority of the handle. The same id again renews the hold.
-    pub id: u64,
-    /// Every version after this one stays readable by a feed.
-    pub after: Version,
-    pub until: Timestamp,
-    pub class: PinClass,
-}
+pub use retention::{FloorClamp, FloorHolder, RaisedFloor};
 
 /// One RTDB database under one authority.
 ///
@@ -79,12 +68,6 @@ pub trait Database: Send + Sync {
     /// Waits until the database commits something after the cursor, and returns the first page that follows it. The page holds
     /// whole commits and can hold none, where nothing up to its end is selected. The caller goes on from the end of the page.
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly>;
-
-    /// Holds the history after a version, and returns the cut at which the hold was recorded.
-    async fn pin(&self, pin: Pin) -> Result<TimedCut, Anomaly>;
-
-    /// Ends a hold. A hold that is not there is an end that already happened.
-    async fn unpin(&self, id: u64) -> Result<(), Anomaly>;
 
     /// The oldest version at which the database can still be read and followed. A cursor below it is over, and the floor only rises.
     ///

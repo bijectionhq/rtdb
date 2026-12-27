@@ -8,7 +8,7 @@ use futures::{FutureExt, stream};
 use parking_lot::Mutex;
 use rtdb_adapter_api::{data::v1 as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, status, typed};
 use rtdb_client_api::{
-    Database, Decision, Feed, Follow, InterestSource, InterestStream, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Schema,
+    Database, Decision, Feed, Follow, InterestSource, InterestStream, JoinRequest, JoinedPage, ReadAt, ReadPage, ReadRequest, Schema,
     SchemaError, SchemaStatus, SubmitError, Verify, require_log, schema,
 };
 use rtdb_domain::names::PoolName;
@@ -238,6 +238,7 @@ impl HostedDatabase {
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
+                proto::read_reply::Outcome::Lookup(_) => Err(malformed()),
                 proto::read_reply::Outcome::Page(page) => admit(&page),
                 proto::read_reply::Outcome::Refusal(refusal) => Err(answers::unread(expected, &refusal)),
             }
@@ -507,43 +508,12 @@ impl Database for HostedDatabase {
         }
     }
 
-    async fn pin(&self, pin: Pin) -> Result<TimedCut, Anomaly> {
-        let message = proto::PinFeedRequest {
-            database_id: self.id_bytes(), pin_id: Some(pin.id), after: Some(pin.after.0), until_micros: Some(pin.until.0),
-            database: self.config.name.clone(), pin_class: pin.class.number(), ..Default::default()
-        };
-        self.repeated(|| self.in_time(async {
-            let request = self.admitted(message.clone()).await?;
-            let mut client = self.connections.call(self.connections.turn());
-            let reply = client.pin_feed(request).await.map_err(answers::failed)?.into_inner();
-            answers::from_database(self.config.id, &reply.database_id)?;
-            match reply.outcome.ok_or_else(malformed)? {
-                proto::pin_feed_reply::Outcome::Recorded(cut) => answers::cut(self.config.id, &cut),
-                proto::pin_feed_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
-            }
-        })).await
-    }
-
-    async fn unpin(&self, id: u64) -> Result<(), Anomaly> {
-        let message = proto::ReleaseFeedPinRequest { database_id: self.id_bytes(), pin_id: Some(id), database: self.config.name.clone() };
-        self.repeated(|| self.in_time(async {
-            let request = self.admitted(message.clone()).await?;
-            let mut client = self.connections.call(self.connections.turn());
-            let reply = client.release_feed_pin(request).await.map_err(answers::failed)?.into_inner();
-            answers::from_database(self.config.id, &reply.database_id)?;
-            match reply.outcome.ok_or_else(malformed)? {
-                proto::release_feed_pin_reply::Outcome::Released(_) => Ok(()),
-                proto::release_feed_pin_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
-            }
-        })).await
-    }
-
     async fn retained_floor(&self) -> Result<Version, Anomaly> {
         let message = proto::RetainedFloorRequest { database_id: self.id_bytes() };
         let retained = self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
             let mut client = self.connections.call(self.connections.turn());
-            let reply = client.retained_floor(request).await.map_err(answers::failed)?.into_inner();
+            let reply = client.read_lookup(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
                 proto::retained_floor_reply::Outcome::Retained(retained) => Ok(retained),
@@ -556,18 +526,18 @@ impl Database for HostedDatabase {
     }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
-        let message = proto::RaiseFloorRequest {
+        let message = proto::AdvanceRetentionFloorRequest {
             database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
             floor: Some(floor.0),
         };
         let raised = self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
-            let mut client = self.connections.call(self.connections.turn());
-            let reply = client.raise_floor(request).await.map_err(answers::failed)?.into_inner();
+            let mut client = self.connections.admin(self.connections.turn());
+            let reply = client.advance_retention_floor(request).await.map_err(answers::failed)?.into_inner();
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::raise_floor_reply::Outcome::Raised(raised) => Ok(raised),
-                proto::raise_floor_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+                proto::advance_retention_floor_reply::Outcome::Raised(raised) => Ok(raised),
+                proto::advance_retention_floor_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
             }
         })).await?;
         self.verify_raise(&raised).await?;
@@ -592,6 +562,7 @@ impl Database for HostedDatabase {
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
+                proto::read_reply::Outcome::Lookup(_) => Err(malformed()),
                 proto::read_reply::Outcome::Page(page) => answers::witnessed(&page),
                 proto::read_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
             }

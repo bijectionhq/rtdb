@@ -24,7 +24,7 @@ use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transpo
 use tower::ServiceExt;
 
 use crate::protocol::{Verb, ingress_step::{self, KeyClaim, Loss, WitnessHeaders}, status::{
-    FeedPin, RefusalEffect, feed_open_status, feed_status, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
+    RefusalEffect, forbidden_status, has_terminal_status, status_from_anomaly, status_from_external,
     told_of, unavailable_status, unknown_transport_status, unappended_write_status, unsettled_write_status, write_of,
 }};
 
@@ -136,6 +136,7 @@ impl RoutedIngress {
                 watch, request.headers().get(DELEGATION_HEADER).map(|value| value == "forward"),
             );
             request.headers_mut().remove(DELEGATION_HEADER);
+            request.headers_mut().remove(crate::data::service::SYSTEM_RESULT);
             if ask_pool {
                 request.headers_mut().insert(DELEGATION_HEADER, http::HeaderValue::from_static("forward"));
             }
@@ -163,7 +164,9 @@ impl RoutedIngress {
             let after_handoff = forwarded_effect(request.uri().path());
             let anchor = RelayAnchor::sample(self.effects.monotonic());
             let mut response = Self::send(&mut channel.channel, request, after_handoff, &sent).await?;
-            self.admit_answer(&mut response, bounded, &channel.peer, &fence, &anchor, after_handoff)?;
+            let operational = response.headers_mut().remove(crate::data::service::SYSTEM_RESULT)
+                .is_some_and(|kind| kind == "operational");
+            self.admit_answer(&mut response, bounded && !operational, &channel.peer, &fence, &anchor, after_handoff)?;
             if !report_deadline {
                 response.headers_mut().remove(DELEGATION_HEADER);
             }
@@ -187,24 +190,16 @@ impl RoutedIngress {
     async fn forward_changes(
         &self, request: http::Request<Body>, upstream: PoolChannel,
     ) -> http::Response<Body> {
-        use crate::protocol::{change_feed::pin_asked, decode::data::checked_codec, proto};
+        use crate::protocol::{decode::data::checked_codec, proto};
         use futures::StreamExt as _;
         let monotonic = Arc::clone(self.effects.monotonic());
         let wall = Arc::clone(self.effects.wall());
         let call = move |request: tonic::Request<tonic::Streaming<proto::ChangesCommand>>| async move {
             let (metadata, _, commands) = request.into_parts();
             let (forwarded, mut failed) = forwarded_commands(commands);
-            let asks = Arc::new(AtomicBool::new(false));
-            let asked = Arc::clone(&asks);
-            let forwarded = forwarded.inspect(move |command| {
-                if pin_asked(command) == FeedPin::Asked {
-                    asked.store(true, Ordering::SeqCst);
-                }
-            });
-            let pin = move || ingress_call_step::feed_claim(asks.load(Ordering::SeqCst), FeedPin::Asked, FeedPin::Unasked);
             let request = tonic::Request::from_parts(metadata, Default::default(), forwarded);
             let anchor = RelayAnchor::sample(&monotonic);
-            let response = peer_changes(upstream.channel, request).await.map_err(|error| lost_open(pin(), error))?;
+            let response = peer_changes(upstream.channel, request).await.map_err(|error| lost_open(error))?;
             let (mut metadata, mut replies, extensions) = response.into_parts();
             metadata.remove(DELEGATION_HEADER);
             let stream = async_stream::try_stream! {
@@ -214,7 +209,7 @@ impl RoutedIngress {
                 ingress_call_step::feed_end(failed.try_recv())?;
             };
             let released = relayed_feed(Box::pin(stream), upstream.peer, anchor, monotonic, wall, false)
-                .map(move |reply| reply.and_then(Delivery::public).map_err(|error| feed_status(pin(), error)));
+                .map(move |reply| reply.and_then(Delivery::public));
             Ok::<_, Status>(tonic::Response::from_parts(metadata, released, extensions))
         };
         rtdb_adapter_server::dispatch::grpc(checked_codec(), Some(MAX_MESSAGE_BYTES), Some(MAX_MESSAGE_BYTES))
@@ -270,11 +265,8 @@ fn passed_deadline(error: &(dyn std::error::Error + 'static)) -> bool {
 }
 
 /// The answer to an open of a change feed that the pool refused or did not answer.
-fn lost_open(pin: FeedPin, error: Status) -> Status {
-    match ingress_step::loss(passed_deadline(&error), pin, error) {
-        Loss::Deadline(pin) => feed_status(pin, deadline_exceeded_status(RefusalEffect::NotApplied)),
-        Loss::Channel(pin, error) => feed_open_status(pin, error),
-    }
+fn lost_open(error: Status) -> Status {
+    if passed_deadline(&error) { deadline_exceeded_status(RefusalEffect::NotApplied) } else { error }
 }
 
 /// The answer to a call that the pool did not answer.
@@ -394,21 +386,17 @@ mod tests {
             assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), effect, "{path}");
             assert_eq!(lost_call(&std::io::Error::other("reset"), forwarded_effect(path)).code(), tonic::Code::Unknown);
         }
-        for (pin, effect) in [(FeedPin::Unasked, Effect::NotApplied), (FeedPin::Asked, Effect::MayHaveApplied)] {
-            let ended = Status::from_error(Box::new(Wrapped(tonic::TimeoutExpired(()))));
-            assert_eq!(ended.code(), tonic::Code::Cancelled, "the transport's own word for it");
-            let status = lost_open(pin, ended);
-            assert_eq!(status.code(), tonic::Code::DeadlineExceeded, "{pin:?}");
-            assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), effect, "{pin:?}");
-            assert_eq!(lost_open(pin, Status::cancelled("the pool")).code(), tonic::Code::Cancelled, "{pin:?}");
-        }
+        let ended = Status::from_error(Box::new(Wrapped(tonic::TimeoutExpired(()))));
+        let status = lost_open(ended);
+        assert_eq!(status.code(), tonic::Code::DeadlineExceeded);
+        assert_eq!(crate::protocol::status::decode_status_refusal(&status).unwrap().effect(), Effect::NotApplied);
     }
 
     #[test]
     fn a_recovery_certificate_read_needs_a_witness_like_every_writer_port_read() {
         use rtdb_wire::data_paths;
 
-        for path in [DATA_READ, data_paths::READ_RECOVERY_CERTIFICATE] {
+        for path in [DATA_READ] {
             assert!(Verb::from_path(path).is_some_and(ingress_step::needs_witness), "{path}");
         }
         for path in [data_paths::SUBMIT, data_paths::CHANGES, "/rtdb.data.v1.Data/Unknown"] {
@@ -469,7 +457,7 @@ mod tests {
         let other = PoolName::try_from("other".to_owned()).unwrap();
         let request = |path: &str, pool: &PoolName, authorized_pool: Option<&PoolName>| {
             let mut call = tonic::Request::new(());
-            call.metadata_mut().append("x-rtdb-require", "changes.pin-bound".parse().unwrap());
+            call.metadata_mut().append("x-rtdb-require", "typed.positioned-witness-events".parse().unwrap());
             match authorized_pool {
                 Some(home) => target_owner_feed(&mut call, pool, home),
                 None => target(&mut call, pool),
@@ -486,7 +474,7 @@ mod tests {
             let metadata = MetadataMap::from_headers(routed.into_parts().0.headers);
             assert!(metadata.get_bin(POOL_TARGET_HEADER).is_none());
             let features: Vec<_> = metadata.get_all("x-rtdb-require").iter().map(|value| value.to_str().unwrap()).collect();
-            assert_eq!(features, ["changes.pin-bound", feature]);
+            assert_eq!(features, ["typed.positioned-witness-events", feature]);
             assert!(features.into_iter().all(crate::protocol::requirement::has_feature), "a node of this release knows what its ingress adds");
             let bytes = metadata.get_bin("x-rtdb-routed-client-bin").unwrap().to_bytes().unwrap();
             let forwarded = RoutedClient::decode(bytes).unwrap();
@@ -516,7 +504,7 @@ mod tests {
         for path in [WATCH_SESSION, rtdb_adapter_api::cell_paths::HEADS, rtdb_adapter_api::admin_paths::CREATE_DATABASE] {
             let mut relayed = request(path, &home, None);
             admit_route(&mut relayed, &client, now, None).unwrap();
-            assert_eq!(relayed.headers().get_all("x-rtdb-require").iter().collect::<Vec<_>>(), ["changes.pin-bound"], "{path}");
+            assert_eq!(relayed.headers().get_all("x-rtdb-require").iter().collect::<Vec<_>>(), ["typed.positioned-witness-events"], "{path}");
             crate::protocol::requirement::require_known_features(relayed.headers()).unwrap();
 
             let mut unknown = request(path, &home, None);

@@ -228,10 +228,6 @@ impl ReadSet {
 
     fn depend_on_counts(&self, read: &mut Dependencies) {
         for counted in self.counted.values() { read.extend(counted.dependencies().clone()); }
-        for (table, range) in self.counts.keys() {
-            let (census, new_places) = (matches!(range, CountRange::CensusPage { .. }), matches!(range, CountRange::NewlyOccupiedPlaces { .. }));
-            if read_set_step::spans_table(census, new_places) { read.aggregate(table); }
-        }
     }
 
     pub fn contains(&self, key: &ReadKey) -> bool {

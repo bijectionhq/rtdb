@@ -121,7 +121,7 @@ message Refusal {
     // R45: set only when a history pin's register class is full, naming that class. The request's own pin id names the
     // holder. Absent for every other capacity condition.
     PinClass pin_class = 10;
-    // Set only when a history pin would take its quota account past its quota (PinFeedRequest.account), naming the
+    // Set only when a history pin would take its quota account past its quota, naming the
     // account's id (rtdb_history::history_pin::PinAccount). The class is then left unjudged and pin_class absent.
     bytes pin_account = 11;
     message Crossing {
@@ -1000,17 +1000,12 @@ message Refusal {
     // DEFINITE (NOT_APPLIED): read what stands, and send a new request made from it. A hold that names nothing standing is
     // never sent again without its mark to get past this.
     Conflict conflict = 181;
-    // MAY_HAVE_APPLIED: the writer had the request for this caller's named pin (PinFeed, ReleaseFeedPin or
-    // ChangesOpen.cursor_pin_id), and RTDB can not tell whether it took the floor of the pin, or gave it up. Send the same
-    // request again with the same pin id: it settles the pin, and a pin that is held stays the one it was. Until then count
-    // the pin as held for its slot, and do not count on the history that it would keep. A request for a pin that never
-    // reached the writer is refused unavailable with NOT_APPLIED.
-    Empty pin_floor_untaken = 182;
     // NOT_APPLIED: the request's expect_versions differs from the versions in force at the read's cut or at the fresh write
     // decision. A retry of an applied submit replays its receipt before any expectation is checked.
     // Read the changed tables again, then retry with the observed versions.
     VersionMismatch version_mismatch = 183;
   }
+  reserved 182;
   reserved 159;
   reserved "epoch_mismatch";
   reserved 139;

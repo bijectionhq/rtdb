@@ -21,7 +21,6 @@ pub mod maintained;
 pub mod optimizer;
 pub mod ordered_merge;
 mod page_note;
-pub mod place_census;
 pub mod planning;
 pub mod pending;
 pub mod query;

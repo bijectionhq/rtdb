@@ -37,44 +37,6 @@ fn only_an_unrecorded_open_refusal_inherits_the_exchange_append_fact() {
 }
 
 #[test]
-fn only_a_feed_that_asked_for_a_pin_ends_unsettled() {
-    use refusal::{Effect, Reason};
-
-    let lost = || rtdb_adapter_api::status::invalid_request_status("the feed ended");
-    for (pin, expected) in [(FeedPin::Unasked, Effect::NotApplied), (FeedPin::Asked, Effect::MayHaveApplied), (FeedPin::Held, Effect::MayHaveApplied)] {
-        let status = feed_status(pin, lost());
-        assert_eq!((status.code(), status.message()), (tonic::Code::InvalidArgument, "the feed ended"));
-        let refusal = decode_status_refusal(&status).unwrap();
-        assert_eq!(refusal.effect(), expected);
-        assert!(matches!(refusal.reason, Some(Reason::InvalidRequest(_))));
-        assert_eq!(decode_status_refusal(&feed_open_status(pin, lost())).unwrap().effect(), Effect::NotApplied);
-    }
-    let bare = decode_status_refusal(&feed_open_status(FeedPin::Asked, Status::unavailable("lost"))).unwrap();
-    assert_eq!(bare.effect(), Effect::MayHaveApplied);
-}
-
-/// (Unrun.)
-#[test]
-fn only_a_named_pin_whose_floor_nobody_can_tell_is_refused_as_untaken() {
-    use refusal::Effect;
-
-    let lost = || Reason::Unavailable(Empty {});
-    let untaken = Some(Reason::PinFloorUntaken(Empty {}));
-    for verb in [Verb::PinFeed, Verb::ReleaseFeedPin] {
-        let refusal = Refusal::for_write(verb, WriteRefused::open(lost()));
-        assert_eq!((refusal.effect(), &refusal.reason), (Effect::MayHaveApplied, &untaken));
-        let retired = Refusal::for_write(verb, WriteRefused::settled(Reason::BasisRetired(Default::default())));
-        assert_eq!((retired.effect(), retired.reason), (Effect::NotApplied, Some(Reason::BasisRetired(Default::default()))));
-    }
-    assert_eq!(Refusal::for_write(Verb::RaiseFloor, WriteRefused::open(lost())).reason, Some(lost()));
-    let enrolment = feed_refusal(FeedPin::Asked, lost());
-    assert_eq!((enrolment.effect(), enrolment.reason), (Effect::MayHaveApplied, untaken));
-    for pin in [FeedPin::Unasked, FeedPin::Held] {
-        assert_eq!(feed_refusal(pin, lost()).reason, Some(lost()));
-    }
-}
-
-#[test]
 fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
     use std::collections::BTreeSet;
 
@@ -148,7 +110,6 @@ fn all_reasons() -> Vec<Reason> {
         Reason::KeyMissing(Empty {}),
         Reason::Unavailable(Empty {}),
         Reason::ReplicationDiffers(Empty {}),
-        Reason::PinFloorUntaken(Empty {}),
         Reason::Unauthorized(refusal::Unauthorized {
             root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None, outside_footprint_audience: false, outside_pool_ceiling: false,
         }),
@@ -325,7 +286,6 @@ fn is_ambiguous_after_write_handoff(reason: &Reason) -> bool {
         reason,
         Reason::Unavailable(_)
             | Reason::ReplicationDiffers(_)
-            | Reason::PinFloorUntaken(_)
             | Reason::SealUnavailable(_)
             | Reason::RetryUnverifiable(_)
             | Reason::RetryHistoryLost(_)
@@ -344,7 +304,6 @@ fn a_submit_session_ends_on_a_refusal_against_its_binding_or_of_a_request_that_c
             reason,
             Reason::Unavailable(_)
                 | Reason::ReplicationDiffers(_)
-                | Reason::PinFloorUntaken(_)
                 | Reason::Fenced(_)
                 | Reason::WriterEpochStale(_)
                 | Reason::LogRegressed(_)
@@ -533,7 +492,7 @@ fn a_refused_admin_order_or_pool_retirement_may_have_applied() {
 fn a_writer_error_says_whether_the_write_stands_in_the_refusal_of_every_unkeyed_write() {
     let refused = Anomaly::from_code(Kind::Route(rtdb_value::error::RouteRefusal::NoWriter).code(), "the writer left");
     let open = refused.clone().with_prior_use_unknown();
-    for verb in [Verb::PinFeed, Verb::ReleaseFeedPin, Verb::RaiseFloor, Verb::RotateGrantRoot] {
+    for verb in [Verb::AdvanceRetentionFloor, Verb::RotateGrantRoot] {
         for (error, effect) in [(&refused, Effect::NotApplied), (&open, Effect::MayHaveApplied)] {
             let reason = reason_for_anomaly(error);
             let refusal = Refusal::for_write(verb, WriteRefused::of(reason.clone(), error));
@@ -545,9 +504,9 @@ fn a_writer_error_says_whether_the_write_stands_in_the_refusal_of_every_unkeyed_
 #[test]
 fn a_refusal_that_leaves_a_write_open_stays_open_after_the_handoff() {
     let error = Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::ErasureBehind).code(), "busy");
-    let settled = status_after_handoff(Verb::RaiseFloor, status_from_anomaly(error.clone(), RefusalEffect::NotApplied));
+    let settled = status_after_handoff(Verb::AdvanceRetentionFloor, status_from_anomaly(error.clone(), RefusalEffect::NotApplied));
     assert_eq!(decode_status_refusal(&settled).unwrap().effect(), Effect::NotApplied);
-    let open = status_after_handoff(Verb::RaiseFloor, status_from_anomaly(error, RefusalEffect::MayHaveApplied));
+    let open = status_after_handoff(Verb::AdvanceRetentionFloor, status_from_anomaly(error, RefusalEffect::MayHaveApplied));
     assert_eq!(decode_status_refusal(&open).unwrap().effect(), Effect::MayHaveApplied);
 }
 

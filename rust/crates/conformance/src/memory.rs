@@ -1,18 +1,17 @@
-use std::{collections::BTreeMap, num::NonZeroUsize};
+use std::{collections::BTreeMap};
 
 use rtdb_embedded::Directory as EmbeddedDirectory;
 use rtdb_typed_memory::durable::LocalDatabase;
-use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
-use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
+use rtdb_typed_memory::memory::{ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
+use rtdb_history::{row_deadline::RowRange};
 use rtdb_typed_model::{
-    changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed}, errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
+    changes::{ChangeCursor, ChangeLimits, Changes}, errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
     interest::{IndexedSelection, Selection}, model::TableName, query::{Answer, Query}, reservation::Order,
     submit::{Evidence, Submit},
 };
-use rtdb_typed_engine::place_census::{Request, Start};
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, place::{place_key_range, split_key}, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
+use crate::{Batch, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -74,7 +73,6 @@ pub struct Memory {
     directory: Option<Directory>,
     fork: Option<MemoryDatabase>,
     now: Timestamp,
-    cursors: BTreeMap<u64, CursorPin>,
 }
 
 impl Memory {
@@ -85,7 +83,6 @@ impl Memory {
             directory: None,
             fork: None,
             now,
-            cursors: BTreeMap::new(),
         }
     }
 
@@ -210,57 +207,6 @@ impl Memory {
 }
 
 impl Runner for Memory {
-    async fn place_census(&mut self, table: &TableName, start: Start, limit: NonZeroUsize, hold: Option<u64>) -> Result<CensusPage> {
-        let hold = hold.map(|pin| feed_pin_name(&PRINCIPAL, pin));
-        let request = Request { table: table.clone(), limit, start, hold };
-        let page = self.parent.place_census(request, &ScopeFilter::Unrestricted).await?.page;
-        Ok(CensusPage { position: page.cut.basis.position(), places: page.places, next: page.next })
-    }
-
-    async fn pin_feed(&mut self, pin: u64, after: u64, until: Timestamp) -> Result<()> {
-        self.now = Timestamp(self.now.0 + 1);
-        let request = FeedPinRequest { database: DatabaseId(self.parent.cut().basis.database_id()), client_id: pin, after: Version(after), until,
-            class: rtdb_history::history_pin::PinClass::Read };
-        let terms = rtdb_history::history_pin::PinTerms::default();
-        if let Some(dir) = &self.directory {
-            let mut writer = dir.open(self.now)?;
-            writer.pin_feed(request, &PRINCIPAL, terms, self.now)??;
-            dir.recover(writer, &mut self.parent, self.now)?;
-        } else {
-            self.parent.pin_feed(request, &PRINCIPAL, terms, self.now)?;
-        }
-        Ok(())
-    }
-
-    async fn enroll_cursor(&mut self, pin: u64, after: u64) -> Result<()> {
-        self.now = Timestamp(self.now.0 + 1);
-        let cursor = ChangeCursor::Commit(Version(after));
-        let enrolled = if let Some(dir) = &self.directory {
-            let mut writer = dir.open(self.now)?;
-            let enrolled = writer.enroll_cursor(cursor, pin, &PRINCIPAL, self.now, None)??;
-            dir.recover(writer, &mut self.parent, self.now)?;
-            enrolled
-        } else {
-            self.parent.enroll_cursor(cursor, pin, &PRINCIPAL, self.now, None)?
-        };
-        if self.cursors.insert(pin, enrolled).is_some() {
-            return Err("the cursor pin was already enrolled".into());
-        }
-        Ok(())
-    }
-
-    async fn pinned_changes(&mut self, pin: u64, after: u64, through: u64, selection: &Selection) -> Result<Vec<Change>> {
-        let enrolled = self.cursors.get(&pin).ok_or("the cursor pin was not enrolled")?;
-        let HeldFeed::Read(held) = self.parent.changes_held(
-            enrolled, ChangeCursor::Commit(Version(after)), Some(through), ChangeLimits::default(), selection, &ScopeFilter::Unrestricted,
-        )? else { return Err("the cursor pin does not hold the cursor".into()) };
-        let Changes::Page { groups, .. } = held.changes else { return Err("the pinned feed gave no page".into()) };
-        Ok(groups.into_iter().flat_map(|group| group.events).map(|event| {
-            let change = event.change;
-            Change { matched: event.transition.map(|value| value.matched), place: change.place, id: change.id, before: change.before, action: change.action }
-        }).collect())
-    }
-
     async fn seal(&mut self) -> Result<()> {
         if self.directory.is_some() { return Err("standalone seal".into()); }
         self.parent.seal()?;
@@ -281,17 +227,6 @@ impl Runner for Memory {
                 keys: keys(prefix)?, registry_changed_at: Some(registry_pin.cut.basis.position()),
             }),
             IndexedSealedChanges::Restored { .. } | IndexedSealedChanges::Expired(_) => Err("the sealed window gave no page".into()),
-        }
-    }
-
-    async fn release_feed_pin(&mut self, pin: u64) -> Result<()> {
-        self.now = Timestamp(self.now.0 + 1);
-        if let Some(dir) = &self.directory {
-            let mut writer = dir.open(self.now)?;
-            writer.release_feed_pin(pin, &PRINCIPAL, self.now)??;
-            dir.recover(writer, &mut self.parent, self.now)
-        } else {
-            Ok(self.parent.release_feed_pin(pin, &PRINCIPAL, self.now)?)
         }
     }
 
@@ -424,7 +359,7 @@ impl Runner for Memory {
                 let indexed = IndexedSelection::new(selection.clone()).ok_or("a live selection interest must be indexed")?;
                 self.parent.register_indexed_interest(indexed, ChangeCursor::Commit(Version(after)), &scope, 1 << 20, self.now, true).await?
             }
-            Interest::HeldAnswer { sealed, recipe } => self.parent.register_held_witness(sealed, recipe.as_deref(), &scope, true)?,
+            Interest::HeldAnswer { sealed } => self.parent.register_held_witness(sealed, None, &scope, true)?,
         };
         let mut observed = InterestEvents::default();
         let mut cursor = ChangeCursor::Commit(Version(after));

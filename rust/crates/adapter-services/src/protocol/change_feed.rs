@@ -7,7 +7,6 @@ use std::sync::Arc;
 use rtdb_auth::AnswerRelease;
 use logkeeper_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
-use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_typed_engine::read::ReadReport;
 
 use super::{
@@ -16,7 +15,7 @@ use super::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, WatchedWitness},
     ports::{Outcome, RowChangeResponse},
     proto,
-    status::{FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_feed, has_read_evidence, requested_pin},
+    status::{RefusalVerbExt as _, attach_read_evidence, has_read_evidence},
 };
 
 /// The pages of a feed carry the positions, seals and evidence of the whole database, so its reader has to be granted every row.
@@ -112,21 +111,6 @@ pub fn changes_read_refusal(
     refusal
 }
 
-/// [`changes_read_refusal`] of a refusal that ends the feed, which speaks for the feed's cursor pin too.
-pub(crate) fn feed_read_refusal(pin: FeedPin, reason: proto::refusal::Reason, report: &ReadReport) -> proto::Refusal {
-    ends_feed(pin, changes_read_refusal(reason, report))
-}
-
-/// The cursor pin that `command` asks the writer for.
-pub(crate) fn pin_asked(command: &proto::ChangesCommand) -> FeedPin {
-    use proto::changes_command::Command;
-    requested_pin(match &command.command {
-        Some(Command::Open(open)) => open.cursor_pin_id,
-        None | Some(Command::RegisterInterest(_) | Command::Unregister(_) | Command::AcknowledgeCursor(_)
-            | Command::RegisterAuthority(_) | Command::RenewAuthority(_) | Command::UnregisterAuthority(_)) => None,
-    })
-}
-
 /// One step of a change feed's stream: a control reply, which carries no row, cut or witness state, or the replies one
 /// page or floor observation produced, released together by the joint release its interests' authorities minted for that read.
 pub enum FeedFrame {
@@ -161,9 +145,6 @@ pub fn answers(reply: &proto::ChangesReply) -> bool {
         Some(Outcome::FloorsAdvanced(_)) => Event::FloorsAdvanced,
         Some(Outcome::RetainedFloorAdvanced(_)) => Event::RetainedFloorAdvanced,
         Some(Outcome::WitnessInvalidated(_)) => Event::WitnessInvalidated,
-        Some(Outcome::CursorPinned(_)) => Event::CursorPinned,
-        Some(Outcome::CursorPinLapsing(_)) => Event::CursorPinLapsing,
-        Some(Outcome::CursorAcknowledged(_)) => Event::CursorAcknowledged,
         Some(Outcome::AuthorityRegistered(_)) => Event::AuthorityRegistered,
         Some(Outcome::AuthorityRenewed(_)) => Event::AuthorityRenewed,
         Some(Outcome::AuthorityRefused(_)) => Event::AuthorityRefused,
@@ -185,13 +166,6 @@ pub struct WitnessAdvances {
 pub trait ChangeFeedPort: Send + Sync + 'static {
     /// The authority one interest is admitted, read and delivered under.
     type Authority: Send + Sync + 'static;
-
-    fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic>;
-
-
-    fn cursor_account(&self, account: &rtdb_adapter_api::typed::FeedPinAccount) -> std::result::Result<rtdb_history::history_pin::PinAccount, proto::refusal::Reason>;
-
-    async fn update_cursor_pin(&self, id: u64, command: CursorPinCommand) -> Outcome<CursorPinGrant>;
 
     /// Admits a credential independently of the feed opener and other handles.
     async fn admit_authority(&self, credential: &proto::InterestAuthority) -> Outcome<Admission<Self::Authority>>;
@@ -217,7 +191,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     ) -> Outcome<WatchedWitness>;
 
     async fn admit_held_witness(
-        &self, admission: &Admission<Self::Authority>, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
+        &self, admission: &Admission<Self::Authority>, sealed: &[u8], positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
     ) -> Outcome<WatchedWitness>;
 
@@ -284,7 +258,6 @@ mod tests {
             assert!(answer(Some(outcome)));
         }
         assert!(!answer(None));
-        assert!(!answer(Some(Outcome::CursorPinned(Default::default()))));
         assert!(!answer(Some(Outcome::Refusal(Default::default()))));
         assert!(!answer(Some(Outcome::AuthorityEnded(Default::default()))));
     }

@@ -3603,7 +3603,6 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
- "sha2 0.10.9",
  "tokio",
  "tokio-util",
  "tracing",

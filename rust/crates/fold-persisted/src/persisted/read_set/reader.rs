@@ -1801,29 +1801,8 @@ impl<'a> Reader<'a> {
     ///
     /// Beside the count it adds to `counted` every row the count counted and its erasure units ([`Counted`]), which
     /// a decision's receipt depends on like the units of a row it read (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers):
-    /// a count difference, a unique holder or a capacity it judged discloses the rows it counted. A count over occupied places
-    /// counts places, not rows, and adds none: the read set names it an aggregate ([`ReadSet::dependencies`]).
+    /// a count difference, a unique holder or a capacity it judged discloses the rows it counted.
     pub(super) async fn count(&self, table: &TableRef, range: &CountRange, counted: &mut Counted) -> Result<u64> {
-        if let CountRange::CensusPage { generation, since, range } = range {
-            let mut frontier = rtdb_index::occupancy::Frontier::for_guard();
-            crate::index::visit_occupancy_runs(
-                &self.snapshot, self.storage, table, range, self.cut.basis.position(), &self.memory,
-                |entries| frontier.offer_run(entries, *generation),
-            ).await?;
-            return frontier.has_new(*since).map(u64::from);
-        }
-        if let CountRange::NewlyOccupiedPlaces { generation, since } = range {
-            let range = rtdb_index::occupancy::after(None);
-            let sections = crate::index::occupancy_sections_at(
-                &self.snapshot, self.storage, table, &range, self.cut.basis.position(), &self.memory,
-            ).await?;
-            return rtdb_index::occupancy::count_new(&sections.read(), &range, *generation, *since);
-        }
-        self.count_rows(table, range, counted).await
-    }
-
-    /// The rows of a range that names no place census: the holders of an ordered prefix, or the largest group.
-    async fn count_rows(&self, table: &TableRef, range: &CountRange, counted: &mut Counted) -> Result<u64> {
         if let CountRange::OrderedPrefix { identity, generation, prefix, at, sliced: valid_time } = range {
             use crate::index::{NoIndexes, Repair, repaired_sections_at};
             use rtdb_index::section::{ScanDirection, ValidSlice};

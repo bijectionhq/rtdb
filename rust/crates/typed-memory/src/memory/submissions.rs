@@ -369,13 +369,7 @@ impl MemoryDatabase {
         };
         let (state, effects) = self.stage(&decided, &advance, reflected, &erased)?;
         let check = self.reservations.check(turn);
-        let mut occupied = BTreeSet::new();
-        for probe in check.occupancy_probes(&effects.delta) {
-            if self.state.retains_occupancy(probe, self.head, &erased).map_err(|_| Refusal::EvidenceUnavailable)? {
-                occupied.insert(probe);
-            }
-        }
-        if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
+        if let Some(until) = check.defer(&effects.changes, &effects.delta) {
             return Ok(OrderedDecision::Deferred { until });
         }
         self.commit(&decided, state, effects, &mut family, &erased)?;

@@ -668,14 +668,6 @@ impl Predecessor for PredecessorView<'_> {
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> {
         let witness = self.db.open_witness(sealed).map_err(|_| WitnessError::Invalid)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;
-        if let Some(premise) = witness.footprint().place_census_premise() {
-            self.note_fold(&witness.selection().table);
-            return self.judge_place_census(&witness, premise).map_err(|_| WitnessError::Invalid);
-        }
-        if let Some(premise) = witness.footprint().place_census_range_premise() {
-            self.note_fold(&witness.selection().table);
-            return self.judge_place_census_range(&witness, premise).map_err(|_| WitnessError::Invalid);
-        }
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time, false, self.erased).map_err(|_| WitnessError::Invalid)
     }
     fn answer_conflict(&self, sealed: &[u8], recipe: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> {

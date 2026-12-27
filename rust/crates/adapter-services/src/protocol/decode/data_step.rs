@@ -86,16 +86,15 @@ pub struct LiveFeedAsks {
     pub named: bool,
     pub seal_evidence: bool,
     pub event_pages: bool,
-    pub enrolls: bool,
 }
 
 /// Whether an open of a sealed range names anything that an archive cannot give.
 #[cfg_attr(verus_keep_ghost, verus_spec(live =>
     ensures
-        live == (asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls),
+        live == (asks.named || asks.seal_evidence || asks.event_pages),
 ))]
 pub fn asks_live_feed(asks: LiveFeedAsks) -> bool {
-    asks.named || asks.seal_evidence || asks.event_pages || asks.enrolls
+    asks.named || asks.seal_evidence || asks.event_pages
 }
 
 /// What an exact read of a named database asks for.

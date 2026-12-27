@@ -12,8 +12,7 @@ The same evidence accompanies derived witnesses and live witness invalidations a
 The owner register is coarse across the owner's places, and a captured family mask contributes its committed stamp maximum in this single-owner tier.
 The stamp is server-trusted metadata alongside the cut and its certificate.
 Live, speculative and sealed point reads carry this maximum even when the row is absent or masked.
-PlaceCensus joins the captured Home observation with the register and mask of each pinned owner.
-Read and PlaceCensus preserve the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
+Read preserves the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
 An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-typed-engine`, `rtdb-database`, `rtdb-typed-memory`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
@@ -286,16 +285,19 @@ The pin cannot relabel a read or change its cut, and a lease error remains obser
 An interrupted candidate grants no new read or retirement authority.
 A held read retains its captured metadata and masks, subject to the existing floor, erasure, storage and delivery checks.
 
-## Binding minting addresses
+## Transactional reads
 
-`Data.Place` opens the placement of a canonical typed row key from the catalog.
-An exact `rtdb.unit_bindings` key can use its logical place's Write grant to open the prefix for sealing a proposed unit.
-The response contains the same cell, unit prefix and advisory owner as the usual Read admission.
-The request does not read the binding, its unit or its erase state.
+A caller sends a row read, a peer index query or one system table lookup on the same Data.Read stream.
+A lookup carries its own target and admits no additional row constraints.
+The server checks the table name against the typed keys and returns exactly one matching result.
+The four directory tables preserve their footprint grant checks and per-database evidence.
+Erasure status uses the writer's erasure grant and recovery certificates use unrestricted read authority.
+Only the authenticated pool can label a result released by the directory or erasure writer.
+Row and recovery replies still require their keeper witness at ingress.
 
 ## Storage port
 
-`TypedStoragePort` in `rtdb_typed_engine::storage` is the one way from a store to the evaluation of a typed read, the redemption of a recorded count, a census page and a change feed page.
+`TypedStoragePort` in `rtdb_typed_engine::storage` is the one way from a store to the evaluation of a typed read, the redemption of a recorded count and a change feed page.
 The embedded `MemoryStorage` implements it over retained memory, and the hosted `HostedStorage` in `rtdb-adapter-feeds` implements it over persisted pages.
 A read names its cut, scope, erasures, incarnation, page bound and recording in one `TypedBatch`.
 The port offers each query without families and memberships to `TypedReadView::direct`, where a store may answer from an index or a layout that only it has.
@@ -308,40 +310,6 @@ Its page is the events, the cap of a restore that undid the interval of the curs
 A store that meets an erase which no event can tell gives no page, and the port ends that feed in the same way for each store.
 A hosted feed reads one head, the signed receipts of a key range, or one owner of a placed table, and each is a source of the same `HostedFeed`.
 A feed over retained memory never waits, so the synchronous embedded calls take its page at once.
-
-## Retained place census
-
-`Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.
-The call requires Read and ReadFootprint under the exact database birth and checks its named writer epoch.
-The hosted and embedded Data service uses the captured `HostedDatabase` and its custody delivery gate.
-The in-process `rtdb_typed_memory::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
-Both implement `TypedStoragePort` from `rtdb_typed_engine::storage`, whose one census page selects the window, asks the store for its indexed occupancy, and builds the cursor and witness.
-A store implements `TypedCensusSource` with its table at the cut, its history floor, its inventory commitment and its two token sealers.
-A fork contributes retained puts inherited through its birth cut under its filter, plus its own retained puts through the census cut.
-Each page reads the occupancy index at the opening page's cut and resumes strictly above the last place key.
-The unplaced hosted reader visits one persisted run at a time and merges them into a frontier of at most the page size plus one distinct place.
-It can skip the rest of a sorted run above the frontier and still checks coverage of every other run.
-The continuation is authenticated under a database read-token key and binds the table, effective read authority, incarnation, erase state and retained file inventory.
-A change to that inventory, including a flush of the table, requires a fresh census.
-A continuation may choose a new page size between 1 and 256 places.
-The final page, including an empty one, returns a seal for the whole table selection that Submit accepts in `Guard.witnessed`.
-The census reads the admitted local postings and returns the selected logical places.
-The continuation and witness bind the mounted files and census erasure state.
-
-`typed.place-census-held-ranges` adds R81 to the same RPC through `PlaceCensusRequest.pin_id`.
-The id resolves the authenticated principal's live R76 feed pin and identifies its original enrollment, which renewals preserve.
-The first request opens at the confirmed head or a retained cut at or above the hold's lower version H.
-Each continuation reads the freshly confirmed head and resumes exclusively by the prior place key.
-The cursor binds the hold enrollment, selected table generation, incarnation, effective row scope and erasure state.
-File inventory, flush and compaction do not enter that cursor.
-For a page at C, each place in the page's passed interval occupied at any admitted version in [H, C] has a retained unerased posting and is reported on that page.
-The occupancy index may also report still-retained puts from before H.
-The page passes through its last emitted place inclusive, or through the end of the keyspace when no continuation remains.
-It carries an independent `range_witness` for that interval, including an empty final page, so results can be consumed page by page.
-The shared frontier keeps the smallest distinct keys up to the page size and one lookahead while each admitted run is visited and released.
-An R81 traversal keeps no census results or snapshot across requests.
-Hosted unplaced and embedded serving use the same held-window and range-witness model.
-The cursor does not bind file inventory.
 
 ## Scope and invariants
 
@@ -362,7 +330,7 @@ History selects the applied Home version and supplies its recorded data time as 
 `ReadCut::order_time` stands beside it: the latest clock of the head that answers (`DbHead::read_order_time`), never below the recorded time.
 A client judges expiry at the later of it and its own clock, because an in-place restore lowers the recorded time and not the order time.
 It is computed from registers that the head image already holds, so a reopened head answers the same time.
-`ReadPage`, `PlaceCensusReply` and the native `QueryTrailer` carry it as `order_time_micros`, and the embedded store as `MemoryRead::order_time`.
+`ReadPage` and the native `QueryTrailer` carry it as `order_time_micros`, and the embedded store as `MemoryRead::order_time`.
 `HeldRead` passes the same `AdmittedCut` through the session to `DatabaseSnapshot::admitted` for binding and `opened` for statement execution.
 `HeadState::make_resident` replaces the snapshot through `with_snapshot`, preserving the captured metadata even if a writer has advanced.
 `read_prefix` derives `RowPrefix::Whole` at or above that metadata's row-fold version on each committed open.
@@ -1224,24 +1192,17 @@ Router transitions select the affected table and place and the evaluator seeks t
 An uncertain activity window calls for the ordinary witness judgment at the held cut.
 Each witness keeps its own judgment and any pending invalidation drains through the required row cursor.
 
-### Cursor pins and witnessed changes
+### Stream cursors and witnessed changes
 
-A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_id`.
-Its optional `cursor_account` uses the same principal and quota namespace as a named feed pin.
-A reconnect cannot transfer its live slot to another account.
-`CursorPinned` reports the acknowledged cursor and fixed keeper deadline before the feed reads any interests.
-`AcknowledgeCursor` moves the retained commit only through delivered coverage and receives `CursorAcknowledged` after the writer's decision.
-If another stream has already acknowledged a later commit in the same live enrollment, an eligible acknowledgement still receives `CursorAcknowledged` and the durable pin keeps its later commit and original deadline.
-Retries of those acknowledgements still settle after the floor rises past the earlier cut.
-`CursorPinLapsing` reports the last acknowledged cursor and fixed deadline even if an idle feed is waiting for new work.
-The feed paces the warning from the authoritative keeper interval using a monotonic timer.
-The same principal can reopen the enrollment at its acknowledged commit before expiry.
+Each Changes stream owns its exclusive cursor and selection index.
+Disconnect, cancellation and timeout drop the index and its memory charges.
+A reconnect supplies the last consumed cursor and registers its interests again.
+The stream holds no history across collection.
+
 `Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
 The witness cut must be retained at registration and for each evaluation.
 A handle renewal preserves the effective scope bound by its witnesses.
 `Interest.held_answer` accepts `Answer.recorded_answer` from a committed indexed PlaceSet read under `typed.held-answer-interest`.
-`Interest.held_answer_with_recipe` accepts a committed answer's handle and matching `Answer.answer_recipe` under `typed.held-answer-interest-recipe`.
-Registration authenticates the recipe against the held answer and opens the retained dependency directly under the feed memory budget.
 The recorded body validates the original handle against both its bytes and recorded position before registration, count redemption, or ordered guard evaluation can use it.
 The adapter authenticates and redeems the handle under the interest's scope and the current erase certificate, and charges the decoded dependency to the feed's memory.
 The embedded engine registers inline positioned witnesses and held answers through its memory ports.
@@ -1251,7 +1212,6 @@ Embedded redemption and purge intersect those digests with closed units, so a cl
 The interest follows the captured ranges and may conservatively invalidate when a candidate changes.
 The membership witness advances independently of the row cursor, including while a row event page is partially consumed.
 A positioned feed additionally delivers data-table events at the captured destinations and valid window under the interest's own R18 scope and the R52 mask.
-For a recipe-backed interest the authenticated residual also selects the row images.
 An observed invalidation ends its positioned interest after delivery through that observation, including the rest of a partial commit.
 The capability is `typed.positioned-witness-events`.
 The unsharded evaluator starts from the witness cut, so registration includes changes that preceded the feed cursor.
@@ -1332,9 +1292,7 @@ For that projection an ordered predicate can refer only to `_expires`.
 Each posting must agree with the visible row at the cut because renewal can leave an earlier posting behind.
 A retired posting spends work, and exceeding the page budget refuses the read.
 
-A complete aggregate can be watched through the derived seal or through `Interest.held_answer_with_recipe`.
-Under `typed.held-aggregate-witness`, the authenticated client recipe carries the live value inputs, and the server-held dependency keeps the exact ranges and recipe digest.
-The shared held live opener checks erasure custody before restoring the summary matcher on those ranges.
+A complete aggregate can be watched through the derived seal.
 `WitnessInvalidated` names the cut of the earliest commit that caused it (the judged cut when only the clock did, `rtdb_tx_contract::premises::LiveWitness::Invalidated { at }`), never a later judged head, and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.
 Each selected logical place is read under the same retained cut.
@@ -1657,12 +1615,12 @@ This section records how release is gated, the endgame in which every release sp
     A unary answer is a single-frame batch.
     `UnaryAnswer` carries the reply with the release its read minted, and the Data and Cell services share `protocol::release::released_reply` to spend it before returning the reply.
 - Every page consumes a release minted for it after its authority advanced:
-  - adapter `Data.Read` and `PlaceCensus` pages, from the call's advanced exact permit or configured grant (`ReadCall::answer_release`);
+  - adapter `Data.Read` pages, from the call's advanced exact permit or configured grant (`ReadCall::answer_release`);
   - Native SQL and Native Changes pages, from the session admission `Admitted::check_query_delivery` consumes, and exact replica pages from `ReplicaAdmission::into_answer_release`;
   - Flight SQL query pages, from the joint release of every database the retained statement reads (`Node::admit_retained_statement`);
   - pgwire result, `RETURNING` and `COPY TO` pages, from the session's current Read admission of its own placement (`Session::answer_release`);
   - descendant binding probes read here, from the member page permit;
-  - relayed reads, place censuses, member pages and probes, and each routed Changes frame, from the server certificate proved on the exact connection to the target data pool;
+  - relayed reads, member pages and probes, and each routed Changes frame, from the server certificate proved on the exact connection to the target data pool;
   - adapter `Data.Changes` pages, local and owner-scoped, from the joint release every active interest authority mints after the page's snapshot (`ReadCall::interest_release_after_snapshot`, and the owner binding's reader permit in `OwnerAuthority::release_reader`); an interest whose release fails ends the page as a lapsed authority, as its check did before;
   - adapter pages of an archive, of a read and of a sealed range, local and owner-scoped, from the caller's authority re-confirmed after the read (`BoundHeads::sealed_read_release`): a capability's Read permit on the database's birth in its own pool at the current root observation (`PoolWatch::release_sealed_page`), or a configured account's current grant on the published name; the owner-scoped route mints the opener's reader permit where it re-checked it.
     The permit only releases: the page's scope stays the one the pool watch's interval check admitted, which it re-confirms with the hold.
@@ -1715,7 +1673,6 @@ This section records how release is gated, the endgame in which every release sp
   An `rtdb.v1` query is opened with `Unguarded::Transport`: `check_target_delivery` judges each of its frames beside the release and returns the evidence its grant consumes.
   A Flight statement on an analytical reader node is opened with `ViewedQueryDelivery` as that guard.
   Its cut view never advances, so the statement keeps the view until its last batch and judges each frame against the erase ledgers of its chain (`DatabaseHandle::check_erased_since`), at the same cost per frame as an attached statement.
-- `Data.Place` carries no database answer: it computes the catalog's declared cell for a key the caller supplies and reads no row, so it takes no release.
 - `PeerPort.PoolEnvelope` reports pool limits, headroom and writer capacity to the router, and `Operator.GrantRoots` supplies verification material to an operator.
   Neither reads database state, so neither takes a release.
 - Subscription acknowledgements and plain refusals take no release.
@@ -2078,7 +2035,6 @@ An answer that is not a commit carries a signed cut, which tells the caller whic
 | Ordinary read, including a receipt lookup | `ReadRequest.signed_cut` | `ReadPage.signed_cut` |
 | Pending erase status | always | `ErasePending.evidence`: cut, signed cut, pool statement |
 | Status of an erase that can not be proved | always | `EraseUnproven.evidence`: cut, signed cut, pool statement of its own kind |
-| Pin register | always | `ReadPinRegisterReply.evidence`: cut, signed cut, pool statement |
 | Named generations | always | the frame at the cut under its Exact seal, and the pool statement in `seal` |
 
 A signed cut proves that a writer the cell certified for this database signed that its log was committed at or past the cut.

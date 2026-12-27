@@ -101,12 +101,6 @@ pub(super) fn names_a_row(role: Role, versions: usize) -> bool {
     names_rows(role) && versions > 0
 }
 
-/// Whether a count depends on its table as a whole, since it cannot list the rows that it saw.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !census && !new_places))]
-pub(super) fn spans_table(census: bool, new_places: bool) -> bool {
-    census || new_places
-}
-
 /// Whether the versions held from `held` on answer a question about `from` on.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> answers(held, from),

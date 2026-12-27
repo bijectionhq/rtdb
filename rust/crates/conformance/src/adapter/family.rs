@@ -1,24 +1,25 @@
 //! Live binding decisions over a capability-authenticated cell ingress.
-use super::{Adapter, Channel, Decision, Metadata, Result, Target, now, typed, wire};
+use super::{Adapter, Channel, Decision, Metadata, Result, Target, now};
 use crate::{HostedCase, vectors::{Fixture, row}};
-use bytes::Bytes;
 use rtdb_domain::names::PoolName;
 use rtdb_typed_model::{erase::binding::{self, BindingIntent, BindingRef, BoundUnit}, submit::{Mutation, Refusal}};
-use {rtdb_value::{coord::DatabaseId, place::row_key}, rtdb_domain::scope::ScopeTagColumn};
+use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::ScopeTagColumn};
 use rtdb_wire::grpc::pool;
 use tonic::Request;
 
+type BindingCell = std::sync::Arc<dyn Fn(&[u8], &[u8]) -> u64 + Send + Sync>;
+
 pub(super) enum Route {
     Direct,
-    Member(PoolName),
-    Root { pool: PoolName, local: Box<Adapter> },
+    Member(PoolName, BindingCell),
+    Root { pool: PoolName, local: Box<Adapter>, cell: BindingCell },
 }
 
 impl Route {
     pub(super) fn target<T>(&self, request: &mut Request<T>) {
         match self {
             Self::Direct => {}
-            Self::Member(name) | Self::Root { pool: name, .. } => pool::target(request, name),
+            Self::Member(name, _) | Self::Root { pool: name, .. } => pool::target(request, name),
         }
     }
 }
@@ -41,7 +42,7 @@ fn applied(decision: Decision) -> Result<u64> {
 impl Adapter {
     /// A fresh family forked at genesis with one child in the pool of its root.
     pub async fn family(
-        channel: Channel, metadata: Metadata, root: Target, local: Target, home_pool: &str,
+        channel: Channel, metadata: Metadata, root: Target, local: Target, home_pool: &str, cell: BindingCell,
     ) -> Result<Self> {
         let home = PoolName::try_from(home_pool.to_owned())?;
         let features = HostedCase::ALL.into_iter().filter(HostedCase::requires_family)
@@ -59,18 +60,15 @@ impl Adapter {
             applied(adapter.submit_batch(&setup).await.map_err(|error| format!("define on {}: {error}", adapter.target.name))?)?;
             Ok(adapter)
         };
-        let local = Box::new(open(local, Route::Member(home.clone())).await?);
-        open(root, Route::Root { pool: home, local }).await
+        let local = Box::new(open(local, Route::Member(home.clone(), cell.clone())).await?);
+        open(root, Route::Root { pool: home, local, cell }).await
     }
 
     async fn mint(&mut self, tag: u8, nonce: u8) -> Result<BoundUnit> {
-        let request = self.request(wire::PlaceRequest {
-            database: self.target.name.clone(),
-            identity: Some(wire::place_request::Identity::DatabaseId(Bytes::copy_from_slice(&self.target.id))),
-            table: Some(typed::table_to_wire(&binding::table())),
-            key: row_key(&place(tag), &[tag; 32]).into(),
-        });
-        let cell = self.data.place(request).await?.into_inner().cell.ok_or("binding placed in Home")?;
+        let cell = match &self.route {
+            Route::Root { cell, .. } | Route::Member(_, cell) => cell(&place(tag), &[tag; 32]),
+            Route::Direct => return Err("missing family fixture".into()),
+        };
         BoundUnit::new_dated(cell, u64::try_from(now().0 / 1000)?, [nonce; 10])
             .ok_or_else(|| "invalid binding mint time".into())
     }

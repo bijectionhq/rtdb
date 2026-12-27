@@ -420,6 +420,7 @@ impl ServerDriver {
                 router.register_admitted(admission.admit(native));
             }
             let admin = rtdb_adapter_services::admin::AdminService::new(rtdb_adapter_services::admin::AdminRoutes {
+                retention: Some(data.clone()),
                 assignments: config.adapter_lifecycle.clone(),
                 lifecycle: config.adapter_lifecycle.clone().map(|lifecycle| {
                     lifecycle as Arc<dyn rtdb_adapter_services::cell::lifecycle::DatabaseLifecycle>
