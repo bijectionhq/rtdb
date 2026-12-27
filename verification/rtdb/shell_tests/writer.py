@@ -3069,6 +3069,8 @@ class WriterShellTests(ShellCase):
     def test_a_frame_payload_opens_only_at_its_version_line_address(self):
         shell = "frame-address"
         for law, original, replacement in (
+            ("a header takes the address of its authenticated coordinates",
+             "Self::Local(header) => Ok(header.coordinates()),", "Self::Local(_) => Ok(FrameCoordinates::default()),"),
             ("a frame's version is its log position plus its signed offset",
              "version_line::version(at.0, self.offset)", "version_line::version(at.0, 0)"),
             ("a version maps back to its physical position at the same signed offset",

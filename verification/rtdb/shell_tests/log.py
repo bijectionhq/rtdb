@@ -2108,6 +2108,20 @@ class LogShellTests(ShellCase):
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
+    def test_audit_fence_uses_the_caller_cell_and_trust(self):
+        self.check_rejected_replacements(
+            "kept-evidence", "the audit anchor checks the checkpoint under the requested cell identities",
+            "scope.cell, scope.identities, anchor.claim", ("scope.cell, other, anchor.claim",),
+        )
+        self.check_rejected_replacements(
+            "kept-evidence", "the verified fence authenticates the bound checkpoint in its own cell",
+            "checkpoint.verify_evidence(identities).map_err(|_| Invalid::Seal)?;", ("",),
+        )
+        self.check_forbidden_replacements(
+            "kept-evidence", "only VerifiedFence verifies retained evidence in the fence adapter",
+            "Ok(Self(checkpoint))\n    }\n\n    pub fn cell", ("checkpoint.verify_evidence(identities)?; Ok(Self(checkpoint))\n    }\n\n    pub fn cell",),
+        )
+
     def test_only_the_listed_functions_judge_kept_evidence(self):
         shell = "kept-evidence"
         self.check_rejected_replacements(

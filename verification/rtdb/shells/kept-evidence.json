@@ -16,6 +16,7 @@
         "rust/crates/fold-persisted/src/durable_roots/fetch.rs",
         "rust/crates/frame-evidence/src/audit.rs",
         "rust/crates/frame-evidence/src/certificate.rs",
+        "rust/crates/frame-evidence/src/fence_evidence.rs",
         "rust/crates/frame-evidence/src/frame_header.rs",
         "rust/crates/frame-evidence/src/frame_header/idle.rs",
         "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs",
@@ -109,10 +110,21 @@
         "rust/crates/frame-evidence/src/audit.rs"
       ],
       "require": {
-        "`anchored` judges kept evidence": "^ {0}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn anchored\\b(?:(?!^ {0}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
+        "the audit anchor checks the checkpoint under the requested cell identities": "fn\\s+anchored\\(anchor:\\s+Option<\\&QuorumAnchor>,\\s+frame:\\s+\\&SealedFrame,\\s+at:\\s+u64,\\s+scope:\\s+AuditScope<'_>\\)\\s+\\->\\s+Result<bool,\\s+Invalid>\\s+\\{\\s+let\\s+Some\\(anchor\\)\\s+=\\s+anchor\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+if\\s+!anchor_for_database\\(\\&anchor\\.claim\\.database,\\s+\\&scope\\.database\\)\\s+\\{\\s+return\\s+Err\\(Invalid::Identity\\);\\s+\\}\\s+let\\s+fence\\s+=\\s+VerifiedFence::verify\\(\\s+scope\\.cell,\\s+scope\\.identities,\\s+anchor\\.claim,\\s+anchor\\.claim\\.writer_epoch,\\s+\\&anchor\\.checkpoint_bytes,\\s+\\)\\?;\\s+let\\s+\\(closed,\\s+through\\)\\s+=\\s+fence\\.anchor\\(\\);\\s+if\\s+!anchor_holds\\(closed,\\s+through,\\s+frame\\.genesis\\.id\\(\\)\\.0,\\s+at\\)\\s+\\{\\s+return\\s+Err\\(Invalid::Seal\\);\\s+\\}\\s+Ok\\(true\\)"
       },
       "forbid": {
-        "no other function of `history/src/audit.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
+        "no other function of `frame-evidence/src/audit.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:VerifiedFence::verify\\(|(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:VerifiedFence::verify\\(|(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/fence_evidence.rs"
+      ],
+      "require": {
+        "the verified fence authenticates the bound checkpoint in its own cell": "let\\s+checkpoint\\s+=\\s+FencedCheckpoint::bind\\(claim,\\s+writer_epoch,\\s+bytes\\)\\?\\.into_checkpoint\\(\\);\\s+if\\s+checkpoint\\.log_ref\\.cluster\\.as_str\\(\\)\\s+!=\\s+cell\\s+\\{\\s+return\\s+Err\\(Invalid::Identity\\);\\s+\\}\\s+checkpoint\\.verify_evidence\\(identities\\)\\.map_err\\(\\|_\\|\\s+Invalid::Seal\\)\\?;\\s+Ok\\(Self\\(checkpoint\\)\\)"
+      },
+      "forbid": {
+        "only VerifiedFence verifies retained evidence in the fence adapter": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
       }
     },
     {

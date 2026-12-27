@@ -1980,10 +1980,14 @@ class ProtocolsShellTests(ShellCase):
     def test_the_one_cut_certificate_verifier(self):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (
-            ("single-log evidence is home's frame at v and never PLACED (CR5)",
+            ("single-log evidence binds the cell kind, database and witnessed version (CR5)",
+             "is_local_cell(&self.genesis.log_ref.cluster) != matches!(header, FrameHeader::Local(_))", ("false",)),
+            ("single-log evidence binds the cell kind, database and witnessed version (CR5)",
+             "opened.database == database, opened.version, v, opened.header.witnesses_version()", ("true, opened.version, v, true",)),
+            ("single-log evidence binds the cell kind, database and witnessed version (CR5)",
              "FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),",
              ("FrameHeader::Extension { .. } => (),",)),
-            ("single-log evidence is home's frame at v and never PLACED (CR5)",
+            ("single-log evidence binds the cell kind, database and witnessed version (CR5)",
              "FrameHeader::Genesis { birth, .. } => self.require_birth_place(*birth)?,",
              ("FrameHeader::Genesis { .. } => {}",)),
         ):
