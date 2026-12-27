@@ -117,3 +117,31 @@ pub fn sealed_pack_read_window(at: u64, last: u64, page_cap: u64) -> u64 {
 pub fn recent_frame_eligible(holds_at: bool, has_seat: bool) -> bool {
     holds_at && has_seat
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (own && covers),
+))]
+pub(super) fn puncture_covered(own: bool, covers: bool) -> bool {
+    own && covers
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_segment && !restore_only),
+))]
+pub(super) fn needs_sealed_read(restore_only: bool, same_segment: bool) -> bool {
+    !restore_only && same_segment
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (segment && start && contiguous),
+))]
+pub(super) fn puncture_page_matches(segment: bool, start: bool, contiguous: bool) -> bool {
+    segment && start && contiguous
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (version < cut || version < floor),
+))]
+pub(super) fn below_certificate_cut(version: u64, cut: u64, floor: u64) -> bool {
+    version < cut || version < floor
+}

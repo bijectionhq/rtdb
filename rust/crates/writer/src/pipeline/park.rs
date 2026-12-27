@@ -152,82 +152,102 @@ impl SeatLifecycle<'_> {
         };
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.begin_parking()?;
-        let parked = async {
-            self.database.erasure_work().finish_owed_erasure().await?;
-            let owes_maintenance = self.database.flush_writer().flush_down(writer_epoch).await?;
-            self.database.refresh().await?;
-            if !self.database.flush_read().settled_for_flush(writer_epoch)? {
-                return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
-                    "A write is still applying or awaiting settlement; park again once it settles"));
-            }
-            self.database.flush_writer().cover_before_park(writer_epoch).await?;
-            self.drop_rolled_for_park(writer_epoch).await?;
-            self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
-            let end = self.database.require_prefix()?.head;
-            let non_erase_at = self.database.write_view().non_erase_through(end).await?;
-            // The register's own refusal would come once the head is sealed, where every later wake would meet it again.
-            let admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
-                .admit_park(self.database.options.database, writer_epoch, end.0).await?;
-            let through = self.database.require_prefix()?.stream.version(end)?;
-            let chain = self.database.flush_read().chain_at(through).await?;
-            let last_masking = Lsn(park_step::masked_through(self.database.require_prefix()?.last_masking().0, end.0));
-            let history_floor = super::flush::history_floor_in_force(&seat.log).await?;
-            let applied = &self.database.require_prefix()?.transactions.head().meta;
-            let (reached, window) = (applied.head().system_time, applied.readable_window());
-            let lane = self.database.history_lane(reached, window).await?;
-            let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking, history_floor, lane, Vec::new()).await?;
-            let (_, due) = self.database.erasure().due_report(park_step::root_moved(root.through.0, opened.0), Disposition::Parked).await?;
-            let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
-            let time = self.database.fork_history().restore_cap_time(through).await?;
-            let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
-            let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-            if !park_step::still_seated(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&observed)) {
-                return Err(no_writer());
-            }
-            // The parked segment drops under this root with no writer left to settle a restore.
-            self.database.require_settled_restore(&observed)?;
-            if let Some(certify) = certify {
-                let certified = async {
-                    let (signer, evidence) = seat.writer.tenure().await.map_err(rtdb_log::log_error)?;
-                    certify.certify(ParkImage {
-                        database: seat.log.database(), epoch: writer_epoch.epoch, root: &root,
-                        segment: seat.segment().id, signer, evidence,
-                    }).await
-                }.await;
-                certified.map_err(|error| {
-                    Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::UncertifiedCoverage).code(),
-                        "The final park image could not be certified")
-                        .with_context("recovery_error", error.to_string().into())
-                })?;
-            }
-            seat.writer.keep_votes().await;
-            // Until the park seal records the closed segment, Logkeeper serves its committed frames only before the fence.
-            if certify.is_some() {
-                let latest = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
-                if seat.epoch != writer_epoch.epoch || !seat.matches_observed(&latest) {
-                    return Err(no_writer());
-                }
-            }
-            self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
-            seat.stand().mark_fenced();
-            let segment = seat.segment();
-            let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;
-            let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &segment, fence.clone())?;
-            self.database.writes().withdraw_writer();
-            if fenced.end() != end {
-                return Err(tail_moving());
-            }
-            let Some(end) = fenced.compared(&self.database.require_prefix()?.consumed()) else {
-                return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
-            };
-            let image = root.on(Checkpoint::sealed(&segment, end.through(), end.chain(), NO_ROOT, fence, None))?;
-            Ok(ColdParked { due, root, image, end, owes_maintenance, non_erase_at, recorded, admission })
-        }.await;
+        let parked = self.park_opened(&seat, writer_epoch, opened, certify).await;
         self.end_parking(parked.is_ok());
         match parked {
             Err(error) => Err(self.tail_moving_or(error).await),
             parked => parked,
         }
+    }
+
+    async fn park_opened(
+        &mut self, seat: &rtdb_log::segment_log::SeatedLog, writer_epoch: AppendAuthority, opened: Lsn,
+        certify: Option<&dyn CertifyPark>,
+    ) -> Result<ColdParked> {
+        self.database.erasure_work().finish_owed_erasure().await?;
+        let owes_maintenance = self.database.flush_writer().flush_down(writer_epoch).await?;
+        self.database.refresh().await?;
+        if !self.database.flush_read().settled_for_flush(writer_epoch)? {
+            return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
+                "A write is still applying or awaiting settlement; park again once it settles"));
+        }
+        self.database.flush_writer().cover_before_park(writer_epoch).await?;
+        self.drop_rolled_for_park(writer_epoch).await?;
+        self.database.flush_writer().open_for_checkpoint(writer_epoch).await?;
+        let end = self.database.require_prefix()?.head;
+        let non_erase_at = self.database.write_view().non_erase_through(end).await?;
+        // The register's own refusal would come once the head is sealed, where every later wake would meet it again.
+        let admission = rtdb_reclaim_ledger::collection::CollectionRecords::new(self.database.store.as_ref())
+            .admit_park(self.database.options.database, writer_epoch, end.0).await?;
+        let (root, due, recorded) = self.park_root(seat, writer_epoch, opened, end).await?;
+        self.certify_park(seat, writer_epoch, &root, certify).await?;
+        self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
+        seat.stand().mark_fenced();
+        let segment = seat.segment();
+        let fence = seat.log.fence(&segment).await.map_err(write_anomaly)?;
+        let fenced = RecoveredEnd::of(seat.log.verifier.as_ref(), &segment, fence.clone())?;
+        self.database.writes().withdraw_writer();
+        if !park_step::fenced_at_root(fenced.end().0, end.0) {
+            return Err(tail_moving());
+        }
+        let Some(end) = fenced.compared(&self.database.require_prefix()?.consumed()) else {
+            return Err(Anomaly::from_code(crate::errors::PARK_HEAD, "The park's fence names another history than its image holds"));
+        };
+        let image = root.on(Checkpoint::sealed(&segment, end.through(), end.chain(), NO_ROOT, fence, None))?;
+        Ok(ColdParked { due, root, image, end, owes_maintenance, non_erase_at, recorded, admission })
+    }
+
+    async fn park_root(
+        &mut self, seat: &rtdb_log::segment_log::SeatedLog, writer_epoch: AppendAuthority, opened: Lsn, end: Lsn,
+    ) -> Result<(CutRoot, DueSet, RecordedCut)> {
+        let through = self.database.require_prefix()?.stream.version(end)?;
+        let chain = self.database.flush_read().chain_at(through).await?;
+        let last_masking = Lsn(park_step::masked_through(self.database.require_prefix()?.last_masking().0, end.0));
+        let history_floor = super::flush::history_floor_in_force(&seat.log).await?;
+        let applied = &self.database.require_prefix()?.transactions.head().meta;
+        let (reached, window) = (applied.head().system_time, applied.readable_window());
+        let lane = self.database.history_lane(reached, window).await?;
+        let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking, history_floor, lane, Vec::new()).await?;
+        let (_, due) = self.database.erasure().due_report(park_step::root_moved(root.through.0, opened.0), Disposition::Parked).await?;
+        let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
+        let time = self.database.fork_history().restore_cap_time(through).await?;
+        let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
+        Ok((root, due, recorded))
+    }
+
+    async fn certify_park(
+        &self, seat: &rtdb_log::segment_log::SeatedLog, writer_epoch: AppendAuthority, root: &RootRef,
+        certify: Option<&dyn CertifyPark>,
+    ) -> Result<()> {
+        let observed = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if !park_step::still_seated(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&observed)) {
+            return Err(no_writer());
+        }
+        // The parked segment drops under this root with no writer left to settle a restore.
+        self.database.require_settled_restore(&observed)?;
+        if let Some(certify) = certify {
+            let certified = async {
+                let (signer, evidence) = seat.writer.tenure().await.map_err(rtdb_log::log_error)?;
+                certify.certify(ParkImage {
+                    database: seat.log.database(), epoch: writer_epoch.epoch, root,
+                    segment: seat.segment().id, signer, evidence,
+                }).await
+            }.await;
+            certified.map_err(|error| {
+                Anomaly::from_code(Kind::Busy(rtdb_value::error::BusyKind::UncertifiedCoverage).code(),
+                    "The final park image could not be certified")
+                    .with_context("recovery_error", error.to_string().into())
+            })?;
+        }
+        seat.writer.keep_votes().await;
+        // Until the park seal records the closed segment, Logkeeper serves its committed frames only before the fence.
+        if certify.is_some() {
+            let latest = seat.log.observe_head().await.map_err(rtdb_log::log_error)?;
+            if !park_step::still_seated(seat.epoch.0, writer_epoch.epoch.0, seat.matches_observed(&latest)) {
+                return Err(no_writer());
+            }
+        }
+        Ok(())
     }
 
     /// What a move does on `basis` before its fence.

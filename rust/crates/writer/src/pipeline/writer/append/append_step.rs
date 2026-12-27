@@ -106,3 +106,29 @@ pub(crate) fn safe_lower(witness: Option<i64>, floor: i64) -> i64 {
 pub(crate) fn same_epoch(current: u64, observed: u64) -> bool {
     observed == current
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (forward && covers_witness),
+))]
+pub(super) fn durable_publication(forward: bool, covers_witness: bool) -> bool {
+    forward && covers_witness
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum AnchoredRows {
+    Rebase,
+    Retain,
+    Missing,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Rebase <==> same_cut,
+        out is Retain <==> (!same_cut && holds_rows),
+        out is Missing <==> (!same_cut && !holds_rows),
+))]
+pub(super) fn anchored_rows(same_cut: bool, holds_rows: bool) -> AnchoredRows {
+    if same_cut { AnchoredRows::Rebase }
+    else if holds_rows { AnchoredRows::Retain }
+    else { AnchoredRows::Missing }
+}

@@ -96,3 +96,19 @@ pub(super) fn after_compare(answer: Compared, end_settles: bool) -> AfterCompare
         Compared::Failed => AfterCompare::Fail,
     }
 }
+
+/// A failed group after any landed prefix leaves the whole batch unresolved.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum GroupFailure<E> {
+    First(E),
+    Partial(E),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        empty ==> out == GroupFailure::First(error),
+        !empty ==> out == GroupFailure::Partial(error),
+))]
+pub(super) fn group_failure<E>(empty: bool, error: E) -> GroupFailure<E> {
+    if empty { GroupFailure::First(error) } else { GroupFailure::Partial(error) }
+}

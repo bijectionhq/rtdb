@@ -101,25 +101,26 @@ impl HomeArchive {
             .map(|checkpoint| checkpoint.through))
     }
 
+    async fn first_aligned(&self, middle: u64, high: u64) -> Result<Option<(u64, Version, SealedFrame)>> {
+        for at in middle..=high {
+            if let Some(frame) = self.source.frame(&self.log, Lsn(at)).await?
+                && let Some((version, _)) = admit_aligned_frame(&frame)?
+            {
+                return Ok(Some((at, version, frame)));
+            }
+        }
+        Ok(None)
+    }
+
     /// The first continuing Home frame at this version. Search physical positions, keeping the logical collection floor.
     async fn home_certificate_frame(&self, cut: Version) -> Result<Option<certificate::SealedFrame>> {
         let (floor, end) = home_certificate_extent(&self.log).await?;
-        let from = cut.max(floor);
         let mut remaining = step::positions(1, end.0);
         let mut first = None;
         while let Some((low, high)) = remaining {
             let middle = step::middle(low, high);
-            let mut landed = None;
-            for at in middle..=high {
-                if let Some(frame) = self.source.frame(&self.log, Lsn(at)).await?
-                    && let Some((version, _)) = admit_aligned_frame(&frame)?
-                {
-                    landed = Some((at, version, frame));
-                    break;
-                }
-            }
-            if let Some((at, version, frame)) = landed {
-                if version < from {
+            if let Some((at, version, frame)) = self.first_aligned(middle, high).await? {
+                if super::evidence_step::below_certificate_cut(version.0, cut.0, floor.0) {
                     remaining = step::later(at, high);
                     continue;
                 }

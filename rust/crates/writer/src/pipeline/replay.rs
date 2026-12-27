@@ -76,55 +76,57 @@ impl WriterCore {
     /// register that settles this root, or a register that still names the serving writer's own empty segment.
     async fn refresh_as(&mut self, purpose: Refresh) -> Result<Option<ReceiptsNow>> {
         Box::pin(async move {
-        let Some(purpose) = purpose.start(self.seat.phase.serving().is_some(), self.seat.phase.recovering()) else {
-            return Err(rtdb_log::no_writer());
-        };
-        // Opened from a sealed head with no seat: its root is its whole state, and there is no tail to ask the log for.
-        if self.db_log.seat().is_none() && self.seat.phase.ready().is_some() {
-            let current = match purpose {
-                Refresh::Current => Some(self.opened_root_receipts().await?),
-                Refresh::Read | Refresh::Write => None,
+            let Some(purpose) = purpose.start(self.seat.phase.serving().is_some(), self.seat.phase.recovering()) else {
+                return Err(rtdb_log::no_writer());
+            };
+            // Opened from a sealed head with no seat: its root is its whole state, and there is no tail to ask the log for.
+            if evidence_step::settled_root(self.db_log.seat().is_some(), self.seat.phase.ready().is_some()) {
+                let current = match purpose {
+                    Refresh::Current => Some(self.opened_root_receipts().await?),
+                    Refresh::Read | Refresh::Write => None,
+                };
+                self.erasure_work().refresh_ledgers().await?;
+                return Ok(current);
+            }
+            let current = match self.replay(None).await {
+                Ok(end) => {
+                    let prefix = self.prefix_at(self.require_prefix()?.head);
+                    end.and_then(|end| ReceiptsNow::of_log(&end, prefix))
+                }
+                Err(error) => self.failed_refresh(purpose, error).await?,
             };
             self.erasure_work().refresh_ledgers().await?;
-            return Ok(current);
-        }
-        let current = match self.replay(None).await {
-            Ok(end) => {
-                let prefix = self.prefix_at(self.require_prefix()?.head);
-                end.and_then(|end| ReceiptsNow::of_log(&end, prefix))
+            let epoch = self.require_prefix()?.epoch;
+            if evidence_step::is_deposed(epoch.0, self.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0)) {
+                self.writes().withdraw_writer();
             }
-            Err(error) => {
-                let fenced = error.is(&Kind::Conflict(ConflictKind::Fenced));
-                let applied = self.seat.phase.prefix().map(|state| state.head.0);
-                let active = self.seat.phase.serving().and(self.db_log.seat()).map(|seat| {
-                    let stand = seat.stand();
-                    (SegmentStart::of(&stand.segment.genesis), (seat, stand.segment.id))
-                });
-                let kept = match purpose.failed(error, fenced, applied, active) {
-                    AfterFailure::Stop(error) => return Err(error),
-                    AfterFailure::Withdraw(result) => Err(result),
-                    AfterFailure::Probe((seat, expected)) => seat.holds_segment(expected).await.ok().flatten().ok_or(Ok(())),
-                };
-                match kept {
-                    Err(result) => {
-                        self.writes().withdraw_writer();
-                        result?;
-                        None
-                    }
-                    // The register names this serving writer's own segment.
-                    Ok(head) => applied.and_then(|applied| ReceiptsNow::of_owner(
-                        &head, self.seat.phase.serves_now().as_ref(), None, self.prefix_at(Lsn(applied)),
-                    )),
-                }
-            }
-        };
-        self.erasure_work().refresh_ledgers().await?;
-        let epoch = self.require_prefix()?.epoch;
-        if evidence_step::is_deposed(epoch.0, self.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0)) {
-            self.writes().withdraw_writer();
-        }
-        Ok(current)
+            Ok(current)
         }).await
+    }
+
+    async fn failed_refresh(&mut self, purpose: Refresh, error: Anomaly) -> Result<Option<ReceiptsNow>> {
+        let fenced = error.is(&Kind::Conflict(ConflictKind::Fenced));
+        let applied = self.seat.phase.prefix().map(|state| state.head.0);
+        let active = self.seat.phase.serving().and(self.db_log.seat()).map(|seat| {
+            let stand = seat.stand();
+            (SegmentStart::of(&stand.segment.genesis), (seat, stand.segment.id))
+        });
+        let kept = match purpose.failed(error, fenced, applied, active) {
+            AfterFailure::Stop(error) => return Err(error),
+            AfterFailure::Withdraw(result) => Err(result),
+            AfterFailure::Probe((seat, expected)) => seat.holds_segment(expected).await.ok().flatten().ok_or(Ok(())),
+        };
+        Ok(match kept {
+            Err(result) => {
+                self.writes().withdraw_writer();
+                result?;
+                None
+            }
+            // The register names this serving writer's own segment.
+            Ok(head) => applied.and_then(|applied| ReceiptsNow::of_owner(
+                &head, self.seat.phase.serves_now().as_ref(), None, self.prefix_at(Lsn(applied)),
+            )),
+        })
     }
 
     /// The evidence a retained receipt needs to answer. A seated writer can be deposed without knowing it, so without its

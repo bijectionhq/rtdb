@@ -102,3 +102,10 @@ pub(super) fn is_foreground(serves: Option<bool>) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ready && !seated),
+))]
+pub(super) fn settled_root(seated: bool, ready: bool) -> bool {
+    !seated && ready
+}

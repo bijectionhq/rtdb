@@ -831,22 +831,29 @@ impl Publication {
                 let receipts = pipeline.acknowledge(version.0)?;
                 // The folded head holds the rows replay staged from the entries. A decision whose receipt was settled after
                 // its rows were staged has no others, so it is never served without that head.
-                if pipeline.durable().cut() == folded.cut() {
-                    pipeline.rebase_acknowledged(folded)?;
-                } else if !holds_rows {
-                    return Err(order_error("A settled decision is served only from the rows its entry replays to"));
-                }
+                Self::install_rows(pipeline, folded, holds_rows)?;
                 receipts
             }
         };
         // The writer withdraws on this refusal, so a serving pipeline's durable state never lies below the prefix it was
         // captured at, and it refuses every retry key the replaced state refused as expired.
-        if !crate::speculation::durable::forward(before, pipeline.durable_position())
-            || !pipeline.durable().head().meta.covers_witness_of(&bound)
-        {
+        if !append_step::durable_publication(
+            crate::speculation::durable::forward(before, pipeline.durable_position()),
+            pipeline.durable().head().meta.covers_witness_of(&bound),
+        ) {
             return Err(order_error("A publication must not move the durable state back"));
         }
         Ok(receipts)
+    }
+
+    fn install_rows(pipeline: &mut SpeculativeHead, folded: HeadState, holds_rows: bool) -> Result<()> {
+        use append_step::AnchoredRows;
+        match append_step::anchored_rows(pipeline.durable().cut() == folded.cut(), holds_rows) {
+            AnchoredRows::Rebase => pipeline.rebase_acknowledged(folded)?,
+            AnchoredRows::Retain => {}
+            AnchoredRows::Missing => return Err(order_error("A settled decision is served only from the rows its entry replays to")),
+        }
+        Ok(())
     }
 }
 

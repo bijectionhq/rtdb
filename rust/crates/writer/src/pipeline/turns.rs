@@ -77,25 +77,7 @@ impl super::WriterCore {
         let head = self.applied_head()?;
         let basis = head.cut().basis;
         let incarnation = head.incarnation();
-        let same_database = conflict.database() == basis.database_id();
-        let succeeded = if same_database { None } else { succession(&head.meta, conflict.database()) };
-        match conflict_origin(same_database, succeeded, deciding.predecessor, head.ordering_position()) {
-            ConflictOrigin::Succeeded(succession) => return Err(rtdb_tx_contract::reservation::reservation_succeeded(succession)),
-            ConflictOrigin::Unknown => return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket)),
-            ConflictOrigin::Here => {}
-        }
-        // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
-        // receipt is replayed; one of no incarnation this head knows is refused as before.
-        if conflict.incarnation() != incarnation || head.meta.incarnation_at(deciding.predecessor) != incarnation {
-            return Err(match head.meta.restore_coverage(head.ordering_position()) {
-                RestoreCoverage::Last(mark) if ended_by_restore(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), incarnation) =>
-                    rtdb_tx_contract::reservation::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
-                _ => rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket),
-            });
-        }
-        if below_floor(deciding.predecessor, head.meta.floor_version().0) {
-            return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket));
-        }
+        Self::require_conflict_origin(&head, &conflict, deciding)?;
         let reservations = head.meta.reservation_register();
         match reservations.redemption_state(deciding, conflict.principal()) {
             RedemptionState::Replay(receipt) => return Ok(receipt.grant(basis.database_id())),
@@ -106,25 +88,12 @@ impl super::WriterCore {
         let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx_contract::reservation::reservation_refused(Refusal::Disabled))?;
         self.vouch_for_wall().await?;
         let now = self.reservation_now();
-        let mut turns: Vec<_> = reservations.lapsed_turns(now, incarnation).collect();
-        // The end of every lapsed turn is recorded before the grant, so that a later writer whose clock reads less counts none
-        // of them beside it. Whole groups go first, and a group that fails or stays unanswered ends the redemption.
-        let ends = lapses::ends(turns.len(), self.write_view().burst_capacity());
-        let unrecorded = turns.split_off(ends.ahead);
-        for turns in turns.chunks(ends.group) {
-            let writer = self.authority()?;
-            self.writes().append_group(writer, turns.iter().copied().map(lapsed).collect()).await?;
-        }
-        if !ends.grant {
-            return Err(Anomaly::from_code(rtdb_tx::errors::RESERVATION_LAPSES, "More turns ended than one redemption records. The next one goes on"));
-        }
+        let turns = reservations.lapsed_turns(now, incarnation).collect();
+        let unrecorded = self.record_conflict_lapses(turns).await?;
         let head = self.applied_head()?;
         let mut records: Vec<_> = unrecorded.into_iter().map(lapsed).collect();
         // A record that the fold refuses stops every replay, so a book too full for a root refuses the grant here.
-        let mut judged = head.meta.as_ref().clone();
-        for record in &records {
-            if let Record::Reservation(record) = record { judged = judged.fold_reservation(record)?; }
-        }
+        let judged = Self::fold_conflict_lapses(&head.meta, &records)?;
         // From here on no clock ends a turn: every one without a recorded end is charged.
         let reservations = judged.reservation_register();
         let mut book = reservations.reopen_local_book(now, incarnation)?;
@@ -154,6 +123,69 @@ impl super::WriterCore {
         let writer = self.authority()?;
         self.writes().append_group(writer, records).await?;
         Ok(grant)
+    }
+
+    fn fold_conflict_lapses(
+        meta: &DbHead, records: &[rtdb_format::log_record::ContinuingRecord],
+    ) -> Result<DbHead> {
+        use rtdb_format::log_record::ContinuingRecord as Record;
+
+        let mut judged = meta.clone();
+        for record in records {
+            if let Record::Reservation(record) = record { judged = judged.fold_reservation(record)?; }
+        }
+        Ok(judged)
+    }
+
+    fn require_conflict_origin(
+        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed::reservation::ConflictId,
+    ) -> Result<()> {
+        let basis = head.cut().basis;
+        let same_database = conflict.database() == basis.database_id();
+        let succeeded = if same_database { None } else { succession(&head.meta, conflict.database()) };
+        match conflict_origin(same_database, succeeded, deciding.predecessor, head.ordering_position()) {
+            ConflictOrigin::Succeeded(succession) => return Err(rtdb_tx_contract::reservation::reservation_succeeded(succession)),
+            ConflictOrigin::Unknown => return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket)),
+            ConflictOrigin::Here => {}
+        }
+        Self::require_conflict_history(head, conflict, deciding)
+    }
+
+    fn require_conflict_history(
+        head: &rtdb_fold_persisted::head::HeadState, conflict: &AfterConflict, deciding: rtdb_typed::reservation::ConflictId,
+    ) -> Result<()> {
+        let basis = head.cut().basis;
+        let incarnation = head.incarnation();
+        // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
+        // receipt is replayed; one of no incarnation this head knows is refused as before.
+        if !turns_step::current_conflict(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), incarnation) {
+            return Err(match head.meta.restore_coverage(head.ordering_position()) {
+                RestoreCoverage::Last(mark) if ended_by_restore(conflict.incarnation(), head.meta.incarnation_at(deciding.predecessor), incarnation) =>
+                    rtdb_tx_contract::reservation::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)),
+                _ => rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket),
+            });
+        }
+        if below_floor(deciding.predecessor, head.meta.floor_version().0) {
+            return Err(rtdb_tx_contract::reservation::reservation_refused(Refusal::InvalidTicket));
+        }
+        Ok(())
+    }
+
+    async fn record_conflict_lapses(&mut self, mut turns: Vec<u64>) -> Result<Vec<u64>> {
+        use rtdb_value::error::Anomaly;
+
+        // The end of every lapsed turn is recorded before the grant, so that a later writer whose clock reads less counts none
+        // of them beside it. Whole groups go first, and a group that fails or stays unanswered ends the redemption.
+        let ends = lapses::ends(turns.len(), self.write_view().burst_capacity());
+        let unrecorded = turns.split_off(ends.ahead);
+        for turns in turns.chunks(ends.group) {
+            let writer = self.authority()?;
+            self.writes().append_group(writer, turns.iter().copied().map(lapsed).collect()).await?;
+        }
+        if !ends.grant {
+            return Err(Anomaly::from_code(rtdb_tx::errors::RESERVATION_LAPSES, "More turns ended than one redemption records. The next one goes on"));
+        }
+        Ok(unrecorded)
     }
 
     /// Whether the applied head still stores a turn that ended.

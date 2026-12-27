@@ -135,3 +135,23 @@ pub(super) fn chain_target_within_head(target: u64, head: u64) -> bool {
 pub(super) fn needs_deadline_trim(has_index: bool, retained_version: u64, has_pending_append: bool) -> bool {
     has_index && retained_version != 0 && !has_pending_append
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (position && tip && metadata),
+))]
+pub(super) fn same_table_cut(position: bool, tip: bool, metadata: bool) -> bool {
+    position && tip && metadata
+}
+
+/// A permanent journal failure takes priority only when this sweep also failed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        sweep is Ok ==> out == Ok(()),
+        sweep is Err ==> out == match permanent { Some(error) => Err(error), None => sweep },
+))]
+pub(super) fn sweep_result<E>(permanent: Option<E>, sweep: Result<(), E>) -> Result<(), E> {
+    match (permanent, sweep) {
+        (Some(error), Err(_)) => Err(error),
+        (_, result) => result,
+    }
+}

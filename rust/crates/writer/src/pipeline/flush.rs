@@ -1557,10 +1557,12 @@ impl FlushWriter<'_> {
         let TableBasis { cut, catalog, erase } = prepared.basis;
         let state = self.database.require_prefix()?;
         let stands = state.cut.as_ref().is_some_and(|pending| {
-            pending.at == cut.at && pending.tip == cut.tip && Arc::ptr_eq(&pending.meta, &cut.meta)
+            plan_step::same_table_cut(pending.at == cut.at, pending.tip == cut.tip, Arc::ptr_eq(&pending.meta, &cut.meta))
         });
-        let unmoved = Arc::ptr_eq(state.transactions.head().catalog(), &catalog)
-            && self.database.erasure_reader.reading().is_some_and(|read| *read.mark() == erase);
+        let unmoved = plan_step::commit_cut_unmoved(
+            stands, Arc::ptr_eq(state.transactions.head().catalog(), &catalog),
+            self.database.erasure_reader.reading().is_some_and(|read| *read.mark() == erase),
+        );
         match table_step(stands, unmoved, prepared.files.named().entries().is_empty()) {
             TableStep::Stale => return Ok(None),
             TableStep::Overtaken => return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
@@ -2011,7 +2013,17 @@ impl FlushWriter<'_> {
             let told = port.answer(ask).await.unwrap_or_else(derived_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
-        let decision = end.map_err(|refusal| match refusal {
+        let decision = end.map_err(Self::derived_refusal)?;
+        let writer_epoch = port.epoch.ok_or_else(misplaced_derived_step)?;
+        drop(port);
+        if decision == Decision::Applied {
+            self.publish_owned_catalog(writer_epoch, checkpoint).await;
+        }
+        Ok(decision)
+    }
+
+    fn derived_refusal(refusal: derived_run::Refusal<Anomaly>) -> Anomaly {
+        match refusal {
             derived_run::Refusal::Failed(error) => error,
             derived_run::Refusal::Overtaken => rtdb_erase_ledger::erase_ledger::overtaken_refusal(),
             derived_run::Refusal::SketchesMoved => Anomaly::publication_moved(rtdb_value::error::PublicationMoveCause::Root,
@@ -2023,10 +2035,10 @@ impl FlushWriter<'_> {
                 Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root"),
             derived_run::Refusal::Late => rtdb_maintenance::late_publication(),
             derived_run::Refusal::Stray => misplaced_derived_step(),
-        })?;
-        let writer_epoch = port.epoch.ok_or_else(misplaced_derived_step)?;
-        drop(port);
-        if decision != Decision::Applied { return Ok(decision); }
+        }
+    }
+
+    async fn publish_owned_catalog(&mut self, writer_epoch: AppendAuthority, checkpoint: CheckpointOwner) {
         let writer_owned = matches!(checkpoint, CheckpointOwner::Writer);
         let skip_buggify = writer_owned && rtdb_buggify::buggify!("writer.flush.skip_eager_catalog_publish", 100_000);
         if plan_step::should_eager_catalog_publish(true, writer_owned, skip_buggify)
@@ -2034,7 +2046,6 @@ impl FlushWriter<'_> {
         {
             tracing::warn!(code = %error.code.name, "The catalog-only publish after a publication did not finish; key reclamation retries it");
         }
-        Ok(decision)
     }
 
     /// Borrow the checked pages for this decision only. Restore the durable head even on refusal.
@@ -2297,7 +2308,7 @@ impl FlushWriter<'_> {
         // over a fresh routing or fencing error.
         let permanent = evidence.resumed.as_ref().err()
             .filter(|error| error.retry() == rtdb_value::error::Retry::Never).cloned();
-        self.sweep_prepared_segments(writer_epoch, evidence).await.map_err(|error| permanent.unwrap_or(error))
+        plan_step::sweep_result(permanent, self.sweep_prepared_segments(writer_epoch, evidence).await)
     }
 
     async fn sweep_prepared_segments(

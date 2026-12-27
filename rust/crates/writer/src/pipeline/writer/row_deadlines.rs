@@ -379,6 +379,13 @@ impl DeadlineAppendFailure {
         }
     }
 
+    fn for_group(self, empty: bool) -> Self {
+        match append_step::group_failure(empty, self) {
+            append_step::GroupFailure::First(error) => error,
+            append_step::GroupFailure::Partial(error) => error.after_prefix(),
+        }
+    }
+
     fn after_prefix(self) -> Self {
         match self {
             Self::Unknown(error) | Self::Unsent(error) => Self::Unknown(error.unresolved()),
@@ -397,7 +404,7 @@ impl DeadlineWriter {
         let mut landed = SettlementPrefix::default();
         let mut cancel_guard = super::append::CancelUnknownGuard { stand: None };
         for group in groups {
-            let after_prefix = !landed.is_empty();
+            let empty = landed.is_empty();
             let appended = match edits.0.get(group.clone()) {
                 Some(frame_edits) => {
                     self.append_group(frame_edits, records.group(group), kind, max_wall_us, &mut landed, &mut cancel_guard).await
@@ -406,10 +413,16 @@ impl DeadlineWriter {
             };
             if let Err(error) = appended {
                 cancel_guard.settle();
-                return Err(if after_prefix { error.after_prefix() } else { error });
+                return Err(error.for_group(empty));
             }
         }
         cancel_guard.settle();
+        Self::landed_packets(landed)
+    }
+
+    fn landed_packets(landed: SettlementPrefix)
+        -> std::result::Result<Vec<rtdb_log::segment_log::PacketSettlement>, DeadlineAppendFailure>
+    {
         (!landed.is_empty()).then_some(landed.into_packets())
             .ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
     }
@@ -426,12 +439,7 @@ impl DeadlineWriter {
             let reserved = self.reserve(
                 edits.iter().flatten(), |roots| RowDeadlineAppend::for_group(&records, roots), segment,
             ).await?;
-            if let Err(error) = prior.require_authority(&self.seat) {
-                if let Some(reserved) = reserved {
-                    reserved.cancel().await?;
-                }
-                return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
-            }
+            let reserved = self.require_authority(prior, reserved).await?;
             let (sent, outcome) = match self.seat.send_group_on(segment, records, kind, max_wall_us).await {
                 Ok(pending) => (true, pending.await),
                 Err(error) => (false, Err(VerifiedAppendError::Write(error))),
@@ -439,32 +447,55 @@ impl DeadlineWriter {
             match outcome {
                 Ok(observation) => {
                     let sending = cancel_guard.stand.insert(stand);
-                    let packet = prior.observe(observation).map_err(|error| {
-                        sending.mark_unknown();
-                        DeadlineAppendFailure::Unknown(AttemptError::MayHold(error))
-                    })?;
-                    let current = || self.seat.require_settlement(std::slice::from_ref(packet))
-                        .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
-                    current()?;
-                    if let Some(reserved) = reserved {
-                        reserved.settle(&self.seat).await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
-                        current()?;
-                    }
-                    return Ok(());
+                    return self.settle_group(prior, sending, observation, reserved).await;
                 }
-                Err(error) => {
-                    let busy = matches!(error, VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)));
-                    let failure = DeadlineAppendFailure::from_verified(error);
-                    let step = after_failure(sent, busy, matches!(failure, DeadlineAppendFailure::Unsent(_)));
-                    if frees_position(step) && let Some(reserved) = reserved {
-                        reserved.cancel().await?;
-                    }
-                    match step {
-                        AfterFailure::Again => continue,
-                        AfterFailure::NotApplied | AfterFailure::Unknown => return Err(failure),
-                    }
-                }
+                Err(error) => Self::retry_group(sent, error, reserved).await?,
             }
+        }
+    }
+
+    async fn require_authority(
+        &self, prior: &SettlementPrefix, reserved: Option<ReservedRowDeadlines>,
+    ) -> std::result::Result<Option<ReservedRowDeadlines>, DeadlineAppendFailure> {
+        if let Err(error) = prior.require_authority(&self.seat) {
+            if let Some(reserved) = reserved {
+                reserved.cancel().await?;
+            }
+            return Err(DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
+        }
+        Ok(reserved)
+    }
+
+    async fn settle_group(
+        &self, prior: &mut SettlementPrefix, sending: &rtdb_log::seat::Stand,
+        observation: rtdb_log::segment_log::VerifiedGroupObservation, reserved: Option<ReservedRowDeadlines>,
+    ) -> std::result::Result<(), DeadlineAppendFailure> {
+        let packet = prior.observe(observation).map_err(|error| {
+            sending.mark_unknown();
+            DeadlineAppendFailure::Unknown(AttemptError::MayHold(error))
+        })?;
+        let current = || self.seat.require_settlement(std::slice::from_ref(packet))
+            .map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::MayHold(error)));
+        current()?;
+        if let Some(reserved) = reserved {
+            reserved.settle(&self.seat).await.map_err(|error| DeadlineAppendFailure::Unknown(AttemptError::Local(error)))?;
+            current()?;
+        }
+        Ok(())
+    }
+
+    async fn retry_group(
+        sent: bool, error: VerifiedAppendError, reserved: Option<ReservedRowDeadlines>,
+    ) -> std::result::Result<(), DeadlineAppendFailure> {
+        let busy = matches!(error, VerifiedAppendError::Write(WriteError::Definite(Refusal::Busy)));
+        let failure = DeadlineAppendFailure::from_verified(error);
+        let step = after_failure(sent, busy, matches!(failure, DeadlineAppendFailure::Unsent(_)));
+        if frees_position(step) && let Some(reserved) = reserved {
+            reserved.cancel().await?;
+        }
+        match step {
+            AfterFailure::Again => Ok(()),
+            AfterFailure::NotApplied | AfterFailure::Unknown => Err(failure),
         }
     }
 

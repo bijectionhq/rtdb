@@ -347,42 +347,59 @@ impl WriteView<'_> {
         Ok(frame)
     }
 
+    async fn vote_candidate(
+        source: VoteSource, stand: &rtdb_log::seat::Stand, log: &DatabaseLog, segment: &SegmentRef, seal: &BatchSeal,
+    ) -> Result<Option<(rtdb_log::held_votes::KeptVotes, usize)>> {
+        use rtdb_frame_evidence::commit_proof::{MAX_HELD_BYTES, link_budget};
+
+        let kept = match source {
+            VoteSource::Live if stand.segment.id == segment.id => stand.latest_votes(),
+            VoteSource::Live => None,
+            VoteSource::Stored => log.kept_votes(segment).await.map_err(log_error)?,
+        };
+        let Some(kept) = kept.filter(|kept| votes_step::votes_reach(kept.last.0, seal.last.0)) else { return Ok(None) };
+        let Some(limit) = link_budget(Some(&kept.votes)) else { return Ok(None) };
+        let mut bytes = Vec::new();
+        kept.votes.put(&mut bytes);
+        Ok(votes_step::votes_fit(bytes.len(), MAX_HELD_BYTES).then_some((kept, limit)))
+    }
+
+    fn verify_vote_path(
+        log: &DatabaseLog, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn, links: &VoteLinks,
+        kept: rtdb_log::held_votes::KeptVotes, limit: usize,
+    ) -> Result<Option<rtdb_frame_evidence::commit_proof::CommitProof>> {
+        use rtdb_frame_evidence::{commit_proof::CommitProof, writer_evidence::CommitEvidence};
+
+        let between = match links {
+            VoteLinks::Open(seals) | VoteLinks::End(seals) | VoteLinks::Unavailable(seals, _) => seals.as_slice(),
+        };
+        let Some(path) = Self::vote_path(kept.last, seal, between) else { return Ok(None) };
+        if !votes_step::fits_path(path.len(), limit) { return Ok(None); }
+        let proof = CommitProof { links: path.to_vec(), successor: None, held: Some(kept.votes) };
+        match proof.verify(genesis, seal, at, log.verifier.as_ref()) {
+            Ok(CommitEvidence::KeeperQuorum) => Ok(Some(proof)),
+            _ => Err(invalid_evidence()),
+        }
+    }
+
     /// Never stop at a writer commitment before reaching the voted batch. A stand may already have moved past
     /// the link budget, so a usable set in the register gets a chance even when there are local votes.
     async fn quorum_proof(
         &self, genesis: &SegmentGenesis, seal: &BatchSeal, at: Lsn,
     ) -> Result<rtdb_frame_evidence::commit_proof::CommitProof> {
-        use rtdb_frame_evidence::{commit_proof::{CommitProof, MAX_HELD_BYTES, link_budget}, writer_evidence::CommitEvidence};
-
         let unavailable = || Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "No keeper quorum proof is available for this decision");
         let seat = self.database.db_log.seat().ok_or_else(unavailable)?;
         let segment = SegmentRef::new(genesis.clone());
         let stand = seat.stand();
         let mut links = VoteLinks::Open(Vec::new());
         for source in [VoteSource::Live, VoteSource::Stored] {
-            let kept = match source {
-                VoteSource::Live if stand.segment.id == segment.id => stand.latest_votes(),
-                VoteSource::Live => None,
-                VoteSource::Stored => seat.log.kept_votes(&segment).await.map_err(log_error)?,
-            };
-            let Some(kept) = kept.filter(|kept| votes_step::votes_reach(kept.last.0, seal.last.0)) else { continue };
-            let Some(limit) = link_budget(Some(&kept.votes)) else { continue };
-            let mut bytes = Vec::new();
-            kept.votes.put(&mut bytes);
-            if !votes_step::votes_fit(bytes.len(), MAX_HELD_BYTES) { continue; }
+            let Some((kept, limit)) = Self::vote_candidate(source, &stand, &seat.log, &segment, seal).await? else { continue };
             if let VoteLinks::Open(prefix) = links {
                 links = self.vote_links(&seat.log, &segment, seal, kept.last, prefix, limit).await?;
             }
-            let between: &[BatchSeal] = match &links {
-                VoteLinks::Open(seals) | VoteLinks::End(seals) | VoteLinks::Unavailable(seals, _) => seals.as_slice(),
-            };
-            let Some(path) = Self::vote_path(kept.last, seal, between) else { continue };
-            if path.len() > limit { continue; }
-            let proof = CommitProof { links: path.to_vec(), successor: None, held: Some(kept.votes) };
-            return match proof.verify(genesis, seal, at, seat.log.verifier.as_ref()) {
-                Ok(CommitEvidence::KeeperQuorum) => Ok(proof),
-                _ => Err(invalid_evidence()),
-            };
+            if let Some(proof) = Self::verify_vote_path(&seat.log, genesis, seal, at, &links, kept, limit)? {
+                return Ok(proof);
+            }
         }
         Err(match links {
             VoteLinks::Unavailable(_, error) => error,
@@ -397,23 +414,29 @@ impl WriteView<'_> {
         mut links: Vec<BatchSeal>, limit: usize,
     ) -> Result<VoteLinks> {
         let mut end = *links.last().unwrap_or(seal);
-        while end.last < through && links.len() < limit {
-            let remaining = limit.saturating_sub(links.len());
+        while let Some(remaining) = votes_step::link_room(end.last.0, through.0, links.len(), limit) {
             let page = match self.vote_page(log, segment, end.last, through, remaining).await {
                 Ok(page) => page,
                 Err(error) if links_unavailable(&error) => return Ok(VoteLinks::Unavailable(links, error)),
                 Err(error) => return Err(error),
             };
             if page.is_empty() { return Ok(VoteLinks::End(links)); }
-            if page.len() > remaining { return Err(invalid_evidence()); }
-            for next in page {
-                if !next.links_onto(&end) || next.last > through { return Err(invalid_evidence()); }
-                links.push(next);
-                end = next;
-                if end.last == through { break; }
-            }
+            end = Self::extend_vote_path(&mut links, end, through, remaining, page)?;
         }
         Ok(VoteLinks::Open(links))
+    }
+
+    fn extend_vote_path(
+        links: &mut Vec<BatchSeal>, mut end: BatchSeal, through: Lsn, remaining: usize, page: Vec<BatchSeal>,
+    ) -> Result<BatchSeal> {
+        if !votes_step::fits_path(page.len(), remaining) { return Err(invalid_evidence()); }
+        for next in page {
+            if !votes_step::joins_vote_path(next.links_onto(&end), next.last.0, through.0) { return Err(invalid_evidence()); }
+            links.push(next);
+            end = next;
+            if end.last == through { break; }
+        }
+        Ok(end)
     }
 
     /// The original frame already identifies the segment. Resolving it again through the current head would
@@ -422,8 +445,7 @@ impl WriteView<'_> {
         &self, log: &DatabaseLog, segment: &SegmentRef, after: Lsn, through: Lsn, max: usize,
     ) -> Result<Vec<BatchSeal>> {
         if !rtdb_log::log_address::names(&segment.genesis.log_ref, &log.db) { return Err(invalid_evidence()); }
-        let distance = usize::try_from(through.0.saturating_sub(after.0)).unwrap_or(usize::MAX);
-        let limit = max.min(distance);
+        let limit = votes_step::page_limit(after.0, through.0, max);
         let refused = match log.segments().seals_after(segment, after, through, limit).await {
             Ok(seals) if !seals.is_empty() => return Ok(seals),
             Ok(_) => None,
@@ -806,50 +828,68 @@ impl PuncturePort<'_> {
         use puncture_run::{Ask, Told};
 
         let Self { view, log, segment, through, basis, .. } = *self;
-        let options = &view.database.options;
         match ask {
             Ask::Birth => view.require_durable_birth(log, segment).await?,
             Ask::Archive => self.kept = Some(view.kept_records(log, segment, through).await?),
-            Ask::Covers => return Ok(Told::Yes(log.database() == options.database && basis.covers(&rtdb_log::log_address::log_ref(&log.db), through))),
-            Ask::Restore => {
-                let only = log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some();
-                if !only && basis.checkpoint().genesis().id() == segment.id {
-                    self.sealed = Some(log.named_read_basis(segment, basis.named(), basis.root(), self.unheld).await.map_err(log_error)?);
-                }
-                return Ok(Told::Yes(only));
-            }
-            Ask::Page { from } => {
-                let from = Lsn(from);
-                let read = match &self.sealed {
-                    Some(checkpoint) => log.segments().read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,
-                    None => log.segments().read(segment, from, ARCHIVE_PAGE).await,
-                };
-                let page = match read {
-                    Ok(page) => page,
-                    Err(unread) => return Ok(Told::Unread(log_error(unread))),
-                };
-                let in_place = page.records.iter().zip(from.0..).all(|((at, _), place)| at.0 == place);
-                if page.segment != segment.id || page.from != from || !in_place { return Err(invalid_evidence()); }
-                let count = page.records.len() as u64;
-                self.page = Some(page);
-                return Ok(Told::Page { count });
-            }
+            Ask::Covers => return Ok(Told::Yes(self.covered())),
+            Ask::Restore => return self.restore_basis().await.map(Told::Yes),
+            Ask::Page { from } => return self.read_puncture_page(Lsn(from)).await,
             Ask::Puncture { at } => {
                 let page = self.page.as_ref().ok_or_else(invalid_evidence)?;
                 view.database.db_log.puncture_frame(page, Lsn(at), segment, basis).await?;
             }
-            Ask::Nowhere => {
-                let nowhere = self.unheld.lookup(segment.id, segment.genesis.base, through).await.map_err(log_error)?
-                    .is_some_and(|proof| proof.segment() == segment);
-                if nowhere {
-                    tracing::warn!(database = %log.database(), segment = %segment.id.0, through = through.0,
-                        "No keeper stores the segment any more, so the keys of its unread records stay and its own key goes");
-                }
-                return Ok(Told::Yes(nowhere));
-            }
+            Ask::Nowhere => return self.nowhere().await.map(Told::Yes),
             Ask::Filter => view.puncture_staged_filter().await?,
         }
         Ok(Told::Done)
+    }
+
+    fn covered(&self) -> bool {
+        evidence_step::puncture_covered(
+            self.log.database() == self.view.database.options.database,
+            self.basis.covers(&rtdb_log::log_address::log_ref(&self.log.db), self.through),
+        )
+    }
+
+    async fn restore_basis(&mut self) -> Result<bool> {
+        let Self { log, segment, through, basis, .. } = *self;
+        let only = log.restore_segment(&segment.genesis.header(), through).await.map_err(log_error)?.is_some();
+        if evidence_step::needs_sealed_read(only, basis.checkpoint().genesis().id() == segment.id) {
+            self.sealed = Some(log.named_read_basis(segment, basis.named(), basis.root(), self.unheld).await.map_err(log_error)?);
+        }
+        Ok(only)
+    }
+
+    async fn read_puncture_page(&mut self, from: Lsn) -> Result<puncture_run::Told<Anomaly>> {
+        use puncture_run::Told;
+
+        let Self { log, segment, .. } = *self;
+        let read = match &self.sealed {
+            Some(checkpoint) => log.segments().read_sealed(segment, checkpoint, from, ARCHIVE_PAGE).await,
+            None => log.segments().read(segment, from, ARCHIVE_PAGE).await,
+        };
+        let page = match read {
+            Ok(page) => page,
+            Err(unread) => return Ok(Told::Unread(log_error(unread))),
+        };
+        let in_place = page.records.iter().zip(from.0..).all(|((at, _), place)| at.0 == place);
+        if !evidence_step::puncture_page_matches(page.segment == segment.id, page.from == from, in_place) {
+            return Err(invalid_evidence());
+        }
+        let count = page.records.len() as u64;
+        self.page = Some(page);
+        Ok(Told::Page { count })
+    }
+
+    async fn nowhere(&self) -> Result<bool> {
+        let Self { log, segment, through, .. } = *self;
+        let nowhere = self.unheld.lookup(segment.id, segment.genesis.base, through).await.map_err(log_error)?
+            .is_some_and(|proof| proof.segment() == segment);
+        if nowhere {
+            tracing::warn!(database = %log.database(), segment = %segment.id.0, through = through.0,
+                "No keeper stores the segment any more, so the keys of its unread records stay and its own key goes");
+        }
+        Ok(nowhere)
     }
 }
 

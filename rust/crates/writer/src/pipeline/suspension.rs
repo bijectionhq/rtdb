@@ -201,28 +201,11 @@ impl WriteView<'_> {
         let Some(through) = state.stream.lsn(Version(through)) else { return Ok(Some(after)) };
         let (head, floor) = (state.head.min(through), state.log_floor);
         let read = state.stream.version(head)?.0;
-        if after >= read { return Ok(Some(after)); }
+        if !read_frontier::needs_scan(after, read) { return Ok(Some(after)); }
         // Below the stream's first record, the read starts at its first log position.
-        let from = next(state.stream.lsn(Version(after)).unwrap_or(Lsn(0)))?;
-        if from < floor { return Ok(None); }
-        let log = &self.database.db_log;
-        let facts = log.record_facts();
-        let found = if let Some(entries) = state.retained_entries(from, head) {
-            let mut first = None;
-            for (offset, (record, sections)) in entries.enumerate() {
-                if commits_beyond_erasure(record, sections, facts)? {
-                    first = Some(Lsn(from.0 + offset as u64));
-                    break;
-                }
-            }
-            Ok(first)
-        } else {
-            log.find_tx(from..=head, |lsn, bytes| {
-                let entry = log.decode(lsn, bytes)?;
-                commits_beyond_erasure(&entry.record, &entry.sections, facts)
-            }).await
-        };
-        match found {
+        let from = next(Lsn(step::scan_predecessor(state.stream.lsn(Version(after)).map(|at| at.0))))?;
+        if !step::retained(from.0, floor.0) { return Ok(None); }
+        match self.first_non_erase(state, from, head).await {
             Ok(None) => Ok(Some(read)),
             Ok(Some(lsn)) => {
                 self.database.options.incidents.record(rtdb_observe::Incident::new(
@@ -237,6 +220,28 @@ impl WriteView<'_> {
                     .with_context("position", lsn.0.into()))
             }
             Err(error) => suspended_scan_error(error),
+        }
+    }
+
+    async fn first_non_erase(
+        &self, state: &rtdb_tx::replay::Committed, from: Lsn, head: Lsn,
+    ) -> std::result::Result<Option<Lsn>, FindTxError> {
+        let log = &self.database.db_log;
+        let facts = log.record_facts();
+        if let Some(entries) = state.retained_entries(from, head) {
+            let mut first = None;
+            for (offset, (record, sections)) in entries.enumerate() {
+                if commits_beyond_erasure(record, sections, facts).map_err(FindTxError::Predicate)? {
+                    first = Some(Lsn(from.0 + offset as u64));
+                    break;
+                }
+            }
+            Ok(first)
+        } else {
+            log.find_tx(from..=head, |lsn, bytes| {
+                let entry = log.decode(lsn, bytes)?;
+                commits_beyond_erasure(&entry.record, &entry.sections, facts)
+            }).await
         }
     }
 }

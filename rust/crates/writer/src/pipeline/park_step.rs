@@ -79,3 +79,10 @@ pub(crate) fn is_undated<D>(deadline: Option<D>) -> bool {
         None => true,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (root == recovered),
+))]
+pub(super) fn fenced_at_root(recovered: u64, root: u64) -> bool {
+    recovered == root
+}

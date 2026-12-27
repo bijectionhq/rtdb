@@ -95,6 +95,23 @@ impl WriterCore {
             self.next_ended_bound().await?;
             return Ok(false);
         };
+        let (rows, complete) = self.read_bound_page(&mut walk).await?;
+        let page = if rows.is_empty() { Page::Empty } else {
+            let basis = self.applied_head()?.cut().basis.position();
+            match self.order_bound_reclaim(rows).await?.adapter {
+                Some(Evidence::Applied { .. }) => Page::Applied,
+                Some(Evidence::Validated { .. }) => Page::Validated,
+                other @ (None | Some(Evidence::Refused(_) | Evidence::Unrecorded(_))) => Page::Rejected((basis, other)),
+            }
+        };
+        let (next, appended) = walk_step::settle(page, complete, walk).map_err(|(basis, other)| {
+            Anomaly::from_code(crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {basis} answered {other:?}"))
+        })?;
+        self.bound_reclaim.walk = next;
+        Ok(appended)
+    }
+
+    async fn read_bound_page(&self, walk: &mut Walk) -> Result<(Vec<LedgerRow>, bool)> {
         let mut rows = Vec::new();
         let mut read = 0;
         let ledgers = ledgers();
@@ -110,19 +127,7 @@ impl WriterCore {
         }
         let complete = walk_step::remove_end(walk.table, ledgers.len());
         if complete { rows.push(LedgerRow { table: bound::bound_ends_table().table, key: walk.end.clone() }); }
-        let page = if rows.is_empty() { Page::Empty } else {
-            let basis = self.applied_head()?.cut().basis.position();
-            match self.order_bound_reclaim(rows).await?.adapter {
-                Some(Evidence::Applied { .. }) => Page::Applied,
-                Some(Evidence::Validated { .. }) => Page::Validated,
-                other @ (None | Some(Evidence::Refused(_) | Evidence::Unrecorded(_))) => Page::Rejected((basis, other)),
-            }
-        };
-        let (next, appended) = walk_step::settle(page, complete, walk).map_err(|(basis, other)| {
-            Anomaly::from_code(crate::errors::BOUND_RECLAIM, format!("Bound reclamation at {basis} answered {other:?}"))
-        })?;
-        self.bound_reclaim.walk = next;
-        Ok(appended)
+        Ok((rows, complete))
     }
 
     /// Moves the walk to the next ended generation. A walk that began past the first key starts over before it can disarm.

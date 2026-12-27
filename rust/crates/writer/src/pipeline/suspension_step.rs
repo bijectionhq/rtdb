@@ -98,3 +98,11 @@ pub(crate) fn can_read(head: u64, floor: u64) -> bool {
 pub(crate) fn frame_position(head: u64, floor: u64) -> Option<u64> {
     if can_read(head, floor) { Some(head) } else { None }
 }
+
+/// A version before this stream has no predecessor record in the local log.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match prior { Some(at) => at, None => 0 },
+))]
+pub(super) fn scan_predecessor(prior: Option<u64>) -> u64 {
+    match prior { Some(at) => at, None => 0 }
+}

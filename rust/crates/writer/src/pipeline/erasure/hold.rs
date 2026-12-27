@@ -152,28 +152,8 @@ impl WriterCore {
         let until = monotonic.now().saturating_add(self.options.hold_lease.saturating_mul(2));
         let mut pause = None;
         loop {
-            match ForkFence::take_restore_party(store.as_ref(), family, issuer, || self.options.wall.now().as_micros()).await {
-                Ok(RestoreParty::Taken) => return Ok(RestoreHoldParty { store, family, issuer }),
-                Ok(RestoreParty::Busy { issuer: standing }) => {
-                    let ended = self.settle_ended_issuer(standing).await.unwrap_or_else(|error| {
-                        tracing::warn!(code = %error.code, issuer = %standing, "A restore did not free the hold slot of an ended issuer");
-                        false
-                    });
-                    if !ended
-                        && let Some(dues) = &self.options.due_reporter
-                        && let Err(error) = dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(standing), issuer).await
-                    {
-                        tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
-                    }
-                }
-                Err(error) => {
-                    if let Some(error) = hold_step::restore_failure(error.code == rtdb_store::errors::CONTENDED, error) {
-                        if let Err(release) = ForkFence::release_restore_party(store.as_ref(), family, issuer).await {
-                            tracing::warn!(code = %release.code, %issuer, "Could not release a failed restore's family party");
-                        }
-                        return Err(error);
-                    }
-                }
+            if self.try_restore_party(&store, family, issuer).await? {
+                return Ok(RestoreHoldParty { store, family, issuer });
             }
             if monotonic.now() >= until {
                 ForkFence::release_restore_party(store.as_ref(), family, issuer).await?;
@@ -182,6 +162,35 @@ impl WriterCore {
             let next = fork_fence::fence_poll(pause);
             pause = Some(next);
             monotonic.sleep(next).await;
+        }
+    }
+
+    async fn try_restore_party(&self, store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<bool> {
+        match ForkFence::take_restore_party(store, family, issuer, || self.options.wall.now().as_micros()).await {
+            Ok(RestoreParty::Taken) => return Ok(true),
+            Ok(RestoreParty::Busy { issuer: standing }) => self.wake_hold_issuer(standing, issuer).await,
+            Err(error) => {
+                if let Some(error) = hold_step::restore_failure(error.code == rtdb_store::errors::CONTENDED, error) {
+                    if let Err(release) = ForkFence::release_restore_party(store, family, issuer).await {
+                        tracing::warn!(code = %release.code, %issuer, "Could not release a failed restore's family party");
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    async fn wake_hold_issuer(&self, standing: Uuid, issuer: Uuid) {
+        let ended = self.settle_ended_issuer(standing).await.unwrap_or_else(|error| {
+            tracing::warn!(code = %error.code, issuer = %standing, "A restore did not free the hold slot of an ended issuer");
+            false
+        });
+        if !ended
+            && let Some(dues) = &self.options.due_reporter
+            && let Err(error) = dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(standing), issuer).await
+        {
+            tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
         }
     }
 
@@ -268,6 +277,29 @@ impl WriterCore {
         retry: bool,
         local_writer: AppendAuthority,
     ) -> Result<(ForkFence, GuardedWrite, Admission)> {
+        let captures = Self::hold_targets(request)?;
+        let mut admission = Admission::read(&self.options.memory)?;
+        // §2.10-H.19 G10: at N = 1 the writer holds the database for a whole restore, so a restore waiter of its own standing now was
+        // left by a restorer that died; the hold takes the family's party in its stead.
+        ForkFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
+        let (fence, instance) = self.open_family_hold(request, attempt, captures).await?;
+        if retry {
+            return Ok((fence, request.clone(), admission));
+        }
+        match self.family_capture()
+            .capture_family(&fence, &instance, head, &units, &mut admission)
+            .await
+        {
+            Ok(versions) => Ok((fence, request.clone().with_hold_family(versions), admission)),
+            Err(error) => {
+                self.close_family_hold(&fence).await?;
+                Err(error)
+            }
+        }
+    }
+
+    fn hold_targets(request: &GuardedWrite) -> Result<BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>> {
         let captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)> = request
             .adapter_submit()
             .ok_or_else(fork_fence::fenced)?
@@ -287,23 +319,15 @@ impl WriterCore {
                 _ => None,
             })
             .collect();
-        let mut admission = Admission::read(&self.options.memory)?;
-        // §2.10-H.19 G10: at N = 1 the writer holds the database for a whole restore, so a restore waiter of its own standing now was
-        // left by a restorer that died; the hold takes the family's party in its stead.
-        ForkFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
-        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
+        Ok(captures)
+    }
+
+    async fn open_family_hold(
+        &self, request: &GuardedWrite, attempt: FreezeAttempt, captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
+    ) -> Result<(ForkFence, FenceInstance)> {
         let mut ended = BTreeSet::new();
-        let (fence, instance) = loop {
-            // A writer that stalls after the timer can outlive it, so the fence opens only over the slot as it was before the timer.
-            let seen = SlotRecord::current(self.store.as_ref(), self.family_lineage()).await?.version;
-            let fence = ForkFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures.clone())
-                .timed_over(seen);
-            // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
-            // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
-            if let Some(dues) = &self.options.due_reporter {
-                let issuer = self.options.database;
-                dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(issuer), issuer).await?;
-            }
+        loop {
+            let fence = self.arm_family_hold(request, attempt, &captures).await?;
             // H.8: the instance is written before any member's lease is read, and the walk below is the one
             // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6), but one
             // whose issuer ended is out of the way at once, and each such issuer is asked once.
@@ -311,27 +335,30 @@ impl WriterCore {
                 .open_hold(self.store.as_ref(), Vec::new(), None, None, || self.options.wall.now().as_micros())
                 .await?;
             match opened {
-                HoldOpen::Opened(instance) => break (fence, instance),
+                HoldOpen::Opened(instance) => return Ok((fence, instance)),
                 HoldOpen::Busy { issuer, foreign } => {
                     if !hold_step::probe_issuer(foreign, ended.insert(issuer)) { return Err(fork_fence::hold_busy()); }
                     if !self.settle_ended_issuer(issuer).await? { return Err(fork_fence::hold_busy()); }
                 }
                 HoldOpen::Wait { .. } | HoldOpen::Overtaken => return Err(fork_fence::hold_busy()),
             }
-        };
-        if retry {
-            return Ok((fence, request.clone(), admission));
         }
-        match self.family_capture()
-            .capture_family(&fence, &instance, head, &units, &mut admission)
-            .await
-        {
-            Ok(versions) => Ok((fence, request.clone().with_hold_family(versions), admission)),
-            Err(error) => {
-                self.close_family_hold(&fence).await?;
-                Err(error)
-            }
+    }
+
+    async fn arm_family_hold(
+        &self, request: &GuardedWrite, attempt: FreezeAttempt, captures: &BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
+    ) -> Result<ForkFence> {
+        // A writer that stalls after the timer can outlive it, so the fence opens only over the slot as it was before the timer.
+        let seen = SlotRecord::current(self.store.as_ref(), self.family_lineage()).await?.version;
+        let fence = ForkFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures.clone())
+            .timed_over(seen);
+        // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
+        // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
+        if let Some(dues) = &self.options.due_reporter {
+            let issuer = self.options.database;
+            dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(issuer), issuer).await?;
         }
+        Ok(fence)
     }
 
     pub async fn close_family_hold(&self, fence: &ForkFence) -> Result<()> {
@@ -379,32 +406,12 @@ impl FamilyCapture {
             if !visited.insert(member) {
                 return Err(fork_fence::fenced());
             }
-            let manifest = lineage::lineage(store, member).await?;
-            let children = lineage::children(store, member).await?;
-            let coverage = (!manifest.has_pending_child_edit()).then(|| {
-                manifest.edges.keys().all(|key| Uuid::try_parse(key).is_ok_and(|child| children.contains(&child)))
-            });
-            let children = hold_step::capture_children(children, coverage).ok_or_else(fork_fence::fenced)?;
-            pending.extend(children);
-            if member == database {
-                let read = self.erasure_reader.require_reading()?;
-                let mut head = with_capture_masks(issuer, read.erasures());
-                // The undone intervals are read from older roots, so the capture hides the rows of settled erases there too.
-                if !read.erasures().left_out(None).is_empty() {
-                    head = with_capture_masks(&head, self.whole_masks_of(member, issuer.meta.descent()).await?.as_ref());
-                }
-                self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;
-                self.capture_hold_head(&head, units, admission, &mut captured).await?;
-                continue;
-            }
-            if lineage_of(store, member).await? != fence.family() {
-                return Err(fork_fence::fenced());
-            }
-            let sibling = family_member_address(log.sibling(member)).await?;
-            let state = self.read_family_member(sibling, fence.family(), instance, self.hold_lease).await?;
-            let head = state.transactions.head();
-            let masks = self.whole_masks_of(member, head.meta.descent()).await?;
-            let head = with_capture_masks(head, &masks);
+            pending.extend(self.capture_children(member).await?);
+            let head = if member == database {
+                self.capture_issuer_head(issuer).await?
+            } else {
+                self.capture_sibling_head(log, member, fence.family(), instance).await?
+            };
             // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
             self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;
             self.capture_hold_head(&head, units, admission, &mut captured)
@@ -412,6 +419,42 @@ impl FamilyCapture {
         }
         fence.seal_capture(store).await?;
         Ok(captured)
+    }
+
+    async fn capture_children(&self, member: Uuid) -> Result<BTreeSet<Uuid>> {
+        let store = self.store.as_ref();
+        let manifest = lineage::lineage(store, member).await?;
+        let children = lineage::children(store, member).await?;
+        let coverage = (!manifest.has_pending_child_edit()).then(|| {
+            manifest.edges.keys().all(|key| Uuid::try_parse(key).is_ok_and(|child| children.contains(&child)))
+        });
+        hold_step::capture_children(children, coverage).ok_or_else(fork_fence::fenced)
+    }
+
+    async fn capture_issuer_head(
+        &self, issuer: &rtdb_tx::transact::HeadState,
+    ) -> Result<rtdb_tx::transact::HeadState> {
+        let read = self.erasure_reader.require_reading()?;
+        let mut head = with_capture_masks(issuer, read.erasures());
+        // The undone intervals are read from older roots, so the capture hides the rows of settled erases there too.
+        if !read.erasures().left_out(None).is_empty() {
+            head = with_capture_masks(&head, self.whole_masks_of(self.database, issuer.meta.descent()).await?.as_ref());
+        }
+        Ok(head)
+    }
+
+    async fn capture_sibling_head(
+        &self, log: &DatabaseLog, member: Uuid, family: Uuid, instance: &FenceInstance,
+    ) -> Result<rtdb_tx::transact::HeadState> {
+        if lineage_of(self.store.as_ref(), member).await? != family {
+            return Err(fork_fence::fenced());
+        }
+        let sibling = family_member_address(log.sibling(member)).await?;
+        let state = self.read_family_member(sibling, family, instance, self.hold_lease).await?;
+        let head = state.transactions.head();
+        let masks = self.whole_masks_of(member, head.meta.descent()).await?;
+        let head = with_capture_masks(head, &masks);
+        Ok(head)
     }
 
     /// Every erase that reaches `member`, with all of its rows. A capture reads them for itself, also where the open database

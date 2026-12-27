@@ -164,3 +164,10 @@ pub(crate) fn stores_turn<T>(first: Option<T>) -> bool {
 pub(crate) fn asks_keepers(stores_one: bool, seated: bool) -> bool {
     stores_one && seated
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (named == current && predecessor == current),
+))]
+pub(super) fn current_conflict(named: u64, predecessor: u64, current: u64) -> bool {
+    named == current && predecessor == current
+}
