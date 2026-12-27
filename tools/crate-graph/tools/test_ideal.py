@@ -657,6 +657,23 @@ class Architecture(unittest.TestCase):
         runtime['optional'] = False
         self.assertEqual(ideal.forbidden_edges(packages, meta), edge)
 
+    def test_an_external_crates_own_tests_do_not_enable_its_transport_for_readers(self):
+        src = 'rtdb-query'
+        client = dict(name='logkeeper', kind=None, features=[])
+        transport = dict(name='logkeeper-net', kind=None, optional=True)
+        packages = {src: dict(id='reader', dependencies=[client])}
+        meta = {'workspace_members': ['reader'], 'packages': [
+            dict(id='client', name='logkeeper', features={'stream': ['dep:logkeeper-net']},
+                 dependencies=[transport, dict(transport, kind='dev', optional=False, features=['sim'])]),
+            dict(id='net', name='logkeeper-net'),
+        ], 'resolve': {'nodes': [
+            dict(id='reader', deps=[dict(pkg='client')]),
+            dict(id='client', deps=[dict(pkg='net', dep_kinds=[dict(kind=None)])]),
+        ]}}
+        self.assertEqual(ideal.forbidden_edges(packages, meta), set())
+        client['features'] = ['stream']
+        self.assertEqual(ideal.forbidden_edges(packages, meta), {('normal', src, 'logkeeper-net')})
+
     def test_transitive_external_forbidden_edge_is_caught(self):
         packages = {name: {'id': f'ws:{name}', 'dependencies': []} for name in ideal.MAP}
         packages['rtdb-sql-indexes'] = {

@@ -463,7 +463,11 @@ def external_features(packages, by_id, nodes, workspace_ids):
                 if child not in by_id:
                     continue
                 target = by_id[child]['name']
-                matches = [d for d in package.get('dependencies', ()) if d['name'] == target]
+                # Cargo lists a crate's own test dependencies in its manifest even when the
+                # resolved edge is exclusively normal. They cannot enable features for a consumer.
+                kinds = {dk.get('kind') for dk in edge.get('dep_kinds', ())}
+                matches = [d for d in package.get('dependencies', ())
+                           if d['name'] == target and (not kinds or d.get('kind') in kinds)]
                 if len(ids) == len(matches) == 1 and matches[0].get('kind') is None and 'features' in package:
                     dep = matches[0]
                     deps.append(dep)

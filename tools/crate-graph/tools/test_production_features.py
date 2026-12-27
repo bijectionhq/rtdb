@@ -43,6 +43,19 @@ class ProductionFeatures(unittest.TestCase):
     def test_the_split_media_features_pass(self):
         self.assertEqual(production_features.problems(meta(**clean())), [])
 
+    def test_weak_features_follow_only_the_declaring_crates_active_edge(self):
+        packages = {
+            "root": {"dependencies": [dep("reader"), dep("transport")]},
+            "reader": {"dependencies": [dict(dep("transport", optional=True), rename="net")]},
+        }
+        for features in (["net?/sim"], ["net?/sim", "dep:net"], ["dep:net", "net?/sim"]):
+            packages["reader"]["features"] = {"default": features}
+            requested, _ = production_features.closure(packages, "root")
+            self.assertEqual(("transport", "sim") in requested, "dep:net" in features)
+        packages["root"]["dependencies"] = [dep("reader")]
+        packages["reader"]["features"] = {"default": ["net?/sim"]}
+        self.assertNotIn("transport", production_features.closure(packages, "root")[1])
+
     def test_the_binary_enabling_memory_media_is_refused(self):
         packages = clean()
         packages["rtdb-host"][0][0] = dep("rtdb-log", ["memory"])

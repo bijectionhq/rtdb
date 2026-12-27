@@ -15,8 +15,7 @@ Refused in that closure:
 A bare `cargo build` at the root unifies the features of everything it selects, so `default-members` has to name each
 workspace crate except those of HARNESSES, whose dependencies turn simulation features on.
 
-Over-approximates where Cargo is finer (a weak `dep?/feature` counts as enabling `dep`), so it can refuse but never
-miss an edge it can see.
+A weak `dep?/feature` forwards a feature only if this package also activates that dependency.
 
 usage:
   production_features.py [--meta META]
@@ -63,12 +62,17 @@ def closure(packages, root):
         declared -= SIM_FEATURES
     pending = [(root, None), (root, "default")] + [(root, feature) for feature in sorted(declared)]
 
-    def link(dep, features=()):
+    active = set()
+    weak = {}
+
+    def link(owner, dep, features=()):
+        edge = (owner, dep.get("rename") or dep["name"])
+        active.add(edge)
         reached.add(dep["name"])
         pending.append((dep["name"], None))
         if dep.get("uses_default_features", True):
             pending.append((dep["name"], "default"))
-        pending.extend((dep["name"], feature) for feature in (*dep.get("features", ()), *features))
+        pending.extend((dep["name"], feature) for feature in (*dep.get("features", ()), *features, *weak.pop(edge, ())))
 
     while pending:
         name, feature = pending.pop()
@@ -84,22 +88,26 @@ def closure(packages, root):
         if feature is None:
             for dep in normal.values():
                 if not dep.get("optional", False):
-                    link(dep)
+                    link(name, dep)
             continue
         table = package.get("features", {})
         for item in table.get(feature, ()):
             if item.startswith("dep:"):
                 if item[4:] in normal:
-                    link(normal[item[4:]])
+                    link(name, normal[item[4:]])
             elif "/" in item:
                 alias, enabled = item.split("/", 1)
-                alias = alias.removesuffix("?")
+                if alias.endswith("?"):
+                    alias = alias[:-1]
+                    if (name, alias) not in active:
+                        weak.setdefault((name, alias), set()).add(enabled)
+                        continue
                 if alias in normal:
-                    link(normal[alias], (enabled,))
+                    link(name, normal[alias], (enabled,))
             elif item in table:
                 pending.append((name, item))
             elif item in normal:
-                link(normal[item])
+                link(name, normal[item])
     return requests, reached
 
 
