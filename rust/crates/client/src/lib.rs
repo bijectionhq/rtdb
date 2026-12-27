@@ -12,6 +12,7 @@
 
 mod answers;
 mod archive;
+mod arrow;
 mod connections;
 mod credentials;
 mod database;
@@ -35,6 +36,7 @@ mod submission_step;
 mod test_clock;
 
 pub use archive::{HostedArchive, StatingPool};
+pub use arrow::{ArrowPage, ArrowPages, ArrowScan, Custody, ERROR_HEADER, Fetched, FromRows, ReadError, ReadStatus, read_arrow_stream};
 pub use connections::{Channels, Connections, Effects, Origin};
 pub use credentials::{Chain, Credentials, FixedCredentials};
 pub use database::{HostedConfig, HostedDatabase};

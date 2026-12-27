@@ -1,31 +1,24 @@
+use std::{collections::VecDeque, sync::Arc};
+
 use bytes::Bytes;
+use futures::{StreamExt, executor::block_on};
+use parking_lot::Mutex;
 use prost::Message;
-
-use super::{
-    ReadError, ReadStatus, TypedColumn, TypedCompareOp, TypedFilter, TypedKeyset, TypedPredicate,
-    TypedPrimaryRows, TypedProjection, TypedReadPage, TypedReadRequest, TypedTable, TypedValidSelect, TypedValue,
-    data::v1::{self as wire, answer::{Answer, Rows}, edep_evidence::Observation::{self, Base, NoneThrough},
-        read_reply::Outcome, refusal::{LimitKind, Reason}},
+use rtdb_adapter_api::data::v1::{
+    self as wire, answer::{Answer, Rows}, edep_evidence::Observation::{self, Base, NoneThrough}, read_reply::Outcome,
+    refusal::{LimitKind, Reason},
 };
+use rtdb_typed::{
+    model::{TableName, Value},
+    query::ValidSelect,
+};
+use rtdb_value::{coord::{Cut, DatabaseId}, timestamp::Timestamp};
 
-fn request() -> TypedReadRequest {
-    TypedReadRequest {
-        database: "db".into(), database_id: [7; 16], at: 9,
-        predicate: TypedPredicate {
-            table: TypedTable { schema: "app".into(), name: "items".into() },
-            places: vec![vec![3]],
-            valid: TypedValidSelect::Overlaps { from_micros: 0, to_micros: None },
-            filter: Some(TypedFilter::Compare {
-                column: TypedColumn::Field("price".into()), op: TypedCompareOp::Eq, value: TypedValue::Int64(0),
-            }),
-        },
-        primary_rows: TypedPrimaryRows {
-            project: TypedProjection::Columns(vec!["price".into()]),
-            limit: 1, include_system_from: true, after: None,
-        },
-        max_page_bytes: None,
-    }
-}
+use super::{*, admission::Admitted, refusal::ERASED_SINCE_BASIS};
+
+fn request() -> Asked<'static> { Asked { database: DatabaseId([7; 16]), at: Version(9), after: None } }
+
+fn after(cursor: &Keyset) -> Asked<'_> { Asked { after: Some(cursor), ..request() } }
 
 fn evidence(observation: Observation) -> Option<wire::EdepEvidence> {
     Some(wire::EdepEvidence { observation: Some(observation) })
@@ -43,7 +36,7 @@ fn page(observation: Observation) -> wire::ReadPage {
         ..Default::default()
     };
     wire::ReadPage {
-        cut: Some(wire::Cut { database_id: vec![7; 16].into(), position: Some(9), time_micros: None }),
+        cut: Some(wire::Cut { database_id: vec![7; 16].into(), position: Some(9), time_micros: Some(4) }),
         complete: true,
         answers: vec![wire::Answer {
             answer: Some(Answer::Rows(rows)),
@@ -60,82 +53,27 @@ fn rows(page: &mut wire::ReadPage) -> &mut Rows {
     rows
 }
 
-fn reply(outcome: Outcome) -> Bytes {
-    wire::ReadReply { database_id: vec![7; 16].into(), outcome: Some(outcome) }.encode_to_vec().into()
+fn reply(outcome: Outcome) -> wire::ReadReply {
+    wire::ReadReply { database_id: vec![7; 16].into(), outcome: Some(outcome) }
 }
 
-fn admit(page: wire::ReadPage) -> Result<TypedReadPage, ReadError> {
-    request().admit_reply(reply(Outcome::Page(page)))
-}
-
-#[test]
-fn primary_rows_require_the_selected_build_with_or_without_system_columns() {
-    let revision = "b".repeat(40);
-    let mut read = request();
-    for system_from in [false, true] {
-        read.primary_rows.include_system_from = system_from;
-        assert!(read.primary_rows.requirements("").is_none());
-        let names = read.primary_rows.requirements(&revision).unwrap();
-        let mut names = names.split(',');
-        assert_eq!(names.next(), Some("admission.served-revision"));
-        let selected = rtdb_wire::requirement::Requirement::parse(names.next().unwrap()).unwrap();
-        let rtdb_wire::requirement::Requirement::ServedRevision(served) = selected else { panic!() };
-        assert!(served.accepts(&revision));
-        assert!(!served.accepts(&"a".repeat(40)));
-        assert_eq!(names.next(), Some("typed.primary-rows"));
-        assert_eq!(names.next(), system_from.then_some("typed.primary-rows-system-from"));
-        assert_eq!(names.next(), None);
+/// What the wire keeps of a reply is all that the reader judges.
+fn judge(asked: &Asked<'_>, reply: wire::ReadReply) -> Result<Admitted, ReadError> {
+    match asked.admit(wire::ReadReply::decode(reply.encode_to_vec().as_slice()).unwrap())? {
+        Reply::Page(page) => Ok(page),
+        Reply::Refused(refusal) => Err(refusal.into()),
     }
 }
 
-#[test]
-fn scalar_identity_agrees_with_the_encoded_oneof_and_preserves_every_double_bit() {
-    use TypedValue::*;
-    let values = [
-        Null, Bool(false), Bool(true), Int64(0), TimestampMicros(0), Utf8("x".into()),
-        Binary(vec![b'x']), Id(vec![b'x']), Binary(vec![b'x', 0]), Id(vec![b'x', 0]),
-        Float64(0.0), Float64(-0.0), Float64(f64::from_bits(0x7ff8_0000_0000_0001)),
-        Float64(f64::from_bits(0x7ff8_0000_0000_0002)),
-    ];
-    for (i, left) in values.iter().enumerate() {
-        let encoded = wire::TypedValue::from(left).encode_to_vec();
-        if let Float64(expected) = left {
-            let decoded = wire::TypedValue::decode(encoded.as_slice()).unwrap();
-            let Some(wire::typed_value::Value::Float64(actual)) = decoded.value else { panic!() };
-            assert_eq!(actual.to_bits(), expected.to_bits());
-        }
-        for (j, right) in values.iter().enumerate() {
-            assert_eq!(left == right, i == j);
-            assert_eq!(left == right, encoded == wire::TypedValue::from(right).encode_to_vec());
-        }
-    }
-}
+fn admit(page: wire::ReadPage) -> Result<Admitted, ReadError> { judge(&request(), reply(Outcome::Page(page))) }
 
-#[test]
-fn explicit_zeroes_survive_the_generated_request_and_system_from_requires_the_selected_build() {
-    let mut read = request();
-    read.at = 0;
-    let revision = "a".repeat(40);
-    let names = read.primary_rows.requirements(&revision).unwrap();
-    assert_eq!(names, format!("admission.served-revision,admission.served-revision={revision},typed.primary-rows,typed.primary-rows-system-from"));
-    assert!(read.primary_rows.requirements(&"A".repeat(40)).is_none());
-    assert!(read.primary_rows.requirements(&format!("{revision}|{revision}")).is_none());
-    let message = wire::ReadRequest::decode(read.encode_to_vec().as_slice()).unwrap();
-    assert_eq!(message.selector, Some(wire::read_request::Selector::At(0)));
-    let query = &message.queries[0];
-    assert!(matches!(query.shape.as_ref(), Some(wire::query::Shape::PrimaryRows(rows)) if rows.include_system_from));
-    let predicate = query.predicate.as_ref().unwrap();
-    assert_eq!(predicate.valid.as_ref().unwrap().encode_to_vec(), [26, 2, 8, 0]);
-    let Some(wire::filter::Filter::Compare(compare)) = &predicate.filter.as_ref().unwrap().filter else { panic!() };
-    assert_eq!(compare.op, Some(0));
-    assert_eq!(compare.value.as_ref().unwrap().value, Some(wire::typed_value::Value::Int64(0)));
-}
+fn keyset(cursor: &Keyset) -> wire::Keyset { typed::keyset_to_wire(cursor) }
 
 #[test]
 fn a_present_footprint_must_repeat_the_exact_observation_even_for_absence() {
-    assert_eq!(admit(page(Base(0))).unwrap().edep_evidence, Some(0));
-    assert_eq!(admit(page(Base(u64::MAX))).unwrap().edep_evidence, Some(u64::MAX));
-    assert_eq!(admit(page(NoneThrough(9))).unwrap().edep_evidence, None);
+    assert_eq!(admit(page(Base(0))).unwrap().custody, Some(0));
+    assert_eq!(admit(page(Base(u64::MAX))).unwrap().custody, Some(u64::MAX));
+    assert_eq!(admit(page(NoneThrough(9))).unwrap().custody, None);
     for observation in [Base(0), NoneThrough(9), NoneThrough(10)] {
         assert!(admit(page(observation.clone())).is_ok());
         let mut no_footprints = page(observation.clone());
@@ -165,7 +103,7 @@ fn a_foreign_reply_cannot_report_a_refusal_or_a_missing_outcome() {
     let read = request();
     let deliver = |id: u8, outcome| {
         let reply = wire::ReadReply { database_id: vec![id; 16].into(), outcome };
-        read.admit_reply(reply.encode_to_vec().into())
+        judge(&read, reply)
     };
     let refusal = Some(Outcome::Refusal(wire::Refusal {
         reason: Some(Reason::ReadOvertaken(wire::Empty {})),
@@ -185,12 +123,11 @@ fn genesis_must_match_the_selected_version_before_checking_the_timestamp() {
     cut.position = Some(0);
     cut.time_micros = Some(0);
     assert_eq!(admit(genesis.clone()), Err(ReadError::SelectionUnavailable));
-    let mut read = request();
-    read.at = 0;
-    assert_eq!(read.admit_reply(reply(Outcome::Page(genesis.clone()))),
+    let read = Asked { at: Version(0), ..request() };
+    assert_eq!(judge(&read, reply(Outcome::Page(genesis.clone()))),
         Err(ReadError::Protocol("genesis cannot have a commit time")));
     genesis.cut.as_mut().unwrap().time_micros = None;
-    assert_eq!(read.admit_reply(reply(Outcome::Page(genesis))).unwrap().cut.position, 0);
+    assert_eq!(judge(&read, reply(Outcome::Page(genesis))).unwrap().cut.basis.version(), Version(0));
 }
 
 #[test]
@@ -205,18 +142,18 @@ fn witness_and_shape_checks_precede_exposing_the_rows_payload() {
         Some(wire::read_footprint::Dependency::Unwitnessed(wire::Empty {}));
     assert_eq!(admit(count), Err(ReadError::Protocol("PrimaryRows returned an unwitnessed footprint")));
     let mut valid = page(Base(3));
-    let after = TypedKeyset { values: vec![TypedValue::Binary(vec![1, 0])] };
-    rows(&mut valid).resume = Some((&after).into());
-    let payload = admit(valid).unwrap().answer;
+    let after = Keyset(vec![Value::Binary(vec![1, 0])]);
+    rows(&mut valid).resume = Some(keyset(&after));
+    let payload = admit(valid).unwrap();
     assert_eq!(payload.arrow_ipc, Bytes::from_static(b"ipc"));
     assert_eq!(payload.resume, Some(after));
 }
 
 #[test]
 fn an_ordinary_resume_cannot_hide_a_ranked_cursor_or_an_unwitnessed_footprint() {
-    let next = TypedKeyset { values: vec![TypedValue::Binary(vec![1])] };
+    let next = Keyset(vec![Value::Binary(vec![1])]);
     let mut ranked = page(NoneThrough(9));
-    rows(&mut ranked).resume = Some((&next).into());
+    rows(&mut ranked).resume = Some(keyset(&next));
     rows(&mut ranked).ranked_resume = Some(Default::default());
     assert_eq!(admit(ranked.clone()), Err(ReadError::Protocol("invalid PrimaryRows answer")));
     rows(&mut ranked).footprint.as_mut().unwrap().dependency =
@@ -227,10 +164,10 @@ fn an_ordinary_resume_cannot_hide_a_ranked_cursor_or_an_unwitnessed_footprint() 
 }
 
 #[test]
-fn another_cut_unread_fields_and_incomplete_or_ranked_answers_are_refused() {
+fn another_cut_and_incomplete_or_ranked_answers_are_refused() {
     for database_id in [vec![7; 15], vec![7; 17], vec![8; 16]] {
         let reply = wire::ReadReply { database_id: database_id.into(), outcome: None };
-        assert_eq!(request().admit_reply(reply.encode_to_vec().into()), Err(ReadError::SelectionUnavailable));
+        assert_eq!(judge(&request(), reply), Err(ReadError::SelectionUnavailable));
     }
     let mut foreign = page(Base(3));
     foreign.cut.as_mut().unwrap().database_id = vec![8; 16].into();
@@ -257,83 +194,46 @@ fn another_cut_unread_fields_and_incomplete_or_ranked_answers_are_refused() {
     let mut extra = page(Base(3));
     extra.answers.push(extra.answers[0].clone());
     assert!(admit(extra).is_err());
-    let mut bytes = reply(Outcome::Page(page(Base(3)))).to_vec();
-    bytes.extend([0x18, 0]);
-    assert!(request().admit_reply(bytes.into()).is_err());
-}
-
-#[test]
-fn reissuing_a_resume_preserves_the_exact_keyset_and_rejects_payload_aliases() {
-    use wire::typed_value::Value;
-    let key = Bytes::from_static(&[0, 255, 0, 7]);
-    let field = |value| wire::TypedValue { value: Some(value) };
-    for time in [None, Some(i64::MIN), Some(0), Some(i64::MAX)] {
-        let mut values = vec![field(Value::Binary(key.clone()))];
-        values.extend(time.map(|start| field(Value::TimestampMicros(start))));
-        let stated = wire::Keyset { values };
-        let mut page = page(Base(3));
-        rows(&mut page).resume = Some(stated.clone());
-        let mut read = request();
-        read.primary_rows.after = admit(page).unwrap().answer.resume;
-        let encoded = wire::ReadRequest::decode(read.encode_to_vec().as_slice()).unwrap();
-        let Some(wire::query::Shape::PrimaryRows(rows)) = &encoded.queries[0].shape else { panic!() };
-        assert_eq!(rows.after, Some(stated));
-    }
-    for values in [
-        vec![wire::TypedValue { value: None }],
-        vec![field(Value::Binary(key.clone())), wire::TypedValue { value: None }],
-        vec![field(Value::Id(key.clone()))],
-        vec![field(Value::Binary(key)), field(Value::Int64(0))],
-    ] {
-        let mut page = page(Base(3));
-        rows(&mut page).resume = Some(wire::Keyset { values });
-        assert_eq!(admit(page), Err(ReadError::Protocol("invalid PrimaryRows resume value")));
-    }
 }
 
 #[test]
 fn an_invalid_predecessor_cannot_restart_a_scan_at_the_first_cursor() {
-    let next = TypedKeyset { values: vec![TypedValue::Binary(vec![1])] };
+    let next = Keyset(vec![Value::Binary(vec![1])]);
     let mut page = page(Base(3));
-    rows(&mut page).resume = Some((&next).into());
-    let bytes = reply(Outcome::Page(page));
-    let mut read = request();
-    assert_eq!(read.admit_reply(bytes.clone()).unwrap().answer.resume, Some(next.clone()));
-    for values in [vec![], vec![TypedValue::Binary(vec![])], vec![TypedValue::Id(vec![0])]] {
-        read.primary_rows.after = Some(TypedKeyset { values });
-        assert_eq!(read.admit_reply(bytes.clone()), Err(ReadError::Protocol("malformed PrimaryRows resume keyset")));
+    rows(&mut page).resume = Some(keyset(&next));
+    let told = reply(Outcome::Page(page));
+    assert_eq!(judge(&request(), told.clone()).unwrap().resume, Some(next.clone()));
+    for values in [vec![], vec![Value::Binary(vec![])], vec![Value::Id(vec![0])]] {
+        assert_eq!(judge(&after(&Keyset(values)), told.clone()), Err(ReadError::Protocol("malformed PrimaryRows resume keyset")));
     }
-    read.primary_rows.after = Some(next);
-    assert_eq!(read.admit_reply(bytes), Err(ReadError::Protocol("PrimaryRows resume cursor did not advance")));
+    assert_eq!(judge(&after(&next), told), Err(ReadError::Protocol("PrimaryRows resume cursor did not advance")));
 }
 
 #[test]
 fn an_empty_window_can_advance_by_time_but_cannot_repeat_or_change_key_shape() {
     let cursor = |start: Option<i64>| {
-        let mut values = vec![TypedValue::Binary(vec![1])];
-        values.extend(start.map(TypedValue::TimestampMicros));
-        TypedKeyset { values }
+        let mut values = vec![Value::Binary(vec![1])];
+        values.extend(start.map(Value::Timestamp));
+        Keyset(values)
     };
-    let mut read = request();
-    read.primary_rows.after = Some(cursor(Some(0)));
+    let first = cursor(Some(0));
+    let read = after(&first);
     for (time, valid) in [(Some(1), true), (Some(0), false), (Some(-1), false), (None, false)] {
         let mut page = page(Base(3));
-        rows(&mut page).resume = Some((&cursor(time)).into());
-        assert_eq!(read.admit_reply(reply(Outcome::Page(page))).is_ok(), valid);
+        rows(&mut page).resume = Some(keyset(&cursor(time)));
+        assert_eq!(judge(&read, reply(Outcome::Page(page))).is_ok(), valid);
     }
 }
 
 #[test]
 fn a_zero_byte_extends_a_cursor_even_when_valid_time_goes_backwards() {
-    let cursor = |key, start| TypedKeyset {
-        values: vec![TypedValue::Binary(key), TypedValue::TimestampMicros(start)],
-    };
-    let mut read = request();
-    read.primary_rows.after = Some(cursor(vec![1], i64::MAX));
+    let cursor = |key, start| Keyset(vec![Value::Binary(key), Value::Timestamp(start)]);
+    let first = cursor(vec![1], i64::MAX);
+    let read = after(&first);
     for (key, valid) in [(vec![1, 0], true), (vec![0, 255], false), (vec![1], false)] {
         let mut page = page(Base(3));
-        rows(&mut page).resume = Some((&cursor(key, i64::MIN)).into());
-        assert_eq!(read.admit_reply(reply(Outcome::Page(page))).is_ok(), valid);
+        rows(&mut page).resume = Some(keyset(&cursor(key, i64::MIN)));
+        assert_eq!(judge(&read, reply(Outcome::Page(page))).is_ok(), valid);
     }
 }
 
@@ -376,7 +276,7 @@ fn primary_rows_separates_lost_selections_from_retryable_routes() {
 fn only_an_admitted_refusal_can_reduce_the_page_size() {
     use wire::refusal::{Effect, LimitExceeded};
 
-    let admit = |refusal| request().admit_reply(reply(Outcome::Refusal(refusal))).unwrap_err();
+    let admit = |refusal| judge(&request(), reply(Outcome::Refusal(refusal))).unwrap_err();
     let valid = wire::Refusal {
         reason: Some(Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::PageBytes as i32, limit: Some(11), ..Default::default()
@@ -405,12 +305,12 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
 
 #[test]
 fn erasure_and_byte_limits_survive_refusal_admission() {
-    let refusal = |reason| request().admit_reply(reply(Outcome::Refusal(wire::Refusal {
+    let refusal = |reason| judge(&request(), reply(Outcome::Refusal(wire::Refusal {
         reason: Some(reason), effect: wire::refusal::Effect::NotApplied as i32, ..Default::default()
     }))).unwrap_err();
     assert_eq!(refusal(Reason::ReadOvertaken(wire::Empty {})), ReadError::ErasedSinceBasis);
     let busy = |code: &str| refusal(Reason::Busy(wire::refusal::Busy { code: code.into(), ..Default::default() }));
-    let erased = super::ANOMALY_ERASED_SINCE_BASIS;
+    let erased = ERASED_SINCE_BASIS;
     assert_eq!(busy(erased), ReadError::ErasedSinceBasis);
     let extended = format!("{erased}-other");
     assert_eq!(busy(&extended), ReadError::Busy(extended.clone()));
@@ -444,14 +344,14 @@ fn erasure_and_byte_limits_survive_refusal_admission() {
 
 #[test]
 fn both_transports_keep_the_exact_busy_name_separate_from_the_message() {
-    let erased = super::ANOMALY_ERASED_SINCE_BASIS;
+    let erased = ERASED_SINCE_BASIS;
     for code in [format!("{erased}é"), format!("x{erased}"), erased.to_uppercase()] {
         let refusal = wire::Refusal {
             reason: Some(Reason::Busy(wire::refusal::Busy { code: code.clone(), ..Default::default() })),
             effect: wire::refusal::Effect::NotApplied as i32,
             ..Default::default()
         };
-        let direct = request().admit_reply(reply(Outcome::Refusal(refusal)));
+        let direct = judge(&request(), reply(Outcome::Refusal(refusal)));
         assert_eq!(direct, Err(ReadError::Busy(code.clone())));
         let status = ReadStatus::encode_busy(&code, erased);
         assert_eq!(ReadStatus::decode(&status), Ok(ReadStatus::Other {
@@ -462,9 +362,9 @@ fn both_transports_keep_the_exact_busy_name_separate_from_the_message() {
 
 #[test]
 fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_message() {
-    let bytes = ReadStatus::encode_busy(super::ANOMALY_ERASED_SINCE_BASIS, "basis changed");
+    let bytes = ReadStatus::encode_busy(ERASED_SINCE_BASIS, "basis changed");
     assert_eq!(ReadStatus::decode(&bytes), Ok(ReadStatus::ErasedSinceBasis { message: Some("basis changed".into()) }));
-    let ordinary = ReadStatus::encode_busy("rtdb.error/busy", super::ANOMALY_ERASED_SINCE_BASIS);
+    let ordinary = ReadStatus::encode_busy("rtdb.error/busy", ERASED_SINCE_BASIS);
     assert!(matches!(ReadStatus::decode(&ordinary), Ok(ReadStatus::Other { .. })));
     let misleading = ReadStatus::encode_busy("rtdb.error/busy", "Row storage work exhausted");
     assert!(matches!(ReadStatus::decode(&misleading), Ok(ReadStatus::Other { .. })));
@@ -526,4 +426,80 @@ fn flight_status_distinguishes_a_missing_selection_from_a_missing_object() {
     assert_eq!(status(Kind::Incorrect(IncorrectKind::UnknownBasis)), Ok(ReadStatus::SelectionUnavailable));
     assert_eq!(status(Kind::NotFound(NotFoundKind::CutRetired)), Ok(ReadStatus::SelectionUnavailable));
     assert!(matches!(status(Kind::NotFound(NotFoundKind::MissingObject)), Ok(ReadStatus::Other { .. })));
+}
+
+#[test]
+fn only_system_time_changes_what_a_page_requires() {
+    assert_eq!(request_step::required_features(Some(()), false), Some(((), "typed.primary-rows")));
+    assert_eq!(request_step::required_features(Some(()), true), Some(((), "typed.primary-rows,typed.primary-rows-system-from")));
+}
+
+/// Answers from a script, and keeps what it was asked for.
+struct Script {
+    answers: Mutex<VecDeque<Result<Fetched, Anomaly>>>,
+    asked: Mutex<Vec<(u32, Option<Keyset>)>>,
+}
+
+impl Script {
+    fn of(answers: impl IntoIterator<Item = Result<Fetched, Anomaly>>) -> Self {
+        Self { answers: Mutex::new(answers.into_iter().collect()), asked: Mutex::default() }
+    }
+
+    fn read(&self, page_rows: u32) -> Vec<Result<Version, Anomaly>> {
+        let scan = ArrowScan { page_rows, ..scan() };
+        block_on(read_arrow_stream(self, scan).map(|page| page.map(|page| page.cut.basis.version())).collect())
+    }
+}
+
+#[async_trait]
+impl ArrowPages for Script {
+    async fn arrow_page(&self, _: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> {
+        self.asked.lock().push((rows, after.cloned()));
+        self.answers.lock().pop_front().unwrap()
+    }
+}
+
+fn scan() -> ArrowScan {
+    let table = TableName { schema: "app".into(), name: "items".into() };
+    let predicate = Predicate { table, places: Default::default(), families: Default::default(), valid: ValidSelect::All, filter: None };
+    ArrowScan::of(Version(9), predicate, Projection::All)
+}
+
+fn key(byte: u8) -> Keyset { Keyset(vec![Value::Binary(vec![byte])]) }
+
+fn fetched(at: u64, resume: Option<Keyset>) -> Result<Fetched, Anomaly> {
+    let cut = TimedCut { basis: Cut::new([7; 16], at), system_time: Timestamp(4) };
+    Ok(Fetched::Page { page: ArrowPage { cut, batches: Vec::new(), custody: Custody::Unstated }, resume })
+}
+
+fn too_large() -> Result<Fetched, Anomaly> { Ok(Fetched::TooLarge(rtdb_typed::errors::read_page_bytes_exceeded(10))) }
+
+#[test]
+fn a_page_that_is_too_large_is_asked_for_again_at_the_same_cursor_with_half_its_rows() {
+    let source = Script::of([fetched(9, Some(key(1))), too_large(), too_large(), fetched(9, Some(key(2))), fetched(9, None)]);
+    assert_eq!(source.read(8), [Ok(Version(9)), Ok(Version(9)), Ok(Version(9))]);
+    assert_eq!(*source.asked.lock(), [(8, None), (8, Some(key(1))), (4, Some(key(1))), (2, Some(key(1))), (2, Some(key(2)))]);
+}
+
+#[test]
+fn one_row_that_is_too_large_ends_the_stream() {
+    let source = Script::of([too_large(), too_large()]);
+    let read = source.read(2);
+    assert!(matches!(read.as_slice(), [Err(anomaly)] if super::too_large(anomaly)), "{read:?}");
+}
+
+#[test]
+fn another_cut_or_a_cursor_that_stands_still_ends_the_stream() {
+    for answers in [vec![fetched(8, None)], vec![fetched(9, Some(key(1))), fetched(9, Some(key(1)))]] {
+        let source = Script::of(answers);
+        let read = source.read(0);
+        assert!(read.last().is_some_and(Result::is_err), "{read:?}");
+        assert!(source.answers.lock().is_empty());
+    }
+}
+
+#[test]
+fn a_shared_source_can_be_read_through_its_pointer() {
+    let source: Arc<dyn ArrowPages> = Arc::new(Script::of([fetched(9, None)]));
+    assert_eq!(block_on(read_arrow_stream(&*source, scan()).count()), 1);
 }

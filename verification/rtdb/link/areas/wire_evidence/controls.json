@@ -1,14 +1,14 @@
 [
   {
     "name": "untimed_cursor_for_wrong_second_tag",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "Some(bytes) => match tail {\n            None => None,",
     "replace": "Some(bytes) => match tail {\n            None => Some((bytes, None)),",
     "theorem": "link_cursor_position_spec"
   },
   {
     "name": "drop_cursor_timestamp_payload",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "Some((bytes, start))",
     "replace": "Some((bytes, None))",
     "theorem": "link_cursor_position_spec"
@@ -71,35 +71,35 @@
   },
   {
     "name": "a_complete_page_disables_witness_checks",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "witnessed && (match bytes {",
     "replace": "true && (match bytes {",
     "theorem": "link_answer_spec"
   },
   {
     "name": "ranked_metadata_on_an_ordinary_page",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "Some(n) => n > 0 && !ranked_resume && !ranked_meta,",
     "replace": "Some(n) => n > 0 && !ranked_resume,",
     "theorem": "link_answer_spec"
   },
   {
     "name": "any_busy_name_means_erasure",
-    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "find": "code == Some(erased)",
     "replace": "code is Some",
     "theorem": "link_erased_since_basis_spec"
   },
   {
     "name": "storage_exhaustion_shrinks_a_page",
-    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "find": "else if exhausted { Status::RowPageUnbounded }",
     "replace": "else if exhausted { Status::MessageSize }",
     "theorem": "link_status_spec"
   },
   {
     "name": "a_busy_name_overrides_a_lost_selection",
-    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "find": "if lost { Status::Unavailable }",
     "replace": "if lost && !erased_since_basis_spec(code, erased) { Status::Unavailable }",
     "theorem": "link_status_spec"
@@ -113,7 +113,7 @@
   },
   {
     "name": "an_unnamed_observation_is_accepted_on_refusal",
-    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "find": "else { through is Some }",
     "replace": "else { true }",
     "theorem": "link_read_dependency_spec"
@@ -127,49 +127,49 @@
   },
   {
     "name": "a_small_frame_hides_decoded_growth",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "frame <= 67108864 && memory <= 134217728",
     "replace": "frame <= 67108864 || memory <= 134217728",
     "theorem": "link_within_budget"
   },
   {
     "name": "a_speculative_reply_counts_as_committed",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "answers == 1 && complete && !(speculative || audit)",
     "replace": "answers == 1 && complete && !audit",
     "theorem": "link_one_page"
   },
   {
     "name": "short_identity_can_match",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "requested.len() == 16 && received == requested",
     "replace": "requested.len() <= 16 && received == requested",
     "theorem": "link_same_database_spec"
   },
   {
     "name": "empty_outcome_counts_as_addressed",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "same_database_spec(received, requested) && present",
     "replace": "same_database_spec(received, requested)",
     "theorem": "link_envelope_spec"
   },
   {
     "name": "inner_cut_borrows_outer_identity",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "same_database_spec(database, request) && position == requested",
     "replace": "same_database_spec(request, request) && position == requested",
     "theorem": "link_select_cut_spec"
   },
   {
     "name": "genesis_has_commit_time",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "position == requested && (position > 0 || !timed)",
     "replace": "position == requested && (position >= 0 || !timed)",
     "theorem": "link_select_cut_spec"
   },
   {
     "name": "a_ranked_cursor_survives_on_primary_rows",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "bytes > 0 && !(ranked_resume || ranked_meta)",
     "replace": "bytes > 0 && !ranked_meta",
     "theorem": "link_primary_rows"
@@ -204,70 +204,70 @@
   },
   {
     "name": "a_recorded_read_can_shrink",
-    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "find": "effect == 1 && !recorded && work == 0",
     "replace": "effect == 1 && work == 0",
     "theorem": "link_read_envelope_spec"
   },
   {
     "name": "a_non_byte_limit_can_shrink",
-    "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "find": "kind == 4 || kind == 18",
     "replace": "kind == 4 || kind == 18 || kind == 0",
     "theorem": "link_smaller_page_spec"
   },
   {
     "name": "same_valid_time_replays",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "equal && old < new",
     "replace": "equal && old <= new",
     "theorem": "link_after_key"
   },
   {
     "name": "missing_valid_time_on_later_key",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "None => greater && next is None,",
     "replace": "None => greater,",
     "theorem": "link_after_key"
   },
   {
     "name": "accept_empty_cursor_key",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "length > 0 && ((arity == 1",
     "replace": "length >= 0 && ((arity == 1",
     "theorem": "link_cursor_shape"
   },
   {
     "name": "extra_timed_cursor_field",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "(arity == 2 && timed)",
     "replace": "(arity >= 2 && timed)",
     "theorem": "link_cursor_shape"
   },
   {
     "name": "custody_absence_short_of_cut",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "Some(looked) => version is None && position <= looked,",
     "replace": "Some(looked) => version is None && position >= looked,",
     "theorem": "link_page_evidence_spec"
   },
   {
     "name": "custody_same_cut_excluded",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "Some(looked) => version is None && position <= looked,",
     "replace": "Some(looked) => version is None && position < looked,",
     "theorem": "link_page_evidence_spec"
   },
   {
     "name": "missing_custody_is_negative",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "None => version is Some,",
     "replace": "None => version is None,",
     "theorem": "link_page_evidence_spec"
   },
   {
     "name": "unknown_opening_passes",
-    "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "find": "certificate is None || certificate == Some(true)",
     "replace": "certificate is None || certificate == Some(false)",
     "theorem": "link_known_opening"

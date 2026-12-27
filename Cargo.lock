@@ -3657,19 +3657,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-analytical-client"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "prost",
- "prost-build",
- "prost-types",
- "protoc-bin-vendored",
- "rtdb-value",
- "rtdb-wire",
-]
-
-[[package]]
 name = "rtdb-arrow-ipc"
 version = "0.1.0"
 dependencies = [
@@ -4021,14 +4008,19 @@ dependencies = [
 name = "rtdb-client"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "async-trait",
+ "base64 0.22.1",
  "bijection-effects",
  "bytes",
  "futures",
  "parking_lot",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-arrow-ipc",
  "rtdb-client-api",
+ "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-history",
  "rtdb-trust",
  "rtdb-typed",

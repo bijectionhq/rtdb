@@ -1,65 +1,65 @@
-use std::{convert::Infallible, sync::LazyLock};
-
+//! Admits one reply to a page of a scan before its Arrow bytes are read.
 use bytes::Bytes;
-use prost::Message;
-use rtdb_wire::fields::{Rules, Schemas, adapter_extensions};
+use rtdb_adapter_api::{data::v1::{self as wire, custody::{check_footprints, sent}}, evidence::retired_wire::Walked, typed::epochs::cut_from_wire};
+use rtdb_typed::{filter::Keyset, model::{F64, Value}};
+use rtdb_value::coord::{DatabaseId, TimedCut, Version};
 
-use crate::{
-    ReadError, ReadError::Protocol, TypedKeyset, TypedReadPage, TypedReadRequest, TypedRowsAnswer,
-    TypedValue, data::v1::{self as wire, custody::{check_footprints, sent}},
-};
+use super::{refusal::ReadError::{self, Protocol}, request_step::{self, CursorTerm, Scalar, write_term}};
 
 mod reply_step;
 use reply_step::{Answer, Envelope, Evidence, Selection};
 
-include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
+/// Bounds both the frame and the amplification by repeated nested messages before the reply is allocated.
+pub(super) fn affordable(frame: usize, walked: &Walked) -> bool {
+    reply_step::within_budget(walked.too_many, frame, walked.memory)
+}
 
-static SCHEMAS: LazyLock<Schemas<Infallible>> = LazyLock::new(|| {
-    let descriptor = include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin"));
-    Schemas::of(&[(descriptor, MESSAGE_SIZES)], &Rules {
-        extensions: &adapter_extensions,
-        most: &|message, field| match (message, field) {
-            (".rtdb.data.v1.ReadPage", "answers" | "cut" | "edep_evidence")
-            | (".rtdb.data.v1.ReadReply", "page" | "refusal" | "database_id")
-            | (".rtdb.data.v1.Answer", "rows" | "summary_footprint")
-            | (".rtdb.data.v1.Answer.Rows", "footprint" | "resume" | "arrow_ipc")
-            | (".rtdb.data.v1.ReadFootprint", "edep_evidence") => Some(1),
-            (".rtdb.data.v1.Keyset", "values") => Some(2),
-            _ => None,
-        },
-        admit: &|_| None,
-    })
-});
+/// The page that a request asked for. No other query shares it.
+pub(super) struct Asked<'a> {
+    pub(super) database: DatabaseId,
+    pub(super) at: Version,
+    pub(super) after: Option<&'a Keyset>,
+}
 
-impl TypedReadRequest {
-    /// Admit one unframed reply before exposing its Arrow bytes. No other query may share this page.
-    pub fn admit_reply(&self, bytes: Bytes) -> Result<TypedReadPage, ReadError> {
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Admitted {
+    pub(super) cut: TimedCut,
+    pub(super) arrow_ipc: Bytes,
+    pub(super) resume: Option<Keyset>,
+    /// The newest custody version that RTDB observed. `None` is its word that it looked up to the cut and observed none.
+    /// A page that does not say is refused.
+    pub(super) custody: Option<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Reply {
+    Page(Admitted),
+    Refused(wire::Refusal),
+}
+
+impl Asked<'_> {
+    pub(super) fn admit(&self, reply: wire::ReadReply) -> Result<Reply, ReadError> {
         use wire::read_reply::Outcome;
-        let schema = SCHEMAS.schema::<wire::ReadReply>().ok_or(Protocol("ReadReply has no descriptor"))?;
-        let walked = SCHEMAS.walk(schema, &bytes, false).map_err(|_| Protocol("unread field in ReadReply"))?;
-        // Bound both the frame and amplification by repeated nested messages before allocating the reply.
-        if !reply_step::within_budget(walked.too_many, bytes.len(), walked.memory) {
-            return Err(Protocol("ReadReply exceeds the analytical decoder's bounds"));
-        }
-        let reply = wire::ReadReply::decode(bytes).map_err(|_| Protocol("invalid ReadReply"))?;
-        let page = match reply_step::envelope(reply.database_id.as_ref(), &self.database_id, reply.outcome) {
+        let database = &self.database.0;
+        let page = match reply_step::envelope(reply.database_id.as_ref(), database, reply.outcome) {
             Envelope::Foreign => return Err(ReadError::SelectionUnavailable),
             Envelope::Missing => return Err(Protocol("ReadReply has no outcome")),
             Envelope::Addressed(Outcome::Page(page)) => page,
-            Envelope::Addressed(Outcome::Refusal(refusal)) => return Err(ReadError::from(refusal)),
+            Envelope::Addressed(Outcome::Refusal(refusal)) => return Ok(Reply::Refused(refusal)),
         };
         if !reply_step::one_page(page.complete, page.speculative.is_some(), page.audit.is_some(), page.answers.len()) {
             return Err(Protocol("expected one complete, committed PrimaryRows answer"));
         }
-        let cut = page.cut.as_ref().ok_or(Protocol("missing cut"))?.told().map_err(|_| Protocol("invalid cut"))?;
-        let position = match reply_step::select_cut(&cut.database, &self.database_id, cut.position, self.at, cut.time_micros.is_some()) {
+        let named = page.cut.as_ref().ok_or(Protocol("missing cut"))?;
+        let cut = named.told().map_err(|_| Protocol("invalid cut"))?;
+        let position = match reply_step::select_cut(&cut.database, database, cut.position, self.at.0, cut.time_micros.is_some()) {
             Selection::Unavailable => return Err(ReadError::SelectionUnavailable),
             Selection::TimedGenesis => return Err(Protocol("genesis cannot have a commit time")),
             Selection::Exact(position) => position,
         };
         let certificate = page.evidence.as_ref().and_then(|e| e.certificate.as_ref());
         let opening = certificate.map(|c| matches!(&c.opening, Some(wire::cut_certificate::Opening::SingleLog(_))));
-        let edep_evidence = match reply_step::page_evidence(opening, position, sent(page.edep_evidence.as_ref())) {
+        let custody = match reply_step::page_evidence(opening, position, sent(page.edep_evidence.as_ref())) {
             Evidence::UnknownOpening => return Err(Protocol("unknown custody opening")),
             Evidence::Insufficient => return Err(Protocol("missing or insufficient custody observation")),
             Evidence::Observed(version) => version,
@@ -84,34 +84,47 @@ impl TypedReadRequest {
         };
         let resume = cursor.map(resume).transpose()?;
         if let Some(next) = &resume {
-            primary_keyset_strictly_advances(self.primary_rows.after.as_ref(), next)?;
+            strictly_advances(self.after, next)?;
         }
-        Ok(TypedReadPage {
-            cut, edep_evidence, complete: page.complete,
-            answer: TypedRowsAnswer { arrow_ipc, resume },
-        })
+        let cut = cut_from_wire(named).map_err(|_| Protocol("a commit without its time"))?;
+        Ok(Reply::Page(Admitted { cut, arrow_ipc, resume, custody }))
     }
 }
 
-fn resume(keyset: wire::Keyset) -> Result<TypedKeyset, ReadError> {
-    use wire::typed_value::Value;
+fn resume(keyset: wire::Keyset) -> Result<Keyset, ReadError> {
+    use wire::typed_value::Value as Sent;
     let values = keyset.values.into_iter().map(|value| match value.value {
-        Some(Value::Binary(key)) => Ok(TypedValue::Binary(key.to_vec())),
-        Some(Value::TimestampMicros(start)) => Ok(TypedValue::TimestampMicros(start)),
+        Some(Sent::Binary(key)) => Ok(Value::Binary(key.to_vec())),
+        Some(Sent::TimestampMicros(start)) => Ok(Value::Timestamp(start)),
         _ => Err(Protocol("invalid PrimaryRows resume value")),
     }).collect::<Result<_, _>>()?;
-    Ok(TypedKeyset { values })
+    Ok(Keyset(values))
+}
+
+/// The value as a cursor of primary keys can hold it. A cursor holds no value of another type.
+fn scalar(value: &Value) -> Option<Scalar<'_>> {
+    Some(match value {
+        Value::Null => Scalar::Null,
+        Value::Bool(value) => Scalar::Bool(*value),
+        Value::Int64(value) => Scalar::Int64(*value),
+        Value::Float64(F64(value)) => Scalar::Float64(value.to_bits()),
+        Value::Utf8(text) => Scalar::Utf8(text),
+        Value::Binary(bytes) => write_term(CursorTerm::Key(bytes)),
+        Value::Timestamp(time) => write_term(CursorTerm::Start(*time)),
+        Value::Id(bytes) => Scalar::Id(bytes),
+        _ => return None,
+    })
 }
 
 /// A page can end early without a row, but its storage key and optional valid time must advance.
-fn primary_keyset_strictly_advances(previous: Option<&TypedKeyset>, next: &TypedKeyset) -> Result<(), ReadError> {
+pub(super) fn strictly_advances(previous: Option<&Keyset>, next: &Keyset) -> Result<(), ReadError> {
     use reply_step::Progress;
 
-    fn position(cursor: &TypedKeyset) -> reply_step::Cursor<'_> {
+    fn position(cursor: &Keyset) -> reply_step::Cursor<'_> {
         reply_step::cursor_position(
-            cursor.values.len(),
-            cursor.values.first().map(TypedValue::scalar),
-            cursor.values.get(1).map(TypedValue::scalar),
+            cursor.0.len(),
+            cursor.0.first().and_then(scalar),
+            cursor.0.get(1).and_then(scalar),
         )
     }
 
@@ -128,24 +141,24 @@ mod tests {
 
     #[test]
     fn a_later_key_cannot_gain_or_drop_a_valid_time() {
-        use super::{TypedKeyset, TypedValue::*, primary_keyset_strictly_advances};
-        let earlier = TypedKeyset { values: vec![Binary(vec![1])] };
-        let later = TypedKeyset { values: vec![Binary(vec![2])] };
-        let first = TypedKeyset { values: vec![Binary(vec![1]), TimestampMicros(i64::MIN)] };
-        let last = TypedKeyset { values: vec![Binary(vec![1]), TimestampMicros(i64::MAX)] };
-        assert!(primary_keyset_strictly_advances(Some(&earlier), &later).is_ok());
-        assert!(primary_keyset_strictly_advances(Some(&first), &last).is_ok());
-        assert!(primary_keyset_strictly_advances(Some(&last), &later).is_err());
-        let later_timed = TypedKeyset { values: vec![Binary(vec![2]), TimestampMicros(0)] };
-        assert!(primary_keyset_strictly_advances(Some(&earlier), &later_timed).is_err());
+        use super::{Keyset, Value::*, strictly_advances};
+        let earlier = Keyset(vec![Binary(vec![1])]);
+        let later = Keyset(vec![Binary(vec![2])]);
+        let first = Keyset(vec![Binary(vec![1]), Timestamp(i64::MIN)]);
+        let last = Keyset(vec![Binary(vec![1]), Timestamp(i64::MAX)]);
+        assert!(strictly_advances(Some(&earlier), &later).is_ok());
+        assert!(strictly_advances(Some(&first), &last).is_ok());
+        assert!(strictly_advances(Some(&last), &later).is_err());
+        let later_timed = Keyset(vec![Binary(vec![2]), Timestamp(0)]);
+        assert!(strictly_advances(Some(&earlier), &later_timed).is_err());
     }
 
     #[test]
     fn even_a_first_cursor_requires_exactly_a_key_and_optional_valid_time() {
-        use super::{TypedKeyset, TypedValue::*, primary_keyset_strictly_advances};
+        use super::{Keyset, Value::*, strictly_advances};
         let key = Binary(vec![0]);
-        let time = TimestampMicros(i64::MIN);
-        let accepts = |values| primary_keyset_strictly_advances(None, &TypedKeyset { values }).is_ok();
+        let time = Timestamp(i64::MIN);
+        let accepts = |values| strictly_advances(None, &Keyset(values)).is_ok();
         assert!(!accepts(vec![]));
         assert!(!accepts(vec![Binary(vec![])]));
         assert!(!accepts(vec![Id(vec![0])]));

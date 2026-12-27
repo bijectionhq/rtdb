@@ -16,11 +16,12 @@ impl Cut {
     }
 }
 
-pub(crate) mod custody {
+/// What a message says of the custody of the keys that its rows are sealed under.
+pub mod custody {
     use rtdb_value::erase_observation::{Sent, agrees};
     use super::{EdepEvidence, edep_evidence};
 
-    pub(crate) fn sent(evidence: Option<&EdepEvidence>) -> Sent {
+    pub fn sent(evidence: Option<&EdepEvidence>) -> Sent {
         match evidence.map(|evidence| evidence.observation.as_ref()) {
             None => Sent::Nothing,
             Some(None) => Sent::Unnamed,
@@ -31,7 +32,7 @@ pub(crate) mod custody {
 
     /// Each footprint of a page states the page's own dependency. A relay keeps the page's alone, so a footprint that states
     /// another one would lose it there.
-    pub(crate) fn check_footprints(page: &super::ReadPage) -> Result<(), &'static str> {
+    pub fn check_footprints(page: &super::ReadPage) -> Result<(), &'static str> {
         let observation = sent(page.edep_evidence.as_ref());
         for footprint in page.answers.iter().flat_map(super::Answer::stated_footprints) {
             if !agrees(observation, sent(footprint.edep_evidence.as_ref())) {

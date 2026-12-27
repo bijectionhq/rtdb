@@ -20,14 +20,19 @@ verus = [
 ]
 
 [dependencies]
+arrow-array.workspace = true
 async-trait.workspace = true
+base64.workspace = true
 bijection-effects.workspace = true
 bytes.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
 prost.workspace = true
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
+rtdb-arrow-ipc.workspace = true
 rtdb-client-api.workspace = true
+rtdb-crypto.workspace = true
+rtdb-domain.workspace = true
 rtdb-history.workspace = true
 rtdb-trust.workspace = true
 rtdb-typed.workspace = true

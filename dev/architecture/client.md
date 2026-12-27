@@ -88,6 +88,19 @@ The first answer wins, and a judgement of the request, such as a refusal of its 
 Adapters use `ExactReads::exchange` with their own clock and response classifier. A simulated host can supply a
 wait that never finishes. Only a served answer earns budget. A final refusal cannot be hidden behind another copy.
 
+### Rows as Arrow
+
+`read_arrow_stream` reads the rows of one table at one cut, in the order of their primary keys, and yields Arrow batches.
+Every page is read at the same cut, so a long scan is one answer, and a caller that lost the stream gets the same rows by starting it again.
+`HostedDatabase` passes on the Arrow of the cell without making rows of it.
+`FromRows` builds the same batches from the rows of any `Database`, such as the embedded one, which cannot tell the commit time of a version.
+
+The reader bounds a reply to 64 MiB on the wire and 128 MiB decoded, before it decodes it.
+A page must name the database and the position that were asked for, hold one witnessed answer without a ranking, and state the custody of its keys up to that position, which each of its footprints repeats.
+Its cursor must lie beyond the last one, even where the page holds no row.
+Where a page is refused for its size, the reader asks again at the same cursor for half as many rows.
+`ReadStatus` gives a refusal the same meaning on Flight SQL and on `Data.Read`, for a proxy between the two.
+
 ### The order of submissions
 
 Each submission reserves its retry identity and the rows its guards, conditions and operations name in either arm.

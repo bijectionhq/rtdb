@@ -868,7 +868,7 @@ rust/crates/adapter-api/src/typed/rows.rs	encode_batch	shell	converts typed cell
 rust/crates/adapter-api/src/typed/rows.rs	encode_built	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	encode_columns	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	encode_submit	shell	converts typed cells and Arrow arrays under the wire schema
-rust/crates/adapter-api/src/typed/rows.rs	encode_with_valid_from	shell	converts typed cells and Arrow arrays under the wire schema
+rust/crates/adapter-api/src/typed/rows.rs	built	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	floats	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	geometries	shell	converts typed cells and Arrow arrays under the wire schema
 rust/crates/adapter-api/src/typed/rows.rs	integers	shell	converts typed cells and Arrow arrays under the wire schema
@@ -2621,19 +2621,15 @@ rust/crates/adapter-server/src/verbs/lifecycle.rs	suspension_receipt	shell	asks 
 rust/crates/adapter-server/src/verbs/lifecycle.rs	terminal_sealed	shell	compares each field of the decision asked and hands the cut to sealed_version
 rust/crates/adapter-server/src/verbs/submitted.rs	answer	shell	Projects each writer variant to its Answer tag and passes the original cut field to refusal_answer.
 rust/crates/adapter-server/src/verbs/submitted.rs	submit_reply	shell	Dispatches the told verdict to the corresponding evidence check and serializes the cut or exchange and details chosen by refusal_parts.
-rust/crates/analytical-client/src/admission.rs	admit_reply	shell	walks and decodes ReadReply, projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to a typed page or refusal
-rust/crates/analytical-client/src/admission.rs	position	shell	passes the exact arity and first two scalar projections to cursor_position
-rust/crates/analytical-client/src/admission.rs	primary_keyset_strictly_advances	shell	projects the optional predecessor and returned cursor to progress and maps malformed and stalled steps to their protocol errors
-rust/crates/analytical-client/src/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms
-rust/crates/analytical-client/src/lib.rs	eq	shell	delegates equality to same_scalar on the two wire projections
-rust/crates/analytical-client/src/lib.rs	scalar	shell	passes binary and signed time payloads to write_term, borrows the remaining scalar arms and exposes the raw bits of doubles
-rust/crates/analytical-client/src/refusal.rs	decode	shell	checks and decodes the wire detail and projects refusal_step::status into the public diagnostic with its original message
-rust/crates/analytical-client/src/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
-rust/crates/analytical-client/src/refusal.rs	encode_row_page_unbounded	shell	Encodes the fixed ROW_PAGE_UNBOUNDED anomaly through the shared binary codec. The typed status and diagnose steps keep storage work separate from message size.
-rust/crates/analytical-client/src/refusal.rs	from	shell	passes the read envelope and each owner to refusal_step and forwards the raw Busy name, other reasons and admitted limits to diagnose
-rust/crates/analytical-client/src/request.rs	encode_to_vec	shell	packs the selected database, explicit cut and single PrimaryRows query into a Prost ReadRequest
-rust/crates/analytical-client/src/request.rs	from	shell	projects typed selectors, columns, filters, keysets and values into their protobuf variants
-rust/crates/analytical-client/src/request.rs	requirements	shell	parses a single served revision and formats it with the projection names chosen by required_features
+rust/crates/client/src/arrow/admission.rs	admit	shell	projects envelope, cut, witness, rows and cursor into the admission steps and maps their verdicts to an admitted page, a refusal or a protocol error
+rust/crates/client/src/arrow/admission.rs	position	shell	passes the exact arity and first two scalar projections to cursor_position
+rust/crates/client/src/arrow/admission.rs	strictly_advances	shell	projects the optional predecessor and returned cursor to progress and maps malformed and stalled steps to their protocol errors
+rust/crates/client/src/arrow/admission.rs	resume	shell	translates binary and timestamp protobuf arms to typed values and reports unsupported arms
+rust/crates/client/src/arrow/admission.rs	scalar	shell	passes binary and signed time payloads to write_term, borrows the remaining scalar arms and exposes the raw bits of doubles
+rust/crates/client/src/arrow/refusal.rs	decode	shell	checks and decodes the wire detail and projects refusal_step::status into the public diagnostic with its original message
+rust/crates/client/src/arrow/refusal.rs	encode_busy	shell	passes the diagnostic name and message to the shared anomaly codec
+rust/crates/client/src/arrow/refusal.rs	encode_row_page_unbounded	shell	Encodes the fixed ROW_PAGE_UNBOUNDED anomaly through the shared binary codec. The typed status and diagnose steps keep storage work separate from message size.
+rust/crates/client/src/arrow/refusal.rs	from	shell	passes the read envelope and each owner to refusal_step and forwards the raw Busy name, other reasons and admitted limits to diagnose
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	member_grant_roots	shell	decode_chain decides; then the roots that the chain names are read; open callees: decode_chain (auth/src/lib.rs)
@@ -41089,7 +41085,7 @@ rust/crates/value/src/zone.rs	tzdb_version	shell	reads one field
 rust/crates/value/src/zone.rs	unit	shell	reads one unit, or zero
 rust/crates/value/src/zone.rs	unknown_region	shell	certified: is_region_name decides which refusal is told
 rust/crates/value/src/zone.rs	utc	shell	puts each value in the field that names it
-rust/crates/wire/adapter_bindings.rs	generate	out-of-scope	Prost build helper used only by adapter-api/build.rs and analytical-client/build.rs, with held-loss Debug guarded by held-copy-subject-erase
+rust/crates/wire/adapter_bindings.rs	generate	out-of-scope	Prost build helper used only by adapter-api/build.rs, with held-loss Debug guarded by held-copy-subject-erase
 rust/crates/wire/data.rs	agrees_on_witness	shell	projects dependency arms and applies permits_record and permits_footprint to every stated footprint
 rust/crates/wire/data.rs	carries_record	shell	projects answer and fusion component fields and asks has_record for each
 rust/crates/wire/data.rs	check_footprints	shell	passes every stated footprint and the page observation to erase_observation::agrees
@@ -41098,7 +41094,7 @@ rust/crates/wire/data.rs	sent	shell	projects the protobuf observation arms and m
 rust/crates/wire/data.rs	stated_footprints	shell	exhaustively projects protobuf summary, answer, section, fusion components and both join sides in wire order
 rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cut::said
 rust/crates/wire/limit.rs	admitted_bound	shell	projects the protobuf class and feed position into delivery_limit, told, row_delivery and cell_delivery and forwards their complete coordinates
-rust/crates/wire/message_sizes.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs and analytical-client/build.rs
+rust/crates/wire/message_sizes.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs
 rust/crates/wire/src/admission.rs	decode_actor_identity	shell	decodes prost v1::Actor identity fields using admission_rule::exact_bytes and CellName::try_from
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	checks the prost re-encoding with canonical::is_encoding before open_admission_body
 rust/crates/wire/src/admission.rs	encode_actor	shell	packs TenantSelector and the supplied proof number into prost v1::Actor

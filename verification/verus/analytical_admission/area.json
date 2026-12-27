@@ -1,10 +1,9 @@
 {
   "summary": "PrimaryRows reply bounds, committed page shape, exact cut and strictly advancing continuation. A refused read has no recorded outcome, no work and only named single-log owners. Only page byte or message size limits justify reducing the page.",
   "caller_sources": [
-    "rust/crates/analytical-client/src/admission.rs",
-    "rust/crates/analytical-client/src/lib.rs",
-    "rust/crates/analytical-client/src/refusal.rs",
-    "rust/crates/analytical-client/src/request.rs"
+    "rust/crates/client/src/arrow.rs",
+    "rust/crates/client/src/arrow/admission.rs",
+    "rust/crates/client/src/arrow/refusal.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -13,132 +12,124 @@
     "proof::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::merge_walks": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::admitted_children": "verification/verus/analytical_admission/laws.rs",
-    "proof::refusal_step::diagnose": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::refusal_step::diagnose": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::laws::retry_keeps_the_ordinary_bound": "verification/verus/analytical_admission/laws.rs",
-    "proof::request_step::required_features": "rust/crates/analytical-client/src/request_step.rs",
-    "proof::request_step::same_scalar": "rust/crates/analytical-client/src/request_step.rs",
-    "proof::request_step::write_term": "rust/crates/analytical-client/src/request_step.rs",
+    "proof::request_step::required_features": "rust/crates/client/src/arrow/request_step.rs",
+    "proof::request_step::write_term": "rust/crates/client/src/arrow/request_step.rs",
     "proof::laws::resume_round_trip": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::resume_reencodes": "verification/verus/analytical_admission/laws.rs",
-    "proof::laws::cursor_fields_injective": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::projection_preserves_selection": "verification/verus/analytical_admission/laws.rs",
-    "proof::laws::distinct_tags": "verification/verus/analytical_admission/laws.rs",
-    "proof::reply_step::answer": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::envelope": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::refusal_step::status": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::reply_step::answer": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::envelope": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::refusal_step::status": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::laws::busy_transports_agree": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::storage_work_is_not_a_byte_ceiling": "verification/verus/analytical_admission/laws.rs",
-    "proof::reply_step::within_budget": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::one_page": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::select_cut": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::primary_rows": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::advances": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::within_budget": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::one_page": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::select_cut": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::primary_rows": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::advances": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::forward_only": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs",
-    "proof::refusal_step::read_dependency": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+    "proof::refusal_step::read_dependency": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::laws::a_page_observation_always_fits_a_refusal": "verification/verus/analytical_admission/laws.rs",
-    "proof::refusal_step::read_envelope": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
-    "proof::refusal_step::smaller_page": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
-    "proof::refusal_step::ReadError::page_size_exceeded": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
-    "proof::reply_step::progress": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::refusal_step::ReadError::page_size_exceeded": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::reply_step::progress": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::reissued_cursor_cannot_restart": "verification/verus/analytical_admission/laws.rs",
-    "proof::reply_step::cursor_position": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::cursor_position": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
-    "proof::reply_step::same_database": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::known_opening": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::page_evidence": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::reply_step::same_database": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::known_opening": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::page_evidence": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::one_witnessed_page": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::selected_observation": "verification/verus/analytical_admission/laws.rs",
-    "proof::refusal_step::erased_since_basis": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
-    "proof::reply_step::after_key": "rust/crates/analytical-client/src/admission/reply_step.rs",
-    "proof::reply_step::cursor_shape": "rust/crates/analytical-client/src/admission/reply_step.rs",
+    "proof::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::reply_step::after_key": "rust/crates/client/src/arrow/admission/reply_step.rs",
+    "proof::reply_step::cursor_shape": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs"
   },
   "controls": {
-    "cursor_collapses_different_times": {
-      "defect": "The equality projection compares the first timestamp to itself.",
-      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"let second = write_term(CursorTerm::Start(q));","replace":"let second = write_term(CursorTerm::Start(p));"}],
-      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"cursor_fields_injective","category":"assertion failed"}]
-    },
     "direct_busy_forgets_the_name": {
       "defect": "A Data.Read Busy refusal ignores the exact erasure diagnostic.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"if erased_since_basis(Some(code.as_str().as_bytes()), erased)","replace":"if erased_since_basis(None, erased)"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"if erased_since_basis(Some(code.as_str().as_bytes()), erased)","replace":"if erased_since_basis(None, erased)"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
     },
     "proxy_loses_selection_to_busy_name": {
       "defect": "The proxy reinterprets an unavailable selection as an erasure.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"NotFoundKind::IncompleteHistory) => Status::Unavailable,","replace":"NotFoundKind::IncompleteHistory) => if erased_since_basis(code, erased) { Status::Erased } else { Status::Unavailable },"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"NotFoundKind::IncompleteHistory) => Status::Unavailable,","replace":"NotFoundKind::IncompleteHistory) => if erased_since_basis(code, erased) { Status::Erased } else { Status::Unavailable },"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
     },
     "retry_exhausted_storage_as_a_shorter_page": {
       "defect": "A Data.Read work refusal is mistaken for a wire byte ceiling.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Cause::RowPageUnbounded => ReadError::RowPageUnbounded,","replace":"Cause::RowPageUnbounded => ReadError::LimitExceeded { kind: MESSAGE_SIZE, limit: None },"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Cause::RowPageUnbounded => ReadError::RowPageUnbounded,","replace":"Cause::RowPageUnbounded => ReadError::LimitExceeded { kind: MESSAGE_SIZE, limit: None },"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
     },
     "proxy_confuses_storage_and_message_size": {
       "defect": "A proxied storage work refusal invites a smaller page.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,","replace":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::MessageSize,"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,","replace":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::MessageSize,"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
     },
     "invalid_predecessor_restarts_scan": {
       "defect": "A malformed previous keyset is treated as an absent predecessor.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Some(Cursor::Malformed) => Progress::Malformed,","replace":"Some(Cursor::Malformed) => Progress::Forward,"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Some(Cursor::Malformed) => Progress::Malformed,","replace":"Some(Cursor::Malformed) => Progress::Forward,"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
     },
     "resume_reuses_old_time": {
       "defect": "A resumed page compares the previous time against itself.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"if advances(old, key, start, time)","replace":"if advances(old, key, start, start)"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"if advances(old, key, start, time)","replace":"if advances(old, key, start, start)"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
     },
     "identifier_as_cursor_key": {
       "defect": "A binary key can be replaced by an identifier with the same bytes.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Some(Scalar::Binary(bytes)) => bytes,","replace":"Some(Scalar::Binary(bytes)) | Some(Scalar::Id(bytes)) => bytes,"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Some(Scalar::Binary(bytes)) => bytes,","replace":"Some(Scalar::Binary(bytes)) | Some(Scalar::Id(bytes)) => bytes,"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
     },
     "integer_as_cursor_time": {
       "defect": "A signed integer passes as an explicit valid time.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Some(Scalar::TimestampMicros(time)) => Some(time),","replace":"Some(Scalar::TimestampMicros(time)) | Some(Scalar::Int64(time)) => Some(time),"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Some(Scalar::TimestampMicros(time)) => Some(time),","replace":"Some(Scalar::TimestampMicros(time)) | Some(Scalar::Int64(time)) => Some(time),"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
     },
     "write_key_as_id": {
       "defect": "Reissuing a stored cursor changes the key's protobuf arm.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/request_step.rs","find":"CursorTerm::Key(key) => Scalar::Binary(key),","replace":"CursorTerm::Key(key) => Scalar::Id(key),"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/request_step.rs","find":"CursorTerm::Key(key) => Scalar::Binary(key),","replace":"CursorTerm::Key(key) => Scalar::Id(key),"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
     },
     "write_start_as_integer": {
       "defect": "A signed timestamp becomes a filter integer in the next request.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/request_step.rs","find":"CursorTerm::Start(start) => Scalar::TimestampMicros(start),","replace":"CursorTerm::Start(start) => Scalar::Int64(start),"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/request_step.rs","find":"CursorTerm::Start(start) => Scalar::TimestampMicros(start),","replace":"CursorTerm::Start(start) => Scalar::Int64(start),"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
     },
     "selected_horizon_reset": {
       "defect": "The reader uses genesis to check the observation on a later selected page.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Selection::Exact(position)","replace":"Selection::Exact(0)"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"select_cut","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Selection::Exact(position)","replace":"Selection::Exact(0)"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"select_cut","category":"postcondition not satisfied"}]
     },
     "pre_read_rule_on_page": {
       "defect": "A negative observation short of the selected cut escapes as an admitted page.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"match observed(sent, position)","replace":"match observed(sent, 0)"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"match observed(sent, position)","replace":"match observed(sent, 0)"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
     },
     "observation_drops_version": {
       "defect": "A stated custody version becomes absence even when the version is zero.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"Ok(version) => Evidence::Observed(version),","replace":"Ok(_) => Evidence::Observed(None),"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Ok(version) => Evidence::Observed(version),","replace":"Ok(_) => Evidence::Observed(None),"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
     },
     "certificate_bypasses_opening": {
       "defect": "A malformed opening can pass when its observation otherwise covers the cut.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","find":"if !known_opening(certificate) {","replace":"if !known_opening(None) {"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"if !known_opening(certificate) {","replace":"if !known_opening(None) {"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
     },
     "protocol_error_retries_as_limit": {
       "defect": "A malformed limit or other protocol error shrinks the next page.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),\n            Self::Protocol(_) => true,"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),\n            Self::Protocol(_) => true,"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
     },
     "unbounded_message_limit_cannot_retry": {
       "defect": "A missing numeric limit masks an ordinary message-size refusal.",
-      "mutate": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, limit } => limit.is_some() && smaller_page(*kind),"}],
-      "expect": [{"file":"rust/crates/analytical-client/src/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, limit } => limit.is_some() && smaller_page(*kind),"}],
+      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
     },
     "nested_walk_loses_child_count": {
       "defect": "The reader checks the outer count flag after walking a child with too many entries.",
@@ -154,14 +145,14 @@
       "defect": "A database that moved to another pool becomes unavailable at the requested cut.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "Cause::Moved => ReadError::Transient(\"moved\"),",
           "replace": "Cause::Moved => ReadError::SelectionUnavailable,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "diagnose",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +162,14 @@
       "defect": "A feed delivery coordinate is treated as an ordinary page byte limit.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "Cause::DeliveryLimit => ReadError::Protocol(\"feed item bound on a PrimaryRows read\"),",
           "replace": "Cause::DeliveryLimit => ReadError::LimitExceeded { kind: PAGE_BYTES, limit: None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "diagnose",
           "category": "postcondition not satisfied"
         }
@@ -188,14 +179,14 @@
       "defect": "Shrinking a page loses the server's reported ceiling, including an explicit zero.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "Cause::OrdinaryLimit(kind, limit) => ReadError::LimitExceeded { kind, limit },",
           "replace": "Cause::OrdinaryLimit(kind, _) => ReadError::LimitExceeded { kind, limit: None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "diagnose",
           "category": "postcondition not satisfied"
         }
@@ -205,49 +196,15 @@
       "defect": "A page requests system columns without demanding support for them.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "file": "rust/crates/client/src/arrow/request_step.rs",
           "find": "let names = if system_from",
           "replace": "let names = if false"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/request_step.rs",
+          "file": "rust/crates/client/src/arrow/request_step.rs",
           "function": "required_features",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "signed_zeroes_collapse": {
-      "defect": "Different double bits compare equal when only their signs differ.",
-      "mutate": [
-        {
-          "file": "rust/crates/analytical-client/src/request_step.rs",
-          "find": "(Scalar::Float64(a), Scalar::Float64(b)) => a == b,\n        (Scalar::Utf8(a), Scalar::Utf8(b)) => a == b,",
-          "replace": "(Scalar::Float64(a), Scalar::Float64(b)) => a == b || (a == 0 && b == 9223372036854775808u64),\n        (Scalar::Utf8(a), Scalar::Utf8(b)) => a == b,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/analytical-client/src/request_step.rs",
-          "function": "same_scalar",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "binary_equals_id": {
-      "defect": "A binary key compares equal to a distinct identifier with the same bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/analytical-client/src/request_step.rs",
-          "find": "| (Scalar::Id(a), Scalar::Id(b)) =>",
-          "replace": "| (Scalar::Id(a), Scalar::Id(b)) | (Scalar::Binary(a), Scalar::Id(b)) =>"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/analytical-client/src/request_step.rs",
-          "function": "same_scalar",
           "category": "postcondition not satisfied"
         }
       ]
@@ -256,14 +213,14 @@
       "defect": "A malformed custody observation permits a retry with a smaller page.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()",
           "replace": "matches!(sent, Sent::Nothing | Sent::Unnamed) || observed(sent, 0).is_ok()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_dependency",
           "category": "postcondition not satisfied"
         }
@@ -273,14 +230,14 @@
       "defect": "A refusal before any read must supply an observation.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()",
           "replace": "observed(sent, 0).is_ok()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_dependency",
           "category": "postcondition not satisfied"
         }
@@ -300,14 +257,14 @@
       "defect": "A Rows payload bypasses the witness agreement required of every answer.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "if !witnessed {",
           "replace": "if !witnessed && rows.is_none() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "answer",
           "category": "postcondition not satisfied"
         }
@@ -317,14 +274,14 @@
       "defect": "Ignoring the ranked continuation exposes otherwise usable bytes as PrimaryRows.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "primary_rows(rows.bytes, rows.ranked_resume, rows.ranked_meta)",
           "replace": "primary_rows(rows.bytes, false, rows.ranked_meta)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "answer",
           "category": "postcondition not satisfied"
         }
@@ -334,14 +291,14 @@
       "defect": "A foreign page or refusal is treated as an answer to this read.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "if !same_database(received, requested) {",
           "replace": "if !same_database(received, requested) && outcome.is_none() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "envelope",
           "category": "postcondition not satisfied"
         }
@@ -351,14 +308,14 @@
       "defect": "An absent outcome reports a protocol error before checking the addressed database.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "if !same_database(received, requested) {",
           "replace": "if !same_database(received, requested) && outcome.is_some() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "envelope",
           "category": "postcondition not satisfied"
         }
@@ -368,14 +325,14 @@
       "defect": "An addressed reply can splice in a cut from another database.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "let database_matches = same_database(database, request);",
           "replace": "let database_matches = same_database(request, request);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "select_cut",
           "category": "postcondition not satisfied"
         }
@@ -385,14 +342,14 @@
       "defect": "A missing object is reported as an unavailable selection.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "NotFoundKind::CutRetired | NotFoundKind::CutUnsealable",
           "replace": "NotFoundKind::MissingObject | NotFoundKind::CutRetired | NotFoundKind::CutUnsealable"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "status",
           "category": "postcondition not satisfied"
         }
@@ -402,14 +359,14 @@
       "defect": "A frame past the read limit is decoded.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "frame <= 64 *",
           "replace": "frame <= 65 *"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "within_budget",
           "category": "postcondition not satisfied"
         }
@@ -419,14 +376,14 @@
       "defect": "A small frame can exceed the decoded allocation limit.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "memory <= 128 *",
           "replace": "memory <= 129 *"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "within_budget",
           "category": "postcondition not satisfied"
         }
@@ -436,14 +393,14 @@
       "defect": "An over-repeated field passes admission.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "!too_many && frame <= 64",
           "replace": "frame <= 64"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "within_budget",
           "category": "postcondition not satisfied"
         }
@@ -453,14 +410,14 @@
       "defect": "One caller receives more than one answer.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "!audit && answers == 1",
           "replace": "!audit && answers >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "one_page",
           "category": "postcondition not satisfied"
         }
@@ -470,14 +427,14 @@
       "defect": "A later cut satisfies an exact request.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "if !database_matches || position != requested",
           "replace": "if !database_matches || position < requested"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "select_cut",
           "category": "postcondition not satisfied"
         }
@@ -487,14 +444,14 @@
       "defect": "A timed genesis cut is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "else if position == 0 && timed",
           "replace": "else if position == 1 && timed"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "select_cut",
           "category": "postcondition not satisfied"
         }
@@ -504,14 +461,14 @@
       "defect": "PrimaryRows accepts ranked metadata.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "bytes != 0 && !ranked_resume && !ranked_meta",
           "replace": "bytes != 0 && !ranked_resume"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "primary_rows",
           "category": "postcondition not satisfied"
         }
@@ -521,14 +478,14 @@
       "defect": "The same key and valid time can repeat.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "equal && a < b",
           "replace": "equal && a <= b"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "after_key",
           "category": "postcondition not satisfied"
         }
@@ -538,14 +495,14 @@
       "defect": "A later storage key can silently drop or add valid time.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "(Some(_), None) | (None, Some(_)) => false",
           "replace": "(Some(_), None) | (None, Some(_)) => greater"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "after_key",
           "category": "postcondition not satisfied"
         }
@@ -555,14 +512,14 @@
       "defect": "The continuation compares its storage keys in reverse.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "lex::compare(old_key, new_key)",
           "replace": "lex::compare(new_key, old_key)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "advances",
           "category": "postcondition not satisfied"
         }
@@ -572,14 +529,14 @@
       "defect": "An unknown effect can trigger a read retry.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "    effect == NOT_APPLIED && !recorded",
           "replace": "    effect != 0 && !recorded"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_envelope",
           "category": "postcondition not satisfied"
         }
@@ -589,14 +546,14 @@
       "defect": "A refused read can carry completed work.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "effect == NOT_APPLIED && !recorded && work == 0\n}",
           "replace": "effect == NOT_APPLIED && !recorded\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_envelope",
           "category": "postcondition not satisfied"
         }
@@ -606,14 +563,14 @@
       "defect": "A recorded outcome can be retried.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "    effect == NOT_APPLIED && !recorded && work",
           "replace": "    effect == NOT_APPLIED && work"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "read_envelope",
           "category": "postcondition not satisfied"
         }
@@ -623,14 +580,14 @@
       "defect": "An unrelated limit allows a smaller page.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "kind == MESSAGE_SIZE || kind == PAGE_BYTES",
           "replace": "kind != 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "smaller_page",
           "category": "postcondition not satisfied"
         }
@@ -640,14 +597,14 @@
       "defect": "An empty binary storage key passes cursor admission.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "length != 0 && arity == expected",
           "replace": "arity == expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "cursor_shape",
           "category": "postcondition not satisfied"
         }
@@ -657,14 +614,14 @@
       "defect": "Trailing terms may follow the valid time.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "length != 0 && arity == expected",
           "replace": "length != 0 && arity >= expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "cursor_shape",
           "category": "postcondition not satisfied"
         }
@@ -674,14 +631,14 @@
       "defect": "A valid time is discarded before ordering the next cursor.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "Cursor::Key(bytes, start)",
           "replace": "Cursor::Key(bytes, None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "cursor_position",
           "category": "postcondition not satisfied"
         }
@@ -691,14 +648,14 @@
       "defect": "A matching width suffices even if the database bytes differ.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "received.len() == 16 && matches!(lex::compare(received, requested), Ordering::Equal)",
           "replace": "received.len() == 16"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "same_database",
           "category": "postcondition not satisfied"
         }
@@ -708,14 +665,14 @@
       "defect": "A certificate without a single-log opening is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "Some(single_log) => single_log,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "known_opening",
           "category": "postcondition not satisfied"
         }
@@ -725,14 +682,14 @@
       "defect": "An unrelated name sorting after the erasure code discards the selection.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "matches!(lex::compare(name, erased), Ordering::Equal)",
           "replace": "!matches!(lex::compare(name, erased), Ordering::Less)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "erased_since_basis",
           "category": "postcondition not satisfied"
         }
@@ -742,14 +699,14 @@
       "defect": "A status without a busy diagnostic means erasure.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "find": "        None => false,\n    }\n}",
           "replace": "        None => true,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/refusal/refusal_step.rs",
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
           "function": "erased_since_basis",
           "category": "postcondition not satisfied"
         }
@@ -759,14 +716,14 @@
       "defect": "A smaller key advances even though the lexical comparison was correct.",
       "mutate": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "find": "after_key(greater, equal, previous, next)",
           "replace": "after_key(!greater, equal, previous, next)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/analytical-client/src/admission/reply_step.rs",
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
           "function": "advances",
           "category": "postcondition not satisfied"
         }

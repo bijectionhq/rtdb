@@ -1,4 +1,4 @@
-//! An analytical client's exact, one-place PrimaryRows request over a
+//! A client's exact, one-place PrimaryRows request over a
 //! private transport. Reuse Data.Read on both sides, including its cursor,
 //! Arrow schema, system time and custody observation. The caller owns
 //! authentication, placement, scope, admission of the issued read and delivery.
@@ -24,7 +24,7 @@ pub struct PrimaryPage {
 }
 
 impl PrimaryPage {
-    /// Accept only the Data.Read envelope emitted by the analytical client.
+    /// Accept only the Data.Read envelope emitted by `rtdb_client::read_arrow_stream`.
     /// The caller sets both the transport and per-page memory ceiling.
     pub fn decode(
         bytes: &[u8], name: &str, database: [u8; 16], ceiling: usize,

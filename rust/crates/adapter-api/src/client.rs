@@ -16,7 +16,7 @@ use tonic::{
     codec::Streaming,
     codegen::{Body, Bytes, StdError, http::uri::PathAndQuery},
 };
-use crate::evidence::retired_wire::CheckedReplyCodec;
+use crate::evidence::retired_wire::{Affordable, CheckedReplyCodec};
 
 use rtdb_wire::admin::v1 as admin;
 
@@ -221,8 +221,15 @@ where
 {
     /// One read: its pages at one admitted cut, through the terminal page, or one refusal.
     pub async fn read(&mut self, request: impl IntoRequest<data::ReadRequest>) -> Result<Response<Streaming<data::ReadReply>>, Status> {
+        self.read_within(request, |_, _| true).await
+    }
+
+    /// The same read for a caller that bounds what one answer may take of its memory.
+    pub async fn read_within(
+        &mut self, request: impl IntoRequest<data::ReadRequest>, affordable: Affordable,
+    ) -> Result<Response<Streaming<data::ReadReply>>, Status> {
         self.ready().await?;
-        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::new()).await
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::READ), CheckedReplyCodec::within(affordable)).await
     }
 
     /// One submit session in request order. Each request may first emit advisory `Decided` progress.

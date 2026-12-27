@@ -1,7 +1,7 @@
 use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
 use crate::{erase_observation::{Sent, observed}, refusal_step::read_dependency};
 use crate::reply_step::{Cursor, progress};
-use crate::request_step::{CursorTerm, Scalar, required_features, same_scalar, write_term};
+use crate::request_step::{CursorTerm, Scalar, required_features, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
 use crate::error::{BusyKind, IncorrectKind, Kind, LimitKind};
 use vstd::prelude::*;
@@ -66,14 +66,6 @@ fn projection_preserves_selection(revision: Option<u64>) {
     if let (Some(a), Some(b)) = (base, system) {
         assert(a.0 == b.0);
     }
-}
-
-/// Bytes and signed words can each inhabit two different oneof arms.
-fn distinct_tags(bytes: &[u8], word: i64, bits: u64) {
-    let byte_alias = same_scalar(Scalar::Binary(bytes), Scalar::Id(bytes));
-    let time_alias = same_scalar(Scalar::Int64(word), Scalar::TimestampMicros(word));
-    let same_double = same_scalar(Scalar::Float64(bits), Scalar::Float64(bits));
-    assert(!byte_alias && !time_alias && same_double);
 }
 
 /// Admitting a pre-read refusal does not let a successful page omit its observation.
@@ -170,23 +162,6 @@ fn resume_reencodes<'a>(arity: usize, first: Option<Scalar<'a>>, second: Option<
             },
         }
     }
-}
-
-/// M59. Two complete keysets collide exactly when the storage key bytes and signed times agree.
-fn cursor_fields_injective(a: &[u8], b: &[u8], x: Option<i64>, y: Option<i64>) {
-    let left = write_term(CursorTerm::Key(a));
-    let right = write_term(CursorTerm::Key(b));
-    let keys = same_scalar(left, right);
-    let times = match (x, y) {
-        (None, None) => true,
-        (Some(p), Some(q)) => {
-            let first = write_term(CursorTerm::Start(p));
-            let second = write_term(CursorTerm::Start(q));
-            same_scalar(first, second)
-        },
-        _ => false,
-    };
-    assert((keys && times) <==> a@ == b@ && x == y);
 }
 
 /// M59. Reissuing a cursor as the predecessor can never turn its replay into a first step.

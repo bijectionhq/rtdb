@@ -1,12 +1,17 @@
 use rtdb_value::error::{Anomaly, BusyKind, Kind};
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
-
-use crate::ANOMALY_ERASED_SINCE_BASIS;
-use crate::data::v1::{self as wire, custody::sent, refusal::{LimitKind, Reason}};
+use rtdb_adapter_api::{data::v1::{self as wire, custody::sent, refusal::{LimitKind, Reason}}, evidence::limit::Bound};
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
 
 mod refusal_step;
+
+pub(super) const ERASED_SINCE_BASIS: &str = {
+    let code = rtdb_value::error::ERASED_SINCE_BASIS;
+    let name = code.name;
+    std::mem::forget(code);
+    name
+};
 
 const _: () = assert!(
     wire::refusal::Effect::NotApplied as i32 == refusal_step::NOT_APPLIED
@@ -44,8 +49,8 @@ impl From<wire::Refusal> for ReadError {
             Reason::RowPageUnbounded(_) => Cause::RowPageUnbounded,
             Reason::Unsupported(error) => Cause::Unsupported(error.feature),
             Reason::LimitExceeded(error) => match error.admitted_bound() {
-                Ok(crate::limit::Bound::Ordinary { kind, limit }) => Cause::OrdinaryLimit(kind as i32, limit),
-                Ok(crate::limit::Bound::Delivery { .. }) => Cause::DeliveryLimit,
+                Ok(Bound::Ordinary { kind, limit }) => Cause::OrdinaryLimit(kind as i32, limit),
+                Ok(Bound::Delivery { .. }) => Cause::DeliveryLimit,
                 Err(_) => Cause::MalformedLimit,
             },
             Reason::Unavailable(_) => Cause::Unavailable,
@@ -61,7 +66,7 @@ impl From<wire::Refusal> for ReadError {
             Reason::Busy(error) => Cause::Busy(error.code),
             _ => Cause::Other,
         };
-        refusal_step::diagnose(cause, ANOMALY_ERASED_SINCE_BASIS.as_bytes())
+        refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())
     }
 }
 
@@ -93,7 +98,7 @@ impl ReadStatus {
         fields::check::<Error>(bytes).map_err(|_| ReadError::Protocol("unread RTDB error detail"))?;
         let error = decode_error_bytes(bytes).map_err(|_| ReadError::Protocol("invalid RTDB error detail"))?;
         let busy_code = error.busy_code();
-        match refusal_step::status(&error.kind, busy_code.map(str::as_bytes), ANOMALY_ERASED_SINCE_BASIS.as_bytes()) {
+        match refusal_step::status(&error.kind, busy_code.map(str::as_bytes), ERASED_SINCE_BASIS.as_bytes()) {
             refusal_step::Status::Unavailable => Ok(Self::SelectionUnavailable),
             refusal_step::Status::RowPageUnbounded => Ok(Self::RowPageUnbounded),
             refusal_step::Status::MessageSize => Ok(Self::MessageSize),

@@ -68,7 +68,7 @@ pub(crate) fn cut(id: DatabaseId, cut: &proto::Cut) -> Result<TimedCut, Anomaly>
     typed::epochs::cut_from_wire(cut).map_err(unreadable)
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message) }
+pub(crate) fn invalid(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message) }
 
 pub(crate) fn query(ask: &Ask) -> Result<proto::Query, Anomaly> {
     if ask.query.section_after.is_some() { return Err(invalid("A continuation stands beside its query")); }

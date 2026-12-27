@@ -168,12 +168,12 @@ fn encode_answer<C, D>(
         let extras: Vec<_> = match system_from {
             Some(times) => {
                 rows.iter().zip(times.iter()).map(|((_, origin), &sf)| {
-                    let mut extra = read_extra(origin, None);
+                    let mut extra = typed_rows::ReadExtra::of(origin, None);
                     extra.system_from = sf;
                     extra
                 }).collect()
             }
-            None => rows.iter().map(|(_, origin)| read_extra(origin, None)).collect(),
+            None => rows.iter().map(|(_, origin)| typed_rows::ReadExtra::of(origin, None)).collect(),
         };
         let wire_extras = if system_from.is_some() {
             typed_rows::ReadExtras::RowsWithSystemFrom(&extras)
@@ -357,21 +357,8 @@ fn first_expiry_from_wire(wire: &proto::answer::FirstExpiry) -> Result<FirstExpi
     })
 }
 
-fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExtra {
-    let (origin, origin_database) = match origin {
-        AdapterOrigin::Committed { database, position } => (*position, *database),
-        AdapterOrigin::Staged => (0, None),
-    };
-    typed_rows::ReadExtra {
-        origin,
-        origin_database,
-        score,
-        system_from: None,
-    }
-}
-
 fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>, memory: Option<&Arc<MemoryBudget>>) -> Result<bytes::Bytes, Status> {
-    let extras: Vec<_> = page.rows.iter().map(|((_, origin), score)| read_extra(origin, Some(score.0))).collect();
+    let extras: Vec<_> = page.rows.iter().map(|((_, origin), score)| typed_rows::ReadExtra::of(origin, Some(score.0))).collect();
     typed_rows::encode_columns(def.columns.iter(), page.rows.iter().map(|((row, _), _)| row),
         Some(typed_rows::ReadExtras::Ranked(&extras)), memory)
 }

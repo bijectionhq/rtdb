@@ -17,6 +17,7 @@ use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
+use rtdb_typed::read::{AdapterOrigin, AdapterRow};
 use rtdb_typed::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use rtdb_wire::status::Status;
 
@@ -73,6 +74,16 @@ pub struct ReadExtra {
     pub score: Option<f64>,
     /// Commit system time in microseconds since the Unix epoch when `PrimaryRows.include_system_from` is true.
     pub system_from: Option<i64>,
+}
+
+impl ReadExtra {
+    pub(super) fn of(origin: &AdapterOrigin, score: Option<f64>) -> Self {
+        let (origin, origin_database) = match origin {
+            AdapterOrigin::Committed { database, position } => (*position, *database),
+            AdapterOrigin::Staged => (0, None),
+        };
+        Self { origin, origin_database, score, system_from: None }
+    }
 }
 
 pub enum ReadExtras<'a> {
@@ -289,13 +300,21 @@ pub(super) fn encode_columns<'d, 'r>(
     extras: Option<ReadExtras<'_>>, memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<Bytes, Status> {
     let valid_from = rows.clone().map(|row| rows_step::encoded_from(row.valid == ValidTime::ALWAYS, row.valid.from));
-    encode_with_valid_from(declared, rows, valid_from, extras, memory)
+    encode_built(&built(declared, rows, valid_from, extras)?, memory)
 }
 
-fn encode_with_valid_from<'d, 'r>(
+/// The batch that a cell would answer with these rows of `def`, for a caller in the process of the database.
+pub fn answered_batch(def: &TableDef, rows: &[AdapterRow]) -> Result<RecordBatch, Status> {
+    let extras: Vec<_> = rows.iter().map(|(_, origin)| ReadExtra::of(origin, None)).collect();
+    let rows = rows.iter().map(|(row, _)| row);
+    let valid_from = rows.clone().map(|row| rows_step::encoded_from(row.valid == ValidTime::ALWAYS, row.valid.from));
+    built(def.columns.iter(), rows, valid_from, Some(ReadExtras::Rows(&extras)))
+}
+
+fn built<'d, 'r>(
     declared: impl Iterator<Item = &'d typed::ColumnDef>, rows: impl Iterator<Item = &'r Row> + Clone,
-    valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>, memory: Option<&Arc<MemoryBudget>>,
-) -> Result<Bytes, Status> {
+    valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
+) -> Result<RecordBatch, Status> {
     let mut fields = system_fields();
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + declared.size_hint().0 + 3);
     columns.push(Arc::new(rows.clone().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
@@ -318,9 +337,7 @@ fn encode_with_valid_from<'d, 'r>(
     if let Some(extras) = extras {
         append_extras(extras, &mut fields, &mut columns)?;
     }
-    let schema = Arc::new(Schema::new(fields));
-    let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(|_| invalid("typed rows do not form a batch"))?;
-    encode_built(&batch, memory)
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(|_| invalid("typed rows do not form a batch"))
 }
 
 fn append_extras(extras: ReadExtras<'_>, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) -> Result<(), Status> {
@@ -647,7 +664,7 @@ pub fn decode_submit_columnar(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Resul
 
 pub(super) fn encode_submit(layout: &TableDef, rows: Vec<SubmitRow>) -> Result<Bytes, Status> {
     let (rows, valid_from): (Vec<_>, Vec<_>) = rows.into_iter().map(|row| (row.row, row.valid_from)).unzip();
-    encode_with_valid_from(layout.columns.iter(), rows.iter(), valid_from.into_iter(), None, None)
+    encode_built(&built(layout.columns.iter(), rows.iter(), valid_from.into_iter(), None)?, None)
 }
 
 /// Change streams have one canonical envelope and a distinct set of declared fields.

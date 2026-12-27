@@ -42,7 +42,7 @@ pub struct HostedConfig {
 pub struct HostedDatabase {
     pub(crate) connections: Arc<Connections>,
     pub(crate) config: HostedConfig,
-    session: DatabaseSession,
+    pub(crate) session: DatabaseSession,
     idle: IdleFeeds,
 }
 
@@ -216,7 +216,7 @@ enum Ended {
 }
 
 /// The one reply of a call, once the call has ended well.
-async fn only<T>(replies: &mut Streaming<T>) -> Result<T, Anomaly> {
+pub(crate) async fn only<T>(replies: &mut Streaming<T>) -> Result<T, Anomaly> {
     let reply = replies.message().await.map_err(answers::failed)?.ok_or_else(malformed)?;
     if replies.message().await.map_err(answers::failed)?.is_some() { return Err(malformed()); }
     Ok(reply)

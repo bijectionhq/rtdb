@@ -26,7 +26,7 @@ BANDS = {
     'Database serving': 'database typed-memory embedded',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'auth principal session',
-    'Protocols': 'adapter-api adapter-server analytical-client client flight-sql grpc native-api pgwire xtdb-wire',
+    'Protocols': 'adapter-api adapter-server client flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance conformance deploy engine ffi host identity-issuer sim cli',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -39,7 +39,7 @@ UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
 PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
-PROTOCOL_CLIENTS = {'analytical-client', 'client'}
+PROTOCOL_CLIENTS = {'client'}
 
 EMBEDDED_USES = {
     'rtdb-client-api', 'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',

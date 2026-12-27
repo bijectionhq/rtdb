@@ -7,7 +7,7 @@ use vstd::prelude::*;
 use rtdb_value::{erase_observation::{Sent, observed}, lex};
 use std::cmp::Ordering;
 
-use crate::request_step::Scalar;
+use super::request_step::Scalar;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!too_many && frame <= 67108864 && memory <= 134217728),

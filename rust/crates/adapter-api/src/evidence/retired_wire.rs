@@ -18,7 +18,7 @@ use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadFiel
 #[cfg(feature = "grpc")]
 mod codec;
 #[cfg(feature = "grpc")]
-pub use codec::{CheckedReply, CheckedReplyCodec};
+pub use codec::{Affordable, CheckedReply, CheckedReplyCodec};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
