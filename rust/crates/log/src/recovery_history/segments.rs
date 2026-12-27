@@ -7,7 +7,7 @@ use logkeeper_contract::{Digest32, EvidenceVerifier, FenceCertificate, LogId, Lo
 use rtdb_blob::ObjectKey;
 use rtdb_value::error::Result;
 
-use super::{RecoveryHistory, ship_step::{self, CHUNK_RECORDS, RETIRE_CHUNKS, RETIRE_RECORDS, Supply, may_ship}};
+use super::{RecoveryHistory, window_step, ship_step::{self, CHUNK_RECORDS, RETIRE_CHUNKS, RETIRE_RECORDS, Supply, may_ship}};
 
 // Only this publication certifies that Logkeeper also checked every plain
 // commitment. Keep the same object names so retirement fences every writer.
@@ -99,13 +99,11 @@ impl SegmentShipper {
             .ok_or_else(|| crate::log_error(Refusal::InvalidBasis))?;
         let keys = SegmentKeys::new(log.log, id);
         self.history.retire(&keys.manifest()?).await?;
-        if span.len() == 0 { return Ok(true); }
+        let Some(last) = window_step::last_window(span.len(), RETIRE_RECORDS) else { return Ok(true) };
 
         // Every marker implies all its predecessors. At most ten probes even for a full segment.
-        let last = (span.len() - 1) / RETIRE_RECORDS;
         let (mut window, mut high) = (0, last);
-        while window < high {
-            let mid = window + (high - window) / 2;
+        while let Some(mid) = window_step::probe_window(window, high) {
             match self.history.read(&keys.retired_prefix(base, end, mid)?).await {
                 Err(rtdb_blob::error::Error::ErasedUnderView) => window = mid + 1,
                 Ok(None) => high = mid,

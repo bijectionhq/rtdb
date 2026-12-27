@@ -44,6 +44,8 @@ mod settlement;
 mod turn;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seat_w32_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod opening_step;
 
 use owed::{OwedRows, Reply};
 use settle_claims::{Disagrees, Settled};
@@ -252,7 +254,7 @@ pub(crate) struct Opening {
 
 impl Stand {
     pub fn same_opening(&self, other: &Self) -> bool {
-        self.segment.id == other.segment.id && Arc::ptr_eq(&self.fence_seen, &other.fence_seen)
+        opening_step::same_opening(self.segment.id.0, other.segment.id.0, Arc::ptr_eq(&self.fence_seen, &other.fence_seen))
     }
 
     pub(crate) fn opening(&self) -> Opening {
@@ -260,7 +262,7 @@ impl Stand {
     }
 
     pub(crate) fn matches_opening(&self, opening: &Opening) -> bool {
-        self.segment.id == opening.segment && opening.fence.ptr_eq(&Arc::downgrade(&self.fence_seen))
+        opening_step::same_opening(self.segment.id.0, opening.segment.0, opening.fence.ptr_eq(&Arc::downgrade(&self.fence_seen)))
     }
 
     /// A stand seated now: its writer rolls one `roll_lead` before `lifetime` from here.
@@ -383,10 +385,7 @@ impl Stand {
         stood: logkeeper_contract::Tail,
         page: &logkeeper_contract::AcceptedPage,
     ) -> bool {
-        if page.segment == stood.segment() || page.opening().last() != stood.last() {
-            return false;
-        }
-        if page.base.0 == 0 || page.base.0 - 1 != stood.last().0 {
+        if !opening_step::bridges_tail(page.segment.0, stood.segment().0, page.opening().last().0, page.base.0, stood.last().0) {
             return false;
         }
         let Some(prev) = page.previous else { return false };
@@ -406,13 +405,12 @@ impl Stand {
         let mut target = (prev.segment(), prev.last(), prev.chain());
         let mut crossed = false;
         for candidate in before.iter().rev() {
-            if target.0 == stood.segment()
-                && target.1 == stood.last()
-                && logkeeper_contract::digest_eq(&target.2, &stood.chain())
-            {
+            if opening_step::reaches_tail(
+                target.0.0, stood.segment().0, target.1.0, stood.last().0, logkeeper_contract::digest_eq(&target.2, &stood.chain()),
+            ) {
                 return crossed;
             }
-            if candidate.id != target.0 || candidate.genesis.base != page.base || target.1 != stood.last() {
+            if !opening_step::empty_link(candidate.id.0, target.0.0, candidate.genesis.base.0, page.base.0, target.1.0, stood.last().0) {
                 return false;
             }
             if !logkeeper_contract::digest_eq(&target.2, &logkeeper_contract::chain_base(candidate.id)) {
@@ -429,9 +427,9 @@ impl Stand {
             crossed = true;
         }
         crossed
-            && target.0 == stood.segment()
-            && target.1 == stood.last()
-            && logkeeper_contract::digest_eq(&target.2, &stood.chain())
+            && opening_step::reaches_tail(
+                target.0.0, stood.segment().0, target.1.0, stood.last().0, logkeeper_contract::digest_eq(&target.2, &stood.chain()),
+            )
     }
 
     /// Re-evaluate the retained certificate at use. Ownership survives eviction,
@@ -621,8 +619,9 @@ impl Seat {
     ) -> ReadResult<Self> {
         let installed = writer.installed_head();
         if *writer.segment().log_ref() != log.log_ref() || !log.holds_pool(installed)
-            || installed.value != Head::open(writer.segment().genesis.clone())
-            || observed.head.version < installed.version
+            || !opening_step::observes_install(
+                installed.value == Head::open(writer.segment().genesis.clone()), observed.head.version.0, installed.version.0,
+            )
         {
             return Err(Refusal::Fenced);
         }

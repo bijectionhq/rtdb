@@ -264,6 +264,8 @@ mod prepared;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_frame;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod replay_order;
 mod consumed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -645,7 +647,7 @@ where
         let committed = read().await?;
         found.send_replace(committed.0);
         let now = clock.now();
-        if committed > applied || now >= until {
+        if record_step::poll_complete(committed.0, applied.0, now >= until) {
             return Ok(());
         }
         let pause = rtdb_domain::pause::next_pause(last, TAIL_POLL_FIRST_BACKOFF, TAIL_POLL_MAX_BACKOFF);
@@ -759,7 +761,8 @@ pub struct RecordExcess {
 /// How far `record` is over what one keeper append can carry when `beside` more bytes go with it. It compresses as
 /// [`PreparedPlain`] does, and only a record that does not fit as it is.
 pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess>> {
-    let (stored, decoded) = (RECORD_ROOM.saturating_sub(beside), MAX_DECODED_RECORD_BYTES.saturating_sub(beside));
+    let stored = record_step::remaining_bytes(RECORD_ROOM, beside);
+    let decoded = record_step::remaining_bytes(MAX_DECODED_RECORD_BYTES, beside);
     match append_step::carriage(record.len(), stored, decoded) {
         append_step::Carriage::Whole => return Ok(None),
         append_step::Carriage::Never => {
@@ -769,7 +772,7 @@ pub fn record_excess(record: &[u8], beside: usize) -> Result<Option<RecordExcess
     }
     let packed = zstd::bulk::compress(record, 1)
         .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?;
-    Ok((packed.len() > stored).then_some(RecordExcess { bytes: packed.len(), room: stored, max: APPEND_BYTES }))
+    Ok(record_step::over_limit(packed.len(), stored).then_some(RecordExcess { bytes: packed.len(), room: stored, max: APPEND_BYTES }))
 }
 
 /// Refuses a record that no keeper append can carry, before anything is staged on it or sent.
@@ -804,10 +807,10 @@ pub struct PreparedPlain {
 
 impl PreparedPlain {
     fn new(epoch: WriterEpoch, record: &[u8], witnessed: Vec<crate::FoldedWitness>, masking: bool) -> Result<Self> {
-        if record.len() > MAX_DECODED_RECORD_BYTES {
+        if record_step::over_limit(record.len(), MAX_DECODED_RECORD_BYTES) {
             return Err(segment_log_error(SegmentLogError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
         }
-        let candidate = if record.len() >= APPEND_BYTES / 2 {
+        let candidate = if record_step::try_compression(record.len(), APPEND_BYTES) {
             Some(zstd::bulk::compress(record, 1)
                 .map_err(|error| Anomaly::from_code(crate::errors::LOG_RECORD_COMPRESSION, error.to_string()))?)
         } else {
@@ -1115,7 +1118,7 @@ impl SegmentLog {
             }
         }
         if let Some(base) = left_from { return Err(SegmentLogError::Trimmed { base }); }
-        let tail = (records.len() == page.records.len()).then_some(tail);
+        let tail = record_step::complete_tail(records.len(), page.records.len(), tail);
         Ok(Page { floor, head: page.committed, active, records, ends, tail })
     }
 
@@ -1145,7 +1148,7 @@ impl SegmentLog {
                 biased;
                 () = clock.sleep_until(until) => return Ok(()),
                 _ = found.changed() => {
-                    if *found.borrow_and_update() > applied.0 {
+                    if record_step::poll_complete(*found.borrow_and_update(), applied.0, false) {
                         return Ok(());
                     }
                 }
@@ -1660,7 +1663,7 @@ impl SegmentLog {
                     send_step::Opening::Partly => refused = Some(error),
                 },
             }
-            if refused.is_some() || !deferred.is_empty() {
+            if record_step::stop_sending(refused.is_some(), deferred.len()) {
                 break;
             }
         }
@@ -1674,7 +1677,7 @@ impl SegmentLog {
             let mut stops = std::pin::pin!(stops);
             let mut landed = Landed::open(first_at);
             let _ = async {
-                if sent.len() == 1 && !holds && refused.is_none() && let Some(pending) = sent.pop() {
+                if record_step::single_reply(sent.len(), holds, refused.is_some()) && let Some(pending) = sent.pop() {
                     landed.group(pending.await)?;
                     return Ok::<(), ()>(());
                 }
@@ -2607,7 +2610,7 @@ pub fn unframe(bytes: &[u8]) -> Result<Framed> {
 
 pub fn unframe_frame_payload(bytes: &[u8], header: &FrameHeader) -> Result<Framed> {
     let mut entry = unframe_payload(bytes)?;
-    if header.idle_witness().is_some() && !entry.witnessed.is_empty() {
+    if record_step::mixed_witnesses(header.idle_witness().is_some(), entry.witnessed.len()) {
         return Err(invalid_entry());
     }
     entry.witnessed.extend(idle_intervals(header));

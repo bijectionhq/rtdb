@@ -10,6 +10,8 @@ use tokio::sync::OnceCell;
 
 use ship_step::{Retirement, Stands};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod window_step;
 mod segments;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ship_step;

@@ -138,7 +138,7 @@ where
     let cursor = scan_step::first_position(start.0, end.0).map(Lsn);
     let scan = stream::try_unfold((read, cursor, None::<ScanPage>), move |(mut read, cursor, mut page)| async move {
         let Some(expected) = cursor else { return Ok(None) };
-        if page.as_ref().is_none_or(|page| page.records.len() == 0) {
+        if super::record_step::needs_page(page.as_ref().map(|page| page.records.len())) {
             let limit = replay_order::page_limit(expected.0, end.0, PAGE_SIZE);
             let stood = page.as_ref().and_then(|page| page.tail);
             let next = scan_answer(read(stood, expected, limit).await, expected)?;

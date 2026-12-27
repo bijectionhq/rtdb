@@ -37,6 +37,8 @@ use crate::served::ClaimKeeper;
 pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod boundary_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_scope_w31_step;
@@ -800,14 +802,14 @@ impl PoolLog {
         tier: &crate::keeper::LogTier, limits: CellLimits, scope: Scope,
         claims: ClaimKeeper,
     ) -> std::io::Result<Self> {
-        if limits.quiet() != tier.quiet() || !limits.clock_bounds.is_valid() {
+        if !boundary_step::node_clock(limits.quiet() == tier.quiet(), limits.clock_bounds.is_valid()) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid clock bounds or mismatched keeper silence"));
         }
         let log = tier.log()?;
         let registers = tier.scoped_heads();
         let served = registers.served_database(&log, log.node())
             .map_err(|_| std::io::Error::other("head register is not bound to the node's log"))?;
-        if served.cell != scope.cell || served.pool.domain != scope.pool.domain {
+        if !boundary_step::node_scope(served.cell == scope.cell, served.pool.domain == scope.pool.domain) {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "pool outside the node's cell or domain"));
         }
         let mut pool = Self::assemble(
@@ -1004,7 +1006,7 @@ impl PoolLog {
         let logs = self.scoped_heads()?.bound_node_logs(client, client.node()).ok()?;
         let serves = self.own_keepers.as_ref()?.serves(&self.scope.cell, &self.scope.pool);
         let here = log_address::group_ref(&self.scope);
-        let elsewhere = logs.iter().any(|log| here.cluster != log.cluster || here.owner != log.owner);
+        let elsewhere = logs.iter().any(|log| boundary_step::foreign_route(here.cluster == log.cluster, here.owner == log.owner));
         database_scope_w31_step::tells_node_logs(serves, elsewhere).then(|| logs.map(|log| log_address::database_id(log.log)))
     }
 
@@ -1345,7 +1347,7 @@ impl DatabaseLog {
     pub async fn first_frame_line(&self, genesis: &SegmentGenesis) -> Result<Option<rtdb_frame_evidence::frame_header::FrameCoordinates>> {
         let segment = SegmentRef::new(genesis.clone());
         let page = match self.segments().read(&segment, genesis.base, 1).await {
-            Ok(page) if page.from == genesis.base && !page.records.is_empty() => page,
+            Ok(page) if boundary_step::first_page(page.from.0, genesis.base.0, page.records.len()) => page,
             Ok(_) | Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => return Ok(None),
             Err(error) => return Err(crate::log_error(error)),
         };
@@ -1633,7 +1635,7 @@ impl DatabaseLog {
         segments.sort_unstable();
         segments.dedup();
         let mut retired = Vec::new();
-        let truncated = segments.len() > budget;
+        let truncated = boundary_step::more_segments(segments.len(), budget);
         for segment in segments.into_iter().take(budget) {
             *attempted = Some(segment);
             self.delete_segment_key(&ended.dead_key(segment)).await?;
@@ -1857,13 +1859,13 @@ impl DatabaseLog {
         unretired_page: Option<UnretiredSegmentPage>,
         page_cutoff: Option<SegmentId>,
     ) -> std::collections::BTreeMap<SegmentId, Option<logkeeper_contract::DeadKey>> {
-        live_page.retain(|key| page_cutoff.is_none_or(|cut| key.segment <= cut));
+        live_page.retain(|key| !boundary_step::past_cut(key.segment.0, page_cutoff.map(|cut| cut.0)));
         let live_ids: std::collections::BTreeSet<_> = live_page.iter().map(|key| key.segment).collect();
         let mut work: std::collections::BTreeMap<_, _> = live_page.iter()
             .filter_map(|key| auth.dead_key(key).map(|dead| (key.segment, Some(dead)))).collect();
         let Some(page) = unretired_page else { return work; };
         for id in page.segments {
-            if key_step::takes_up(page_cutoff.is_some_and(|cut| id > cut), auth.reachability.protects(id), live_ids.contains(&id)) {
+            if key_step::takes_up(boundary_step::past_cut(id.0, page_cutoff.map(|cut| cut.0)), auth.reachability.protects(id), live_ids.contains(&id)) {
                 work.insert(id, None);
             }
         }
@@ -3150,7 +3152,7 @@ impl DatabaseLog {
     pub async fn restore_segment(
         &self, header: &logkeeper_contract::SegmentHeader, through: Lsn,
     ) -> ReadResult<Option<SegmentRef>> {
-        if header.base != through || self.scoped_heads().is_none() { return Ok(None); }
+        if !boundary_step::restore_only(header.base.0, through.0, self.scoped_heads().is_some()) { return Ok(None); }
         let last = self.observe_head().await?.last_restore(&self.db).map_err(crate::refusal::unread_evidence)?;
         let Some(last) = last.filter(|last| last.marker_position() == through) else { return Ok(None) };
         Ok((last.sealed.genesis.header() == *header).then(|| SegmentRef::new(last.sealed.genesis)))
@@ -3642,7 +3644,7 @@ pub(crate) async fn classify_read_refusal<T>(
 ) -> ReadResult<HistoryRead<T>> {
     if let Refusal::Uncommitted { commit } = refusal {
         // A low bound is a successful observation. A stronger cut calls for another read.
-        if commit >= at { return Err(Refusal::Corrupted); }
+        if !boundary_step::uncommitted_at(commit.0, at.0) { return Err(Refusal::Corrupted); }
         let through = match segment_end {
             Some(end) => end,
             None => match segments.query(segment).await {

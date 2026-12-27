@@ -7,6 +7,8 @@ use rtdb_frame_evidence::writer_evidence::{BatchEnd, SealVerificationError, Veri
 mod carried;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cold_install;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod prior_step;
 
 use carried::{Carried, carried_end, held_agrees};
 pub use carried::ContinuityRefusal;
@@ -59,14 +61,16 @@ impl SegmentContinuation for SegmentGenesis {
         let (carried, final_seal) = match &self.predecessor {
             Predecessor::Segment { id, base, end, members, chain, seal, .. } => (
                 Carried::Segment {
-                    names_prior: *id == prior_id && *base == prior.base,
+                    names_prior: prior_step::names_prior(id.0, prior_id.0, base.0, prior.base.0),
                     same_members: members == &prior.members,
                     end: end.0,
                     chain: *chain,
                 },
                 seal.as_ref(),
             ),
-            Predecessor::Checkpoint(checkpoint) if checkpoint.genesis() == &prior_header && checkpoint.log_ref.same_log(&prior.log_ref) => {
+            Predecessor::Checkpoint(checkpoint) if prior_step::checkpoint_of(
+                checkpoint.genesis() == &prior_header, checkpoint.log_ref.same_log(&prior.log_ref),
+            ) => {
                 (Carried::Checkpoint { through: checkpoint.through.0, chain: checkpoint.chain }, None)
             }
             _ => (Carried::Other, None),

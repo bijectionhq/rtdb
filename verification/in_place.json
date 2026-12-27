@@ -74160,6 +74160,14 @@
         "rtdb_log::contract::contract_step::held_after": "rust/crates/log/src/contract_step.rs",
         "rtdb_log::contract::contract_step::lands": "rust/crates/log/src/contract_step.rs",
         "rtdb_log::contract::contract_step::read_since": "rust/crates/log/src/contract_step.rs",
+        "rtdb_log::database_scope::boundary_step::first_page": "rust/crates/log/src/database_scope/boundary_step.rs",
+        "rtdb_log::database_scope::boundary_step::foreign_route": "rust/crates/log/src/database_scope/boundary_step.rs",
+        "rtdb_log::database_scope::boundary_step::more_segments": "rust/crates/log/src/database_scope/boundary_step.rs",
+        "rtdb_log::database_scope::boundary_step::node_clock": "rust/crates/log/src/database_scope/boundary_step.rs",
+        "rtdb_log::database_scope::boundary_step::node_scope": "rust/crates/log/src/database_scope/boundary_step.rs",
+        "rtdb_log::database_scope::boundary_step::past_cut": "rust/crates/log/src/database_scope/boundary_step.rs",
+        "rtdb_log::database_scope::boundary_step::restore_only": "rust/crates/log/src/database_scope/boundary_step.rs",
+        "rtdb_log::database_scope::boundary_step::uncommitted_at": "rust/crates/log/src/database_scope/boundary_step.rs",
         "rtdb_log::database_scope::change_step::annex_moved": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::change_step::authority": "rust/crates/log/src/database_scope/change_step.rs",
         "rtdb_log::database_scope::change_step::prepares_again": "rust/crates/log/src/database_scope/change_step.rs",
@@ -74437,6 +74445,8 @@
         "rtdb_log::recovery_history::ship_step::supply": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::take_chunk": "rust/crates/log/src/recovery_history/ship_step.rs",
         "rtdb_log::recovery_history::ship_step::wire_length": "rust/crates/log/src/recovery_history/ship_step.rs",
+        "rtdb_log::recovery_history::window_step::last_window": "rust/crates/log/src/recovery_history/window_step.rs",
+        "rtdb_log::recovery_history::window_step::probe_window": "rust/crates/log/src/recovery_history/window_step.rs",
         "rtdb_log::refusal::refusal_step::beside_record": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::carried": "rust/crates/log/src/refusal/refusal_step.rs",
         "rtdb_log::refusal::refusal_step::judged": "rust/crates/log/src/refusal/refusal_step.rs",
@@ -74772,6 +74782,11 @@
         "rtdb_log::seat::claims::Retained::retain": "rust/crates/log/src/seat/claims.rs",
         "rtdb_log::seat::held::PacketsHeldNow::checked": "rust/crates/log/src/seat/held.rs",
         "rtdb_log::seat::held::PacketsHeldNow::holds": "rust/crates/log/src/seat/held.rs",
+        "rtdb_log::seat::opening_step::bridges_tail": "rust/crates/log/src/seat/opening_step.rs",
+        "rtdb_log::seat::opening_step::empty_link": "rust/crates/log/src/seat/opening_step.rs",
+        "rtdb_log::seat::opening_step::observes_install": "rust/crates/log/src/seat/opening_step.rs",
+        "rtdb_log::seat::opening_step::reaches_tail": "rust/crates/log/src/seat/opening_step.rs",
+        "rtdb_log::seat::opening_step::same_opening": "rust/crates/log/src/seat/opening_step.rs",
         "rtdb_log::seat::owed::NoneOwedNow::within": "rust/crates/log/src/seat/owed.rs",
         "rtdb_log::seat::owed::OwedRows::foreign": "rust/crates/log/src/seat/owed.rs",
         "rtdb_log::seat::owed::OwedRows::lend": "rust/crates/log/src/seat/owed.rs",
@@ -74833,6 +74848,8 @@
         "rtdb_log::segment_continuity::carried::held_agrees": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::carried::same_stream": "rust/crates/log/src/segment_continuity/carried.rs",
         "rtdb_log::segment_continuity::cold_install::same_plan": "rust/crates/log/src/segment_continuity/cold_install.rs",
+        "rtdb_log::segment_continuity::prior_step::checkpoint_of": "rust/crates/log/src/segment_continuity/prior_step.rs",
+        "rtdb_log::segment_continuity::prior_step::names_prior": "rust/crates/log/src/segment_continuity/prior_step.rs",
         "rtdb_log::segment_log::authority::ObservedAuthority::judged": "rust/crates/log/src/segment_log/authority.rs",
         "rtdb_log::segment_log::authority::ObservedAuthority::with": "rust/crates/log/src/segment_log/authority.rs",
         "rtdb_log::segment_log::authority::answered": "rust/crates/log/src/segment_log/authority.rs",
@@ -74927,6 +74944,15 @@
         "rtdb_log::segment_log::record_frame::split": "rust/crates/log/src/segment_log/record_frame.rs",
         "rtdb_log::segment_log::record_frame::split_length": "rust/crates/log/src/segment_log/record_frame.rs",
         "rtdb_log::segment_log::record_frame::unpack": "rust/crates/log/src/segment_log/record_frame.rs",
+        "rtdb_log::segment_log::record_step::complete_tail": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::mixed_witnesses": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::needs_page": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::over_limit": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::poll_complete": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::remaining_bytes": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::single_reply": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::stop_sending": "rust/crates/log/src/segment_log/record_step.rs",
+        "rtdb_log::segment_log::record_step::try_compression": "rust/crates/log/src/segment_log/record_step.rs",
         "rtdb_log::segment_log::replay_order::admits_checkpoint": "rust/crates/log/src/segment_log/replay_order.rs",
         "rtdb_log::segment_log::replay_order::admits_entry": "rust/crates/log/src/segment_log/replay_order.rs",
         "rtdb_log::segment_log::replay_order::admits_page_position": "rust/crates/log/src/segment_log/replay_order.rs",
@@ -75603,6 +75629,42 @@
           "find": "release_step::inspection(port, same_database, same_pool).is_some()",
           "replace": "release_step::inspection(port, same_database, true).is_some()"
         },
+        "log_bridges_tail": {
+          "function": "rtdb_log::seat::opening_step::bridges_tail",
+          "file": "rust/crates/log/src/seat/opening_step.rs",
+          "find": "    page != stood && opening == last && base != 0 && base - 1 == last\n",
+          "replace": "    page != stood && opening == last && base != 0\n"
+        },
+        "log_checkpoint_of": {
+          "function": "rtdb_log::segment_continuity::prior_step::checkpoint_of",
+          "file": "rust/crates/log/src/segment_continuity/prior_step.rs",
+          "find": "    same_genesis && same_log\n",
+          "replace": "    same_genesis\n"
+        },
+        "log_complete_tail": {
+          "function": "rtdb_log::segment_log::record_step::complete_tail",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    if taken == offered { Some(tail) } else { None }\n",
+          "replace": "    if taken < offered { Some(tail) } else { None }\n"
+        },
+        "log_empty_link": {
+          "function": "rtdb_log::seat::opening_step::empty_link",
+          "file": "rust/crates/log/src/seat/opening_step.rs",
+          "find": "    id == target && base == page && end == last\n",
+          "replace": "    id == target && end == last\n"
+        },
+        "log_first_page": {
+          "function": "rtdb_log::database_scope::boundary_step::first_page",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    from == base && records != 0\n",
+          "replace": "    records != 0\n"
+        },
+        "log_foreign_route": {
+          "function": "rtdb_log::database_scope::boundary_step::foreign_route",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    !same_cluster || !same_owner\n",
+          "replace": "    !same_cluster\n"
+        },
         "log_incomplete_birth_page": {
           "function": "rtdb_log::segment_log::frame_step::birth_page",
           "file": "rust/crates/log/src/segment_log/frame_step.rs",
@@ -75633,6 +75695,60 @@
           "find": "through == cut && same_header && sealed",
           "replace": "same_header && sealed"
         },
+        "log_last_window": {
+          "function": "rtdb_log::recovery_history::window_step::last_window",
+          "file": "rust/crates/log/src/recovery_history/window_step.rs",
+          "find": "    if records == 0 || width == 0 { None } else { Some((records - 1) / width) }\n",
+          "replace": "    if records == 0 || width == 0 { None } else { Some(records / width) }\n"
+        },
+        "log_mixed_witnesses": {
+          "function": "rtdb_log::segment_log::record_step::mixed_witnesses",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    idle && witnessed != 0\n",
+          "replace": "    idle || witnessed != 0\n"
+        },
+        "log_more_segments": {
+          "function": "rtdb_log::database_scope::boundary_step::more_segments",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    distinct > budget\n",
+          "replace": "    distinct >= budget\n"
+        },
+        "log_names_prior": {
+          "function": "rtdb_log::segment_continuity::prior_step::names_prior",
+          "file": "rust/crates/log/src/segment_continuity/prior_step.rs",
+          "find": "    id == prior && base == start\n",
+          "replace": "    id == prior\n"
+        },
+        "log_needs_page": {
+          "function": "rtdb_log::segment_log::record_step::needs_page",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    match remaining { None => true, Some(n) => n == 0 }\n",
+          "replace": "    match remaining { None => false, Some(n) => n == 0 }\n"
+        },
+        "log_node_clock": {
+          "function": "rtdb_log::database_scope::boundary_step::node_clock",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    same_quiet && valid_bounds\n",
+          "replace": "    same_quiet\n"
+        },
+        "log_node_scope": {
+          "function": "rtdb_log::database_scope::boundary_step::node_scope",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    same_cell && same_domain\n",
+          "replace": "    same_domain\n"
+        },
+        "log_observes_install": {
+          "function": "rtdb_log::seat::opening_step::observes_install",
+          "file": "rust/crates/log/src/seat/opening_step.rs",
+          "find": "    same_head && observed >= installed\n",
+          "replace": "    same_head && observed > installed\n"
+        },
+        "log_over_limit": {
+          "function": "rtdb_log::segment_log::record_step::over_limit",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    bytes > room\n",
+          "replace": "    bytes >= room\n"
+        },
         "log_packet_declines_exact_fence": {
           "function": "rtdb_log::segment_log::packet::within_fence",
           "file": "rust/crates/log/src/segment_log/packet.rs",
@@ -75644,6 +75760,72 @@
           "file": "rust/crates/log/src/segment_log/packet.rs",
           "find": "if previous.checked_add(1) == Some(at)",
           "replace": "if previous == at"
+        },
+        "log_past_cut": {
+          "function": "rtdb_log::database_scope::boundary_step::past_cut",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    match cutoff { Some(last) => segment > last, None => false }\n",
+          "replace": "    match cutoff { Some(last) => segment >= last, None => false }\n"
+        },
+        "log_poll_complete": {
+          "function": "rtdb_log::segment_log::record_step::poll_complete",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    committed > applied || timed_out\n",
+          "replace": "    committed >= applied || timed_out\n"
+        },
+        "log_probe_window": {
+          "function": "rtdb_log::recovery_history::window_step::probe_window",
+          "file": "rust/crates/log/src/recovery_history/window_step.rs",
+          "find": "    if low < high { Some(low + (high - low) / 2) } else { None }\n",
+          "replace": "    if low < high { Some(high) } else { None }\n"
+        },
+        "log_reaches_tail": {
+          "function": "rtdb_log::seat::opening_step::reaches_tail",
+          "file": "rust/crates/log/src/seat/opening_step.rs",
+          "find": "    segment == stood && end == last && same_chain\n",
+          "replace": "    segment == stood && end == last\n"
+        },
+        "log_remaining_bytes": {
+          "function": "rtdb_log::segment_log::record_step::remaining_bytes",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    if beside < limit { limit - beside } else { 0 }\n",
+          "replace": "    if beside < limit { limit } else { 0 }\n"
+        },
+        "log_restore_only": {
+          "function": "rtdb_log::database_scope::boundary_step::restore_only",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    scoped && base == through\n",
+          "replace": "    scoped && base <= through\n"
+        },
+        "log_same_opening": {
+          "function": "rtdb_log::seat::opening_step::same_opening",
+          "file": "rust/crates/log/src/seat/opening_step.rs",
+          "find": "    segment == other && same_fence\n",
+          "replace": "    segment == other\n"
+        },
+        "log_single_reply": {
+          "function": "rtdb_log::segment_log::record_step::single_reply",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    sent == 1 && !deferred && !refused\n",
+          "replace": "    sent == 1 && !deferred\n"
+        },
+        "log_stop_sending": {
+          "function": "rtdb_log::segment_log::record_step::stop_sending",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    refused || deferred != 0\n",
+          "replace": "    refused && deferred != 0\n"
+        },
+        "log_try_compression": {
+          "function": "rtdb_log::segment_log::record_step::try_compression",
+          "file": "rust/crates/log/src/segment_log/record_step.rs",
+          "find": "    bytes >= append / 2\n",
+          "replace": "    bytes > append / 2\n"
+        },
+        "log_uncommitted_at": {
+          "function": "rtdb_log::database_scope::boundary_step::uncommitted_at",
+          "file": "rust/crates/log/src/database_scope/boundary_step.rs",
+          "find": "    commit < at\n",
+          "replace": "    commit <= at\n"
         },
         "lose_the_stop_of_an_owned_interval": {
           "function": "rtdb_log::feed_key::selection::own",
