@@ -3316,6 +3316,23 @@
         }
       ]
     },
+    "a_cold_successor_forgets_its_settlement": {
+      "defect": "The successor reader no longer promises to preserve the settlement of its runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/publication_fields.rs",
+          "find": "*out.runs == wire.runs, *out.settled == wire.settled,",
+          "replace": "*out.runs == wire.runs,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_cold_plan_names_its_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_reader_of_the_bounds_promises_nothing": {
       "defect": "The reader of a publication does not say which erase it absorbs.",
       "mutate": [

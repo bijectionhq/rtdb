@@ -400,20 +400,34 @@ fn a_write_without_its_deadline_is_refused(wire: TransactRequest)
 
 /// A change of a cold archive is judged against the root and the manifest that it was planned over.
 fn a_cold_plan_names_its_root(
-    row: publication_fields::ColdPlanRow, planned: crate::proto::publication::PlannedMark, next: publication_fields::ColdPlanRow,
-    successor_key: String,
+    row: publication_fields::ColdPlanRow, planned: crate::proto::publication::PlannedMark,
+    asked: Option<crate::proto::publication::ColdEraseSettlement>,
+    next: publication_fields::ColdPlanRow, successor_key: String, runs: Vec<crate::proto::publication::ColdRunBackfill>,
+    settled: Option<crate::proto::publication::ColdEraseSettlement>,
 ) {
     let ghost sent = row;
+    let ghost ledgers = planned;
+    let ghost request = asked;
     let ghost wanted = next;
     let ghost key = successor_key;
-    let wire = publication_fields::replacement_message(row, planned, None);
+    let ghost backfills = runs;
+    let ghost settlement = settled;
+    let wire = publication_fields::replacement_message(row, planned, asked);
     let told = publication_fields::replacement(&wire);
+    assert(*told.plan.database == Some(sent.database));
+    assert(*told.plan.schema == Some(sent.schema) && *told.plan.table == Some(sent.table));
     assert(told.plan.through == Some(sent.through) && told.plan.frontier == Some(sent.frontier));
     assert(*told.plan.root == Some(sent.root) && *told.plan.manifest == Some(sent.manifest));
-    let wire = publication_fields::successor_message(next, successor_key, Vec::new(), None);
+    assert(*told.plan.manifest_key == Some(sent.manifest_key));
+    assert(*told.planned == Some(ledgers) && *told.asked == request);
+    let wire = publication_fields::successor_message(next, successor_key, runs, settled);
     let told = publication_fields::successor(&wire);
+    assert(*told.plan.database == Some(wanted.database));
+    assert(*told.plan.schema == Some(wanted.schema) && *told.plan.table == Some(wanted.table));
     assert(told.plan.through == Some(wanted.through) && told.plan.frontier == Some(wanted.frontier));
+    assert(*told.plan.root == Some(wanted.root) && *told.plan.manifest == Some(wanted.manifest));
     assert(*told.plan.manifest_key == Some(wanted.manifest_key) && *told.successor_key == Some(key));
+    assert(*told.runs == backfills && *told.settled == settlement);
 }
 
 /// A rewrite may leave out the rows that its writer named, and none for the reason of another bound.

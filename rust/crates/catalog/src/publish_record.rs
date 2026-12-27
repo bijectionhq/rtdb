@@ -1621,6 +1621,23 @@ mod tests {
     }
 
     #[test]
+    fn publication_bounds_keep_zero_distinct_from_absence_on_the_wire() {
+        let sent = Bounds {
+            base: Some(Lsn(0)), absorbs_erase: None, dropped_below: Some(DroppedBelow(Version(0))),
+            horizon: Some(Timestamp(-1)), pruning_horizon: None, retry_floor: Some(RetryFloor(Timestamp(0))),
+        };
+        let wire = fields::planned_over(proto::Publication {
+            absorbs_erase: Some(19), pruning_horizon: Some(23), table_oid: Some(7), ..Default::default()
+        }, sent);
+        let read = proto::Publication::decode(wire.encode_to_vec().as_slice()).unwrap();
+        assert_eq!((read.table_oid, read.base, read.absorbs_erase, read.dropped_below), (Some(7), Some(0), None, Some(0)));
+        assert_eq!((read.horizon, read.pruning_horizon, read.retry_floor), (Some(-1), None, Some(0)));
+        let got = fields::bounds(&read);
+        assert_eq!((got.base, got.absorbs_erase, got.dropped_below), (sent.base, sent.absorbs_erase, sent.dropped_below));
+        assert_eq!((got.horizon, got.pruning_horizon, got.retry_floor), (sent.horizon, sent.pruning_horizon, sent.retry_floor));
+    }
+
+    #[test]
     fn a_record_whose_rows_do_not_close_is_not_a_record() {
         let left = Tally { read: 5, kept: 3, superseded: 2, ..Tally::default() };
         let kept = Tally { read: 4, kept: 4, ..Tally::default() };
