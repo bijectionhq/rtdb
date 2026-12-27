@@ -143,12 +143,14 @@ open Logkeeper.WitnessedTime
 
 theorem link_carry_spec (floor : Option Int) (ceiling : Int) (elapsed : Nat) :
     carry_spec ceiling elapsed = (Relay.carry ⟨floor, some ceiling⟩ elapsed).ceiling := by
-  change (if ceiling + elapsed > Logkeeper.i64Max then none else some (ceiling + elapsed)) = _
+  unfold carry_spec
   by_cases fits : ceiling + elapsed ≤ Logkeeper.i64Max
   · rw [Relay.carry_some fits]
-    exact if_neg (not_lt.mpr fits)
+    unfold Logkeeper.i64Max at fits
+    rw [ite_eq_right (by omega)]
   · rw [Relay.carry_past_carrier fits]
-    exact if_pos (lt_of_not_ge fits)
+    unfold Logkeeper.i64Max at fits
+    rw [ite_eq_left (by omega)]
 
 #print axioms link_carry_spec
 
