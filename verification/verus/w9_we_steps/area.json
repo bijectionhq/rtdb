@@ -118,7 +118,8 @@
     "proof::evidence_step::puncture_page_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::below_certificate_cut": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-    "proof::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs"
+    "proof::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
+    "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
   },
   "controls": {
     "keep_stale_overlay_after_replacement": {
@@ -1677,6 +1678,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
           "function": "retry_wall",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_read_action": {
+      "defect": "Let a deadline-only round reach the kernel without settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    if !needs_task && !deadline_due {",
+          "replace": "    if !needs_task {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "read_action",
           "category": "postcondition not satisfied"
         }
       ]

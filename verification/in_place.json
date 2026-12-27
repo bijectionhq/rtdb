@@ -124337,6 +124337,7 @@
         "rtdb_writer::pipeline::writer::decisions::decision_step::needs_erasure_admit_flags": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::parallel_wave_workers": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::preresolved_eligible": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::reserve_wait_continues": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::resolution_retry_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
         "rtdb_writer::pipeline::writer::decisions::decision_step::serial_answer_is_recorded": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -129201,6 +129202,13 @@
           "find": "    position == head && time && version\n}",
           "replace": "    time && version\n}",
           "defect": "Accepts the certified cut lsn the wrong log position."
+        },
+        "writer_read_action": {
+          "function": "rtdb_writer::pipeline::writer::decisions::decision_step::read_action",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "    if !needs_task && !deadline_due {",
+          "replace": "    if !needs_task {",
+          "defect": "Let a deadline-only round reach the kernel without settlement."
         },
         "writer_reader_head": {
           "function": "rtdb_writer::pipeline::seat::seat_step::reader_head",

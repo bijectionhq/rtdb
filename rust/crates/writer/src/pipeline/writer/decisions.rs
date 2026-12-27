@@ -1377,46 +1377,21 @@ async fn resolve_reads(
     resident: Option<&HeadState>,
     preparation: Preparation,
 ) -> Result<Resolution> {
-    let cut = head.cut();
-    let ReadRound { mut reads, mut missing } = round;
-    let mut replay: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>> = None;
+    let mut round = round;
+    let mut replay = None;
     loop {
-        let deadlines = pipeline.deadline_reader();
-        let needs_task = resolution_step::needs_read_task(!missing.is_empty(), replay.is_some());
-        if resolution_step::rebase_locally(reads.cut() == cut, needs_task) {
-            reads = reads.rebase(cut, ReadSet::empty(cut))?;
-        }
-        if needs_task
-            || deadlines.as_ref().map(|reader| reader.needed(&head, &reads)).transpose()?.unwrap_or(false)
-        {
-            if preparation != Preparation::Pinned {
-                return Ok(Resolution::Incomplete(ReadRound { reads, missing }, admission));
-            }
-            let base = head.clone();
-            let storage = Arc::clone(buffers);
-            let answers = replay.take();
-            let valid_from = rtdb_tx::decide::read_valid_from(&base, kernel);
-            (reads, admission) = Box::pin(read_task(async move {
-                if let Some(replays) = answers {
-                    replays.read_pending(&storage, &mut admission).await?;
-                }
-                let fresh = rtdb_fold_persisted::persisted::prefetch_from(&base, &storage, &missing, cut, valid_from, &mut admission).await?;
-                let mut complete = reads.rebase(cut, fresh)?;
-                if let Some(deadlines) = deadlines {
-                    deadlines.settle(&base, &mut complete, &mut admission).await?;
-                }
-                Ok((complete, admission))
-            })).await?;
+        let reads;
+        match round.prepare_reads(&head, buffers, kernel, admission, replay, pipeline.deadline_reader(), preparation).await? {
+            PreparedRound::Ready(set, budget) => (reads, admission) = (set, budget),
+            PreparedRound::Deferred(pending, budget) => return Ok(Resolution::Incomplete(pending, budget)),
         }
         match pipeline.decide_kernel(kernel, &reads, context, resident, admission.room_to_stage())? {
             SpeculationDecision::NeedReads(more) => {
                 replay = answer_replays.cloned();
-                missing = more;
+                round = ReadRound { reads, missing: more };
             }
             SpeculationDecision::Append(candidate) => {
-                if let Some(check) = reservation {
-                    order_local_candidate(&candidate, check, &reads, &head)?;
-                }
+                order_local_candidate(&candidate, reservation, &reads, &head)?;
                 drop(reads);
                 let admission = admission.finish_staged(candidate.write().retained_batch_bytes())?;
                 return Ok(Resolution::Complete(SpeculationDecision::Append(candidate), admission));
@@ -1426,10 +1401,55 @@ async fn resolve_reads(
     }
 }
 
+enum PreparedRound {
+    Ready(ReadSet, Admission),
+    Deferred(ReadRound, Admission),
+}
+
+impl ReadRound {
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_reads(
+        self, head: &HeadState, buffers: &Arc<BufferPool>, kernel: &Request, mut admission: Admission,
+        answers: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>>,
+        deadlines: Option<crate::speculation::DeadlineReader>, preparation: Preparation,
+    ) -> Result<PreparedRound> {
+        use decision_step::ReadAction;
+
+        let cut = head.cut();
+        let ReadRound { mut reads, missing } = self;
+        let needs_task = resolution_step::needs_read_task(!missing.is_empty(), answers.is_some());
+        if resolution_step::rebase_locally(reads.cut() == cut, needs_task) {
+            reads = reads.rebase(cut, ReadSet::empty(cut))?;
+        }
+        let deadline_due = !needs_task
+            && deadlines.as_ref().map(|reader| reader.needed(head, &reads)).transpose()? == Some(true);
+        match decision_step::read_action(needs_task, deadline_due, preparation == Preparation::Pinned) {
+            ReadAction::Ready => return Ok(PreparedRound::Ready(reads, admission)),
+            ReadAction::Defer => return Ok(PreparedRound::Deferred(ReadRound { reads, missing }, admission)),
+            ReadAction::Fetch => {}
+        }
+        let base = head.clone();
+        let storage = Arc::clone(buffers);
+        let valid_from = rtdb_tx::decide::read_valid_from(&base, kernel);
+        Box::pin(read_task(async move {
+            if let Some(replays) = answers {
+                replays.read_pending(&storage, &mut admission).await?;
+            }
+            let fresh = rtdb_fold_persisted::persisted::prefetch_from(&base, &storage, &missing, cut, valid_from, &mut admission).await?;
+            let mut complete = reads.rebase(cut, fresh)?;
+            if let Some(deadlines) = deadlines {
+                deadlines.settle(&base, &mut complete, &mut admission).await?;
+            }
+            Ok(PreparedRound::Ready(complete, admission))
+        })).await
+    }
+}
+
 /// A held candidate is decided over the same read set as its effects, before taking its position.
 fn order_local_candidate(
-    candidate: &UnpublishedDecision, check: &rtdb_typed_model::reservation::Check, reads: &ReadSet, base: &HeadState,
+    candidate: &UnpublishedDecision, reservation: Option<&rtdb_typed_model::reservation::Check>, reads: &ReadSet, base: &HeadState,
 ) -> Result<()> {
+    let Some(check) = reservation else { return Ok(()) };
     if member_step::reservation_expired(candidate.cut().system_time.0, check.lapse.map(|end| end.0)) {
         return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
     }

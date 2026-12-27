@@ -193,3 +193,28 @@ pub fn parallel_wave_workers(parallel: bool, jobs: usize, max_width: usize) -> u
 pub fn serial_answer_is_recorded(has_new_position: bool, replayed: bool) -> bool {
     has_new_position || replayed
 }
+
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ReadAction {
+    Ready,
+    Defer,
+    Fetch,
+}
+
+/// Only pinned decisions may wait for replay, missing keys or deadline settlement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Ready) == (!needs_task && !deadline_due),
+    (out is Defer) == ((needs_task || deadline_due) && !pinned),
+    (out is Fetch) == ((needs_task || deadline_due) && pinned),
+))]
+pub fn read_action(needs_task: bool, deadline_due: bool, pinned: bool) -> ReadAction {
+    if !needs_task && !deadline_due {
+        ReadAction::Ready
+    } else if pinned {
+        ReadAction::Fetch
+    } else {
+        ReadAction::Defer
+    }
+}
