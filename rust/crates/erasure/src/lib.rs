@@ -9,7 +9,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod audits;
 mod domain_collection;
-pub mod incidents;
+mod incidents;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overlooked;
 pub mod errors;
