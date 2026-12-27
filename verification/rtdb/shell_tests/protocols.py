@@ -1248,11 +1248,17 @@ class ProtocolsShellTests(ShellCase):
         )
 
         law = "fence-backed evidence binds the database, epoch, cut and chain"
-        for guard in ("checkpoint.bytes() != bytes", "claim.writer_epoch == 0",
-                      "writer_epoch != claim.writer_epoch", "checkpoint.log_ref.log != LogId(u128::from_be_bytes(claim.database))",
-                      "checkpoint.genesis().log_ref != checkpoint.log_ref", "checkpoint.through != Lsn(claim.through)",
-                      "checkpoint.chain != claim.chain", "!matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"):
-            self.check_rejected_replacements("seal-evidence", law, guard, ("false",))
+        for original, mutant in (
+            ("claim.writer_epoch, u128::from_be_bytes(claim.database), claim.through", "writer_epoch, 0, 0"),
+            ("writer_epoch, checkpoint.log_ref.log.0, checkpoint.through.0", "claim.writer_epoch, checkpoint.log_ref.log.0, checkpoint.through.0"),
+            ("u128::from_be_bytes(claim.database)", "checkpoint.log_ref.log.0"),
+            ("checkpoint.log_ref.log.0, checkpoint.through.0", "checkpoint.log_ref.log.0, claim.through"),
+            ("checkpoint.bytes() == bytes", "true"),
+            ("checkpoint.genesis().log_ref == checkpoint.log_ref", "true"),
+            ("checkpoint.chain == claim.chain", "true"),
+            ("matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })", "true"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
         self.check_rejected_replacements(
             "seal-evidence", "native fence-backed evidence passes all coordinates to the shared checkpoint binder",
             "through: through.0, chain", ("through: through.0, chain: [0; 32]",),
@@ -1714,6 +1720,8 @@ class ProtocolsShellTests(ShellCase):
 
     def test_exact_frame_coordinates_require_seal_inclusion(self):
         for law, original, replacement in (
+            ("a writer receipt uses the canonical header and verified membership of its own batch",
+             "if matches!(header, FrameHeader::Local(_)) { return None; }", ""),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "self.0.id().0, batch.seal.segment_id().0, header, index, siblings", "self.0.id().0, self.0.id().0, header, index, siblings"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
