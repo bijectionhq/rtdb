@@ -24810,10 +24810,17 @@ rust/crates/log/src/segment_log/consumed.rs	admits	shell	Projects the checkpoint
 rust/crates/log/src/segment_log/consumed.rs	below	shell	walks at most once for each segment of the tail; stands_on says where the walk goes or ends
 rust/crates/log/src/segment_log/consumed.rs	of	shell	Passes the previous tail and current batch seal of an accepted page to ConsumedTo::read.
 rust/crates/log/src/segment_log/consumed.rs	stands_on	shell	one arm for each predecessor; follow_empty finds the empty segment and below_segment decides
+rust/crates/log/src/segment_log/retained.rs	decode_frame	shell	Decodes an entry, binds its byte digest and uses Reading::take or stopped to advance the retained prefix.
+rust/crates/log/src/segment_log/retained.rs	read_frame	shell	Applies Reading::trimmed and stopped to scan errors and forwards successful records with the packet end.
+rust/crates/log/src/segment_log/retained.rs	read_retained_prefix	shell	Streams the span requested by Reading and follows the restart, stop and settle outcomes.
+rust/crates/log/src/segment_log/scan.rs	deliver_record	shell	Passes the actual position and page bounds to deliver and pairs the released bytes with their packet end and next cursor.
 rust/crates/log/src/segment_log/scan.rs	find_tx	shell	streams the range until the predicate accepts a record or a read fails
 rust/crates/log/src/segment_log/scan.rs	probe_for_replay	shell	opens a one-position replay probe
 rust/crates/log/src/segment_log/scan.rs	records	shell	constructs the ordinary read stream for the selected inclusive range
 rust/crates/log/src/segment_log/scan.rs	records_for_replay	shell	binds ordered replay to the shared page reader
+rust/crates/log/src/segment_log/scan.rs	records_from	shell	Drives the inclusive cursor and page requests from first_position, page_limit, start_page and deliver_record.
+rust/crates/log/src/segment_log/scan.rs	scan_answer	shell	Translates page failures and asks replay_order::refusal to locate extension errors relative to the cursor.
+rust/crates/log/src/segment_log/scan.rs	start_page	shell	Applies page_start before installing the page's bounds, records, packet ends and tail.
 rust/crates/log/src/segment_log/sealed.rs	and	shell	puts the decision of joined into effect
 rust/crates/log/src/segment_log/sealed.rs	claim	shell	claim_rows decides; copies each record
 rust/crates/log/src/segment_log/sealed.rs	group	shell	takes one of the ranges that append_group_ranges gave

@@ -47,35 +47,14 @@ impl SegmentLog {
                     Span::Through(n) => self.records_for_replay(from..=Lsn(n)),
                 };
                 while let Some(record) = records.next().await {
-                    let (lsn, bytes) = match record {
-                        Ok(record) => record,
-                        Err(ScanError::Trimmed { floor: trimmed }) => {
-                            let Some(next) = reading.trimmed(trimmed.0, records.head().map(|seen| seen.0)) else {
-                                return Err(segment_log_error(SegmentLogError::Trimmed { base: trimmed }));
-                            };
+                    match read_frame(reading, record, &records, &decode)? {
+                        Frame::Restart(next) => {
                             reading = next;
                             continue 'restart;
                         }
-                        Err(ScanError::Gap) => return Err(gap()),
-                        Err(ScanError::Regressed) => return Err(log_regressed("the retained history moved backwards during recovery")),
-                        Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => {
-                            let (floor, decoded) = reading.stopped(at.0).ok_or_else(gap)?;
-                            return Ok((Lsn(floor), decoded, RetainedEnd::Extension { at, kind }));
-                        }
-                        Err(ScanError::Read(error)) => return Err(segment_log_error(error)),
-                    };
-                    let entry = match decode(lsn, &bytes) {
-                        Ok(entry) => entry,
-                        Err(error) => match ExtensionKind::from_anomaly(&error) {
-                            Some(kind) => {
-                                let (floor, decoded) = reading.stopped(lsn.0).ok_or_else(gap)?;
-                                return Ok((Lsn(floor), decoded, RetainedEnd::Extension { at: lsn, kind }));
-                            }
-                            None => return Err(error),
-                        },
-                    };
-                    let frame = Retained { at: lsn, entry, digest: Sha256::digest(&bytes).into(), consumed: records.consumed() };
-                    reading = reading.take(lsn.0, frame).ok_or_else(gap)?;
+                        Frame::Taken(next) => reading = next,
+                        Frame::Stopped(prefix) => return Ok(prefix),
+                    }
                 }
                 reading = match reading.settle(records.head().map(|seen| seen.0), newest) {
                     Settled::Gap => return Err(gap()),
@@ -85,4 +64,56 @@ impl SegmentLog {
             }
         }
     }
+}
+
+type Prefix<T> = (Lsn, Vec<Retained<T>>, RetainedEnd);
+
+enum Frame<T> {
+    Restart(Reading<Retained<T>>),
+    Taken(Reading<Retained<T>>),
+    Stopped(Prefix<T>),
+}
+
+fn read_frame<T>(
+    reading: Reading<Retained<T>>, record: std::result::Result<(Lsn, bytes::Bytes), ScanError>,
+    records: &super::scan::Records<'_>, decode: &impl Fn(Lsn, &[u8]) -> Result<T>,
+) -> Result<Frame<T>> {
+    let gap = || segment_log_error(SegmentLogError::Unavailable);
+    let (lsn, bytes) = match record {
+        Ok(record) => record,
+        Err(ScanError::Trimmed { floor: trimmed }) => {
+            let Some(next) = reading.trimmed(trimmed.0, records.head().map(|seen| seen.0)) else {
+                return Err(segment_log_error(SegmentLogError::Trimmed { base: trimmed }));
+            };
+            return Ok(Frame::Restart(next));
+        }
+        Err(ScanError::Gap) => return Err(gap()),
+        Err(ScanError::Regressed) => return Err(log_regressed("the retained history moved backwards during recovery")),
+        Err(ScanError::Read(SegmentLogError::Extension { at, kind })) => {
+            let (floor, decoded) = reading.stopped(at.0).ok_or_else(gap)?;
+            return Ok(Frame::Stopped((Lsn(floor), decoded, RetainedEnd::Extension { at, kind })));
+        }
+        Err(ScanError::Read(error)) => return Err(segment_log_error(error)),
+    };
+    decode_frame(reading, lsn, bytes, records.consumed(), decode)
+}
+
+fn decode_frame<T>(
+    mut reading: Reading<Retained<T>>, lsn: Lsn, bytes: bytes::Bytes, consumed: Option<ConsumedTo>,
+    decode: &impl Fn(Lsn, &[u8]) -> Result<T>,
+) -> Result<Frame<T>> {
+    let gap = || segment_log_error(SegmentLogError::Unavailable);
+    let entry = match decode(lsn, &bytes) {
+        Ok(entry) => entry,
+        Err(error) => match ExtensionKind::from_anomaly(&error) {
+            Some(kind) => {
+                let (floor, decoded) = reading.stopped(lsn.0).ok_or_else(gap)?;
+                return Ok(Frame::Stopped((Lsn(floor), decoded, RetainedEnd::Extension { at: lsn, kind })));
+            }
+            None => return Err(error),
+        },
+    };
+    let frame = Retained { at: lsn, entry, digest: Sha256::digest(&bytes).into(), consumed };
+    reading = reading.take(lsn.0, frame).ok_or_else(gap)?;
+    Ok(Frame::Taken(reading))
 }

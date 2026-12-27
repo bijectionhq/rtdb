@@ -130,51 +130,64 @@ where
     Read: FnMut(Option<Tail>, Lsn, usize) -> Reading + Send + 'a,
     Reading: Future<Output = SegmentLogResult<Page>> + Send + 'a,
 {
-    let probe = matches!(demand, Demand::Probe(_));
-    let range = match demand {
-        Demand::Through(range) => range,
-        Demand::Probe(at) => at..=at,
+    let (range, probe) = match demand {
+        Demand::Through(range) => (range, false),
+        Demand::Probe(at) => (at..=at, true),
     };
     let (start, end) = range.into_inner();
-    let cursor = (start <= end).then_some(start);
+    let cursor = scan_step::first_position(start.0, end.0).map(Lsn);
     let scan = stream::try_unfold((read, cursor, None::<ScanPage>), move |(mut read, cursor, mut page)| async move {
         let Some(expected) = cursor else { return Ok(None) };
         if page.as_ref().is_none_or(|page| page.records.len() == 0) {
             let limit = replay_order::page_limit(expected.0, end.0, PAGE_SIZE);
             let stood = page.as_ref().and_then(|page| page.tail);
-            let next = match read(stood, expected, limit).await {
-                Ok(next) => next,
-                Err(SegmentLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
-                Err(error @ SegmentLogError::Extension { at, .. }) => return Err(replay_order::refusal(
-                    expected.0, at.0, ScanError::Read(error), ScanError::Regressed, ScanError::Gap,
-                )),
-                Err(error) => return Err(ScanError::Read(error)),
-            };
-            match replay_order::page_start(next.floor.0, next.head.0, expected.0, probe, next.active, next.records.is_empty()) {
-                PageStart::Corrupted => return Err(ScanError::Read(SegmentLogError::Corrupted)),
-                PageStart::Trimmed => return Err(ScanError::Trimmed { floor: next.floor }),
-                PageStart::ProbeEnd => return Ok(None),
-                PageStart::Gap => return Err(ScanError::Gap),
-                PageStart::Read => {}
-            }
-            // A page's head is the commit evidence of the quorum that answered its read, which another quorum, or a
-            // keeper restarted since, can report lower (Logkeeper K7). Every record already supplied stays committed;
-            // a page whose evidence stops below the next position supplies no record there and ends the scan in `Gap`.
-            page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter(), ends: next.ends.into_iter(), tail: next.tail });
+            let next = scan_answer(read(stood, expected, limit).await, expected)?;
+            let Some(accepted) = start_page(next, expected, probe)? else { return Ok(None) };
+            page = Some(accepted);
         }
         let Some(current) = page.as_mut() else { return Err(ScanError::Gap) };
-        let Some((at, bytes)) = current.records.next() else { return Err(ScanError::Gap) };
-        let (payload, cursor) = match replay_order::deliver(current.floor.0, current.head.0, end.0, expected.0, at.0, bytes) {
-            Delivery::Regressed => return Err(ScanError::Regressed),
-            Delivery::Gap => return Err(ScanError::Gap),
-            Delivery::Corrupted => return Err(ScanError::Read(SegmentLogError::Corrupted)),
-            Delivery::Record(payload, next) => (payload, next.map(Lsn)),
-        };
-        let bounds = (current.floor, current.head);
-        let consumed = current.ends.next().flatten();
-        Ok(Some((((at, payload), bounds, consumed), (read, cursor, page))))
+        let (record, cursor) = deliver_record(current, expected, end)?;
+        Ok(Some((record, (read, cursor, page))))
     });
     Records { scan: scan.boxed(), floor: None, head: None, consumed: None }
+}
+
+fn scan_answer(answer: SegmentLogResult<Page>, expected: Lsn) -> Result<Page, ScanError> {
+    match answer {
+        Ok(next) => Ok(next),
+        Err(SegmentLogError::Trimmed { base: floor }) => Err(ScanError::Trimmed { floor }),
+        Err(error @ SegmentLogError::Extension { at, .. }) => Err(replay_order::refusal(
+            expected.0, at.0, ScanError::Read(error), ScanError::Regressed, ScanError::Gap,
+        )),
+        Err(error) => Err(ScanError::Read(error)),
+    }
+}
+
+fn start_page(next: Page, expected: Lsn, probe: bool) -> Result<Option<ScanPage>, ScanError> {
+    match replay_order::page_start(next.floor.0, next.head.0, expected.0, probe, next.active, next.records.is_empty()) {
+        PageStart::Corrupted => return Err(ScanError::Read(SegmentLogError::Corrupted)),
+        PageStart::Trimmed => return Err(ScanError::Trimmed { floor: next.floor }),
+        PageStart::ProbeEnd => return Ok(None),
+        PageStart::Gap => return Err(ScanError::Gap),
+        PageStart::Read => {}
+    }
+    // A page's head is the commit evidence of the quorum that answered its read, which another quorum, or a
+    // keeper restarted since, can report lower (Logkeeper K7). Every record already supplied stays committed;
+    // a page whose evidence stops below the next position supplies no record there and ends the scan in `Gap`.
+    Ok(Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter(), ends: next.ends.into_iter(), tail: next.tail }))
+}
+
+fn deliver_record(current: &mut ScanPage, expected: Lsn, end: Lsn) -> Result<(ScannedRecord, Option<Lsn>), ScanError> {
+    let Some((at, bytes)) = current.records.next() else { return Err(ScanError::Gap) };
+    let (payload, cursor) = match replay_order::deliver(current.floor.0, current.head.0, end.0, expected.0, at.0, bytes) {
+        Delivery::Regressed => return Err(ScanError::Regressed),
+        Delivery::Gap => return Err(ScanError::Gap),
+        Delivery::Corrupted => return Err(ScanError::Read(SegmentLogError::Corrupted)),
+        Delivery::Record(payload, next) => (payload, next.map(Lsn)),
+    };
+    let bounds = (current.floor, current.head);
+    let consumed = current.ends.next().flatten();
+    Ok((((at, payload), bounds, consumed), cursor))
 }
 
 #[cfg(test)]
