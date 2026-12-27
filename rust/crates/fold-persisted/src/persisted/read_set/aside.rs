@@ -67,20 +67,24 @@ impl AsideCells {
         }
     }
 
+    fn project_retry(
+        mut event: StoredEvent, mut unread: Vec<String>, columns: Option<&[String]>,
+    ) -> (StoredEvent, Vec<String>) {
+        unread.retain(|column| aside_step::is_shown(columns.map(|selected| selected.contains(column))));
+        if let (Some(selected), StoredOperation::Put(cells)) = (columns, &mut event.operation) {
+            let more: Vec<String> = cells.keys().filter(|column| aside_step::is_cut(selected.contains(column))).cloned().collect();
+            for column in more { let _ = cells.remove(&column); }
+        }
+        (event, unread)
+    }
+
     /// The version at `row` of `batch`, of which `read` is what the decoder gave. Cells of `columns`, or without them of any
     /// column, that no reader decodes are left out and noted. Any other damage is refused as it was.
     pub(super) fn read(
         &mut self, table: &TableRef, batch: &EventBatch, row: usize, columns: Option<&[String]>, read: Result<StoredEvent>,
     ) -> Result<StoredEvent> {
         let refusal = match read { Ok(event) => return Ok(event), Err(refusal) => refusal };
-        let retry = batch.read_event_set_aside(row).ok().map(|(mut event, mut unread)| {
-            unread.retain(|column| aside_step::is_shown(columns.map(|selected| selected.contains(column))));
-            if let (Some(selected), StoredOperation::Put(cells)) = (columns, &mut event.operation) {
-                let more: Vec<String> = cells.keys().filter(|column| aside_step::is_cut(selected.contains(column))).cloned().collect();
-                for column in more { let _ = cells.remove(&column); }
-            }
-            (event, unread)
-        });
+        let retry = batch.read_event_set_aside(row).ok().map(|(event, unread)| Self::project_retry(event, unread, columns));
         let (event, unread) = aside_step::set_aside(refusal, retry)?;
         self.note(table, event.iid, &event.header(), unread);
         Ok(event)

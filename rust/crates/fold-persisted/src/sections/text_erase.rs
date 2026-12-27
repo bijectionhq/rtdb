@@ -39,18 +39,23 @@ impl TextEraseCorrections {
         Self::from_transitions(cut, places, TextEraseSources::new())
     }
 
+    fn check_labels(labels: &BTreeMap<TextLabel, ErasePartition>, version: u64) -> Result<()> {
+        for label in labels.values() {
+            if !label.published.iter().all(|sample| {
+                step::valid_sample(sample.count, sample.from.0, sample.through.0, version)
+            }) || !label.live.corpus.frequencies.keys().all(|term| step::valid_term(term.len())) {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
+
     pub fn from_transitions(cut: TimedCut, places: TextErasePartitions, sources: TextEraseSources) -> Result<Self> {
         let version = cut.basis.position();
         if !step::valid_cut(version, cut.system_time.0) { return Err(invalid()); }
         for (place, labels) in &places {
             if !step::valid_place(Some(labels.len()), sources.contains_key(place)) { return Err(invalid()); }
-            for label in labels.values() {
-                if !label.published.iter().all(|sample| {
-                    step::valid_sample(sample.count, sample.from.0, sample.through.0, version)
-                }) || !label.live.corpus.frequencies.keys().all(|term| step::valid_term(term.len())) {
-                    return Err(invalid());
-                }
-            }
+            Self::check_labels(labels, version)?;
         }
         if !sources.keys().all(|place| step::valid_place(places.get(place).map(BTreeMap::len), true)) {
             return Err(invalid());

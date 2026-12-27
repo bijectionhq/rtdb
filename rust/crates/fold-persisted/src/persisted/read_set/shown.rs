@@ -41,6 +41,18 @@ struct Newest {
 }
 
 impl Newest {
+    fn take_units(&mut self, read: &ShownRead, cells: &mut StructFields<Value>) -> Result<usize> {
+        let mut more = 0usize;
+        for column in unit_columns(&read.table) {
+            for unit in listed_units(&read.table, column, cells)? {
+                let bytes = unit.len();
+                more = step::charge(more, self.units.insert(unit), bytes, size_of::<Vec<u8>>());
+            }
+            if !read.columns.contains(*column) { let _ = cells.remove(*column); }
+        }
+        Ok(more)
+    }
+
     /// Takes one version of the row of `read` and answers how many more bytes are held.
     fn take(&mut self, read: &ShownRead, mut event: StoredEvent) -> Result<usize> {
         let precedence = event.header().precedence();
@@ -53,14 +65,7 @@ impl Newest {
             }
             Arrival::Put(cells) => cells,
         };
-        let mut more = 0usize;
-        for column in unit_columns(&read.table) {
-            for unit in listed_units(&read.table, column, &cells)? {
-                let bytes = unit.len();
-                more = step::charge(more, self.units.insert(unit), bytes, size_of::<Vec<u8>>());
-            }
-            if !read.columns.contains(*column) { let _ = cells.remove(*column); }
-        }
+        let mut more = self.take_units(read, &mut cells)?;
         let content: Vec<Option<&Value>> = read.columns.iter().map(|column| cells.get(column.as_str())).collect();
         let content = bincode::serialize(&content).map_err(|error| {
             Anomaly::from_code(crate::errors::CORRUPT_PAGE, format!("A row of {} holds a cell without an encoding: {error}", read.table))

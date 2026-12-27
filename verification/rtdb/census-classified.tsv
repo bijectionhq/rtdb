@@ -16292,7 +16292,8 @@ rust/crates/fold-persisted/src/persisted/read_set/aside.rs	name	shell	projects t
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	note	shell	Inserts the marked columns under the exact version when is_marked finds a first column.
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of	shell	Looks up the version returned by may_lack for a surviving put.
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	of_all	shell	collects the union of marks returned by of for the supplied events
-rust/crates/fold-persisted/src/persisted/read_set/aside.rs	read	shell	projects requested damaged cells through is_shown and is_cut and records only recoveries from set_aside under erased-units
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	project_retry	shell	Filters unread names and put cells through is_shown and is_cut for the same selected columns.
+rust/crates/fold-persisted/src/persisted/read_set/aside.rs	read	shell	Returns the first successful read or lets set_aside resolve the projected retry against the initial refusal.
 rust/crates/fold-persisted/src/persisted/read_set/aside.rs	whole	shell	Forwards the first located mark to settled and renders its row refusal.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	believed_histories	shell	Builds standing windows and projects each history to its stored events.
 rust/crates/fold-persisted/src/persisted/read_set/believed.rs	check_history_read	shell	Propagates cancellation through the point reader refusal at file and page boundaries.
@@ -16694,7 +16695,8 @@ rust/crates/fold-persisted/src/persisted/read_set/seek.rs	seek_row_window	shell	
 rust/crates/fold-persisted/src/persisted/read_set/seek.rs	view_at	shell	covers_head decides; caps the snapshot below the head
 rust/crates/fold-persisted/src/persisted/read_set/shown.rs	into_shown	shell	Sorts the retained witnesses by descending full precedence and projects their events together with every visited unit.
 rust/crates/fold-persisted/src/persisted/read_set/shown.rs	shown	shell	Visits the requested row with projection, units and written basis, charges the retained result of each judged event and forwards every missing column.
-rust/crates/fold-persisted/src/persisted/read_set/shown.rs	take	shell	forwards arrival and erase precedence into the witness map and charges only new content and units under erased-units
+rust/crates/fold-persisted/src/persisted/read_set/shown.rs	take	shell	Dispatches arrival, applies the erase floor and uses keep_newest for each serialized projection.
+rust/crates/fold-persisted/src/persisted/read_set/shown.rs	take_units	shell	Collects listed units, charges new entries with step::charge and removes unrequested attachment columns.
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	add	shell	indexes the file and installs its initial tally
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	keep	shell	updates the selected tally for a kept row
 rust/crates/fold-persisted/src/persisted/read_set/sources.rs	leave	shell	records the reason on the selected tally
@@ -17085,11 +17087,12 @@ rust/crates/fold-persisted/src/sections/rows.rs	encode	shell	puts each value in 
 rust/crates/fold-persisted/src/sections/rows.rs	invalid	shell	wraps the wording in INVALID_SECTION
 rust/crates/fold-persisted/src/sections/rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/sections/rows.rs	try_from	shell	Parses each name in the order batch_fields returns and maps MissingRecord to INVALID_SECTION.
+rust/crates/fold-persisted/src/sections/text_erase.rs	check_labels	shell	Applies valid_sample and valid_term to each label’s published intervals and live terms.
 rust/crates/fold-persisted/src/sections/text_erase.rs	covers	shell	looks up the section and asks covers_section about its label entry
 rust/crates/fold-persisted/src/sections/text_erase.rs	covers_place	shell	looks up the table and passes optional set membership to covers_place
 rust/crates/fold-persisted/src/sections/text_erase.rs	decode_frame	shell	decodes the required cut and canonical ordered maps under the text statistics shell rule
 rust/crates/fold-persisted/src/sections/text_erase.rs	encode	shell	encodes the required database, timed cut and revision with canonical ordered maps
-rust/crates/fold-persisted/src/sections/text_erase.rs	from_transitions	shell	visits each place, sample, term and source with the text_erase_step decisions and indexes the admitted table and place keys under text-statistics-epoch
+rust/crates/fold-persisted/src/sections/text_erase.rs	from_transitions	shell	Checks the cut and place membership with valid_cut and valid_place, visits all labels and indexes covered places.
 rust/crates/fold-persisted/src/sections/text_erase.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/sections/text_erase.rs	new	shell	supplies an empty source map to the transition constructor
 rust/crates/fold-persisted/src/sections/text_erase.rs	tables	shell	gives back a field, or the same view of each entry of a field
