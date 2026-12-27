@@ -3899,7 +3899,8 @@ pub(in crate::persisted) mod zone_map_tests {
             batch::build_event_batch,
             event::{StoredEvent, StoredOperation},
             metadata::MetadataBuilder,
-            parquet::{PARQUET_FILE, ParquetWriteOptions, write_parquet_pages},
+            page_layout::PARQUET_FILE,
+            parquet::{ParquetWriteOptions, write_parquet_pages},
             table_keys::TrieKey,
         };
         use rtdb_unit_store::unit_name::UnitName;

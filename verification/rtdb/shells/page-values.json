@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/file-rewrite/src/row_groups.rs"
+        "rust/crates/fold-persisted/src/row_groups.rs"
       ],
       "require": {
         "a row group is given back before the next one is read": "for\\s+page\\s+in\\s+0\\.\\.reader\\.page_count\\(\\)\\s+\\{\\s+if\\s+stop\\.is_cancelled\\(\\)\\s+\\{\\s+return\\s+Err\\(crate::closed\\(\\)\\);\\s+\\}\\s+let\\s+\\(_held,\\s+batch\\)\\s+=\\s+read\\(&mut\\s+reader,\\s+page,\\s+&memory\\)\\?;\\s+let\\s+patched\\s+=\\s+patch\\(page,\\s+&batch\\)\\?;\\s+let\\s+next\\s+=\\s+patched\\.as_ref\\(\\)\\.unwrap_or\\(&batch\\);\\s+written\\.push\\(rows_of\\(next\\)\\?\\);\\s+writer\\.write_event_page\\(next,\\s+&memory\\)\\?;\\s+\\}",

@@ -6,6 +6,9 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg(test)]
+mod event_input_tests;
+pub mod row_groups;
 pub mod derived_kinds;
 pub mod catalog;
 pub mod census;

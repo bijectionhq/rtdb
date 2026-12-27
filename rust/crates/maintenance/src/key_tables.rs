@@ -4,7 +4,7 @@ use rtdb_format::DataFormat;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_value::page_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
-use rtdb_format::parquet::PARQUET_FILE;
+use rtdb_format::page_layout::PARQUET_FILE;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};

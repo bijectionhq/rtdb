@@ -10,10 +10,9 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-catalog/verus", "rtdb-columnar/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-ipc/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-blob/verus", "rtdb-budget/verus", "rtdb-catalog/verus", "rtdb-columnar/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-ipc/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
-logkeeper-effects.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-catalog.workspace = true
@@ -22,23 +21,17 @@ rtdb-fold-core.workspace = true
 rtdb-format.workspace = true
 rtdb-ipc.workspace = true
 rtdb-observe.workspace = true
-rtdb-scratch.workspace = true
-rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
-sha2.workspace = true
-tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 rtdb-schema-vocab.workspace = true
-rtdb-effects = { workspace = true, features = ["deterministic"] }
 rtdb-keys = { workspace = true, features = ["test-support"] }
-tokio.workspace = true
 
 [lints]
 workspace = true

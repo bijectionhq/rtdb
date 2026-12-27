@@ -29,6 +29,32 @@ pub enum EventFile {
 }
 
 impl EventFile {
+    /// Inspect and reserve the opening allocation before constructing the reader.
+    pub fn open_reserved(
+        mut file: impl Read + Seek + Send + 'static,
+        format: DataFormat,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<(Self, Arc<MemoryReservation>)> {
+        match format {
+            DataFormat::ArrowIpc => {
+                let layout = rtdb_ipc::inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
+                let reservation = memory.reserve(layout.opening_allocation_bound()?)?;
+                let reader = ArrowFile::from_inspected_reader(file, None, layout)?;
+                Ok((EventFile::Arrow(reader), reservation))
+            }
+            #[cfg(not(feature = "parquet"))]
+            DataFormat::Parquet => Err(parquet_unsupported()),
+            #[cfg(feature = "parquet")]
+            DataFormat::Parquet => {
+                let (layout, _inspect) =
+                    ParquetEventFile::inspect_reader_reserved(&mut file, |bytes| memory.reserve(bytes))?;
+                let reservation = memory.reserve(layout.opening_allocation_bound()?)?;
+                let reader = ParquetEventFile::from_inspected_reader(file, layout)?;
+                Ok((EventFile::Parquet(reader), reservation))
+            }
+        }
+    }
+
     /// Returns the physical file format backing this reader.
     pub fn format(&self) -> DataFormat {
         match self {

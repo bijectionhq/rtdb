@@ -23,10 +23,7 @@ use super::{PARQUET_MAGIC, tail::footer_place};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pages_step;
 
-/// Cuts a Parquet file at its header, Row-Group column chunks, and footer boundaries.
-pub struct ParquetFile;
-
-pub const PARQUET_FILE: ParquetFile = ParquetFile;
+use crate::page_layout::ParquetFile;
 
 impl Paging for ParquetFile {
     fn layout(&self, reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {

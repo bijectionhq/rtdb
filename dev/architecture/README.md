@@ -347,7 +347,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-catalog` owns the table and trie catalogs, the names, numbers and store keys of catalog pages (`page_names`), publication records and decisions, the table registry, write pressure and derived artefacts.
-`rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
+`rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads, Parquet row group rewrites and snapshots.
 `rtdb_fold_persisted::router_rows` reads the rows that commit the routers of vector sections, which `rtdb-tx` writes.
 The top page of a catalog binds the registers of the history, so its page images stay with the state machine that writes them and do not move below it.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
@@ -356,7 +356,7 @@ It applies fold decisions to captured heads and exposes read metadata directly t
 `rtdb-dues` owns the derivation of what a database owes from the evidence of its head, and the port `DueReporter` through which a writer reports it and arms its timers.
 The control plane implements the port in `rtdb-cell-due`, which names no writer.
 `rtdb-erase-ledger` owns durable erase entries, masking marks and the purge archive, and the port `ErasureCoverage` through which a job asks what an erase has covered.
-`rtdb-file-rewrite` owns what a merge and an erase share when they rewrite a published file: the patch of its pages, the walk over its row groups, the search of its evidence for closed units, and the findings about a file whose evidence is wrong.
+`rtdb-file-rewrite` owns what a merge and an erase share when they rewrite a published file: the patch of its pages, the search of its evidence for closed units, and the findings about a file whose evidence is wrong.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 

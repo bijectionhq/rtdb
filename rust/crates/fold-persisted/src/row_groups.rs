@@ -12,6 +12,13 @@
 mod row_groups_step;
 
 use std::sync::Arc;
+use rtdb_unit_store::errors::{INVALID_STATE, MAINTENANCE_CLOSED};
+use rtdb_value::error::Anomaly;
+
+fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(INVALID_STATE, message.to_string()) }
+
+fn closed() -> Anomaly { Anomaly::from_code(MAINTENANCE_CLOSED, "Maintenance scope ended") }
+
 
 use arrow_array::RecordBatch;
 use logkeeper_effects::{Monotonic, run_offloaded};
@@ -39,10 +46,10 @@ impl RowGroupRewrite {
     pub async fn of(
         store: &UnitStore, key: &ObjectKey, published: Option<&ExpectedObject>, length: u64, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let scratch = ScratchRegion::new(u64::MAX).map_err(crate::invalid)?;
-        let mut copy = scratch.create().map_err(crate::invalid)?;
+        let scratch = ScratchRegion::new(u64::MAX).map_err(invalid)?;
+        let mut copy = scratch.create().map_err(invalid)?;
         download_to(store, memory, key, published, &mut copy, length, &CancellationToken::new()).await?;
-        let stored = copy.finish().map_err(crate::invalid)?;
+        let stored = copy.finish().map_err(invalid)?;
         Ok(Self { scratch, stored, memory: Arc::clone(memory) })
     }
 
@@ -76,24 +83,24 @@ impl RowGroupRewrite {
         let mut written = Vec::new();
         let file = {
             let (mut reader, _opened) = open(&stored, &memory)?;
-            let sink = scratch.create().map_err(crate::invalid)?;
+            let sink = scratch.create().map_err(invalid)?;
             let mut writer = ParquetEventWriter::new_reserved_sink(
                 sink, reader.schema().as_ref(), ParquetWriteOptions::indexed_cold(), &memory,
             )?;
             for page in 0..reader.page_count() {
-                if stop.is_cancelled() { return Err(crate::closed()); }
+                if stop.is_cancelled() { return Err(closed()); }
                 let (_held, batch) = read(&mut reader, page, &memory)?;
                 let patched = patch(page, &batch)?;
                 let next = patched.as_ref().unwrap_or(&batch);
                 written.push(rows_of(next)?);
                 writer.write_event_page(next, &memory)?;
             }
-            writer.finish()?.finish().map_err(crate::invalid)?
+            writer.finish()?.finish().map_err(invalid)?
         };
         let (mut reader, _opened) = open(&file, &memory)?;
         if reader.page_count() != written.len() { return Err(unlike_written()); }
         for (page, rows) in written.iter().enumerate() {
-            if stop.is_cancelled() { return Err(crate::closed()); }
+            if stop.is_cancelled() { return Err(closed()); }
             let (_held, batch) = read(&mut reader, page, &memory)?;
             if rows_of(&batch)? != *rows || !settled(&batch)? { return Err(unlike_written()); }
         }
@@ -102,11 +109,11 @@ impl RowGroupRewrite {
 }
 
 fn unlike_written() -> rtdb_value::error::Anomaly {
-    crate::invalid("A rewritten Parquet file does not read back as it was written")
+    invalid("A rewritten Parquet file does not read back as it was written")
 }
 
 fn open(file: &ScratchFile, memory: &Arc<MemoryBudget>) -> Result<(EventFile, Arc<MemoryReservation>)> {
-    open_event_input_with_format(file.open().map_err(crate::invalid)?, DataFormat::Parquet, memory)
+    open_event_input_with_format(file.open().map_err(invalid)?, DataFormat::Parquet, memory)
 }
 
 /// Decodes one row group. What the decoder needed beside the rows is given back, so that they can be encoded in its place.
@@ -147,7 +154,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::page_values::slot_event_page;
+    use rtdb_file_rewrite::page_values::slot_event_page;
 
     const ERASED: Iid = Iid([7; 16]);
     const ROW_GROUPS: usize = 64;
@@ -213,7 +220,7 @@ mod tests {
         let scratch = Arc::clone(&rewrite.scratch);
         let mut patched = 0;
         let stopped = rewrite.rewrite(&CancellationToken::new(), |page, batch| {
-            if page == ROW_GROUPS / 2 { return Err(crate::closed()); }
+            if page == ROW_GROUPS / 2 { return Err(closed()); }
             patched += 1;
             slotted(batch, &memory)
         }, |_| Ok(true));

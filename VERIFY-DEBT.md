@@ -925,6 +925,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - build: include restore-plan and trim unused production edges (unverified) — Run `python3 tools/crate-graph/production_features.py`, `cargo test --locked -p rtdb-adapter-api` and `cargo check --locked -p rtdb-tx -p rtdb-typed -p rtdb-plan --all-targets`.
 
+- refactor(format): opt persisted reads and maintenance into parquet (unverified) — Run `cargo check --locked -p rtdb-format -p rtdb-catalog -p rtdb-file-rewrite --no-default-features`, `cargo test --locked -p rtdb-format --features parquet`, `cargo test --locked -p rtdb-fold-persisted -p rtdb-maintenance -p rtdb-erasure` and recheck Verus w23_c13_steps.
+
 - fix(cell-due): isolate due concurrency by node (unverified) — Run `cargo test --locked -p rtdb-cell-due due_runner` and `cargo test --locked -p rtdb-host --test sim_model` with multi-node saturation and restart coverage.
 
 - refactor(cell-records,cell-bridge,tx,tx-contract,typed,log)!: the registers of a cell link no data plane (2026-12-27, by reading). Nothing was compiled, linted, tested or proved, and `protoc` did not read `cell-records/proto/founder_authority.proto`.

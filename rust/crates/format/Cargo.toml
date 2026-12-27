@@ -11,7 +11,7 @@ links = "rtdb-format"
 verify = true
 
 [features]
-default = ["parquet"]
+default = []
 # The Parquet codec of cold runs. An engine that keeps its rows in memory reads and writes none.
 parquet = ["dep:arrow-select", "dep:parquet"]
 sim = []

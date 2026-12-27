@@ -22,7 +22,6 @@ mod tests;
 
 use rtdb_value::error::Anomaly;
 
-pub use pages::{PARQUET_FILE, ParquetFile};
 pub use read::{ParquetEventFile, ParquetFileLayout};
 pub use write::{
     ParquetEventWriter, write_parquet_file, write_parquet_pages,

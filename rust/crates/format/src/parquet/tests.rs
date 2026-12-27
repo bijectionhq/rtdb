@@ -21,6 +21,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::page_layout::PARQUET_FILE;
 use crate::{
     DataFormat,
     EventFile,
@@ -30,7 +31,7 @@ use crate::{
 use rtdb_ipc::write_file;
 
 use super::{
-    ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS, PARQUET_FILE, ParquetEventFile,
+    ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GROUP_ROWS, ParquetEventFile,
     ParquetEventWriter, ParquetWriteOptions, schema::EventParquetSchema, write_parquet_file,
 };
 
