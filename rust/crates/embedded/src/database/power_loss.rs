@@ -2,7 +2,7 @@
 
 use super::{common::*, test_data::texts};
 use logkeeper_keeper::SimDiskFaults;
-use crate::{EmbeddedConfig, EmbeddedDatabase, LocalMemory, OpenError, Simulation, SubmitError, WhenAbsent};
+use crate::{EmbeddedConfig, Standalone, LocalMemory, OpenError, Simulation, SubmitError, WhenAbsent};
 use rtdb_frame_evidence::decision_log::Settled;
 use rtdb_domain::scope::DecisionScope;
 
@@ -13,8 +13,8 @@ fn failing() -> SimDiskFaults {
     }
 }
 
-fn reopen(simulation: &Simulation) -> EmbeddedDatabase {
-    EmbeddedDatabase::open_memory(simulation, EmbeddedConfig { when_absent: WhenAbsent::Refuse, ..config() }).unwrap()
+fn reopen(simulation: &Simulation) -> Standalone {
+    Standalone::open_memory(simulation, EmbeddedConfig { when_absent: WhenAbsent::Refuse, ..config() }).unwrap()
 }
 
 #[test]
@@ -22,8 +22,8 @@ fn a_power_loss_keeps_what_was_decided_and_settles_what_was_not() {
     for seed in 0..3 {
         let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
         let everyone = DecisionScope::unrestricted();
-        let mut database = EmbeddedDatabase::open_memory(&simulation, config()).unwrap();
-        assert!(matches!(EmbeddedDatabase::open_memory(&simulation, config()), Err(OpenError::AlreadyOpen)));
+        let mut database = Standalone::open_memory(&simulation, config()).unwrap();
+        assert!(matches!(Standalone::open_memory(&simulation, config()), Err(OpenError::AlreadyOpen)));
         assert!(database.submit(&request(1, vec![define(), put(1, "a")]), PRINCIPAL, &everyone).unwrap().applied());
         let before = database.cut().unwrap();
 
@@ -73,7 +73,7 @@ fn the_same_handle_goes_on_after_the_disk_comes_back() {
     for seed in 0..3 {
         let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
         let everyone = DecisionScope::unrestricted();
-        let mut database = EmbeddedDatabase::open_memory(&simulation, config()).unwrap();
+        let mut database = Standalone::open_memory(&simulation, config()).unwrap();
         assert!(database.submit(&request(1, vec![define(), put(1, "a")]), PRINCIPAL, &everyone).unwrap().applied());
         let before = database.cut().unwrap();
 
@@ -97,7 +97,7 @@ fn an_erase_that_loses_power_ends_at_the_next_opening() {
     for seed in 0..3 {
         let simulation = Simulation::over(LocalMemory::new(seed, SimDiskFaults::calm()));
         let everyone = DecisionScope::unrestricted();
-        let mut database = EmbeddedDatabase::open_memory(&simulation, config()).unwrap();
+        let mut database = Standalone::open_memory(&simulation, config()).unwrap();
         let rows = vec![define(), put(1, "kept"), put_of(2, "a secret", b"unit/ada")];
         assert!(database.submit(&request(1, rows), PRINCIPAL, &everyone).unwrap().applied());
         simulation.memory().disk().set_faults(failing());
@@ -122,10 +122,10 @@ fn simulated_keeper_outlives_the_runtime_that_created_the_config() {
     let config = outer.block_on(async { EmbeddedConfig::new([1; 16], [2; 32]) });
     assert!(config.effects.monotonic.parallel());
     drop(outer);
-    let mut database = EmbeddedDatabase::open_memory(&simulation, config.clone()).unwrap();
+    let mut database = Standalone::open_memory(&simulation, config.clone()).unwrap();
     database.checkpoint().unwrap();
     let cut = database.cut().unwrap();
     drop(database);
-    let reopened = EmbeddedDatabase::open_memory(&simulation, config).unwrap();
+    let reopened = Standalone::open_memory(&simulation, config).unwrap();
     assert_eq!(reopened.cut().unwrap(), cut);
 }

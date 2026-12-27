@@ -14,7 +14,8 @@ use rtdb_typed_model::{
 use rtdb_typed_memory::memory::MemoryDatabase;
 use {rtdb_value::{error::Anomaly, hash::Digest}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
-use crate::{Decided, EmbeddedDatabase, SubmitError};
+use crate::{Decided, EmbeddedDatabase, Standalone, session::undelivered};
+use rtdb_client_api::{Database, Decision, SubmitError, require_log};
 
 mod replica_step;
 use replica_step::{Admission, Turn};
@@ -121,9 +122,9 @@ fn bytes(value: Option<Value>) -> Option<Vec<u8>> {
     }
 }
 
-fn storage(error: std::io::Error) -> InstallError { InstallError::Submit(SubmitError::Storage(error)) }
+fn storage(error: std::io::Error) -> InstallError { InstallError::Submit(undelivered(crate::SubmitError::Storage(error))) }
 
-impl EmbeddedDatabase {
+impl Standalone {
     /// How far this replica is. `None` for a database that never installed a page.
     pub async fn position(&self) -> Result<Option<Position>, InstallError> {
         let position = stored(&self.snapshot().map_err(storage)?).await;
@@ -138,7 +139,7 @@ impl EmbeddedDatabase {
         let Page { after, position, mut rows } = page;
         match replica_step::admission(is_named(&rows)) {
             Admission::Open => {}
-            Admission::Reserved => return Err(InstallError::Submit(SubmitError::Reserved)),
+            Admission::Reserved => return Err(InstallError::Submit(undelivered(crate::SubmitError::Reserved))),
         }
         let stored = stored(&self.snapshot().map_err(storage)?).await;
         let defines = {
@@ -155,6 +156,34 @@ impl EmbeddedDatabase {
         // Behind the rows, so that a refusal counts the operations as the page has them.
         if defines { rows.ops.push(definition()); }
         rows.ops.push(put(&position));
-        self.decide(&rows, principal, &DecisionScope::unrestricted()).map_err(InstallError::Submit)
+        self.decide(&rows, principal, &DecisionScope::unrestricted()).map_err(undelivered).map_err(InstallError::Submit)
+    }
+}
+
+impl EmbeddedDatabase {
+    fn require_replica_owner(&self) -> Result<(), InstallError> {
+        if *self.scope() != ScopeFilter::Unrestricted {
+            return Err(InstallError::Read(Anomaly::from_code(
+                rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                "Replication requires the whole database",
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn position(&self) -> Result<Option<Position>, InstallError> {
+        self.require_replica_owner()?;
+        self.held(|db| crate::run_inline(db.position()).map_err(std::io::Error::other)).map_err(storage)?
+    }
+
+    pub fn install_page(&self, page: Page) -> Result<Decision, InstallError> {
+        self.require_replica_owner()?;
+        require_log(self.id(), &page.rows).map_err(InstallError::Submit)?;
+        self.turn(|db| {
+            db.resume().map_err(storage)?;
+            let decided = crate::run_inline(db.install_page(page, self.principal()))
+                .map_err(|why| storage(std::io::Error::other(why)))??;
+            Decision::of(decided.outcome).map_err(InstallError::Submit)
+        })
     }
 }

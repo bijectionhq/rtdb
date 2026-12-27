@@ -1,38 +1,8 @@
 use std::collections::BTreeSet;
 
-use rtdb_conformance::{HostedCase, Memory, RefusalKind, Reopen, standalone_exclusion, refusal_catalogue, run, vectors};
+use rtdb_conformance::{HostedCase, RefusalKind, refusal_catalogue, vectors};
 use rtdb_typed_model::submit::Refusal;
 use rtdb_value::timestamp::Timestamp;
-
-#[tokio::test]
-async fn memory_database() {
-    for vector in vectors(Timestamp(10_000_000)) {
-        run(&mut Memory::isolated(), &vector)
-            .await
-            .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
-    }
-}
-
-#[tokio::test]
-async fn standalone_recovers_the_shared_contract_between_operations() {
-    for schedule in [Reopen::Wal, Reopen::Checkpoint] {
-        let mut exercised = 0;
-        for vector in vectors(Timestamp(10_000_000)) {
-            if let Some(reason) = standalone_exclusion(&vector) {
-                eprintln!("{} excluded from {schedule:?}: {reason}", vector.name);
-                continue;
-            }
-            run(&mut Memory::reopening(schedule).unwrap(), &vector).await
-                .unwrap_or_else(|error| panic!("{} {schedule:?}: {error}", vector.name));
-            if !vector.setup.is_empty() || vector.operation.iter()
-                .any(|step| !matches!(&step.operation, rtdb_conformance::Operation::Evolution { .. }))
-            {
-                exercised += 1;
-            }
-        }
-        assert!(exercised > 0);
-    }
-}
 
 #[test]
 fn every_advertised_typed_feature_has_a_conformance_case() {

@@ -43,7 +43,7 @@ use rtdb_typed_model::{
     model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
     submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term},
 };
-use rtdb_typed_memory::memory::MemoryDatabase;
+use rtdb_embedded::reference::Model;
 use {rtdb_value::{coord::{DatabaseId, LogId}, error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind}, timestamp::Timestamp, value::Value}, rtdb_domain::{scope::DecisionScope, retry_identity::RetryIdentity}};
 
 #[global_allocator]
@@ -332,11 +332,11 @@ fn shadow_retry_key(seq: u64) -> RetryIdentity {
     RetryIdentity::perpetual(payload).unwrap()
 }
 
-fn create_typed_shadow(seed: u64) -> MemoryDatabase {
+fn create_typed_shadow(seed: u64) -> Model {
     let mut id = [0u8; 16];
     id[..8].copy_from_slice(b"simshdw!");
     id[8..].copy_from_slice(&seed.to_be_bytes());
-    let mut db = MemoryDatabase::create(id, [7; 32]);
+    let mut db = Model::create(id, [7; 32]);
     let req = Submit {
         fence_lineage: None,
         blinding: None,
@@ -366,7 +366,7 @@ fn create_typed_shadow(seed: u64) -> MemoryDatabase {
     db
 }
 
-fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: &str, ts: i64) {
+fn shadow_put(db: &mut Model, seq: u64, key: i64, val: &str, unit_tag: &str, ts: i64) {
     let db_id = db.cut().basis.database_id();
     let req = Submit {
         fence_lineage: None,
@@ -401,7 +401,7 @@ fn shadow_put(db: &mut MemoryDatabase, seq: u64, key: i64, val: &str, unit_tag: 
     assert!(matches!(ev, Evidence::Applied { .. }));
 }
 
-fn shadow_erase(db: &mut MemoryDatabase, seq: u64, unit_tag: &str, ts: i64) {
+fn shadow_erase(db: &mut Model, seq: u64, unit_tag: &str, ts: i64) {
     let db_id = db.cut().basis.database_id();
     let req = Submit {
         fence_lineage: None,
@@ -880,7 +880,7 @@ pub struct Cluster {
     root_seed: u64,
     cell: CellMedia,
     oracle: LinearizabilityOracle,
-    typed_shadow: MemoryDatabase,
+    typed_shadow: Model,
     next_key: i64,
     next_ephemeral_key: i64,
     erased_ephemeral_keys: BTreeSet<i64>,
@@ -1042,7 +1042,7 @@ impl Cluster {
     }
 
     /// True mid-run CoW snapshot of the distributed cluster (`CellMedia::fork_snapshot` +
-    /// `MemoryDatabase::fork_snapshot` + `LinearizabilityOracle::clone`) with zero replay from 0.
+    /// `Model::fork_snapshot` + `LinearizabilityOracle::clone`) with zero replay from 0.
     fn fork_snapshot(&self, branch_seed: u64, faults: Option<FaultPlan>) -> Self {
         let cell = self
             .cell

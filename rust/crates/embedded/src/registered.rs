@@ -1,291 +1,403 @@
-//! An installation supplies its own clock and projection. The single
-//! database and linked family use their existing native publication owners.
-//! No decision, replay rule or physical receipt is interpreted here.
-use std::{io, num::NonZeroU64};
+//! Opaque host projections. Only a live, admitted writer can lend a projection.
+//! A failed turn drops its answers. Recovery settles physical evidence before
+//! repair and never uses that evidence to manufacture a logical answer.
+use std::{cell::RefCell, collections::BTreeMap, io, num::NonZeroU64, sync::Arc, time::Duration};
 
-use rtdb_history::history_pin::RaisedFloor;
-use rtdb_typed_model::{purge::ErasureState, query::Query};
-use rtdb_typed_engine::read::{ReadRefusal, WorkClock};
+use rtdb_domain::lapse::WitnessedLower;
+use rtdb_journal::Expectation;
+use rtdb_local_log::Directory;
 use rtdb_typed_memory::{
     durable::{
-        AnswerEpoch, FamilyCommit, FamilyError, FamilyMetadata, FamilyState,
-        GroupCompletion, GroupFailure, Installation, InstalledSession, LocalSubmission, ManagedFamilyDirectory,
-        PendingReply, Projection, Published, Recovery, ReplyTurn, Rotation, RotationError,
-        Submission, Transition, transitions::Source,
+        DecisionOutcome, FamilyError, FamilyMetadata, Installation, Installed, InstalledSession,
+        ManagedFamilyDirectory, Recovery, RotationError, Transition,
     },
-    memory::{
-        MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy,
-        family::{ManagedFamilies, Registered as RegisteredWriters, register::FiringPermit},
-    },
+    memory::{CollectionPace, MemoryDatabase, RetentionPolicy, family::ManagedFamilies},
 };
-use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::VersionRefusal, lapse::WitnessedLower}};
+use rtdb_typed_model::purge::ErasureState;
+use rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp};
+use zeroize::Zeroizing;
 
-use rtdb_journal::{AnswerGuard, Expectation, JournalDirectory, Settlement};
-use crate::{EmbeddedDatabase, run_inline};
+use crate::maintenance::{Failure, Maintenance, Probe};
 use self::registered_step::ClockWork;
 
 mod registered_step;
 mod registered_w41_step;
 
-type Clock = Box<dyn Fn() -> Timestamp + Send + Sync>;
+struct Site {
+    directory: Directory,
+    id: [u8; 16],
+    key: Zeroizing<[u8; 32]>,
+    now: Box<dyn Fn() -> Timestamp + Send + Sync>,
+}
+
+enum Writer<T> {
+    Live(T),
+    Reopen(Option<Expectation>),
+}
+
+impl<T> Writer<T> {
+    fn resume(&mut self, open: impl FnOnce(&mut Option<Expectation>) -> io::Result<T>) -> io::Result<&mut T> {
+        if let Self::Reopen(pending) = self {
+            *self = Self::Live(open(pending)?);
+        }
+        match self {
+            Self::Live(writer) => Ok(writer),
+            Self::Reopen(_) => Err(io::ErrorKind::NotConnected.into()),
+        }
+    }
+}
+
+/// A host supplies only its own projection codec. The checkpoint bound includes
+/// all growth possible during retention and removal of erased material.
+pub trait HostProjection: Sized {
+    fn load(cut: TimedCut, token_key: [u8; 32], bytes: &[u8]) -> io::Result<Self>;
+    /// Apply a submitted or registered contribution. Clock and retention work carry no contribution.
+    fn apply(&mut self, before: TimedCut, after: TimedCut, bytes: &[u8]) -> io::Result<()>;
+    fn bound(&self) -> io::Result<usize>;
+    fn encode(&self) -> io::Result<Vec<u8>>;
+}
+
+struct Replay<P>(P);
+
+impl<P: HostProjection> Recovery for Replay<P> {
+    type Error = io::Error;
+    fn checkpoint_host_bytes(&self) -> io::Result<usize> { self.0.bound() }
+    fn project(&mut self, _: &MemoryDatabase, step: Transition, installed: Installed, bytes: &[u8]) -> io::Result<()> {
+        match installed {
+            Installed::Submission { .. } | Installed::Register => self.0.apply(step.before(), step.after(), bytes),
+            Installed::Stationary | Installed::Collection(_) if bytes.is_empty() => Ok(()),
+            Installed::Stationary | Installed::Collection(_) => Err(io::ErrorKind::InvalidData.into()),
+        }
+    }
+}
+
+struct InstalledWriter<P> {
+    session: InstalledSession,
+    projection: P,
+}
 
 /// A missing registered site never implies permission to recreate it.
 pub enum RegisteredOpening<'a> {
     Create { token_key: [u8; 32], metadata: &'a [u8] },
     Open,
-    /// Report the exact physical operation under the keeper guard after
-    /// validated replay and before repair can retire its evidence.
-    Settle { expected: Expectation, report: Box<dyn FnOnce(Settlement) + 'a> },
 }
 
-/// A registered writer has one checkpoint, WAL, group and answer epoch.
-/// The clock samples physical removal only after the durable barrier.
-pub struct Registered {
-    session: InstalledSession,
-    now: Clock,
+pub struct Registered<P> {
+    site: Site,
+    writer: Writer<InstalledWriter<P>>,
+    maintenance: Maintenance,
 }
 
-impl EmbeddedDatabase<Registered> {
-    /// Recover the private host projection in the same pass as the typed
-    /// database. A rejected projection admits neither the writer nor a reply.
-    pub fn open_registered<T: Recovery>(
-        directory: impl JournalDirectory, id: [u8; 16], wrapping: [u8; 32], opening: RegisteredOpening<'_>,
+impl<P: HostProjection> Registered<P> {
+    pub fn open(
+        directory: impl AsRef<std::path::Path>, id: [u8; 16], wrapping: [u8; 32], opening: RegisteredOpening<'_>,
         now: impl Fn() -> Timestamp + Send + Sync + 'static,
-        load: impl FnOnce(&MemoryDatabase, [u8; 32], &[u8]) -> Result<T, T::Error>,
-    ) -> Result<(Self, T), T::Error>
-    where T::Error: From<RotationError> {
-        let (session, projection) = match opening {
-            RegisteredOpening::Create { token_key, metadata } =>
-                Installation::create(directory, id, wrapping, token_key, metadata)?.recover(load, &now)?,
-            RegisteredOpening::Open =>
-                Installation::open(directory, id, wrapping)?.recover(load, &now)?,
-            RegisteredOpening::Settle { expected, report } =>
-                Installation::open(directory, id, wrapping)?.recover_and_settle(load, &now, expected, report)?,
+    ) -> io::Result<Self> {
+        let site = Site { directory: Directory::new(directory), id, key: Zeroizing::new(wrapping), now: Box::new(now) };
+        let mut pending = None;
+        let live = Self::recover(&site, opening, &mut pending).or_else(|error| {
+            if pending.is_none() { return Err(error); }
+            Self::recover(&site, RegisteredOpening::Open, &mut pending)
+        })?;
+        Ok(Self { site, writer: Writer::Live(live), maintenance: Maintenance::default() })
+    }
+
+    fn recover(site: &Site, opening: RegisteredOpening<'_>, pending: &mut Option<Expectation>) -> io::Result<InstalledWriter<P>> {
+        let directory = site.directory.clone();
+        let store = match opening {
+            RegisteredOpening::Create { token_key, metadata } => Installation::create(directory, site.id, *site.key, token_key, metadata)?,
+            RegisteredOpening::Open => Installation::open(directory, site.id, *site.key)?,
         };
-        Ok((Self { owner: Registered { session, now: Box::new(now) } }, projection))
+        let load = |db: &MemoryDatabase, key, bytes: &[u8]| P::load(db.cut(), key, bytes).map(Replay);
+        let recovered = match *pending {
+            None => store.recover(load, &site.now),
+            Some(expected) => store.recover_and_settle(load, &site.now, expected, |_| *pending = None),
+        };
+        let (session, Replay(projection)) = recovered.map_err(|error| {
+            if let Some(repair) = error.get_ref().and_then(|e| e.downcast_ref::<RotationError>()) {
+                *pending = repair.uncertain();
+            }
+            io::Error::new(error.kind(), error.to_string())
+        })?;
+        Ok(InstalledWriter { session, projection })
     }
 
-    /// The caller serializes access and holds an answer guard through live
-    /// copy-out. The writer lends no mutable database or unguarded source.
-    pub fn database(&self) -> &MemoryDatabase { self.owner.session.database() }
-    pub fn answer_guard(&self) -> io::Result<AnswerGuard> { self.owner.session.answer_guard() }
-    pub fn observe_source<R>(&self, read: impl FnOnce(&dyn Source) -> R) -> io::Result<R> {
-        self.owner.session.observe_source(read)
+    fn live(&mut self) -> io::Result<&mut InstalledWriter<P>> {
+        let site = &self.site;
+        self.writer.resume(|pending| Self::recover(site, RegisteredOpening::Open, pending))
     }
 
-    pub fn answer_epoch(&self) -> AnswerEpoch { self.owner.session.answer_epoch() }
-    pub fn accepts_answer(&self, epoch: &AnswerEpoch) -> bool { self.owner.session.accepts_answer(epoch) }
-    pub fn sequence(&self) -> u64 { self.owner.session.sequence() }
-    pub fn since_checkpoint(&self) -> u64 { self.owner.session.since_checkpoint() }
-    pub fn stopped(&self) -> bool { self.owner.session.stopped() }
-    pub fn stop(&mut self) { self.owner.session.stop(); }
-    pub fn idle(&self) -> bool { self.owner.session.idle() }
-
-    /// Every turn, including a retry or refusal, must defer its value until
-    /// the matching group completes. A failed barrier releases no values.
-    #[must_use]
-    pub fn begin_group(&mut self) -> bool { self.owner.session.begin_group() }
-    pub fn begin_reply(&mut self) -> io::Result<ReplyTurn> { self.owner.session.begin_reply() }
-    pub fn defer<T>(&mut self, turn: ReplyTurn, value: T) -> io::Result<PendingReply<T>> {
-        self.owner.session.defer(turn, value)
+    pub fn observe<R>(&mut self, read: impl FnOnce(TimedCut, &P) -> R) -> io::Result<R> {
+        let live = self.live()?;
+        live.session.observe_source(|_| read(live.session.database().cut(), &live.projection))
     }
-    pub fn end_group(&mut self) -> Result<GroupCompletion, GroupFailure> { self.owner.session.end_group() }
 
-    /// Settle outstanding clock work before projecting a turn. In a group
-    /// the caller must still defer the provisional answer with its ReplyTurn.
-    pub fn settle_turn(&mut self) -> io::Result<()> {
-        match registered_step::clock_work(self.owner.session.grouping()) {
-            ClockWork::Group => self.owner.session.flush(),
-            ClockWork::Alone => self.owner.session.finish_reply(()),
+    pub fn is_erase_pending(&mut self, id: &[u8; 16]) -> io::Result<bool> {
+        let session = &self.live()?.session;
+        let _guard = session.answer_guard()?;
+        session.erase_status(id).map(|state| !matches!(state, ErasureState::Purged { .. })).map_err(io::Error::other)
+    }
+
+    /// The caller receives the entire batch after its barrier or no replies.
+    pub fn witness(&mut self, samples: &[WitnessedLower]) -> io::Result<Vec<bool>> {
+        let session = &mut self.live()?.session;
+        let mut expected = None;
+        let result = (|| {
+            if !session.begin_group() { return Err(io::ErrorKind::NotConnected.into()); }
+            let mut replies = Vec::with_capacity(samples.len());
+            for &sample in samples {
+                let turn = session.begin_reply()?;
+                let changed = session.witness(sample)?;
+                match registered_step::clock_work(session.grouping()) {
+                    ClockWork::Group => session.flush()?,
+                    ClockWork::Alone => session.finish_reply(())?,
+                }
+                replies.push(session.defer(turn, changed)?);
+            }
+            match session.end_group() {
+                Ok(done) => {
+                    let _delivery = session.answer_guard()?;
+                    replies.into_iter().map(|reply| done.release(reply)).collect()
+                }
+                Err(failure) => {
+                    for reply in replies {
+                        for outcome in failure.discard(reply)? {
+                            if let DecisionOutcome::Unknown(claim) = outcome { expected = Some(claim); }
+                        }
+                    }
+                    Err(io::Error::from(failure.kind()))
+                }
+            }
+        })();
+        if result.is_err() { self.writer = Writer::Reopen(expected); }
+        result
+    }
+
+    /// Advance the retained window and discharge erases under the writer's
+    /// checkpoint bound. A capacity refusal waits for a changed sequence.
+    pub fn maintain(&mut self, limit: NonZeroU64, window_micros: u64, lower: Option<WitnessedLower>) -> io::Result<Duration> {
+        let now = &self.site.now;
+        let site = &self.site;
+        let live = self.writer.resume(|pending| Self::recover(site, RegisteredOpening::Open, pending))?;
+        let session = RefCell::new(&mut live.session);
+        let mut expected = None;
+        let (pause, result) = self.maintenance.turn(
+            || {
+                let session = session.borrow();
+                let needed = registered_w41_step::needs_maintenance(
+                    session.stopped(), session.newest_outstanding_erase().is_some(), session.since_checkpoint(), limit.get(),
+                );
+                Ok((needed && session.checkpoint_due(limit)?).then(|| session.sequence()))
+            },
+            |probe| {
+                let mut session = session.borrow_mut();
+                if registered_w41_step::needs_collection(session.stopped(), probe == Probe::Capacity, session.newest_outstanding_erase().is_some()) {
+                    session.advance_retention(RetentionPolicy::Window { micros: window_micros, pace: CollectionPace::Through }, lower)?;
+                }
+                Ok(session.sequence())
+            },
+            || {
+                let mut session = session.borrow_mut();
+                let bytes = live.projection.encode().map_err(Failure::Other)?;
+                let mut rotation = session.prepare_rotation().map_err(Failure::Other)?;
+                let encoded = rotation.encode(&bytes);
+                // Even an abandoned capture must return its identity to the writer.
+                match session.finish_rotation(rotation, now) {
+                    Ok(_) => encoded.map_err(Failure::Other),
+                    Err(RotationError::Capacity) => Err(Failure::Capacity(io::ErrorKind::FileTooLarge.into())),
+                    Err(error) => {
+                        expected = error.uncertain();
+                        Err(Failure::Other(io::Error::other(error.to_string())))
+                    }
+                }
+            },
+        );
+        if expected.is_some() || session.into_inner().stopped() {
+            self.writer = Writer::Reopen(expected);
+            self.maintenance = Maintenance::default();
         }
+        result.map(|()| pause)
     }
-
-    pub fn submit_projected<T>(
-        &mut self, input: LocalSubmission<'_>,
-        project: impl FnOnce(&Submission) -> io::Result<Projection<T>>,
-    ) -> io::Result<Result<Published<T>, VersionRefusal>> {
-        self.owner.session.submit(input, project)
-    }
-
-    pub fn register<T>(
-        &mut self, metadata: &[u8], checkpoint_bytes: impl FnOnce(TimedCut, [u8; 32]) -> io::Result<usize>,
-        apply: impl FnOnce(&mut MemoryDatabase) -> Result<T, Anomaly>,
-    ) -> io::Result<(Result<T, Anomaly>, Transition)> {
-        self.owner.session.register(metadata, checkpoint_bytes, apply)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn read_inline(
-        &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize,
-        options: ReadOptions, now: Timestamp, clock: Option<WorkClock<'_>>,
-    ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
-        run_inline(self.owner.session.read_with_options(queries, at, scope, budget, options, now, clock))
-            .map_err(io::Error::other)?
-    }
-
-    pub fn witness(&mut self, lower: WitnessedLower) -> io::Result<bool> { self.owner.session.witness(lower) }
-    pub fn collect(&mut self, target: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
-        self.owner.session.collect(target)
-    }
-    pub fn fire_registered(&mut self, permit: FiringPermit) -> io::Result<Result<(), Anomaly>> {
-        self.owner.session.fire_registered(permit)
-    }
-    pub fn is_erase_pending(&self, id: &[u8; 16]) -> Result<bool, Anomaly> {
-        self.owner.session.erase_status(id).map(|state| !matches!(state, ErasureState::Purged { .. }))
-    }
-    pub fn newest_outstanding_erase(&self) -> Option<Version> { self.owner.session.newest_outstanding_erase() }
-    pub fn advance_retention(&mut self, policy: RetentionPolicy, lower: Option<WitnessedLower>) -> io::Result<()> {
-        self.owner.session.advance_retention(policy, lower)
-    }
-    /// A retained key can require another poll even when recopying the
-    /// current image would discharge no obligations.
-    pub fn needs_maintenance(&self, limit: NonZeroU64) -> bool {
-        registered_w41_step::needs_maintenance(
-            self.stopped(), self.newest_outstanding_erase().is_some(), self.since_checkpoint(), limit.get(),
-        )
-    }
-
-    pub fn needs_collection(&self, probe: crate::maintenance::Probe) -> bool {
-        registered_w41_step::needs_collection(
-            self.stopped(), probe == crate::maintenance::Probe::Capacity, self.newest_outstanding_erase().is_some(),
-        )
-    }
-
-    pub fn checkpoint_due(&self, limit: NonZeroU64) -> io::Result<bool> { self.owner.session.checkpoint_due(limit) }
-    pub fn prepare_rotation(&mut self) -> io::Result<Rotation> { self.owner.session.prepare_rotation() }
-    pub fn finish_rotation(&mut self, rotation: Rotation) -> Result<Option<Expectation>, RotationError> {
-        self.owner.session.finish_rotation(rotation, &self.owner.now)
-    }
-    pub fn settle_commit(&self, expected: Expectation) -> io::Result<Settlement> {
-        self.owner.session.settle_commit(expected)
-    }
-
-    #[cfg(feature = "test-support")]
-    pub fn sync_count(&self) -> usize { self.owner.session.sync_count() }
-    #[cfg(feature = "test-support")]
-    pub fn sync_failure(&self) -> bool { self.owner.session.sync_failure() }
-    #[cfg(feature = "test-support")]
-    pub fn simulate_sync(&mut self, count: usize, fail: bool) { self.owner.session.simulate_sync(count, fail); }
 }
 
-/// Linked registered writers publish their roster, members and opaque
-/// evidence edits through a single guarded family directory.
-pub struct Linked {
+type Id = [u8; 16];
+
+struct Roster {
     directory: ManagedFamilyDirectory,
-    now: Clock,
+    families: ManagedFamilies,
+    members: BTreeMap<Id, MemoryDatabase>,
+    metadata: Vec<u8>,
+    evidence: BTreeMap<(Id, u64), Arc<[u8]>>,
 }
 
-impl EmbeddedDatabase<Linked> {
-    pub fn create_linked<'a>(
-        directory: impl JournalDirectory, scope: [u8; 16], key: &[u8; 32],
-        families: &ManagedFamilies, members: impl IntoIterator<Item = ([u8; 16], &'a MemoryDatabase)>,
-        metadata: &FamilyMetadata, now: impl Fn() -> Timestamp + Send + Sync + 'static,
-    ) -> Result<Self, FamilyError> {
-        let directory = ManagedFamilyDirectory::create(directory, scope, key, families, members, metadata, &now)?;
-        Ok(Self { owner: Linked { directory, now: Box::new(now) } })
-    }
+/// A linked publication always includes the full admitted roster. No member
+/// can be published or reopened independently of its evidence.
+pub struct Linked {
+    site: Site,
+    writer: Writer<Roster>,
+}
 
-    pub fn open_linked(
-        directory: impl JournalDirectory, scope: [u8; 16], key: &[u8; 32],
+impl Linked {
+    pub fn create(
+        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], roots: BTreeMap<Id, [u8; 32]>, metadata: Vec<u8>,
         now: impl Fn() -> Timestamp + Send + Sync + 'static,
-    ) -> Result<(Self, FamilyState<RegisteredWriters>), FamilyError> {
-        let (directory, state) = ManagedFamilyDirectory::open(directory, scope, key, &now)?;
-        Ok((Self { owner: Linked { directory, now: Box::new(now) } }, state))
+    ) -> io::Result<Self> {
+        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key), now: Box::new(now) };
+        let mut families = ManagedFamilies::default();
+        let mut members = BTreeMap::new();
+        for (id, token) in roots {
+            let db = MemoryDatabase::create(id, token);
+            families.register_root(&db, None).map_err(io::Error::other)?;
+            members.insert(id, db);
+        }
+        let projection = FamilyMetadata::changes(&families, metadata.clone(), BTreeMap::new());
+        let directory = ManagedFamilyDirectory::create(
+            site.directory.clone(), scope, &site.key, &families, members.iter().map(|(&id, db)| (id, db)), &projection, &site.now,
+        ).map_err(|error| io::Error::other(error.to_string()))?;
+        let writer = Writer::Live(Roster { directory, families, members, metadata, evidence: BTreeMap::new() });
+        Ok(Self { site, writer })
     }
 
-    pub fn open_linked_and_settle(
-        directory: impl JournalDirectory, scope: [u8; 16], key: &[u8; 32],
-        now: impl Fn() -> Timestamp + Send + Sync + 'static, expected: Expectation, report: impl FnOnce(Settlement),
-    ) -> Result<(Self, FamilyState<RegisteredWriters>), FamilyError> {
-        let (directory, state) = ManagedFamilyDirectory::open_and_settle(directory, scope, key, &now, expected, report)?;
-        Ok((Self { owner: Linked { directory, now: Box::new(now) } }, state))
+    pub fn open(
+        directory: impl AsRef<std::path::Path>, scope: Id, key: [u8; 32], now: impl Fn() -> Timestamp + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let site = Site { directory: Directory::new(directory), id: scope, key: Zeroizing::new(key), now: Box::new(now) };
+        let mut pending = None;
+        let roster = Self::recover(&site, &mut pending).or_else(|error| {
+            if pending.is_none() { return Err(error); }
+            Self::recover(&site, &mut pending)
+        })?;
+        Ok(Self { site, writer: Writer::Live(roster) })
     }
 
-    pub fn scope(&self) -> [u8; 16] { self.owner.directory.scope() }
-    pub fn stopped(&self) -> bool { self.owner.directory.stopped() }
-    pub fn stop(&mut self) { self.owner.directory.stop(); }
-    pub fn sequence(&self) -> u64 { self.owner.directory.sequence() }
-    pub fn answer_guard(&self) -> io::Result<AnswerGuard> { self.owner.directory.answer_guard() }
-    pub fn observe_member<R>(&self, db: &MemoryDatabase, read: impl FnOnce(&dyn Source) -> R) -> io::Result<R> {
-        self.owner.directory.observe_member(db, read)
+    fn recover(site: &Site, pending: &mut Option<Expectation>) -> io::Result<Roster> {
+        let dir = site.directory.clone();
+        let opened = match *pending {
+            None => ManagedFamilyDirectory::open(dir, site.id, &site.key, &site.now),
+            Some(expected) => ManagedFamilyDirectory::open_and_settle(dir, site.id, &site.key, &site.now, expected, |_| *pending = None),
+        };
+        let (directory, state) = opened.map_err(|error| {
+            if let Some(expected) = error.uncertain() { *pending = Some(expected); }
+            io::Error::other(error.to_string())
+        })?;
+        let (families, members, metadata, evidence) = state.into_parts();
+        Ok(Roster { directory, families, members, metadata, evidence })
     }
-    pub fn is_erase_pending(&self, db: &MemoryDatabase, id: &[u8; 16]) -> Result<bool, Anomaly> {
-        self.owner.directory.erase_status(db, id).map(|state| !matches!(state, ErasureState::Purged { .. }))
+
+    fn live(&mut self) -> io::Result<&mut Roster> {
+        let site = &self.site;
+        self.writer.resume(|pending| Self::recover(site, pending))
     }
-    pub fn settle(&self, expected: Expectation) -> io::Result<Settlement> { self.owner.directory.settle(expected) }
-    pub fn checkpoint(&mut self) -> Result<(), FamilyError> { self.owner.directory.checkpoint() }
-    pub fn publish<'a>(
-        &mut self, families: &ManagedFamilies, members: impl IntoIterator<Item = ([u8; 16], &'a MemoryDatabase)>,
-        metadata: &FamilyMetadata,
-    ) -> Result<FamilyCommit, FamilyError> {
-        self.owner.directory.publish(families, members, metadata, &self.owner.now)
+
+    pub fn observe<R>(&mut self, member: Id, read: impl FnOnce(TimedCut, &[u8], &BTreeMap<(Id, u64), Arc<[u8]>>) -> R) -> io::Result<R> {
+        let live = self.live()?;
+        let db = live.members.get(&member).ok_or(io::ErrorKind::NotFound)?;
+        live.directory.observe_member(db, |_| read(db.cut(), &live.metadata, &live.evidence))
+    }
+
+    pub fn is_erase_pending(&mut self, member: Id, erase: &Id) -> io::Result<bool> {
+        let live = self.live()?;
+        let db = live.members.get(&member).ok_or(io::ErrorKind::NotFound)?;
+        live.directory.erase_status(db, erase).map(|state| !matches!(state, ErasureState::Purged { .. })).map_err(io::Error::other)
+    }
+
+    /// Publish metadata, evidence edits and any newly collectible member history together.
+    pub fn publish(
+        &mut self, metadata: Vec<u8>, edits: BTreeMap<(Id, u64), Option<Arc<[u8]>>>, floors: BTreeMap<Id, Version>,
+    ) -> io::Result<()> {
+        let site = &self.site;
+        let live = self.writer.resume(|pending| Self::recover(site, pending))?;
+        let result = (|| -> Result<(), FamilyError> {
+            for (id, target) in floors {
+                let db = live.members.get_mut(&id).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+                db.reclaim(target).map_err(io::Error::other)?;
+                live.families.trim_member(db).map_err(io::Error::other)?;
+            }
+            let projection = FamilyMetadata::changes(&live.families, metadata.clone(), edits.clone());
+            live.directory.publish(&live.families, live.members.iter().map(|(&id, db)| (id, db)), &projection, &site.now)?;
+            let _guard = live.directory.answer_guard()?;
+            live.metadata = metadata;
+            for (key, edit) in edits {
+                match edit {
+                    Some(bytes) => { live.evidence.insert(key, bytes); }
+                    None => { live.evidence.remove(&key); }
+                }
+            }
+            Ok(())
+        })();
+        self.finish(result)
+    }
+
+    pub fn compact(&mut self) -> io::Result<()> {
+        let result = self.live()?.directory.checkpoint();
+        self.finish(result)
+    }
+
+    fn finish(&mut self, result: Result<(), FamilyError>) -> io::Result<()> {
+        result.map_err(|error| {
+            self.writer = Writer::Reopen(error.uncertain());
+            io::Error::other(error.to_string())
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Directory;
-    use rtdb_typed_memory::durable::Installed;
 
-    struct ProjectionState {
-        checkpoint: Vec<u8>,
-        decisions: usize,
-    }
+    struct Projection(Vec<u8>);
 
-    impl Recovery for ProjectionState {
-        type Error = io::Error;
-        fn checkpoint_host_bytes(&self) -> io::Result<usize> { Ok(64) }
-        fn project(&mut self, _: &MemoryDatabase, _: Transition, installed: Installed, host: &[u8]) -> io::Result<()> {
-            assert!(matches!(installed, Installed::Stationary));
+    impl HostProjection for Projection {
+        fn load(_: TimedCut, key: [u8; 32], bytes: &[u8]) -> io::Result<Self> {
+            assert_eq!(key, [3; 32]);
+            Ok(Self(bytes.to_vec()))
+        }
+        fn bound(&self) -> io::Result<usize> { Ok(64) }
+        fn apply(&mut self, _: TimedCut, _: TimedCut, host: &[u8]) -> io::Result<()> {
             assert!(host.is_empty());
-            self.decisions += 1;
             Ok(())
         }
+        fn encode(&self) -> io::Result<Vec<u8>> { Ok(self.0.clone()) }
     }
 
     #[test]
-    fn registered_group_replays_once_and_source_never_lends_provisional_state() -> io::Result<()> {
+    fn registered_group_replays_once_and_compacts_under_the_same_guard() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
-        let open = |opening| EmbeddedDatabase::open_registered(
-            Directory::new(temp.path().join("store")), [1; 16], [2; 32], opening, || Timestamp(30),
-            |_, key, bytes| {
-                assert_eq!(key, [3; 32]);
-                Ok(ProjectionState { checkpoint: bytes.to_vec(), decisions: 0 })
-            },
+        let open = |opening| Registered::<Projection>::open(
+            temp.path().join("store"), [1; 16], [2; 32], opening, || Timestamp(30),
         );
-        let (mut db, initial) = open(RegisteredOpening::Create { token_key: [3; 32], metadata: b"class" })?;
-        assert_eq!(initial.checkpoint, b"class");
-        let birth = db.observe_source(|s| s.incarnation())?;
+        let mut db = open(RegisteredOpening::Create { token_key: [3; 32], metadata: b"class" })?;
+        let birth = db.live()?.session.observe_source(|s| s.incarnation())?;
         assert!(birth.is_some());
-        assert!(db.begin_group());
-        let mut pending = Vec::new();
-        for time in [17, 18] {
-            let turn = db.begin_reply()?;
-            assert!(db.witness(WitnessedLower::from_persisted_widened(Timestamp(time)))?);
-            db.settle_turn()?;
-            pending.push(db.defer(turn, time)?);
-            assert!(db.observe_source(|_| ()).is_err());
-        }
-        let completed = db.end_group()?;
-        for (reply, time) in pending.into_iter().zip([17, 18]) {
-            assert_eq!(completed.release(reply)?, time);
-        }
-        assert_eq!(db.sequence(), 2);
+        let samples = [17, 18].map(|time| WitnessedLower::from_persisted_widened(Timestamp(time)));
+        assert_eq!(db.witness(&samples)?, [true, true]);
         drop(db);
-        let (mut db, recovered) = open(RegisteredOpening::Open)?;
-        assert_eq!(recovered.checkpoint, b"class");
-        assert_eq!(recovered.decisions, 2);
-        assert_eq!(db.observe_source(|s| s.incarnation())?, birth);
-        let mut rotation = db.prepare_rotation()?;
-        rotation.encode(b"class and custody")?;
-        assert!(db.finish_rotation(rotation)?.is_some());
+        let mut db = open(RegisteredOpening::Open)?;
+        assert_eq!(db.live()?.session.since_checkpoint(), 2);
+        db.maintain(NonZeroU64::MIN, 50, None)?;
         drop(db);
-        let (db, rotated) = open(RegisteredOpening::Open)?;
-        assert_eq!(rotated.checkpoint, b"class and custody");
-        assert_eq!(rotated.decisions, 0);
-        assert_eq!(db.sequence(), 2);
-        assert_eq!(db.observe_source(|s| s.incarnation())?, birth);
+        let mut db = open(RegisteredOpening::Open)?;
+        assert_eq!(db.live()?.session.sequence(), 2);
+        assert_eq!(db.live()?.session.since_checkpoint(), 0);
+        assert_eq!(db.live()?.session.observe_source(|s| s.incarnation())?, birth);
+        assert_eq!(db.observe(|_, p| p.0.clone())?, b"class");
+        Ok(())
+    }
+
+    #[test]
+    fn linked_projection_survives_compaction_and_a_rejected_member() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = || temp.path().join("family");
+        let root = [1; 16];
+        let now = || Timestamp(30);
+        let mut db = Linked::create(path(), root, [2; 32], BTreeMap::from([(root, [3; 32])]), vec![], now)?;
+        db.publish(vec![4], BTreeMap::new(), BTreeMap::new())?;
+        assert!(db.publish(vec![5], BTreeMap::new(), BTreeMap::from([([6; 16], Version(0))])).is_err());
+        assert_eq!(db.observe(root, |_, bytes, _| bytes.to_vec())?, [4]);
+        db.compact()?;
+        drop(db);
+        let mut db = Linked::open(path(), root, [2; 32], now)?;
+        assert_eq!(db.observe(root, |_, bytes, _| bytes.to_vec())?, [4]);
         Ok(())
     }
 }

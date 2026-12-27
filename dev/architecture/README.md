@@ -490,17 +490,18 @@ The cell, session and protocols use `rtdb-database` to serve. The registers of t
 `rtdb-database` rechecks the erasure basis of each protected answer.
 `rtdb-embedded` is the [embedded composition](embedded.md): it opens the standalone, registered or linked typed writer over `rtdb-local-log` and binds its clock, recovery, publication and guarded observation contracts.
 It supplies the [decision log](../../rust/crates/frame-evidence/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/journal/src/lib.rs) of an installation or a family.
-The bound `EmbeddedDatabase` implements `rtdb-client-api::Database`.
+Opening returns an `EmbeddedDatabase` that implements `rtdb-client-api::Database`.
 It may use `rtdb-typed-memory`, `rtdb-client-api`, `rtdb-typed-model`, `rtdb-typed-engine`, and Foundation's `rtdb-domain`, `rtdb-frame-evidence`, `rtdb-history`, `rtdb-journal` and `rtdb-value`, and Logkeeper's client, contract, local log and publication barriers, its `keyhome` for sealing images, and the port traits of `logkeeper-effects`.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 Its tests use `rtdb-effects::system` to supply a clock.
-`rtdb-ffi` is the one production crate that depends on it, and Conformance drives it as well.
+`rtdb-ffi` is the one production crate that depends on it, and its tests run the portable conformance vectors.
 The typed engine knows only the two ports, and uses the composition in tests and examples.
 `rtdb-typed-memory` uses Foundation, including the signed sections in `rtdb-index`, the typed model, and the shared judge and evaluation of `rtdb-typed-engine`.
 `rtdb-adapter-feeds` uses `rtdb-typed-engine` for evaluation over persisted pages and `rtdb-database` uses its read reports to certify delivery.
 The database, cell, session, adapter services, Flight SQL and native API take captured reads and feed contracts from `rtdb-adapter-feeds`.
 The database resolution port shares `rtdb-domain::claim::reads::ClaimReads` with the session so reads over staged writes contribute to the same transaction footprint.
-Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapter API and Host use it in tests.
+Only `rtdb-embedded` depends on `rtdb-typed-memory`.
+Tests of Host and Sim use the logical reference model behind the embedded crate's `test-support` feature.
 Host tests supply `MemoryDatabase` to the differential scenarios in `rtdb-database` under its `test-support` feature.
 The hosted peer runs a seated writer over in-memory units and keepers.
 
@@ -712,7 +713,7 @@ The host registers those measurements with the telemetry provider.
 - `rtdb-cli` takes only `rtdb-adapter-api`, `rtdb-cell-evidence`, `rtdb-deploy`, `rtdb-deploy-config`, `rtdb-effects`, `rtdb-host`, `rtdb-iam` and `rtdb-value`.
   It constructs the destruction record locally and reaches the cell through `rtdb_deploy::operator`.
 - `rtdb-host` and `rtdb-ffi` may use `rtdb-engine`, and `rtdb-ffi` alone `rtdb-engine-memory`.
-- `rtdb-ffi` takes above the passive bands only `rtdb-embedded` and `rtdb-adapter-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
+- `rtdb-ffi` takes above the passive bands only `rtdb-embedded`, `rtdb-adapter-api` and `rtdb-client-api` for its durable database, and `rtdb-engine`, `rtdb-engine-memory`, `rtdb-trust` and `rtdb-session` for its ephemeral one.
   It links no host, cell, account code, protocol server or network client, through any other crate either.
   `tools/crate-graph/ideal.py` holds `rtdb-ffi` and `rtdb-embedded` to their forbidden edges over everything that they link.
   No crate depends on it under any kind, because a C library is a leaf.
@@ -844,10 +845,10 @@ These crates own the storage model, and only RTDB links them.
 A consumer names a pin or a floor through the types that `rtdb-client-api` exports.
 It judges evidence through `rtdb_client::evidence`, and holds the conclusions of `rtdb-client-api::evidence`.
 
-**Internal to RTDB.** `rtdb-frame-evidence`, `rtdb-history`.
+**Internal to RTDB.** `rtdb-frame-evidence`, `rtdb-history`, `rtdb-typed-memory`.
 
 `tools/crate-graph/external-consumers` lists what other repositories pin.
-The remaining exception in `INTERNAL_DEBT` tracks the consumer of `rtdb-history`.
+`INTERNAL_DEBT` tracks Bijection’s pins of `rtdb-history` and `rtdb-typed-memory`.
 
 ## Logkeeper quarantine
 

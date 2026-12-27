@@ -6577,7 +6577,7 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
 #[tokio::test]
 async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interests() {
     use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence};
-    use rtdb_typed_memory::memory::MemoryDatabase;
+    use rtdb_embedded::reference::Model;
     use rtdb_typed_model::{interest::Selection, query::Answer, submit::{Evidence, Guard, Refusal}};
     use rtdb_domain::scope::ScopeFilter;
 
@@ -6586,7 +6586,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
-    let mut memory = MemoryDatabase::create(*id.as_bytes(), [7; 32]);
+    let mut memory = Model::create(*id.as_bytes(), [7; 32]);
     let authority = DecisionScope::unrestricted();
     let scope = ScopeFilter::Unrestricted;
     let mut cuts = Vec::new();
@@ -7370,7 +7370,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         filter::ValidSelect, instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType, ValidTime},
         query::{Answer, Shape}, submit::{Evidence, Mutation, Refusal},
     };
-    use rtdb_typed_memory::memory::MemoryDatabase;
+    use rtdb_embedded::reference::Model;
     use rtdb_domain::scope::{ScopeGrant, ScopeTagColumn};
 
     let runtime = DeterministicEffects::with_epoch(Seed(2902), WallTime::from_secs(1_700_000_000).unwrap(), FaultPlan::empty()).unwrap();
@@ -7386,7 +7386,7 @@ fn an_empty_series_page_after_retraction_cannot_replace_its_earlier_witness() {
         let writer = Arc::new(cell.writer(id, 1).await);
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let driver = HostedDatabase::new(DatabaseHandle::open(writer.clone()), cell.memory.clone());
-        let mut memory = MemoryDatabase::create(*id.as_bytes(), [7; 32]);
+        let mut memory = Model::create(*id.as_bytes(), [7; 32]);
         let authority = DecisionScope::unrestricted();
         let cancel = CancellationToken::new();
         let Mutation::Define(mut def) = notes_definition() else { unreachable!() };

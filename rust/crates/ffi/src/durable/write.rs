@@ -8,14 +8,14 @@ use parking_lot::Mutex;
 use prost::Message as _;
 use rtdb_adapter_api::{data::v1 as data, typed};
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_embedded::{Decided, EmbeddedDatabase, SubmitError};
+use rtdb_client_api::{Database, Decision, SubmitError};
+use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{
-    judge::judge_step::RetryRoute,
-    submit::{ColumnarSubmitBatch, EraseUnits, Evidence, Mutation, Refusal, Submit},
+    submit::{ColumnarSubmitBatch, EraseUnits, Mutation, Refusal, Submit},
 };
-use {rtdb_value::{coord::LogId, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
+use rtdb_value::{coord::LogId, error::{BusyKind, Kind, UnavailableKind}, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
-use super::{Durable, OWNER, malformed, storage};
+use super::{Durable, malformed, ready};
 
 struct Draft {
     request: Submit,
@@ -79,21 +79,20 @@ impl Write {
     }
 
     /// Decides the request, once however often it is called, and gives the handle of its receipt.
-    pub(crate) fn commit(&self) -> Answer<u64> { self.receive(|durable, database, request| submit(durable, database, request)) }
+    pub(crate) fn commit(&self) -> Answer<u64> {
+        self.receive(|durable, database, request| {
+            let decision = ready(database.submit(request))?.map_err(failure)?;
+            receipt(durable, database, decision)
+        })
+    }
 
     /// Tells what became of a request that an earlier opening may have decided. It decides nothing.
     pub(crate) fn settle(&self) -> Answer<u64> {
-        self.receive(|durable, database, request| {
-            let route = database.snapshot().map_err(|error| storage(&error))?.retry_route(OWNER, &request.retry_key, None);
-            match route {
-                RetryRoute::Fresh => Ok(ended(Outcome::Excluded)),
-                RetryRoute::Expired => Ok(ended(Outcome::HistoryEnded)),
-                // The database has the answer, and compares the request with the one that it answered.
-                RetryRoute::Retained => match submit(durable, database, request) {
-                    Err(fault) if lapsed(&fault) => Ok(ended(Outcome::HistoryEnded)),
-                    answer => answer,
-                },
-            }
+        self.receive(|durable, database, request| match database.lookup(request) {
+            Ok(None) => Ok(ended(Outcome::Excluded)),
+            Ok(Some(decision)) => receipt(durable, database, decision),
+            Err(SubmitError::Forgotten(_)) => Ok(ended(Outcome::HistoryEnded)),
+            Err(error) => Err(failure(error)),
         })
     }
 
@@ -116,31 +115,30 @@ impl Write {
 
 fn ended(outcome: Outcome) -> wire::Receipt { wire::Receipt { outcome: outcome.into(), ..Default::default() } }
 
-fn lapsed(fault: &Fault) -> bool {
-    let reason = fault.detail.as_ref().and_then(|detail| detail.refusal.as_ref()).and_then(|refusal| refusal.reason.as_ref());
-    matches!(reason, Some(data::refusal::Reason::KeyExpired(_)))
+fn failure(error: SubmitError) -> Fault {
+    match error {
+        SubmitError::Unknown(error) => Fault::unknown(errors::COMMIT_UNKNOWN, error.to_string()),
+        SubmitError::NotApplied(error) if error.kind == Kind::Busy(BusyKind::ResourceExhausted) =>
+            Fault::refused(errors::DATABASE_FULL, "The database has no room for the write under its allocation limit"),
+        SubmitError::NotApplied(error) if error.kind == Kind::Unavailable(UnavailableKind::LogUnavailable) =>
+            Fault::failed(errors::STORAGE, error.to_string()),
+        SubmitError::NotApplied(error) | SubmitError::Forgotten(error) => error.into(),
+    }
 }
 
-fn submit(durable: &Durable, database: &mut EmbeddedDatabase, request: &Submit) -> Answer<wire::Receipt> {
-    let Decided { outcome, interrupted } = database.submit(request, OWNER, &DecisionScope::unrestricted()).map_err(|error| match error {
-        SubmitError::Reserved => Fault::from(crate::invalid("The write names a table that the database keeps for itself")),
-        SubmitError::TooLarge => Fault::refused(errors::DATABASE_FULL, "The database has no room for the write under its allocation limit"),
-        SubmitError::Refused(reason) => Fault::failed(errors::STORAGE, format!("The log refused the write: {reason}")),
-        SubmitError::Unknown(_) | SubmitError::DeclaredLoss(_) | SubmitError::Withheld { .. } | SubmitError::Storage(_) => {
-            Fault::unknown(errors::COMMIT_UNKNOWN, format!("Nobody knows whether the write is durable: {error}"))
-        }
-    })?;
-    match outcome {
-        Ok(Evidence::Applied { head, erasures, .. }) => {
-            let owed = |id: &[u8; 16]| !matches!(database.is_erase_pending(id), Ok(Ok(false)));
+fn receipt(durable: &Durable, database: &EmbeddedDatabase, decision: Decision) -> Answer<wire::Receipt> {
+    match decision {
+        Decision::Applied(applied) => {
+            let erasures = applied.erasures;
+            let owed = |id: &[u8; 16]| !matches!(database.is_erase_pending(id), Ok(false));
             Ok(wire::Receipt {
                 outcome: Outcome::Applied.into(),
-                cut: Some(typed::submit_cut_to_wire(durable.id, head)),
-                erase_pending: interrupted.is_some() || erasures.iter().any(owed),
+                cut: Some(typed::submit_cut_to_wire(durable.id, applied.head)),
+                erase_pending: erasures.iter().any(owed),
                 erasures: erasures.iter().map(|id| id.to_vec()).collect(),
             })
         }
-        Ok(Evidence::Refused(refusal) | Evidence::Unrecorded(refusal)) | Err(refusal) => {
+        Decision::Refused { refusal, .. } => {
             let fault = Fault::judged(durable.id, &refusal);
             Err(match refusal {
                 // The stored history is the cause, and not the request.
@@ -150,7 +148,7 @@ fn submit(durable: &Durable, database: &mut EmbeddedDatabase, request: &Submit) 
                 _ => fault,
             })
         }
-        Ok(Evidence::Validated { .. }) => Err(Fault::failed(errors::STORAGE, "The database judged the write and did not commit it")),
+        Decision::Validated { .. } => Err(Fault::failed(errors::STORAGE, "The database judged the write and did not commit it")),
     }
 }
 

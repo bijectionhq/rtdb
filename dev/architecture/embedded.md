@@ -8,14 +8,19 @@ The installed family profile admits 128 MiB images. The opaque journal limits ea
 
 ## The interface
 
-`EmbeddedDatabase::bind` puts a standalone database under an authority. It then answers `rtdb_client_api::Database`, the interface that `rtdb-client` answers for a hosted database. [The client chapter](client.md) states what both promise.
-A bound handle is the database under one principal and one scope filter, and `with_authority` gives another caller its own.
+`EmbeddedDatabase::open` returns the same `rtdb_client_api::Database` that `rtdb-client` supplies for a hosted database.
+[The client chapter](client.md) states what both promise.
+The directory owner has an unrestricted scope and a stable principal across openings.
+`open_local` and `open_memory` take an explicit principal and scope.
+`with_authority` gives another caller a handle sharing the writer and its notifications.
+The handle also provides analytical reads, commit proofs and schema operations.
+A client can pass it to `InterestHub::apart` for subscriptions.
 A call works on the caller's thread and holds the database for that long.
 Only `changes` waits, and it holds nothing while it does: each turn that can have committed wakes it, and it looks again.
-Work that the host does on the database itself, such as a sweep or a checkpoint, goes through `EmbeddedDatabase::turn`, so that followers hear of it.
+The writer wakes followers after local maintenance and recovery as well as after submissions.
+An owner can request early maintenance with `drive`.
+The C API uses `lookup` to inspect a retry identity without closing a fresh key.
 
-A handle with an unrestricted scope also lends its [archive](client.md#archives-and-replication): it holds the database while the custodian of a copy publishes.
-`DirectoryJournal` keeps the private image of one derived copy in a directory of its own, sealed under its own key.
 [`Simulation::stepped`](../../rust/crates/local-log/src/simulation.rs) runs the log on one thread and on the host's clock, so that `rtdb-sim` repeats a run from its seed.
 
 ## The decision log
@@ -66,14 +71,14 @@ The next call that takes the database exclusively drops the engine, which frees 
 Then the database has no engine, and each later call tries again.
 Declared loss is final and starts no second attempt.
 An answer that is still being delivered holds the directory, so an opening in place waits for it by failing as `AlreadyOpen`.
-Calls through a shared reference, such as `cut` and `snapshot`, never open anything.
+The host never receives a detached engine or a physical claim.
 
 A checkpoint that is due runs before the next submission.
-In a bound database over a directory the [upkeep](../../rust/crates/embedded/src/upkeep.rs) runs it earlier: one thread, woken by the turns of the database, that also opens a stopped database again.
+In a database over a directory the [upkeep](../../rust/crates/embedded/src/upkeep.rs) runs it earlier: one thread, woken by the turns of the database, that also opens a stopped database again.
 It sleeps while nothing is owed, and tries failed work again after a pause of one second that doubles up to one minute.
 Dropping the last handle waits for it.
 A simulated database has no such thread, so its host keeps the schedule.
-The linked and the registered modes keep their host's own settlement, because their projection is the host's.
+The embedded crate also owns the physical recovery of registered and linked sites.
 
 The database and log coordinate these parts.
 
@@ -106,31 +111,24 @@ Local keeper stores and RTDB's image directory both require full sync on Apple p
 
 ## Composition and admission
 
-The type parameter of `EmbeddedDatabase` selects which authority the host owns.
-The default `Standalone` mode uses signed log time.
-[`Registered` and `Linked`](../../rust/crates/embedded/src/registered.rs) bind an installation clock for physical retirement and share the journal owners in typed memory.
-The selected mode is fixed at opening.
+A standalone database uses signed log time.
+[`Registered` and `Linked`](../../rust/crates/embedded/src/registered.rs) bind an installation clock for physical retirement.
 
 | Mode | Opening | Publication and observation |
 | --- | --- | --- |
-| Standalone | `open`, `open_local` or `open_memory` | One signed decision log, guarded `observe_source` |
-| Registered | `open_registered` with explicit `Create`, `Open` or `Settle` | A group of decisions with opaque host metadata, guarded `observe_source` |
-| Linked | `create_linked`, `open_linked` or `open_linked_and_settle` | One registered roster, all member changes and evidence edits, guarded `observe_member` |
+| Standalone | `open`, `open_local` or `open_memory` | One signed decision log behind the client contract |
+| Registered | `Registered::open` with explicit `Create` or `Open` | One guarded host projection and a barrier for grouped clock observations |
+| Linked | `Linked::create` or `Linked::open` | One roster with guarded member observations and atomic evidence edits |
 
 A registered checkpoint has the RTDB-owned `RTDBREG1` envelope.
-The host supplies the database identity, wrapping key, initial token key, metadata codec and a projection implementing `Recovery`.
-RTDB loads that projection and replays its opaque bytes with each installed transition.
-Only a successful replay returns the writer and projection together.
-The host must keep its projection schema version inside its own bytes.
-Use a fresh directory after changing the checkpoint format.
-
-For a group, call `begin_group` once and `begin_reply` per request.
-Use `submit_projected` or `register` to change the database and attach the host contribution to the same decision.
-Call `settle_turn` and `defer` before the next request.
-Only the matching completion from `end_group` can release each deferred value.
-On failure discard each deferred reply against the failure to obtain only that turn's physical outcomes.
-A live source is unavailable during a group or while the writer owes a clock decision.
-A linked host projects the entire roster and opaque evidence before `publish`, then reacquires a generation guard before delivering replies.
+The host supplies the database identity, wrapping key, initial token key and a `HostProjection` codec.
+The projection keeps its schema version in its own bytes.
+RTDB admits the projection and replays its opaque contributions before returning the writer.
+`Registered::witness` releases clock answers only after the group completes.
+`Registered::maintain` applies retention, bounds the projection and replaces the checkpoint when due.
+`Linked::publish` applies collection and evidence edits under one generation.
+A failed publication discards the candidate roster before further observation.
+`Linked::compact` replaces its physical history without moving the logical generation.
 
 [`run_inline`](../../rust/crates/embedded/src/inline.rs) executes passive memory observations on the current thread, including inside Tokio.
 These operations can cooperatively yield without waiting on I/O.
@@ -149,11 +147,11 @@ Before appending, the writer counts the next full checkpoint through the native 
 Only the lengths of identical immutable history entries can be reused across admissions.
 The installation contributes a bound for all its metadata after replay and at each new projection, including any growth possible during collection.
 A rotation freezes the bound with the snapshot and refuses a larger host encoding.
-An installed session returns the held checkpoint expectation from `finish_rotation` or no expectation for an abandoned encoding.
-`RotationError` distinguishes a capacity refusal, a failed publication, a failed removal receipt and failed delivery.
-Receipt and delivery failures preserve the held checkpoint. Recovery can separately report a failed receipt repair.
-Pass `uncertain()`'s expectation to `RegisteredOpening::Settle`. Its callback runs after replay and host admission, before repair can write a new receipt.
-The callback reports physical settlement even if opening subsequently fails. It grants no right to serve a logical answer.
+The embedded owner finishes every capture, including one whose encoding was abandoned.
+It tracks uncertainty about a checkpoint separately from uncertainty about a removal receipt.
+An interrupted receipt or delivery preserves the held checkpoint.
+Recovery settles the exact pending operation after replay and admission, before repair can write a new receipt.
+A failed repair can leave a new operation to settle.
 A record in the log is the 40-byte stamp of its decision, which is the resulting position and digest, and the sealed entry.
 Logkeeper authenticates each record and its position, so RTDB adds no checksum, length or sequence of its own.
 Replay requires consecutive ordinals up to the end of the log and compares each stamp with the decision that the entry leads to.
@@ -171,6 +169,16 @@ The host includes retained bytes omitted from the delta and any sealing overhead
 RTDB adds the checkpoint generation and ordinal envelope, checks both objects and keeps the existing lease live on a capacity refusal.
 The host can call `check_append` before evicting dependent cache entries.
 The journal checks again at publication.
+
+## Offline integrity checks
+
+`scrub` authenticates and replays a closed database, registered installation, or linked family.
+The owner keeps the directory quiescent and supplies the same keys as for an opening.
+The embedded crate rejects links and special files and checks a private temporary copy beside the source.
+The parent directory needs space for that copy and any repair work.
+Only the copy can receive writes from the ordinary recovery path.
+Success covers the recovered state and its reachable records.
+It makes no assertion about abandoned files or the absence of recoverable tails.
 
 ## Physical order and logical versions
 
@@ -190,11 +198,10 @@ One native decision occupies one frame.
 A grouped barrier covers several complete frames.
 A reply for any one of them requires the entire claimed batch to be held.
 A failed or ambiguous barrier stops the session.
-Preserve the originating append expectation for settlement on reopen.
+The embedded owner retains the originating append expectation for settlement on reopen.
 Each withheld reply owns the ordinal interval it added, even if it made several decisions.
-Discarding it against its failed group exposes the held decisions, uncertain or refused append and unattempted decisions within that interval.
-The host can ask the reopened journal to settle the exact uncertain expectation.
-This physical settlement confers no authority to release the lost logical answer.
+The owner discards the replies on group failure and settles the uncertain append internally.
+Only a logical retry can recover a lost logical answer.
 
 For opaque journals, Logkeeper classifies each append and checkpoint independently on local and simulated media.
 An attempt on a stopped writer is refused and leaves the original uncertainty unresolved.

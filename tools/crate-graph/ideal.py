@@ -65,7 +65,7 @@ LOCAL_LOG_USES = {
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the engine,
 # its database in memory, the session and the owner principal of its ephemeral database.
-FFI_USES = {'adapter-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust'}
+FFI_USES = {'adapter-api', 'client-api', 'embedded', 'engine', 'engine-memory', 'session', 'trust'}
 # Crates of the Logkeeper repository that do not carry its name.
 LOGKEEPER_REPOSITORY = {'bijection-effects', 'bijection-primitives', 'dst-engine', 'fault-sites', 'keyhome'}
 LOWER_LAYERS = {
@@ -174,10 +174,11 @@ CLI_USES = {'adapter-api', 'cell-evidence', 'deploy', 'deploy-config', 'effects'
 SIM_USES = {'client-api', 'domain', 'effects', 'embedded', 'typed-model', 'value'}
 # Foundation crates that own the storage model. Another repository reaches a pin or a replication cursor through
 # `rtdb-client-api`, and names none of them.
-INTERNAL = {'rtdb-frame-evidence', 'rtdb-history'}
+INTERNAL = {'rtdb-frame-evidence', 'rtdb-history', 'rtdb-typed-memory'}
 # The consumers in `external-consumers` that still do, until they move to the facade. A row that is gone there goes here too.
 INTERNAL_DEBT = {
     ('rtdb-history', 'bijectionhq/bijection'),
+    ('rtdb-typed-memory', 'bijectionhq/bijection'),
 }
 PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOCOL_CLIENTS
 
@@ -317,7 +318,7 @@ def permits(src_crate, dst_crate, kind):
                 or kind == 'dev' and dst_crate == 'logkeeper-keeper')
     if src_crate == 'rtdb-embedded':
         return (kind == 'normal' and dst_crate in EMBEDDED_USES
-                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'logkeeper-contract', 'logkeeper-keeper'})
+                or kind == 'dev' and dst_crate in {'bijection-effects', 'rtdb-effects', 'logkeeper-contract', 'logkeeper-keeper', 'rtdb-conformance'})
     if dst_crate == 'logkeeper-local':
         return False
     source, target = MAP[src_crate], MAP[dst_crate]
@@ -332,10 +333,11 @@ def permits(src_crate, dst_crate, kind):
         return False  # A C library is a leaf, for tests as well.
     if dst == 'local-log':
         return src == 'typed-memory' and kind == 'dev'  # The passive writer takes the ports, and its tests a real store.
+    if dst == 'typed-memory':
+        return False  # Only the embedded composition above can take the writer.
     if dst == 'embedded':
-        # The C ABI is the one artifact that ships the embedded composition. The other two are for tests.
-        return (src in {'conformance', 'ffi', 'sim'} and kind == 'normal'
-                or src == 'host' and kind == 'dev')
+        return (src in {'ffi', 'sim'} and kind == 'normal'
+                or src in {'host', 'sim'} and kind == 'dev')
     if dst in TEST_SUPPORT:
         return kind == 'dev'
     if src == 'ffi' and kind != 'dev':
@@ -716,7 +718,7 @@ def check_internal(target, consumers):
     rows = {tuple(line.split('\t')[:2]) for line in consumers.splitlines() if line.strip() and not line.startswith('#')}
     used = {row for row in rows if row[0] in INTERNAL}
     problems = [f'internal {name} differs between {TARGET.name} and ideal.py' for name in sorted(INTERNAL ^ listed)]
-    problems += [f'{repo} uses {name}, which is internal to RTDB: take rtdb-client-api::archive'
+    problems += [f'{repo} uses {name}, which is internal to RTDB: use the public RTDB client or embedded API'
                  for name, repo in sorted(used - INTERNAL_DEBT)]
     problems += [f'{repo} no longer uses {name}: remove it from INTERNAL_DEBT' for name, repo in sorted(INTERNAL_DEBT - used)]
     return problems

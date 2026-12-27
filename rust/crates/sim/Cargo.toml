@@ -41,7 +41,7 @@ rtdb-log = { workspace = true, features = ["sim"] }
 rtdb-session.workspace = true
 rtdb-store.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-typed-memory = { workspace = true, features = ["test-support"] }
+rtdb-embedded = { workspace = true, features = ["test-support"] }
 rtdb-value = { workspace = true, features = ["arrow"] }
 serde_json.workspace = true
 tempfile.workspace = true

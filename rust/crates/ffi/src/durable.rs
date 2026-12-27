@@ -9,7 +9,8 @@ use std::{fs::File, future::Future, io, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_adapter_api::typed::table_versions::cut_to_wire;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, MAX_IMAGE_LIMIT, OpenError, SweepFailure, WhenAbsent};
+use rtdb_embedded::{DriveError, EmbeddedConfig, EmbeddedDatabase, OpenError, WhenAbsent};
+use rtdb_domain::scope::ScopeFilter;
 use rtdb_value::{coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
 use crate::{errors, fault::{Answer, Effect, Fault, Standing}, handles::{Handle, Reply, Room}, keystore::Bridge, wire};
 
@@ -58,11 +59,10 @@ impl Durable {
         let (lock, key) = place.claim(&keys)?;
         drop(keys);
         let engine = EmbeddedConfig {
-            image_limit: memory_bytes.min(MAX_IMAGE_LIMIT),
             when_absent: if config.must_exist { WhenAbsent::Refuse } else { WhenAbsent::Create },
-            ..EmbeddedConfig::new(place.id, *key)
+            ..EmbeddedConfig::new(place.id, *key).with_budget(memory_bytes)
         };
-        let database = EmbeddedDatabase::open_local(place.database(), engine).map_err(|error| match error {
+        let database = EmbeddedDatabase::open_local(place.database(), engine, OWNER, ScopeFilter::Unrestricted).map_err(|error| match error {
             OpenError::AlreadyOpen => already_open(),
             OpenError::Absent => absent(),
             OpenError::ImageLimit { .. } => super::invalid("The allocation limit is larger than an image may be").into(),
@@ -93,15 +93,14 @@ impl Durable {
 
     pub(crate) fn status(&self) -> Answer<wire::DatabaseStatus> {
         self.reads(|database| {
-            let cut = database.cut().map_err(|error| storage(&error))?;
-            let clock = database.clock().map_err(|error| storage(&error))?;
+            let (cut, clock, checkpoint_due) = database.status().map_err(|error| storage(&error))?;
             Ok(wire::DatabaseStatus {
                 databases: vec![wire::database_status::Database { name: String::new(), cut: Some(cut_to_wire(cut)) }],
                 memory_used_bytes: self.memory.used_bytes() as u64,
                 memory_limit_bytes: self.memory.limit_bytes() as u64,
                 now_micros: Some(clock.now.0),
                 withheld_clock_micros: clock.withheld.map(|time| time.0),
-                checkpoint_due: database.checkpoint_due().map_err(|error| storage(&error))?,
+                checkpoint_due,
             })
         })
     }
@@ -117,18 +116,16 @@ impl Durable {
             {
                 return Err(super::invalid("The host's clock is not within ten minutes of the confirmed time").into());
             }
-            let mut report = wire::DriveReport::default();
-            match database.sweep().map_err(unknown)? {
-                Lifetime::Done(Ok(swept)) => {
-                    report.more = swept.cut.is_some();
-                    report.next_expiry_micros = swept.next.map(|time| time.0);
-                }
-                Lifetime::Done(Err(SweepFailure::Database(anomaly))) => return Err(anomaly.into()),
-                Lifetime::Done(Err(SweepFailure::Refused(refusal))) => return Err(Fault::judged(self.id, &refusal)),
-                Lifetime::HeldBack(clock) => report.withheld_clock_micros = clock.withheld.map(|time| time.0),
-            }
-            if let Lifetime::Done(fired) = database.fire().map_err(unknown)? { fired?; }
-            if request.checkpoint { database.checkpoint().map_err(unknown)?; }
+            let done = database.drive(request.checkpoint).map_err(|error| match error {
+                DriveError::Storage(error) => unknown(error),
+                DriveError::Database(error) => Fault::from(error),
+                DriveError::Refused(reason) => Fault::judged(self.id, &reason),
+            })?;
+            let report = wire::DriveReport {
+                more: done.more,
+                next_expiry_micros: done.next_expiry.map(|time| time.0),
+                withheld_clock_micros: done.withheld.map(|time| time.0),
+            };
             reply.give(&report).map_err(|error| Fault::unknown(errors::DRIVE_UNKNOWN, format!("The report was lost: {error}")))
         })
     }

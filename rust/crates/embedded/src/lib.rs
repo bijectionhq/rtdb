@@ -1,11 +1,8 @@
 //! RTDB inside one process, over Logkeeper's local log.
 //!
-//! [`EmbeddedDatabase`] combines an opening, its writer and its clock. [`EmbeddedDatabase::open`] needs a directory and a key.
-//! [`Standalone`] uses the signed decision log. [`Registered`] binds one
-//! host projection to a group-capable writer. [`Linked`] publishes a whole
-//! family and its projection under one directory barrier. Each uses the
-//! existing typed judge and recovery fold in `rtdb-typed-memory`.
-//! [`EmbeddedDatabase::bind`] puts one under an authority. It then answers the interface that `rtdb-client` answers for a hosted database.
+//! [`EmbeddedDatabase::open`] opens one database for the owner of its directory and key.
+//! [`EmbeddedDatabase::open_local`] takes the authority, clocks and limits of its host.
+//! Both return the same [`rtdb_client_api::Database`] that a hosted caller uses.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(
@@ -17,20 +14,24 @@
 )]
 
 pub mod capability;
+#[cfg(test)]
+mod conformance;
 mod database;
+#[cfg(feature = "test-support")]
+pub mod reference;
 mod inline;
-pub mod maintenance;
+mod maintenance;
 mod registered;
 pub mod replica;
+mod scrub;
 mod session;
 mod upkeep;
 
-pub use database::{Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, Standalone, SubmitError, WhenAbsent};
+use database::{Decided, Standalone, SubmitError};
+pub use database::{EmbeddedConfig, Lifetime, OpenError, WhenAbsent};
 pub use inline::{Suspended, run_inline};
-pub use registered::{Linked, Registered, RegisteredOpening};
-pub use rtdb_local_log::{AlreadyOpen, ClockReading, Directory, Disk, InstallationId, NodePorts, SimFile, Simulated, sim_fs};
+pub use registered::{HostProjection, Linked, Registered, RegisteredOpening};
+pub use rtdb_local_log::{ClockReading, InstallationId, NodePorts};
 #[cfg(feature = "sim")]
 pub use rtdb_local_log::{Idle, LocalMemory, Simulation};
-/// What a caller of [`EmbeddedDatabase`] names of its store: the limits of an opening, how to read and why a sweep failed.
-pub use rtdb_typed_memory::{durable::{MAX_IMAGE_LIMIT, SweepFailure}, memory::ReadOptions};
-pub use session::Bound;
+pub use session::{DriveError, DriveReport, EmbeddedDatabase};

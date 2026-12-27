@@ -2,7 +2,7 @@
 //! the reply alone, with no writer epoch and without asking any node.
 //!
 //! **Where it lives.** RTDB's tests, Bijection (through `rtdb_adapter_api::evidence::certificate`) and the embedded
-//! `MemoryDatabase` (`rtdb_typed_memory::memory`) all judge base evidence with [`judge`] here. The code sits in this Foundation
+//! writer all judge base evidence with [`judge`] here. The code sits in this Foundation
 //! crate, beside the frame header it opens, because the embedded database's crate (`rtdb-typed-memory`) may use
 //! Foundation crates only: one code serves every path, and the embedded path names its absent frame
 //! ([`CutEvidence::Embedded`]) rather than skipping a check.

@@ -4,7 +4,7 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
 use futures::StreamExt;
 use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, CutRecord, CutWriter, Database, Decision, Feed, Follow, JoinRequest, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, Verify, read_arrow_stream};
-use rtdb_embedded::{Bound, EmbeddedConfig, EmbeddedDatabase};
+use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase};
 use rtdb_typed_model::{
     changes::ChangeAction, filter::{Predicate, ValidSelect}, interest::{ChangeProjection, Selection},
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value},
@@ -20,13 +20,13 @@ use {rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, timesta
 mod common;
 use common::*;
 
-fn open() -> (tempfile::TempDir, EmbeddedDatabase<Bound>) {
+fn open() -> (tempfile::TempDir, EmbeddedDatabase) {
     let parent = tempfile::tempdir().unwrap();
-    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
-    (parent, database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap())
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    (parent, session)
 }
 
-fn commit(session: &EmbeddedDatabase<Bound>, tag: u8, ops: Vec<Mutation>) -> Version {
+fn commit(session: &EmbeddedDatabase, tag: u8, ops: Vec<Mutation>) -> Version {
     match wait(session.submit(&request(tag, ops))) {
         Ok(Decision::Applied(applied)) => applied.head.cut.through,
         other => panic!("{other:?}"),
@@ -44,7 +44,7 @@ fn notes(at: ReadAt) -> ReadRequest {
     ReadRequest { at, asks: vec![query.into()], ..Default::default() }
 }
 
-fn count(session: &EmbeddedDatabase<Bound>, at: ReadAt) -> usize {
+fn count(session: &EmbeddedDatabase, at: ReadAt) -> usize {
     match &wait(session.read(&notes(at))).unwrap().answers[0].answer {
         Answer::Rows { rows, .. } => rows.len(),
         other => panic!("{other:?}"),
@@ -66,15 +66,14 @@ fn the_last_session_gives_the_directory_back() {
     drop(session);
     assert_eq!(count(&other, ReadAt::Head), 1);
     drop(other);
-    assert!(EmbeddedDatabase::open_local(parent.path().join("db"), config()).is_ok());
+    assert!(EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).is_ok());
 }
 
 #[test]
 fn the_witnessed_time_is_that_of_the_log() {
     let parent = tempfile::tempdir().unwrap();
     let dial = Dial::at(START);
-    let database = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial)).unwrap();
-    let session = database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
     let first = wait(session.witnessed_time()).unwrap();
     assert!(first >= Timestamp(START));
     dial.set(START - HOUR);
@@ -155,7 +154,7 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
         Mutation::Put { table: table(), row }
     };
     let text = |text: &str| Value::Utf8(text.into());
-    let held = |session: &EmbeddedDatabase<Bound>, at, view: &ViewDef, scope: Vec<Value>| {
+    let held = |session: &EmbeddedDatabase, at, view: &ViewDef, scope: Vec<Value>| {
         let selected = notes(at).asks.remove(0).query.predicate;
         let request = ViewRequest { at, view: view.clone(), selected, scope, expect_versions: None, verify: Verify::No };
         wait(session.read_view(&request)).unwrap().content
@@ -174,8 +173,7 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
     let before = commit(&session, 1, vec![sized(1, "a", 5), sized(2, "a", 7), sized(3, "a", 6), sized(4, "b", 9)]);
     commit(&session, 2, vec![sized(2, "b", 1), sized(4, "c", 9)]);
     drop(session);
-    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
-    let session = database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
 
     for (at, a, b, distinct, first) in [
         (ReadAt::Exact(before), sum(3, 18), sum(1, 9), texts(&[("a", 3), ("b", 1)]), vec![2, 3]),
@@ -206,7 +204,7 @@ fn a_scan_gives_each_row_of_its_cut_once_with_the_time_of_its_commit() {
     let mut rows = Vec::new();
     for page in pages {
         let page = page.unwrap();
-        assert_eq!((page.cut, page.mark), (read(second).cut, None));
+        assert_eq!(page.cut, read(second).cut);
         for batch in page.batches {
             assert_eq!(batch.schema(), schema);
             let texts = batch.column_by_name("text").unwrap().as_any().downcast_ref::<StringArray>().unwrap();
@@ -298,7 +296,7 @@ fn the_record_at_a_cut_has_one_digest_for_as_long_as_the_database_lives() {
     let (parent, session) = open();
     let first = commit(&session, 1, vec![define()]);
     let second = commit(&session, 2, vec![put(1, "a")]);
-    let record = |session: &EmbeddedDatabase<Bound>, at| {
+    let record = |session: &EmbeddedDatabase, at| {
         let page = wait(session.read(&ReadRequest { verify: Verify::Record, ..notes(ReadAt::Exact(at)) })).unwrap();
         let verified = page.verified.expect("a verified cut");
         assert_eq!((verified.cut(), verified.writer(), verified.is_committed()), (page.cut, CutWriter::Own, true));
@@ -309,8 +307,7 @@ fn the_record_at_a_cut_has_one_digest_for_as_long_as_the_database_lives() {
     assert_ne!(told[0], told[1]);
     commit(&session, 3, vec![put(2, "b")]);
     drop(session);
-    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
-    let session = database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = EmbeddedDatabase::open_local(parent.path().join("db"), config(), PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
     assert_eq!([record(&session, first), record(&session, second)], told);
     let joined = wait(session.query_join(&JoinRequest { verify: Verify::Record, ..pairs(ReadAt::Exact(second)) })).unwrap();
     assert_eq!(joined.verified.expect("a verified cut").record(), CutRecord::Frame { digest: told[1], signs_time: true });
@@ -401,4 +398,24 @@ fn commit_proof_binds_the_database_version_and_writer() {
     let mut bad = proof.into_bytes();
     *bad.last_mut().unwrap() ^= 1;
     assert!(session.verify_commit(at, &CommitProof::from_bytes(bad)).is_err());
+}
+
+#[test]
+fn opening_returns_the_client_contract_and_lookup_leaves_an_unused_key_free() {
+    fn client<T: Database + AnalyticalReader + rtdb_client_api::CommitProver>(_: &T) {}
+    let parent = tempfile::tempdir().unwrap();
+    let path = parent.path().join("db");
+    let database: EmbeddedDatabase = EmbeddedDatabase::open(&path, KEY).unwrap();
+    client(&database);
+    let mut write = request(1, vec![define(), put(1, "kept")]);
+    write.database_id = rtdb_value::coord::LogId::of(database.id()).bytes();
+    assert_eq!(database.lookup(&write).unwrap(), None);
+    let decision = wait(database.submit(&write)).unwrap();
+    assert!(matches!(decision, Decision::Applied(_)));
+    database.drive(true).unwrap();
+    drop(database);
+    let reopened = EmbeddedDatabase::open(&path, KEY).unwrap();
+    assert_eq!(reopened.lookup(&write).unwrap(), Some(decision.clone()));
+    assert_eq!(wait(reopened.settle(&write)).unwrap(), Settlement::Decided(decision));
+    assert_eq!(count(&reopened, ReadAt::Head), 1);
 }

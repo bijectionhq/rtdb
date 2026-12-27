@@ -19,13 +19,18 @@
 -- Only after syncing this record does the writer acknowledge durable settlement.
 -- A materialized checkpoint keeps each erase's exact surviving key target. An unrelated tombstone cannot retract a previous discharge.
 -- Recovery freezes eligible erases from the checkpoint before replay and retains all authenticated settlement dates.
--- A host that retained the WAL sequence compares it after replay and before recovery appends a repair.
+-- The embedded owner settles the exact uncertain operation after validated replay and before repair can retire its evidence.
+-- A failed removal receipt leaves the held replacement intact and may itself require settlement.
+-- Physical settlement never supplies a lost logical answer.
+-- A failed family publication discards all provisional member state and evidence edits before any later observation.
 -- It samples a new barrier only for those frozen positions still undated after replay and synchronized replacement of the live suffix.
 -- A collection during replay cannot make another erase eligible for this barrier.
 -- A family replacement dates newly settled positions by a second authenticated write of the same logical generation after the first directory barrier.
 -- Reopening a family completes missing dates only for a selected undated checkpoint after retiring all predecessor files and synchronizing the directory.
 -- An isolated snapshot reports memory settlement only.
 -- A cached local read checks the live writer before delivery.
+-- An offline integrity check authenticates the recoverable state of a quiescent directory without changing the source.
+-- A check refuses links and special files and confines all replay and repair writes to a private copy.
 -- The registered opening selects RTDB's checkpoint envelope and admits the opaque host projection before serving.
 -- Every grouped reply, including a refusal or retry, needs the exact group completion covering its required prefix.
 -- A registered writer lends no source while a group or uncommitted clock could expose provisional state.

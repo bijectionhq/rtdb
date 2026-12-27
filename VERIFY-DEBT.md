@@ -11857,3 +11857,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - tidy(embedded): move physical recovery tests beside the writer (unverified)
   Run `cargo test --locked -p rtdb-embedded --lib database::tests` and `cargo test --locked -p rtdb-embedded --features sim --lib database::power_loss` in place of the former integration targets.
+
+- refactor(embedded): open the client database and own journal maintenance (unverified)
+  Run `cargo test --locked -p rtdb-embedded --features sim,test-support --lib`, `cargo test --locked -p rtdb-embedded --test session`, `cargo test --locked -p rtdb-conformance --test conformance`, `cargo test --locked -p rtdb-ffi --test abi_v8_conformance` and `cargo test --locked -p rtdb-sim --test facade`.
+  Run `cargo test --locked -p rtdb-host --features memory --test typed_engine_equivalence`, `cargo test --locked -p rtdb-host --features memory --test session_serving`, `cargo test --locked -p rtdb-sim --test sim_tree --no-run`, `python3 tools/crate-graph/tools/test_ideal.py` and `dev/check-static.sh`.
+  Requalify the storage and transaction specifications, the registered barrier and maintenance steps, local replay after interrupted publication and receipt repair, corruption and link refusal on offline scrub, and the hand-edited lockfile against current main.
+  Recheck release and erasure behaviour during concurrent reads, physical retirement, capacity pressure and simulated power loss.
+  Bijection main at 69e696c2b20a still pins rtdb-typed-memory at fedf53c79411 and owns independent registered and linked journal callers.
+  Qualify the separate downstream cutover of store_embedded and its lifecycle, projection, scrub and recovery callers before retiring that inventory row.

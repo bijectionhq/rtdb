@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap};
 
-use rtdb_embedded::Directory as EmbeddedDirectory;
+use rtdb_local_log::Directory as EmbeddedDirectory;
+use rtdb_conformance::{run, vectors};
 use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_typed_memory::memory::{ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{row_deadline::RowRange};
@@ -11,7 +12,7 @@ use rtdb_typed_model::{
 };
 use {rtdb_value::{coord::{DatabaseId, LogId, Version}, place::{place_key_range, split_key}, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 
-use crate::{Batch, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
+use rtdb_conformance::{Batch, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -25,8 +26,8 @@ pub enum Reopen {
 
 /// LocalDatabase owns one unsealed root. Family and terminal lifecycle
 /// transitions require the native family runner or a hosted deployment.
-pub fn standalone_exclusion(vector: &crate::Vector) -> Option<&'static str> {
-    use crate::Operation;
+pub fn standalone_exclusion(vector: &rtdb_conformance::Vector) -> Option<&'static str> {
+    use rtdb_conformance::Operation;
     vector.operation.iter().find_map(|check| match &check.operation {
         Operation::Fork { .. } | Operation::MintBoundUnit { .. } => Some("linked family"),
         Operation::Seal | Operation::SealedIndexedChanges { .. } => Some("terminal seal"),
@@ -35,19 +36,13 @@ pub fn standalone_exclusion(vector: &crate::Vector) -> Option<&'static str> {
 }
 
 struct Directory {
-    path: std::path::PathBuf,
+    path: tempfile::TempDir,
     schedule: Reopen,
-}
-
-impl Drop for Directory {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
 }
 
 impl Directory {
     fn open(&self, now: Timestamp) -> Result<LocalDatabase> {
-        Ok(LocalDatabase::open(EmbeddedDirectory::new(&self.path), [1; 16], [7; 32], || now)?)
+        Ok(LocalDatabase::open(EmbeddedDirectory::new(self.path.path().join("db")), [1; 16], [7; 32], || now)?)
     }
 
     /// The detached parent is used only for observations. Replace it with
@@ -87,8 +82,8 @@ impl Memory {
     }
 
     pub fn reopening(schedule: Reopen) -> Result<Self> {
-        let path = std::env::temp_dir().join(format!("rtdb-vectors-{}", uuid::Uuid::new_v4()));
-        let writer = LocalDatabase::create(EmbeddedDirectory::new(&path), [1; 16], [7; 32])?;
+        let path = tempfile::tempdir()?;
+        let writer = LocalDatabase::create(EmbeddedDirectory::new(path.path().join("db")), [1; 16], [7; 32])?;
         let directory = Directory { path, schedule };
         let mut runner = Self::new(writer.snapshot()?);
         runner.directory = Some(directory);
@@ -475,23 +470,15 @@ impl Runner for Memory {
 #[cfg(test)]
 mod tests {
     use super::{Database, Decision, Memory, Reopen, Result, Runner, Timestamp};
-    use crate::vectors::{Fixture, HERE, row, table_unit};
-    use rtdb_typed_model::submit::{Mutation, Refusal};
+    use rtdb_conformance::bounded_request;
+    use rtdb_typed_model::submit::Refusal;
     use rtdb_domain::retry_identity::RetryIdentity;
 
     async fn bounded(mut runner: Memory) -> Result<Vec<Decision>> {
-        let fixture = Fixture { epoch: Timestamp(0) };
-        let table = fixture.def("bounded");
-        let schema = fixture.batch(1, vec![Mutation::Define(table.clone())]);
+        let (schema, _) = bounded_request("first", Timestamp(2_000_000));
         let defined = runner.submit(&schema).await?;
         assert!(matches!(defined, Decision::Applied(_)));
-        let write = |body: &str, time: i64| {
-            let mut record = row(HERE, 1, body);
-            record.units.insert(table_unit("bounded"));
-            let mut batch = fixture.batch(2, vec![Mutation::Put { table: table.table.clone(), row: record }]);
-            batch.at = Timestamp(time);
-            batch
-        };
+        let write = |body: &str, time| bounded_request(body, Timestamp(time)).1;
         let key = RetryIdentity::bounded(Timestamp(3_000_000), [9; 24])?;
         let submit = |db: &mut Memory, body: &str, at| db.submit_named(Database::Parent, &write(body, at), key.clone());
         let first = submit(&mut runner, "first", 2_000_000)?;
@@ -534,5 +521,35 @@ mod tests {
             assert_eq!(actual, reference, "{schedule:?}");
         }
         Ok(())
+    }
+}
+
+#[tokio::test]
+async fn memory_database() {
+    for vector in vectors(Timestamp(10_000_000)) {
+        run(&mut Memory::isolated(), &vector)
+            .await
+            .unwrap_or_else(|error| panic!("{}: {error}", vector.name));
+    }
+}
+
+#[tokio::test]
+async fn standalone_recovers_the_shared_contract_between_operations() {
+    for schedule in [Reopen::Wal, Reopen::Checkpoint] {
+        let mut exercised = 0;
+        for vector in vectors(Timestamp(10_000_000)) {
+            if let Some(reason) = standalone_exclusion(&vector) {
+                eprintln!("{} excluded from {schedule:?}: {reason}", vector.name);
+                continue;
+            }
+            run(&mut Memory::reopening(schedule).unwrap(), &vector).await
+                .unwrap_or_else(|error| panic!("{} {schedule:?}: {error}", vector.name));
+            if !vector.setup.is_empty() || vector.operation.iter()
+                .any(|step| !matches!(&step.operation, rtdb_conformance::Operation::Evolution { .. }))
+            {
+                exercised += 1;
+            }
+        }
+        assert!(exercised > 0);
     }
 }

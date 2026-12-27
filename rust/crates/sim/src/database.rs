@@ -5,7 +5,7 @@ use logkeeper_effects::Entropy;
 use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
-use rtdb_embedded::{Bound, EmbeddedConfig, EmbeddedDatabase, Lifetime, LocalMemory, NodePorts, OpenError, Simulation, WhenAbsent};
+use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, LocalMemory, NodePorts, OpenError, Simulation, WhenAbsent};
 use {rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 use tokio::sync::watch;
 
@@ -114,7 +114,7 @@ pub(crate) struct Machine {
 
 struct State {
     /// `None` while the database is down.
-    running: Option<EmbeddedDatabase<Bound>>,
+    running: Option<EmbeddedDatabase>,
     faults: FaultProfile,
     cut: bool,
     trace: EffectTrace,
@@ -146,13 +146,13 @@ impl Machine {
     }
 
     /// Runs `work` on the database and takes what it did to the disk and the clock into account.
-    fn worked<T>(&self, state: &mut State, work: impl FnOnce(&EmbeddedDatabase<Bound>) -> T) -> Result<(T, Option<u64>, DiskActivity), Lost> {
+    fn worked<T>(&self, state: &mut State, work: impl FnOnce(&EmbeddedDatabase) -> T) -> Result<(T, Option<u64>, DiskActivity), Lost> {
         let session = state.running.as_ref().ok_or(Lost::Unreachable)?;
         let before = self.activity();
         let done = work(session);
         let disk = self.activity().since(before);
         self.clock.advance(self.simulation.memory().disk().take_io_delay());
-        let version = session.turn(|database| database.cut()).ok().map(|cut| cut.basis.version().0);
+        let version = session.head().ok().map(|cut| cut.basis.version().0);
         Ok((done, version, disk))
     }
 
@@ -165,7 +165,7 @@ impl Machine {
     }
 
     /// One call over the link. `work` never waits, and it is over when this returns.
-    pub(crate) fn call<T>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase<Bound>) -> T) -> Result<T, Lost> {
+    pub(crate) fn call<T>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase) -> T) -> Result<T, Lost> {
         let mut state = self.state.lock();
         let state = &mut *state;
         self.clock.advance(self.call_time);
@@ -207,7 +207,7 @@ impl Machine {
     }
 
     /// Looks for something to follow. A look that finds nothing is no effect, as nobody says how often a follower looks.
-    pub(crate) fn follow<T>(&self, look: impl FnOnce(&EmbeddedDatabase<Bound>) -> Option<T>) -> Result<Option<T>, Lost> {
+    pub(crate) fn follow<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> Option<T>) -> Result<Option<T>, Lost> {
         let mut state = self.state.lock();
         let state = &mut *state;
         let session = state.running.as_ref().filter(|_| !state.cut).ok_or(Lost::Unreachable)?;
@@ -218,10 +218,9 @@ impl Machine {
         Ok(Some(found))
     }
 
-    fn open(&self, when_absent: WhenAbsent) -> Result<EmbeddedDatabase<Bound>, SimError> {
+    fn open(&self, when_absent: WhenAbsent) -> Result<EmbeddedDatabase, SimError> {
         let config = EmbeddedConfig { when_absent, ..self.config.clone() };
-        let database = EmbeddedDatabase::open_memory(&self.simulation, config)?;
-        Ok(database.bind(OWNER, ScopeFilter::Unrestricted)?)
+        Ok(EmbeddedDatabase::open_memory(&self.simulation, config, OWNER, ScopeFilter::Unrestricted)?)
     }
 
     fn set_disk(&self, faults: SimDiskFaults) { self.simulation.memory().disk().set_faults(faults); }
@@ -289,7 +288,7 @@ impl SimDatabase {
         let machine = &*self.machine;
         let mut state = machine.state.lock();
         let state = &mut *state;
-        let (done, version, disk) = machine.worked(state, |session| session.turn(tended)).map_err(|_| SimError::Down)?;
+        let (done, version, disk) = machine.worked(state, tended).map_err(|_| SimError::Down)?;
         machine.record(state, EffectKind::Tended { version, disk });
         machine.notice_power_loss(state);
         machine.turned.send_replace(());
@@ -297,18 +296,10 @@ impl SimDatabase {
     }
 }
 
-fn tended(database: &mut EmbeddedDatabase) -> Result<(), SimError> {
-    done(database.fire()?)?;
-    done(database.sweep()?)?;
-    if database.checkpoint_due()? { database.checkpoint()?; }
-    Ok(())
-}
-
-fn done<T, E: fmt::Debug>(work: Lifetime<Result<T, E>>) -> Result<(), SimError> {
-    match work {
+fn tended(database: &EmbeddedDatabase) -> Result<(), SimError> {
+    match database.tend()? {
         Lifetime::HeldBack(_) => Err(SimError::ClockHeldBack),
-        Lifetime::Done(Ok(_)) => Ok(()),
-        Lifetime::Done(Err(refused)) => Err(SimError::Failed(io::Error::other(format!("{refused:?}")))),
+        Lifetime::Done(()) => Ok(()),
     }
 }
 
@@ -419,7 +410,7 @@ impl FaultController {
     /// The head of the running database, past the link and every fault.
     pub fn head(&self) -> Option<Version> {
         let state = self.machine.state.lock();
-        let cut = state.running.as_ref()?.turn(|database| database.cut()).ok()?;
+        let cut = state.running.as_ref()?.head().ok()?;
         Some(cut.basis.version())
     }
 }

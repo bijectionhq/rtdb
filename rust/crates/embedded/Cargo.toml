@@ -26,17 +26,18 @@ rtdb-typed-model.workspace = true
 rtdb-typed-memory.workspace = true
 rtdb-value.workspace = true
 sha2.workspace = true
+tempfile.workspace = true
 tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-conformance = { path = "../conformance" }
 rtdb-effects = { workspace = true, features = ["host"] }
 arrow-array.workspace = true
 futures.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-effects.workspace = true
 logkeeper-keeper = { workspace = true, features = ["sim"] }
-tempfile.workspace = true
 
 [lints]
 workspace = true

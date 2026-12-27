@@ -18,21 +18,19 @@ use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions, local_r
 use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind}, hash::Digest, timestamp::Timestamp}, rtdb_domain::{scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 use tokio::sync::watch;
 
-use crate::{EmbeddedDatabase, database, inline::run_inline, upkeep::Upkeep};
+use crate::{EmbeddedConfig, Lifetime, OpenError, Standalone, database, inline::run_inline, upkeep::Upkeep};
 use self::session_step::{Asked, Fault, PageEnd, Start};
 
 mod session_step;
 mod session_w40_step;
 
-/// A [`Standalone`](crate::Standalone) database under one authority, which answers [`Database`]. [`EmbeddedDatabase::bind`] makes the
-/// first handle, and every one that [`EmbeddedDatabase::with_authority`] makes shares the database.
-///
+/// One database under one authority. All handles share the same writer and wake the same followers.
 /// A call works on the caller's thread, inside a runtime too, and holds the database for that long. Only [`Database::changes`]
 /// waits, and it holds nothing while it does.
 ///
 /// A database in a directory also keeps itself up: a thread of its own opens it again in place after an uncertain write and
 /// runs its checkpoints while nobody waits. It ends with the last handle. A simulated database does nothing by itself.
-pub struct Bound {
+pub struct EmbeddedDatabase {
     shared: Arc<Shared>,
     principal: Digest,
     scope: ScopeFilter,
@@ -47,7 +45,7 @@ struct Shared {
 
 /// What the upkeep shares with the handles.
 struct Core {
-    database: Mutex<EmbeddedDatabase>,
+    database: Mutex<Standalone>,
     /// Told after each turn that can have committed. A waiter looks at the database again, so the notice carries nothing.
     turned: watch::Sender<()>,
 }
@@ -62,11 +60,28 @@ impl Core {
 }
 
 impl EmbeddedDatabase {
-    /// The database for one caller. `principal` and `scope` are what the host has established about the caller.
-    pub fn bind(self, principal: Digest, scope: ScopeFilter) -> io::Result<EmbeddedDatabase<Bound>> {
-        let id = self.cut()?.basis.database_id();
-        let alone = self.keeps_itself_up();
-        let core = Arc::new(Core { database: Mutex::new(self), turned: watch::Sender::new(()) });
+    /// One local owner, with unrestricted access and a stable identity across openings.
+    pub fn open(dir: impl AsRef<std::path::Path>, key: [u8; 32]) -> Result<Self, OpenError> {
+        Self::open_local(dir, EmbeddedConfig::of_key(key), [0; 32], ScopeFilter::Unrestricted)
+    }
+
+    pub fn open_local(
+        dir: impl AsRef<std::path::Path>, config: EmbeddedConfig, principal: Digest, scope: ScopeFilter,
+    ) -> Result<Self, OpenError> {
+        Self::bind(Standalone::open_local(dir, config)?, principal, scope)
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn open_memory(
+        simulation: &crate::Simulation, config: EmbeddedConfig, principal: Digest, scope: ScopeFilter,
+    ) -> Result<Self, OpenError> {
+        Self::bind(Standalone::open_memory(simulation, config)?, principal, scope)
+    }
+
+    fn bind(database: Standalone, principal: Digest, scope: ScopeFilter) -> Result<Self, OpenError> {
+        let id = database.cut()?.basis.database_id();
+        let alone = database.keeps_itself_up();
+        let core = Arc::new(Core { database: Mutex::new(database), turned: watch::Sender::new(()) });
         let upkeep = if alone {
             let core = core.clone();
             let upkeep = Upkeep::start(move || core.keep_up())?;
@@ -77,49 +92,72 @@ impl EmbeddedDatabase {
             None
         };
         let shared = Shared { upkeep, id: DatabaseId(id), core };
-        Ok(EmbeddedDatabase { owner: Bound { shared: Arc::new(shared), principal, scope } })
+        Ok(Self { shared: Arc::new(shared), principal, scope })
     }
-}
 
-impl EmbeddedDatabase<Bound> {
     /// The same database for another caller.
     pub fn with_authority(&self, principal: Digest, scope: ScopeFilter) -> Self {
-        Self { owner: Bound { shared: self.owner.shared.clone(), principal, scope } }
+        Self { shared: self.shared.clone(), principal, scope }
     }
 
     /// Runs the host's own work on the database, such as a sweep or a checkpoint, and then wakes who follows it.
-    pub fn turn<T>(&self, work: impl FnOnce(&mut EmbeddedDatabase) -> T) -> T {
-        let done = work(&mut self.owner.shared.core.database.lock());
-        self.owner.shared.core.turned.send_replace(());
-        if let Some(upkeep) = &self.owner.shared.upkeep { upkeep.wake(); }
+    pub(crate) fn turn<T>(&self, work: impl FnOnce(&mut Standalone) -> T) -> T {
+        let done = work(&mut self.shared.core.database.lock());
+        self.shared.core.turned.send_replace(());
+        if let Some(upkeep) = &self.shared.upkeep { upkeep.wake(); }
         done
     }
 
-    pub(crate) fn scope(&self) -> &ScopeFilter { &self.owner.scope }
+    pub(crate) fn principal(&self) -> Digest { self.principal }
+
+    pub(crate) fn scope(&self) -> &ScopeFilter { &self.scope }
 
     /// Looks at the database without waking who follows it.
-    pub(crate) fn held<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> T) -> T { look(&self.owner.shared.core.database.lock()) }
+    pub(crate) fn held<T>(&self, look: impl FnOnce(&Standalone) -> io::Result<T>) -> io::Result<T> {
+        let mut database = self.shared.core.database.lock();
+        database.resume()?;
+        look(&database)
+    }
+
+    /// Look up a prior submission without closing an unused key. Used by the synchronous C API.
+    pub fn lookup(&self, request: &Submit) -> Result<Option<Decision>, SubmitError> {
+        use rtdb_typed_model::judge::judge_step::RetryRoute;
+        require_log(self.id(), request)?;
+        self.turn(|database| {
+            database.resume().map_err(|error| SubmitError::Unknown(unsettled(error)))?;
+            let snapshot = database.snapshot().map_err(|error| SubmitError::Unknown(unsettled(error)))?;
+            match snapshot.retry_route(self.principal, &request.retry_key, None) {
+                RetryRoute::Fresh => Ok(None),
+                RetryRoute::Expired => Decision::of(Err(rtdb_typed_model::submit::Refusal::KeyExpired)).map(Some),
+                RetryRoute::Retained => {
+                    let visibility = self.scope.clone().for_decision();
+                    let decided = database.submit(request, self.principal, &visibility).map_err(undelivered)?;
+                    Decision::of(decided.outcome).map(Some)
+                }
+            }
+        })
+    }
 
     fn decide(&self, request: &Submit) -> Result<Decision, SubmitError> {
-        require_log(self.owner.shared.id, request)?;
-        let visibility = self.owner.scope.clone().for_decision();
+        require_log(self.shared.id, request)?;
+        let visibility = self.scope.clone().for_decision();
         // A decided erase whose physical part was interrupted is still decided, and the next turn goes on with it.
-        let decided = self.turn(|database| database.submit(request, self.owner.principal, &visibility)).map_err(undelivered)?;
+        let decided = self.turn(|database| database.submit(request, self.principal, &visibility)).map_err(undelivered)?;
         Decision::of(decided.outcome)
     }
 
     /// What the engine answers, and the versions that the read expects and the record that it has verified at the same cut.
-    fn looked_up(&self, request: &ReadRequest) -> Result<(MemoryRead, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
+    fn looked_up(&self, request: &ReadRequest, budget: usize) -> Result<(MemoryRead, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
         if request.verify == Verify::Certified { return Err(uncertified()); }
         let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
         let options = read_options(request);
         let asked = asked(request.at);
-        let read = |database: &mut EmbeddedDatabase| {
+        let read = |database: &mut Standalone| {
             database.resume().map_err(storage)?;
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
             let versions = versions(database, request.expect_versions.as_ref(), asked)?;
-            let read = run_inline(database.read(&queries, session_step::exact(asked), &self.owner.scope, usize::MAX, options, None))
+            let read = run_inline(database.read(&queries, session_step::exact(asked), &self.scope, budget, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;
@@ -127,11 +165,12 @@ impl EmbeddedDatabase<Bound> {
             Ok::<_, Anomaly>((read, versions, verified))
         };
         // Only a recorded answer is written, so no other read wakes a follower.
-        if request.record { self.turn(read) } else { read(&mut self.owner.shared.core.database.lock()) }
+        if request.record { self.turn(read) } else { read(&mut self.shared.core.database.lock()) }
     }
 
-    fn answer(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
-        let (read, versions, verified) = self.looked_up(request)?;
+    /// The same read as [`Database::read`] within the host's available allocation.
+    pub fn read_bounded(&self, request: &ReadRequest, budget: usize) -> Result<ReadPage, Anomaly> {
+        let (read, versions, verified) = self.looked_up(request, budget)?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
             cut: read.cut,
@@ -151,7 +190,7 @@ impl EmbeddedDatabase<Bound> {
         let request = ReadRequest {
             at: ReadAt::Exact(scan.at), asks: vec![scan.query(rows, after).into()], max_page_bytes: scan.max_page_bytes, ..Default::default()
         };
-        let read = match self.looked_up(&request) {
+        let read = match self.looked_up(&request, usize::MAX) {
             Ok((read, ..)) => read,
             Err(refused) => return Fetched::refused(refused),
         };
@@ -168,11 +207,11 @@ impl EmbeddedDatabase<Bound> {
     fn join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
         if request.verify == Verify::Certified { return Err(uncertified()); }
         let asked = asked(request.at);
-        let mut database = self.owner.shared.core.database.lock();
+        let mut database = self.shared.core.database.lock();
         database.resume().map_err(storage)?;
         require_reached(&database, session_step::least(asked))?;
         let versions = versions(&database, request.expect_versions.as_ref(), asked)?;
-        let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.owner.scope, stood: None };
+        let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.scope, stood: None };
         let answer = run_inline(read_join(&mut pages, &request.join, Account::default()))
             .map_err(|suspended| unavailable(&suspended.to_string()))??;
         let (cut, order_time) = pages.stood.ok_or_else(|| broken("A join read no page"))?;
@@ -183,17 +222,17 @@ impl EmbeddedDatabase<Bound> {
     /// What follows the cursor now, or `None` if nothing does.
     fn followed(&self, follow: &Follow) -> Result<Option<Feed>, Anomaly> {
         let snapshot = {
-            let mut database = self.owner.shared.core.database.lock();
+            let mut database = self.shared.core.database.lock();
             database.resume().map_err(storage)?;
             database.snapshot().map_err(storage)?
         };
-        first_page(&snapshot, follow, &self.owner.scope)
+        first_page(&snapshot, follow, &self.scope)
     }
 }
 
 /// The tables under a join, for as long as it holds the database.
 struct HeldPages<'a> {
-    database: &'a mut EmbeddedDatabase,
+    database: &'a mut Standalone,
     at: Option<u64>,
     scope: &'a ScopeFilter,
     /// The cut of the pages and the time that goes with it, once one was read.
@@ -239,14 +278,14 @@ fn asked(at: ReadAt) -> Asked {
 }
 
 /// The versions that the read expects, at the cut that it will answer at.
-fn versions(database: &EmbeddedDatabase, expected: Option<&VersionExpectation>, asked: Asked) -> Result<Option<ObservedVersions>, Anomaly> {
+fn versions(database: &Standalone, expected: Option<&VersionExpectation>, asked: Asked) -> Result<Option<ObservedVersions>, Anomaly> {
     let Some(expected) = expected else { return Ok(None) };
     let snapshot = database.snapshot().map_err(storage)?;
     snapshot.check_table_versions(session_step::exact(asked).map(Version), expected).map(Some).map_err(VersionRefusal::into_anomaly)
 }
 
 /// The record at the cut of an answer. The log of this process holds it, so its digest is that of the record itself.
-fn verified(database: &EmbeddedDatabase, asked: Verify, cut: TimedCut) -> Result<Option<VerifiedCut>, Anomaly> {
+fn verified(database: &Standalone, asked: Verify, cut: TimedCut) -> Result<Option<VerifiedCut>, Anomaly> {
     if asked == Verify::No { return Ok(None); }
     let snapshot = database.snapshot().map_err(storage)?;
     let record = match snapshot.retained_witness(cut.basis.version().0).ok_or_else(unrecorded)? {
@@ -257,7 +296,7 @@ fn verified(database: &EmbeddedDatabase, asked: Verify, cut: TimedCut) -> Result
     Ok(Some(VerifiedCut::of_own_log(cut, record)))
 }
 
-fn require_reached(database: &EmbeddedDatabase, least: Option<u64>) -> Result<(), Anomaly> {
+fn require_reached(database: &Standalone, least: Option<u64>) -> Result<(), Anomaly> {
     let Some(least) = least else { return Ok(()) };
     if session_step::is_behind(database.cut().map_err(storage)?.basis.version().0, least) { return Err(basis_ahead()); }
     Ok(())
@@ -336,7 +375,7 @@ fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD
 /// A turn of the register that ended without an answer can still have been written.
 fn unsettled(error: io::Error) -> Anomaly { storage(error).with_prior_use_unknown() }
 
-fn undelivered(error: database::SubmitError) -> SubmitError {
+pub(crate) fn undelivered(error: database::SubmitError) -> SubmitError {
     let fault = fault_of(&error);
     let told = Anomaly::from_code(kind_of(fault).code(), error.to_string());
     if session_step::may_be_decided(fault) { SubmitError::Unknown(told) } else { SubmitError::NotApplied(told) }
@@ -362,17 +401,17 @@ fn kind_of(fault: Fault) -> Kind {
 }
 
 #[async_trait]
-impl Database for EmbeddedDatabase<Bound> {
-    fn id(&self) -> DatabaseId { self.owner.shared.id }
+impl Database for EmbeddedDatabase {
+    fn id(&self) -> DatabaseId { self.shared.id }
 
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError> { self.decide(request) }
 
-    async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.answer(request) }
+    async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> { self.read_bounded(request, usize::MAX) }
 
     async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> { self.join(request) }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
-        let mut turned = self.owner.shared.core.turned.subscribe();
+        let mut turned = self.shared.core.turned.subscribe();
         loop {
             // Before the look, so that a turn during it is not missed.
             turned.mark_unchanged();
@@ -381,7 +420,7 @@ impl Database for EmbeddedDatabase<Bound> {
         }
     }
 
-    async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot().map_err(storage)?.retained_floor())) }
+    async fn retained_floor(&self) -> Result<Version, Anomaly> { self.held(|database| Ok(database.snapshot()?.retained_floor())).map_err(storage) }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         self.turn(|database| database.raise_floor(floor)).map_err(unsettled)?.map(Into::into)
@@ -389,7 +428,7 @@ impl Database for EmbeddedDatabase<Bound> {
 
     /// The time that the log goes by. It goes on from the last signed time where the host's clock jumped.
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
-        let mut database = self.owner.shared.core.database.lock();
+        let mut database = self.shared.core.database.lock();
         database.resume().map_err(storage)?;
         Ok(database.clock().map_err(storage)?.now)
     }
@@ -400,26 +439,24 @@ impl Database for EmbeddedDatabase<Bound> {
 }
 
 #[async_trait]
-impl AnalyticalReader for EmbeddedDatabase<Bound> {
+impl AnalyticalReader for EmbeddedDatabase {
     async fn arrow_page(&self, scan: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> { self.scan_page(scan, rows, after) }
 }
 
 #[async_trait]
-impl SchemaHost for EmbeddedDatabase<Bound> {
+impl SchemaHost for EmbeddedDatabase {
     fn draw(&self) -> Result<[u8; 16], Anomaly> { self.held(|database| database.draw()).map_err(storage) }
 
     async fn pause(&self, _: Awaited, _: Duration) -> bool { false }
 }
 
 #[async_trait]
-impl rtdb_client_api::CommitProver for EmbeddedDatabase<Bound> {
+impl rtdb_client_api::CommitProver for EmbeddedDatabase {
     async fn commit_proof(&self, version: Version) -> Result<rtdb_client_api::CommitProof, Anomaly> {
         use rtdb_history::proof;
-        self.held(|database| {
-            let snapshot = database.snapshot().map_err(storage)?;
-            let envelope = snapshot.local_commit(version.0).ok_or_else(unrecorded)?;
-            Ok(rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::EMBEDDED_CUT_V1, envelope.seal)))
-        })
+        let snapshot = self.held(Standalone::snapshot).map_err(storage)?;
+        let envelope = snapshot.local_commit(version.0).ok_or_else(unrecorded)?;
+        Ok(rtdb_client_api::CommitProof::from_bytes(proof::wrap(proof::EMBEDDED_CUT_V1, envelope.seal)))
     }
 
     fn verify_commit(&self, version: Version, proof: &rtdb_client_api::CommitProof) -> Result<VerifiedCut, Anomaly> {
@@ -429,5 +466,75 @@ impl rtdb_client_api::CommitProver for EmbeddedDatabase<Bound> {
         let (time, digest) = writer.open(version.0, &seal).ok_or_else(unrecorded)?;
         let cut = TimedCut { basis: rtdb_value::coord::Cut::new(self.id().0, version.0), system_time: Timestamp(time) };
         Ok(VerifiedCut::of_own_log(cut, CutRecord::Frame { digest, signs_time: true }))
+    }
+}
+
+/// Maintenance that a local host can request between calls.
+#[derive(Debug)]
+pub struct DriveReport {
+    pub more: bool,
+    pub next_expiry: Option<Timestamp>,
+    pub withheld: Option<Timestamp>,
+}
+
+#[derive(Debug)]
+pub enum DriveError {
+    Storage(io::Error),
+    Database(Anomaly),
+    Refused(rtdb_typed_model::submit::Refusal),
+}
+
+impl From<io::Error> for DriveError {
+    fn from(error: io::Error) -> Self { Self::Storage(error) }
+}
+
+impl EmbeddedDatabase {
+    /// The head, clock and pending work observed during one turn.
+    pub fn status(&self) -> io::Result<(TimedCut, crate::ClockReading, bool)> {
+        self.held(|db| Ok((db.cut()?, db.clock()?, db.checkpoint_due()?)))
+    }
+
+    pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
+        self.held(|db| db.confirm_clock(about))
+    }
+
+    pub fn is_erase_pending(&self, id: &[u8; 16]) -> Result<bool, Anomaly> {
+        self.held(|db| db.is_erase_pending(id)).map_err(storage)?
+    }
+
+    /// The host can request an early checkpoint. The writer also runs one whenever it is due.
+    pub fn drive(&self, checkpoint: bool) -> Result<DriveReport, DriveError> {
+        use rtdb_typed_memory::durable::SweepFailure;
+        self.turn(|db| {
+            let report = match db.sweep()? {
+                Lifetime::Done(Ok(swept)) => DriveReport { more: swept.cut.is_some(), next_expiry: swept.next, withheld: None },
+                Lifetime::Done(Err(SweepFailure::Database(error))) => return Err(DriveError::Database(error)),
+                Lifetime::Done(Err(SweepFailure::Refused(reason))) => return Err(DriveError::Refused(reason)),
+                Lifetime::HeldBack(clock) => DriveReport { more: false, next_expiry: None, withheld: clock.withheld },
+            };
+            if let Lifetime::Done(result) = db.fire()? { result.map_err(DriveError::Database)?; }
+            if checkpoint || db.checkpoint_due()? { db.checkpoint()?; }
+            Ok(report)
+        })
+    }
+
+    #[cfg(feature = "sim")]
+    pub fn head(&self) -> io::Result<TimedCut> { self.shared.core.database.lock().cut() }
+
+    /// The simulator controls each turn, including the ordering of deadline and expiry work.
+    #[cfg(feature = "sim")]
+    pub fn tend(&self) -> io::Result<Lifetime<()>> {
+        self.turn(|db| {
+            match db.fire()? {
+                Lifetime::HeldBack(clock) => return Ok(Lifetime::HeldBack(clock)),
+                Lifetime::Done(result) => result.map_err(io::Error::other)?,
+            }
+            match db.sweep()? {
+                Lifetime::HeldBack(clock) => return Ok(Lifetime::HeldBack(clock)),
+                Lifetime::Done(result) => { result.map_err(|error| io::Error::other(format!("{error:?}")))?; }
+            }
+            if db.checkpoint_due()? { db.checkpoint()?; }
+            Ok(Lifetime::Done(()))
+        })
     }
 }

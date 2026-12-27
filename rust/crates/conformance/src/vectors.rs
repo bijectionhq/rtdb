@@ -2778,3 +2778,15 @@ fn cells<const N: usize>(place: &[u8], id: u8, columns: [(&str, Value); N]) -> E
         cells: vec![(place.to_vec(), vec![id], columns)],
     }
 }
+
+/// The bounded retry scenario changes the body independently of the retry identity.
+pub fn bounded_request(body: &str, time: Timestamp) -> (Batch, Batch) {
+    let fixture = Fixture { epoch: Timestamp(0) };
+    let table = fixture.def("bounded");
+    let schema = fixture.batch(1, vec![Mutation::Define(table.clone())]);
+    let mut record = row(HERE, 1, body);
+    record.units.insert(table_unit("bounded"));
+    let mut write = fixture.batch(2, vec![Mutation::Put { table: table.table, row: record }]);
+    write.at = time;
+    (schema, write)
+}

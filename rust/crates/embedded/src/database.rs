@@ -1,8 +1,8 @@
 //! One typed database with its log, its clock and its budget.
 use std::{fmt, io, path::{Path, PathBuf}};
 
-use {rtdb_frame_evidence::{certificate::SealedFrame, decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::{RaisedFloor}};
-use rtdb_typed_model::{changes::ChangeCursor, purge::ErasureState, query::Query, submit::{Evidence, Refusal, Submit}};
+use {rtdb_frame_evidence::{decision_log::{Claim, CreateLog, DecisionLog, DeclaredLoss, Refusal as LogRefusal, Settled, Tip}}, rtdb_history::history_pin::RaisedFloor};
+use rtdb_typed_model::{purge::ErasureState, query::Query, submit::{Evidence, Refusal, Submit}};
 use rtdb_typed_engine::read::{ReadRefusal, WorkClock};
 use rtdb_journal::AnswerGuard;
 use rtdb_typed_memory::{
@@ -10,7 +10,7 @@ use rtdb_typed_memory::{
         DEFAULT_IMAGE_LIMIT, LocalDatabase, MAX_IMAGE_LIMIT, SubmissionFailure, SweepFailure, Swept,
         WitnessedSubmission,
     },
-    memory::{MemoryDatabase, MemoryRead, ReadOptions, RetentionPolicy},
+    memory::{MemoryDatabase, MemoryRead, ReadOptions},
 };
 use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, hash::Digest, timestamp::Timestamp}, rtdb_domain::scope::{DecisionScope, ScopeFilter}};
 use sha2::{Digest as _, Sha256};
@@ -48,7 +48,7 @@ pub struct EmbeddedConfig {
     /// The product's name for this installation. A database opens under the name that it was created with. `None` takes one
     /// from the identity of the database.
     pub installation: Option<InstallationId>,
-    /// The largest checkpoint image that a decision may lead to, at most [`MAX_IMAGE_LIMIT`]. An image is the whole database.
+    /// The largest checkpoint image that a decision may lead to, bounded by the engine maximum. An image is the whole database.
     pub image_limit: usize,
     pub when_absent: WhenAbsent,
     /// The host's clocks and randomness.
@@ -56,6 +56,12 @@ pub struct EmbeddedConfig {
 }
 
 impl EmbeddedConfig {
+    /// Apply a host allocation limit without exceeding the engine's maximum image size.
+    pub fn with_budget(mut self, bytes: usize) -> Self {
+        self.image_limit = bytes.min(MAX_IMAGE_LIMIT);
+        self
+    }
+
     pub fn new(id: [u8; 16], key: [u8; 32]) -> Self {
         Self {
             id, key: Zeroizing::new(key), installation: None, image_limit: DEFAULT_IMAGE_LIMIT, when_absent: WhenAbsent::default(),
@@ -108,8 +114,8 @@ impl std::error::Error for OpenError {}
 /// Why a submission could not deliver a live reply. Keep the retry identity
 /// even when this particular attempt did not publish anything.
 #[derive(Debug)]
-pub enum SubmitError {
-    /// The submission names the table that only [`EmbeddedDatabase::install_page`] writes.
+pub(crate) enum SubmitError {
+    /// The submission names the table that only [`Standalone::install_page`] writes.
     Reserved,
     /// The checkpoint image would grow above its limit, or the decision is larger than one append. Nothing was decided, and
     /// the database goes on. A submission that only removes is still admitted.
@@ -117,7 +123,7 @@ pub enum SubmitError {
     /// The decision log definitively refused the append.
     Refused(LogRefusal),
     /// Nobody knows whether the decision is durable. The database was opened again in place to find out, and that failed too.
-    /// Submit the same request once more: each call opens it again first. [`EmbeddedDatabase::settle`] asks about the claim.
+    /// Submit the same request once more: each call opens it again first. [`Standalone::settle`] asks about the claim.
     Unknown(Box<Claim>),
     /// The database ended by declared loss. Coverage alone cannot settle this submission.
     DeclaredLoss(DeclaredLoss),
@@ -184,15 +190,17 @@ impl std::error::Error for SubmitError {
 
 /// A durable outcome.
 #[derive(Debug)]
-pub struct Decided {
+pub(crate) struct Decided {
     pub outcome: Result<Evidence, Refusal>,
-    /// Why the physical part of an erase has not ended. The erase is decided and hides its rows, [`EmbeddedDatabase::erase_status`]
+    /// Why the physical part of an erase has not ended. The erase is decided and hides its rows, [`Standalone::is_erase_pending`]
     /// says that it is pending, and the next submission, checkpoint or opening goes on with it.
+    #[cfg(test)]
     pub interrupted: Option<io::Error>,
 }
 
 impl Decided {
     /// Whether the submission changed the database, now or when it was first decided.
+    #[cfg(test)]
     pub fn applied(&self) -> bool { matches!(self.outcome, Ok(Evidence::Applied { .. })) }
 }
 
@@ -200,7 +208,7 @@ impl Decided {
 #[derive(Debug)]
 pub enum Lifetime<T> {
     Done(T),
-    /// The host's clock jumped by more than 24 hours. Until [`EmbeddedDatabase::confirm_clock`] nothing is removed on its word.
+    /// The host's clock jumped by more than 24 hours. Until [`crate::EmbeddedDatabase::confirm_clock`] nothing is removed on its word.
     HeldBack(ClockReading),
 }
 
@@ -226,12 +234,7 @@ impl CreateLog for Creating<'_> {
 /// hours, decisions go on from the last time, and what would remove data because its time is over is held back
 /// ([`Lifetime`]). A database that was closed for longer than that looks the same, so its host confirms the clock once.
 /// An erase that somebody asked for never waits for the clock.
-pub struct EmbeddedDatabase<M = Standalone> {
-    pub(crate) owner: M,
-}
-
-/// An independent database: where it is, how it opens, and the engine that runs over it.
-pub struct Standalone {
+pub(crate) struct Standalone {
     recipe: Recipe,
     /// `None` after the last opening in place failed. The next call that may write tries again.
     running: Option<Running>,
@@ -325,12 +328,13 @@ impl Standalone {
     }
 }
 
-impl EmbeddedDatabase {
+impl Standalone {
     /// Opens the database that `key` names in `dir`, or creates it there. The parent has to exist.
     ///
     /// The host has nothing to repair, now or later. An opening recovers what a crash left. A write whose outcome is uncertain
     /// is settled by opening the log again in place, and is then answered. A checkpoint that is due runs before the next
-    /// write, or [bound](crate::Bound) while nobody waits.
+    /// write, or bound while nobody waits.
+    #[cfg(test)]
     pub fn open(dir: impl AsRef<Path>, key: [u8; 32]) -> Result<Self, OpenError> {
         Self::open_local(dir, EmbeddedConfig::of_key(key))
     }
@@ -358,12 +362,12 @@ impl EmbeddedDatabase {
             Opening::Create => recipe.create()?,
             Opening::Absent => return Err(OpenError::Absent),
         };
-        Ok(Self { owner: Standalone { recipe, running: Some(running) } })
+        Ok(Self { recipe, running: Some(running) })
     }
 
     /// Whether a thread of this process may do the upkeep. A simulated database does nothing that its host did not ask for.
     pub(crate) fn keeps_itself_up(&self) -> bool {
-        match self.owner.recipe.place {
+        match self.recipe.place {
             Place::Directory(_) => true,
             #[cfg(feature = "sim")]
             Place::Simulated(_) => false,
@@ -376,31 +380,24 @@ impl EmbeddedDatabase {
         if self.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
     }
 
-    pub(crate) fn resume(&mut self) -> io::Result<()> { self.owner.resumed().map(drop) }
-
-    /// Borrow the authenticated source while the log holds the generation.
-    pub fn observe_source<T>(
-        &self, read: impl FnOnce(&dyn rtdb_typed_memory::durable::transitions::Source) -> T,
-    ) -> io::Result<T> {
-        self.owner.running()?.local.observe_source(read)
-    }
+    pub(crate) fn resume(&mut self) -> io::Result<()> { self.resumed().map(drop) }
 
     /// The newest cut. Asks the head register first whether this handle still has the log, like every other answer.
-    pub fn cut(&self) -> io::Result<TimedCut> { self.owner.running()?.local.current_cut() }
+    pub fn cut(&self) -> io::Result<TimedCut> { self.running()?.local.current_cut() }
 
     /// The newest cut, for an answer that is still to be delivered. No other opening gets the database while the guard lives,
     /// and no checkpoint runs.
-    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.owner.running()?.local.guard_cut() }
+    pub fn guard_cut(&self) -> io::Result<(TimedCut, Option<AnswerGuard>)> { self.running()?.local.guard_cut() }
 
     /// A detached copy with every read of the typed engine. It shares what it can with the database.
-    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.owner.running()?.local.snapshot() }
+    pub fn snapshot(&self) -> io::Result<MemoryDatabase> { self.running()?.local.snapshot() }
 
     /// Reads at `at`, or at the newest cut. An answer that is recorded is durable before it is returned.
     pub async fn read(
         &mut self, queries: &[Query], at: Option<u64>, scope: &ScopeFilter, budget: usize, options: ReadOptions,
         clock: Option<WorkClock<'_>>,
     ) -> io::Result<Result<MemoryRead, ReadRefusal>> {
-        let Running { local, client } = self.owner.resumed()?;
+        let Running { local, client } = self.resumed()?;
         let now = client.clock()?.now;
         local.read_with_options(queries, at, scope, budget, options, now, clock).await
     }
@@ -441,11 +438,11 @@ impl EmbeddedDatabase {
         }
     }
 
-    fn stopped(&self) -> bool { database_w33_step::reopens(self.owner.running.as_ref().map(|running| running.local.stopped())) }
+    fn stopped(&self) -> bool { database_w33_step::reopens(self.running.as_ref().map(|running| running.local.stopped())) }
 
     fn attempt(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
         self.compact().map_err(SubmitError::Storage)?;
-        let Running { local, client } = self.owner.resumed().map_err(SubmitError::Storage)?;
+        let Running { local, client } = self.resumed().map_err(SubmitError::Storage)?;
         let now = client.clock().map_err(SubmitError::Storage)?.now;
         let WitnessedSubmission { outcome, held } = local.submit_witnessed(request, principal, visibility, now)?;
         let interrupted = match &outcome {
@@ -461,7 +458,11 @@ impl EmbeddedDatabase {
             Ok(guard) => guard,
             Err(delivery) => return Err(SubmitError::Withheld { held, delivery, interrupted }),
         };
-        Ok(Decided { outcome, interrupted })
+        Ok(Decided {
+            outcome,
+            #[cfg(test)]
+            interrupted,
+        })
     }
 
     fn owes(&self, erasures: &[[u8; 16]]) -> io::Result<bool> {
@@ -474,13 +475,13 @@ impl EmbeddedDatabase {
 
     /// The history up to the erase has what it erased, so that goes first.
     fn erase_through(&mut self, erase: Version) -> io::Result<()> {
-        self.owner.resumed()?.local.reclaim(erase)?.map_err(io::Error::other)?;
+        self.resumed()?.local.reclaim(erase)?.map_err(io::Error::other)?;
         if self.checkpoint_due()? { self.checkpoint() } else { Ok(()) }
     }
 
     /// Runs a checkpoint that is due, unless an answer is still being delivered.
     fn compact(&mut self) -> io::Result<()> {
-        if !self.owner.resumed()?.local.checkpoint_due()? { return Ok(()); }
+        if !self.resumed()?.local.checkpoint_due()? { return Ok(()); }
         let done = self.checkpoint();
         let busy = done.as_ref().err().map(|error| error.kind() == io::ErrorKind::ResourceBusy);
         if database_w33_step::stops_the_call(busy) { done } else { Ok(()) }
@@ -493,22 +494,22 @@ impl EmbeddedDatabase {
     ///
     /// A [`Claim`] on a decision that the image covers cannot be settled any more. The retry identity still answers.
     pub fn checkpoint(&mut self) -> io::Result<()> {
-        let Running { local, client } = self.owner.resumed()?;
+        let Running { local, client } = self.resumed()?;
         local.try_checkpoint(|| client.stopwatch().map(|clock| clock.now()))
     }
 
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.
-    pub fn checkpoint_due(&self) -> io::Result<bool> { self.owner.running()?.local.checkpoint_due() }
+    pub fn checkpoint_due(&self) -> io::Result<bool> { self.running()?.local.checkpoint_due() }
 
     /// Whether local maintenance still owes work. An embedded store cannot attest destruction.
     pub fn is_erase_pending(&self, id: &[u8; 16]) -> io::Result<Result<bool, Anomaly>> {
-        Ok(self.owner.running()?.local.erase_status(id)?.map(|state| !matches!(state, ErasureState::Purged { .. })))
+        Ok(self.running()?.local.erase_status(id)?.map(|state| !matches!(state, ErasureState::Purged { .. })))
     }
 
     /// Random bytes of the host.
     pub(crate) fn draw<const N: usize>(&self) -> io::Result<[u8; N]> {
         let mut drawn = [0; N];
-        self.owner.recipe.effects.entropy.fill_bytes(&mut drawn).map_err(|error| io::Error::other(format!("{error:?}")))?;
+        self.recipe.effects.entropy.fill_bytes(&mut drawn).map_err(|error| io::Error::other(format!("{error:?}")))?;
         Ok(drawn)
     }
 
@@ -525,25 +526,16 @@ impl EmbeddedDatabase {
         self.at_end_of_life(LocalDatabase::fire_due_deadlines)
     }
 
-    /// Collects the history that `policy` does not keep.
-    pub fn collect(&mut self, policy: RetentionPolicy) -> io::Result<Lifetime<Result<RaisedFloor<TimedCut>, Anomaly>>> {
-        self.compact()?;
-        self.at_end_of_life(|local, now| {
-            local.witness_time(now)?;
-            local.reclaim_window(policy)
-        })
-    }
-
     /// Gives up the history below `floor`, as far as no pin keeps it. The caller names the version, so the clock has no say.
     pub fn raise_floor(&mut self, floor: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
         self.compact()?;
-        self.owner.resumed()?.local.reclaim(floor)
+        self.resumed()?.local.reclaim(floor)
     }
 
     fn at_end_of_life<T>(
         &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
     ) -> io::Result<Lifetime<T>> {
-        let Running { local, client } = self.owner.resumed()?;
+        let Running { local, client } = self.resumed()?;
         let reading = client.clock()?;
         if !database_w33_step::ends_lives(reading.withheld.is_some()) {
             let _delivery = local.guard_cut()?;
@@ -553,20 +545,22 @@ impl EmbeddedDatabase {
     }
 
     /// The last decision that the log holds.
-    pub fn tip(&self) -> io::Result<Tip> { self.owner.running()?.local.tip() }
+    #[cfg(test)]
+    pub fn tip(&self) -> io::Result<Tip> { self.running()?.local.tip() }
 
     /// The newest signed frame that shows that a version was committed, with its place. `rtdb_frame_evidence::certificate::single_log`
     /// checks it without its body.
-    pub fn evidence(&self) -> io::Result<(Tip, SealedFrame)> { self.owner.running()?.local.witness() }
+    #[cfg(test)]
+    pub fn evidence(&self) -> io::Result<(Tip, rtdb_frame_evidence::certificate::SealedFrame)> { self.running()?.local.witness() }
 
-    /// The decision that stopped the engine, if nobody knows its outcome. The next call that may write settles it.
-    pub fn unsettled(&self) -> Option<Claim> { self.owner.running.as_ref()?.local.unsettled() }
+    #[cfg(all(test, feature = "sim"))]
+    fn unsettled(&self) -> Option<Claim> { self.running.as_ref()?.local.unsettled() }
 
     /// What became of a decision whose outcome was unknown to an earlier opening.
-    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.owner.running()?.local.settle(claim) }
+    pub fn settle(&self, claim: &Claim) -> io::Result<Settled> { self.running()?.local.settle(claim) }
 
     pub fn clock(&self) -> io::Result<ClockReading> {
-        let reading = self.owner.running()?.client.clock()?;
+        let reading = self.running()?.client.clock()?;
         let _delivery = self.guard_cut()?;
         Ok(reading)
     }
@@ -575,7 +569,7 @@ impl EmbeddedDatabase {
     /// an administrator, or a time that the host checked in what an authority signed. It is never the host's own clock.
     pub fn confirm_clock(&self, about: Timestamp) -> io::Result<bool> {
         let _delivery = self.guard_cut()?;
-        self.owner.running()?.client.confirm_clock(about)
+        self.running()?.client.confirm_clock(about)
     }
 }
 

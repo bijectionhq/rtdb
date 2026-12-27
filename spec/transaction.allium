@@ -2443,6 +2443,9 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- publishes none unless the same turn resolves another member's outstanding write.
 
 -- One interface answers for an embedded and for a hosted database, and dev/architecture/client.md states it.
+-- Opening an embedded database returns a client handle already bound to the opening authority.
+-- A retry keeps its principal across recovery and compares the same submission at the same logical database.
+-- A lookup of an unused identity leaves it free, while explicit settlement closes it.
 -- A handle keeps one place per submission. Two submissions meet if one names a row or a table that the other names.
 -- A guard counts as a write. A request that does not say which rows it reaches meets every other one.
 -- Submissions of one handle that meet are sent one after the other, in the order in which they were made, and a repeat keeps its place.

@@ -8,11 +8,11 @@ use parking_lot::Mutex;
 use prost::Message as _;
 use rtdb_adapter_api::typed::{self, rows};
 use rtdb_columnar::FundedBatch;
-use rtdb_embedded::ReadOptions;
 use rtdb_typed_model::{model::{Row, TableDef}, query::{Answer as Rows, Projection, Query, Shape}};
-use {rtdb_value::error::Anomaly, rtdb_domain::scope::ScopeFilter};
+use rtdb_client_api::{ReadAt, ReadRequest};
+use rtdb_value::{coord::Version, error::Anomaly};
 use crate::{arrow::arrow_error, errors, fault::{Answer, Fault, Status}, wire};
-use super::{Durable, malformed, ready, storage};
+use super::{Durable, malformed};
 
 /// The most that one page decodes to, where the allocation limit does not say less.
 const PAGE_BYTES: usize = 16 << 20;
@@ -93,13 +93,15 @@ impl TypedCursor {
 /// Reads one page. Every page of a cursor names its position, so all of them are of one cut.
 fn page(durable: &Durable, query: Query, at: Option<u64>) -> Answer<(u64, SchemaRef, Pages)> {
     let budget = durable.memory().available_bytes();
-    let options = ReadOptions { max_page_bytes: Some((budget / 4).clamp(1, PAGE_BYTES) as u64), ..ReadOptions::default() };
-    let read = durable.reads(|database| {
-        ready(database.read(std::slice::from_ref(&query), at, &ScopeFilter::Unrestricted, budget, options, None))?
-            .map_err(|error| storage(&error))?.map_err(|refusal| refusal.reason.into())
-    })?;
+    let request = ReadRequest {
+        asks: vec![query.clone().into()],
+        at: at.map_or(ReadAt::Head, |version| ReadAt::Exact(Version(version))),
+        max_page_bytes: Some((budget / 4).clamp(1, PAGE_BYTES) as u64),
+        ..Default::default()
+    };
+    let read = durable.reads(|database| Ok(database.read_bounded(&request, budget)?))?;
     let position = read.cut.basis.position();
-    let answer = read.result.answers.into_iter().next().ok_or_else(|| Fault::failed(errors::STORAGE, "The engine gave no answer"))?;
+    let answer = read.answers.into_iter().next().ok_or_else(|| Fault::failed(errors::STORAGE, "The engine gave no answer"))?;
     let (schema, ready, resume) = match answer.answer {
         Rows::Count(count) => {
             let count = i64::try_from(count).map_err(|_| crate::invalid("The count exceeds a 64-bit integer"))?;

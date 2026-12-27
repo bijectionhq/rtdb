@@ -7,7 +7,6 @@
 #[cfg(feature = "adapter")]
 pub mod adapter;
 mod hosted;
-mod memory;
 mod refusal;
 mod vectors;
 
@@ -24,7 +23,7 @@ use rtdb_typed_model::{
 use rtdb_value::{coord::DatabaseId, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
 
 pub use hosted::HostedCase;
-pub use memory::{Memory, Reopen, standalone_exclusion};
+pub use vectors::bounded_request;
 pub use refusal::{RefusalKind, refusal_catalogue};
 pub use vectors::vectors;
 
@@ -64,7 +63,7 @@ pub struct Lease {
 }
 
 impl Batch {
-    fn generation_lease(&self, database: [u8; 16]) -> Option<GenerationLease> {
+    pub fn generation_lease(&self, database: [u8; 16]) -> Option<GenerationLease> {
         self.generation_lease.as_ref().map(|lease| {
             GenerationLease::new(database, lease.position, lease.before, lease.units.iter().copied())
                 .expect("a canonical generation publication")

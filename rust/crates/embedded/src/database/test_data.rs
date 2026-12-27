@@ -1,11 +1,11 @@
-use super::{EmbeddedDatabase, common::{PLACE, table, wait}};
+use super::{Standalone, common::{PLACE, table, wait}};
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_typed_model::{
     filter::{Predicate, ValidSelect}, model::Value, query::{Answer, Projection, Query, Shape},
 };
 
 /// The texts of the notes, by their ids.
-pub fn texts(database: &EmbeddedDatabase) -> Vec<String> {
+pub fn texts(database: &Standalone) -> Vec<String> {
     let snapshot = database.snapshot().unwrap();
     let cut = snapshot.cut();
     let query = Query {

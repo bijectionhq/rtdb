@@ -4,14 +4,14 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 use super::{common::*, test_data::texts};
 use crate::{
-    Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
+    Decided, EmbeddedConfig, Standalone, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
 };
 use rtdb_frame_evidence::certificate::single_log;
 use rtdb_typed_model::{model::TableName, submit::{Evidence, Mutation, Submit}};
 use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
 use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
-fn decide(database: &mut EmbeddedDatabase, request: &Submit) -> Decided {
+fn decide(database: &mut Standalone, request: &Submit) -> Decided {
     let decided = database.submit(request, PRINCIPAL, &DecisionScope::unrestricted()).unwrap();
     assert!(decided.applied(), "{:?}", decided.outcome);
     assert!(decided.interrupted.is_none(), "{:?}", decided.interrupted);
@@ -24,14 +24,14 @@ fn existing(config: EmbeddedConfig) -> EmbeddedConfig { EmbeddedConfig { when_ab
 fn a_reopened_database_has_every_decision_and_its_receipts() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let mut database = Standalone::open_local(&path, config()).unwrap();
     decide(&mut database, &request(1, vec![define(), put(1, "a")]));
     let second = request(2, vec![put(2, "b")]);
     let first_time = decide(&mut database, &second).outcome;
     let (cut, tip) = (database.cut().unwrap(), database.tip().unwrap());
     drop(database);
 
-    let mut database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    let mut database = Standalone::open_local(&path, existing(config())).unwrap();
     assert_eq!((database.cut().unwrap(), database.tip().unwrap()), (cut, tip));
     assert_eq!(texts(&database), ["a", "b"]);
     assert_eq!(decide(&mut database, &second).outcome, first_time);
@@ -39,7 +39,7 @@ fn a_reopened_database_has_every_decision_and_its_receipts() {
     database.checkpoint().unwrap();
     drop(database);
 
-    let mut database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    let mut database = Standalone::open_local(&path, existing(config())).unwrap();
     assert_eq!(database.cut().unwrap(), cut);
     assert_eq!(decide(&mut database, &second).outcome, first_time);
     decide(&mut database, &request(3, vec![put(3, "c")]));
@@ -50,13 +50,13 @@ fn a_reopened_database_has_every_decision_and_its_receipts() {
 fn a_key_names_its_database() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let mut database = EmbeddedDatabase::open(&path, KEY).unwrap();
+    let mut database = Standalone::open(&path, KEY).unwrap();
     let id = database.cut().unwrap().basis.database_id();
     database.checkpoint().unwrap();
     drop(database);
 
-    assert_eq!(EmbeddedDatabase::open(&path, KEY).unwrap().cut().unwrap().basis.database_id(), id);
-    assert!(matches!(EmbeddedDatabase::open(&path, [8; 32]), Err(OpenError::Storage(_))));
+    assert_eq!(Standalone::open(&path, KEY).unwrap().cut().unwrap().basis.database_id(), id);
+    assert!(matches!(Standalone::open(&path, [8; 32]), Err(OpenError::Storage(_))));
     assert_ne!(EmbeddedConfig::of_key([8; 32]).id, id);
     assert_eq!(EmbeddedConfig::of_key(KEY).id, id);
 }
@@ -65,33 +65,33 @@ fn a_key_names_its_database() {
 fn a_database_is_open_once_and_only_its_own_key_opens_it() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    assert!(matches!(EmbeddedDatabase::open_local(&path, existing(config())), Err(OpenError::Absent)));
+    assert!(matches!(Standalone::open_local(&path, existing(config())), Err(OpenError::Absent)));
     assert!(!path.exists());
-    let database = EmbeddedDatabase::open_local(&path, config()).unwrap();
-    assert!(matches!(EmbeddedDatabase::open_local(&path, config()), Err(OpenError::AlreadyOpen)));
+    let database = Standalone::open_local(&path, config()).unwrap();
+    assert!(matches!(Standalone::open_local(&path, config()), Err(OpenError::AlreadyOpen)));
     // An answer that is still being delivered keeps the others out as well.
     let (_, guard) = database.guard_cut().unwrap();
     drop(database);
-    assert!(matches!(EmbeddedDatabase::open_local(&path, config()), Err(OpenError::AlreadyOpen)));
+    assert!(matches!(Standalone::open_local(&path, config()), Err(OpenError::AlreadyOpen)));
     drop(guard);
     assert!(matches!(
-        EmbeddedDatabase::open_local(&path, EmbeddedConfig { key: [8; 32].into(), ..config() }), Err(OpenError::Storage(_))
+        Standalone::open_local(&path, EmbeddedConfig { key: [8; 32].into(), ..config() }), Err(OpenError::Storage(_))
     ));
     assert!(matches!(
-        EmbeddedDatabase::open_local(&path, EmbeddedConfig { id: [8; 16], ..config() }), Err(OpenError::Storage(_))
+        Standalone::open_local(&path, EmbeddedConfig { id: [8; 16], ..config() }), Err(OpenError::Storage(_))
     ));
-    assert!(EmbeddedDatabase::open_local(&path, existing(config())).is_ok());
+    assert!(Standalone::open_local(&path, existing(config())).is_ok());
 }
 
 #[test]
 fn live_replies_exclude_takeover_after_the_session_file_disappears() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let mut database = Standalone::open_local(&path, config()).unwrap();
     let (cut, first) = database.guard_cut().unwrap();
     fs::remove_file(path.join("session.lock")).unwrap();
     let (_, second) = database.guard_cut().unwrap();
-    let reopen = || EmbeddedDatabase::open_local(&path, existing(config()));
+    let reopen = || Standalone::open_local(&path, existing(config()));
     assert!(matches!(reopen(), Err(OpenError::AlreadyOpen)));
     assert_eq!(database.checkpoint().unwrap_err().kind(), std::io::ErrorKind::ResourceBusy);
     drop((database, first));
@@ -106,9 +106,9 @@ fn live_replies_exclude_takeover_after_the_session_file_disappears() {
 fn a_superseded_writer_withholds_clock_and_maintenance_answers() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let mut first = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let mut first = Standalone::open_local(&path, config()).unwrap();
     fs::remove_file(path.join("session.lock")).unwrap();
-    let second = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    let second = Standalone::open_local(&path, existing(config())).unwrap();
     assert!(first.checkpoint_due().is_err());
     assert!(first.clock().is_err());
     assert!(first.confirm_clock(Timestamp(START)).is_err());
@@ -141,7 +141,7 @@ fn declared_loss_preserves_coverage_without_deciding_packet_admission() {
 fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let mut database = Standalone::open_local(&path, config()).unwrap();
     decide(&mut database, &request(1, vec![define(), put(1, "a")]));
     let (shown, frame) = database.evidence().unwrap();
     assert_eq!(shown.version, Version(1));
@@ -157,7 +157,7 @@ fn the_evidence_shows_the_newest_version_also_behind_a_stationary_decision() {
     assert_eq!((behind, single_log(&frame, ID, 1).unwrap()), (shown, position));
     drop(database);
 
-    let database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let database = Standalone::open_local(&path, config()).unwrap();
     let (opened, frame) = database.evidence().unwrap();
     assert_eq!(opened, tip);
     assert!(single_log(&frame, ID, 1).unwrap() > position);
@@ -179,7 +179,7 @@ fn contents(path: &Path) -> BTreeSet<Vec<u8>> {
 fn an_erase_reports_purged_and_retires_its_old_images() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let mut database = Standalone::open_local(&path, config()).unwrap();
     decide(&mut database, &request(1, vec![define(), put(1, "kept"), put_of(2, "a secret", b"unit/ada")]));
     database.checkpoint().unwrap();
     decide(&mut database, &request(2, vec![put_of(3, "another secret", b"unit/ada")]));
@@ -195,7 +195,7 @@ fn an_erase_reports_purged_and_retires_its_old_images() {
     assert!(contents(&images).is_disjoint(&before));
     drop(database);
 
-    let database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    let database = Standalone::open_local(&path, existing(config())).unwrap();
     assert!(contents(&images).is_disjoint(&before));
     assert_eq!(texts(&database), ["kept"]);
     assert!(!database.is_erase_pending(&erasures[0]).unwrap().unwrap());
@@ -204,7 +204,7 @@ fn an_erase_reports_purged_and_retires_its_old_images() {
 #[test]
 fn an_erase_waits_for_an_answer_that_is_still_being_delivered_and_then_ends() {
     let parent = tempfile::tempdir().unwrap();
-    let mut database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
+    let mut database = Standalone::open_local(parent.path().join("db"), config()).unwrap();
     decide(&mut database, &request(1, vec![define(), put_of(1, "a secret", b"unit/ada")]));
     let (_, guard) = database.guard_cut().unwrap();
     let decided = database.submit(&request(2, vec![erase(b"unit/ada")]), PRINCIPAL, &DecisionScope::unrestricted()).unwrap();
@@ -220,7 +220,7 @@ fn an_erase_waits_for_an_answer_that_is_still_being_delivered_and_then_ends() {
 fn a_clock_that_jumps_by_more_than_a_day_ends_no_lifetime_until_it_is_confirmed() {
     let parent = tempfile::tempdir().unwrap();
     let dial = Dial::at(START);
-    let mut database = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial)).unwrap();
+    let mut database = Standalone::open_local(parent.path().join("db"), at(&dial)).unwrap();
     decide(&mut database, &request(1, vec![
         define(), put_until(1, "short", START + HOUR), put_of(2, "a secret", b"unit/ada"),
     ]));
@@ -253,7 +253,7 @@ fn position(at: u8) -> Position { Position { cut: vec![at; 24], cursor: vec![at,
 fn a_page_and_the_position_behind_it_are_one_decision() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");
-    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let mut database = Standalone::open_local(&path, config()).unwrap();
     assert_eq!(wait(database.position()).unwrap(), None);
     let page = |tag: u8, after: Option<u8>, ops| Page {
         after: after.map(position), position: position(tag), rows: request(tag, ops),
@@ -272,14 +272,14 @@ fn a_page_and_the_position_behind_it_are_one_decision() {
     // A page without changes still moves the position.
     assert!(wait(database.install_page(page(4, Some(1), vec![]), PRINCIPAL)).unwrap().applied());
     drop(database);
-    let mut database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
+    let mut database = Standalone::open_local(&path, existing(config())).unwrap();
     assert_eq!(wait(database.position()).unwrap(), Some(position(4)));
 
     let reserved = Mutation::DropTable { table: TableName::new("sys", "replica_position").unwrap(), permit: [1; 32] };
     let direct = database.submit(&request(5, vec![reserved.clone()]), PRINCIPAL, &DecisionScope::unrestricted());
     assert!(matches!(direct, Err(SubmitError::Reserved)));
     let inside = wait(database.install_page(page(5, Some(4), vec![reserved]), PRINCIPAL));
-    assert!(matches!(inside, Err(InstallError::Submit(SubmitError::Reserved))));
+    assert!(matches!(inside, Err(InstallError::Submit(rtdb_client_api::SubmitError::NotApplied(_)))));
 }
 
 #[test]
@@ -288,15 +288,15 @@ fn a_database_at_its_limit_refuses_to_grow_and_goes_on() {
     let path = parent.path().join("db");
     let limit = MAX_IMAGE_LIMIT + 1;
     assert!(matches!(
-        EmbeddedDatabase::open_local(&path, EmbeddedConfig { image_limit: limit, ..config() }),
+        Standalone::open_local(&path, EmbeddedConfig { image_limit: limit, ..config() }),
         Err(OpenError::ImageLimit { asked }) if asked == limit
     ));
     assert!(!path.exists());
-    let mut database = EmbeddedDatabase::open_local(&path, config()).unwrap();
+    let mut database = Standalone::open_local(&path, config()).unwrap();
     decide(&mut database, &request(1, vec![define(), put(1, "a")]));
     drop(database);
 
-    let mut database = EmbeddedDatabase::open_local(&path, EmbeddedConfig { image_limit: 1, ..config() }).unwrap();
+    let mut database = Standalone::open_local(&path, EmbeddedConfig { image_limit: 1, ..config() }).unwrap();
     let cut = database.cut().unwrap();
     let more = request(2, vec![put(2, "b")]);
     let refused = database.submit(&more, PRINCIPAL, &DecisionScope::unrestricted());
@@ -326,7 +326,7 @@ fn directory_keeper_uses_the_supplied_timeline_even_when_it_has_no_executor() {
     let timeline = std::sync::Arc::new(Clock(rtdb_effects::system::monotonic(), AtomicUsize::new(0)));
     let mut config = EmbeddedConfig::new([1; 16], [2; 32]);
     config.effects.monotonic = timeline.clone();
-    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config).unwrap();
+    let database = Standalone::open_local(parent.path().join("db"), config).unwrap();
     assert!(timeline.1.load(Ordering::Relaxed) > 0);
     drop(database);
 }
@@ -339,10 +339,10 @@ fn keeper_work_outlives_the_runtime_that_created_the_config() {
     let config = outer.block_on(async { EmbeddedConfig::new([1; 16], [2; 32]) });
     assert!(config.effects.monotonic.parallel());
     drop(outer);
-    let mut database = EmbeddedDatabase::open_local(&path, config.clone()).unwrap();
+    let mut database = Standalone::open_local(&path, config.clone()).unwrap();
     database.checkpoint().unwrap();
     let cut = database.cut().unwrap();
     drop(database);
-    let reopened = EmbeddedDatabase::open_local(&path, config).unwrap();
+    let reopened = Standalone::open_local(&path, config).unwrap();
     assert_eq!(reopened.cut().unwrap(), cut);
 }

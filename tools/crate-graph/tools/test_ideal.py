@@ -243,6 +243,7 @@ class Architecture(unittest.TestCase):
             ('normal', 'rtdb-local-log', 'bijection-primitives'),
             ('normal', 'rtdb-local-log', 'unlisted'),
             ('build', 'rtdb-host', 'rtdb-embedded'),
+            ('normal', 'rtdb-conformance', 'rtdb-embedded'),
             ('dev', 'rtdb-ffi', 'rtdb-embedded'),
             ('normal', 'rtdb-ffi', 'rtdb-deploy'),
             ('normal', 'rtdb-cli', 'rtdb-embedded'),
@@ -250,6 +251,15 @@ class Architecture(unittest.TestCase):
             ('dev', 'rtdb-typed-memory', 'rtdb-embedded'),
             ('dev', 'rtdb-typed-memory', 'logkeeper-local'),
         })
+
+    def test_only_embedded_takes_the_typed_writer(self):
+        for name in sorted(ideal.MAP):
+            for kind in ('normal', 'dev', 'build'):
+                self.assertEqual(ideal.permits(name, 'rtdb-typed-memory', kind),
+                                 (name, kind) == ('rtdb-embedded', 'normal'), (name, kind))
+        self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-conformance', 'dev'))
+        for consumer in ('host', 'sim'):
+            self.assertTrue(ideal.permits(f'rtdb-{consumer}', 'rtdb-embedded', 'dev'))
 
     def test_the_simulation_facade_links_the_embedded_database_and_no_server(self):
         for name in ('client-api', 'effects', 'embedded', 'typed-model', 'value'):
@@ -274,7 +284,7 @@ class Architecture(unittest.TestCase):
         for name in sorted(ideal.MAP.keys() - {'rtdb-ffi'}):
             for kind in ('normal', 'build', 'dev'):
                 self.assertFalse(ideal.permits(name, 'rtdb-ffi', kind), f'{kind} {name} -> rtdb-ffi')
-        for name in ('embedded', 'adapter-api', 'engine', 'engine-memory', 'session', 'trust', 'value'):
+        for name in ('embedded', 'adapter-api', 'client-api', 'engine', 'engine-memory', 'session', 'trust', 'value'):
             self.assertTrue(ideal.permits('rtdb-ffi', f'rtdb-{name}', 'normal'), name)
         self.assertTrue(ideal.permits('rtdb-engine-memory', 'rtdb-engine', 'normal'))
         self.assertFalse(ideal.permits('rtdb-engine', 'rtdb-engine-memory', 'dev'))

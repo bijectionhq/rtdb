@@ -208,8 +208,7 @@ rtdb-tx = { workspace = true, features = ["test-support"] }
 rtdb-text-epochs.workspace = true
 rtdb-lineage.workspace = true
 rtdb-pg-codec.workspace = true
-rtdb-embedded.workspace = true
-rtdb-typed-memory = { workspace = true, features = ["test-support"] }
+rtdb-embedded = { workspace = true, features = ["test-support"] }
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-flight = { workspace = true, features = ["flight-sql"] }

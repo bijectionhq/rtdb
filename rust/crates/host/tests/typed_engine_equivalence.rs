@@ -2,27 +2,27 @@
 #![recursion_limit = "256"]
 
 mod engine_equivalence;
-use engine_equivalence::{self, Followed, Page, Reference};
+use engine_equivalence::{Followed, Page, Reference};
 use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeLimits, Changes, Selected}, interest::Selection, query::Query,
     recorded_answer::AnswerObservation, submit::{Evidence, Guard, Submit},
 };
 use rtdb_typed_engine::read::AnswerWitness;
-use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions, RegisteredWitness, WitnessVerdict};
+use rtdb_embedded::reference::{Model, Watch, PinTrace};
 use {rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp}, rtdb_domain::{scope::{DecisionScope, ScopeFilter}, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}}};
 
-struct Embedded(MemoryDatabase);
+struct Embedded(Model);
 
 impl Reference for Embedded {
-    type Watch = RegisteredWitness;
+    type Watch = Watch;
 
-    fn create(id: [u8; 16]) -> Self { Self(MemoryDatabase::create(id, [9; 32])) }
+    fn create(id: [u8; 16]) -> Self { Self(Model::create(id, [9; 32])) }
 
     fn cut(&self) -> TimedCut { self.0.cut() }
 
     async fn observe(&self, request: rtdb_typed_model::replication::observation::Request)
         -> rtdb_typed_model::replication::observation::Observation {
-        rtdb_typed_memory::durable::transitions::reference_observation(&self.0, request).await.unwrap()
+        self.0.observe(request).await.unwrap()
     }
 
     fn control(&mut self, cut: TimedCut) { self.0.replay_control(cut); }
@@ -38,9 +38,9 @@ impl Reference for Embedded {
     async fn read(
         &self, query: &Query, at: Option<u64>, scope: &ScopeFilter, record: bool, max_page_bytes: Option<u64>,
     ) -> rtdb_value::error::Result<Page> {
-        let options = ReadOptions { max_page_bytes, witness: if record { AnswerWitness::Recorded } else { AnswerWitness::Inline } };
+        let witness = if record { AnswerWitness::Recorded } else { AnswerWitness::Inline };
         let mut read = self.0.read_with_options(
-            std::slice::from_ref(query), at, scope, 128 << 20, options, self.cut().system_time, None,
+            std::slice::from_ref(query), at, scope, max_page_bytes, witness,
         ).await.map_err(|refusal| refusal.reason)?;
         Ok(Page {
             cut: read.cut,
@@ -65,16 +65,13 @@ impl Reference for Embedded {
         Followed::Page { through: through.0, changes }
     }
 
-    fn watch(&self, held: &Guard, scope: &ScopeFilter) -> RegisteredWitness {
+    fn watch(&self, held: &Guard, scope: &ScopeFilter) -> Watch {
         let Guard::Answer { sealed, recipe } = held else { panic!("a guard over an answer") };
-        self.0.register_held_witness(sealed, Some(recipe), scope, false).unwrap()
+        self.0.watch(sealed, recipe, scope).unwrap()
     }
 
-    fn verdict(&self, watch: &RegisteredWitness, scope: &ScopeFilter, now: Timestamp) -> Result<Option<Timestamp>, u64> {
-        match self.0.witness_verdict(watch, scope, now).unwrap() {
-            WitnessVerdict::Invalidated(at) => Err(at.0),
-            WitnessVerdict::Stable { recheck_at } => Ok(recheck_at),
-        }
+    fn verdict(&self, watch: &Watch, scope: &ScopeFilter, now: Timestamp) -> Result<Option<Timestamp>, u64> {
+        self.0.verdict(watch, scope, now).unwrap()
     }
 }
 
@@ -254,8 +251,6 @@ fn an_at_least_read_never_answers_a_cut_that_a_restore_undid() {
 fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
     use rtdb_fold_persisted::{history::DbHead, sections::{HistoryPin, HistoryPinRejected, HistoryPinReleased}};
     use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms, SettlesOn, feed_pin_name};
-    use rtdb_embedded::Directory;
-    use rtdb_typed_memory::durable::LocalDatabase;
     use rtdb_value::{coord::DatabaseId, error::PIN_CONFLICT, schema::Framed};
 
     let id = [1; 16];
@@ -265,7 +260,7 @@ fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
     for refused_request in [false, true] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("pins");
-        let mut local = LocalDatabase::create(Directory::new(&path), id, key).unwrap();
+        let mut local = PinTrace::create(path, id, key).unwrap();
         let mut hosted = DbHead::genesis(id);
         let class = PinClass::Durable;
         let arm = |end| PinSettling { request: [8; 32], on: SettlesOn::Refusal, fence: Timestamp(end) };
@@ -301,11 +296,10 @@ fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
                 hosted = hosted.fold_control(&frame, 3 + log.len() as u64).unwrap();
                 log.push(frame);
             }
-            assert_eq!(hosted.pin_register(&[], None), local.snapshot().unwrap().pin_register(&[]));
+            assert_eq!(hosted.pin_register(&[], None), local.register().unwrap());
             assert!(hosted.pin(&name).is_none());
         }
-        drop(local);
-        local = LocalDatabase::open(Directory::new(&path), id, key, || Timestamp(22)).unwrap();
+        local = local.replay(Timestamp(22)).unwrap();
         hosted = log.iter().enumerate().fold(base, |head, (index, frame)| head.fold_control(frame, 3 + index as u64).unwrap());
         for witness in [79, 80] {
             local.witness_time(Timestamp(witness)).unwrap();
@@ -315,9 +309,7 @@ fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
             if witness == 79 {
                 assert_eq!(local_answer.code, decision.unwrap().answer.code);
                 assert_eq!(local_answer.code.name, PIN_CONFLICT);
-                local.checkpoint(|| Timestamp(79)).unwrap();
-                drop(local);
-                local = LocalDatabase::open(Directory::new(&path), id, key, || Timestamp(79)).unwrap();
+                local = local.compacted_replay(Timestamp(79)).unwrap();
             } else {
                 assert!(decision.is_none());
                 assert_eq!(local_answer.code, rtdb_history::history_pin::PIN_EXPIRY);
@@ -326,7 +318,7 @@ fn rejected_placements_leave_the_same_fence_after_replay_and_reopen() {
         local.pin_feed(request(7, 200), principal, terms, Timestamp(82)).unwrap().unwrap();
         assert!(hosted.pin_rejection(&name, Timestamp(200), terms.settling).unwrap().is_none());
         hosted = hosted.fold_control(&placement(7, 200, terms.settling), 5).unwrap();
-        assert_eq!(hosted.pin_register(&[], None), local.snapshot().unwrap().pin_register(&[]));
+        assert_eq!(hosted.pin_register(&[], None), local.register().unwrap());
         assert_eq!(hosted.pin(&name).unwrap().expires, Timestamp(200));
     }
 }

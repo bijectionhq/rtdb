@@ -6,7 +6,7 @@ use rtdb_client_api::{
     AnalyticalReader, ArrowScan, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
     schema::{self, Awaited, SchemaHost},
 };
-use rtdb_embedded::{Bound, EmbeddedDatabase};
+use rtdb_embedded::EmbeddedDatabase;
 use rtdb_typed_model::{filter::Keyset, submit::Submit};
 use {rtdb_value::{coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
@@ -51,9 +51,9 @@ fn now<F: Future>(call: F) -> Option<F::Output> {
 impl SimHandle {
     pub(crate) fn new(machine: Arc<Machine>, principal: [u8; 32], scope: ScopeFilter) -> Self { Self { machine, principal, scope } }
 
-    fn seat(&self, session: &EmbeddedDatabase<Bound>) -> EmbeddedDatabase<Bound> { session.with_authority(self.principal, self.scope.clone()) }
+    fn seat(&self, session: &EmbeddedDatabase) -> EmbeddedDatabase { session.with_authority(self.principal, self.scope.clone()) }
 
-    fn ask<T, E: From<Lost>>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase<Bound>) -> Option<Result<T, E>>) -> Result<T, E> {
+    fn ask<T, E: From<Lost>>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase) -> Option<Result<T, E>>) -> Result<T, E> {
         // A call that waited was dropped, so nobody has its answer.
         self.machine.call(call, |session| work(&self.seat(session)))?.unwrap_or_else(|| Err(Lost::Unanswered.into()))
     }

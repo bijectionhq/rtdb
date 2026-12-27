@@ -22,6 +22,7 @@ rtdb-session.workspace = true
 # `database_open` runs the durable engine of one directory.
 rtdb-embedded.workspace = true
 rtdb-typed-model.workspace = true
+rtdb-client-api.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-columnar.workspace = true
 rtdb-ipc.workspace = true

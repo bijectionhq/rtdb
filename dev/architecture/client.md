@@ -1,7 +1,7 @@
 # The database interface and its hosted client
 
 `rtdb-client-api` declares `Database`, what a caller can ask of one RTDB database.
-`rtdb-embedded` answers it with `EmbeddedDatabase`, from a directory of the process, once `EmbeddedDatabase::bind` has put it under an authority.
+`rtdb-embedded` answers it with `EmbeddedDatabase`, directly from a directory of the process.
 `rtdb-client` answers it with `HostedDatabase`, from a cell over `rtdb.data.v1`.
 An application is written against the interface and chooses the database when it starts.
 
@@ -165,7 +165,7 @@ It names the cursor that it follows, `after`, and the cut that it reaches, `thro
   It answers `Verify::Record` from its own log. Such a digest is made under the key of the database: it shows that two answers of the database agree, and proves nothing to anyone else.
 - The hosted client answers `Verify::Record` as it does `Verify::Certified`, and refuses both without an authority over the writers.
 - A cell tells `retained_floor` only to an authority that reads the footprint of the database.
-- `EmbeddedDatabase` answers the interface for a standalone database. The registered and the linked ones keep the interface of their host's projection, so a fork or a restore reaches a handle only through the family of `rtdb-typed-memory`.
+- `EmbeddedDatabase` answers the interface for a standalone database. The embedded crate also owns the registered and linked projections and all their journal operations.
 
 ## What the hosted client does
 
