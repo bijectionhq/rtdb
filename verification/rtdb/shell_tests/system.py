@@ -1264,7 +1264,7 @@ class SystemShellTests(ShellCase):
             ("decisions-refuse", "every SQL partition read clears its table before any row is read",
              "    visibility.admit_table(snapshot.label_column(&scan.table.name.table).is_some())?;\n", ""),
             ("decisions-refuse", "a typed guard predicate is cleared before its rows are read",
-             "        view.clear(predicate, written)?;\n", ""),
+             "    view.clear(predicate, written)?;\n", ""),
             ("decisions-refuse", "an erase tells a conflict only to a caller who reads the table or every place that the guard names",
              "view.visibility.require(view.view.label_column(&read.table).is_some(), None)", "view.visibility.require(false, None)"),
             # The caller reads only some of the places.

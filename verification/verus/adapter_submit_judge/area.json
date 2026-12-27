@@ -29,6 +29,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::guard_reads::generation_holds": "rust/crates/typed-engine/src/judge/guard_reads.rs",
     "proof::staging::stop": "rust/crates/typed-engine/src/judge/staging.rs",
     "proof::staging::renewal": "rust/crates/typed-engine/src/judge/staging.rs",
     "proof::production::counter_expiry": "rust/crates/typed-model/src/judge/judge_step.rs",
@@ -208,6 +209,23 @@
     "proof::window::HistoryWindow::judge": "rust/crates/typed-model/src/submit/window.rs"
   },
   "controls": {
+    "adapter_submit_judge_generation_holds": {
+      "defect": "A missing folded generation satisfies a named global guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+          "find": "Some(found) => found == expected, None => false",
+          "replace": "Some(found) => found == expected, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+          "function": "generation_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lapsed_stage_blocks_renewal": {
       "defect": "A foreign stage still vetoes a new index after its lease ends.",
       "mutate": [

@@ -412,107 +412,138 @@ fn guard_conflict<V: Predecessor>(
     view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize, written: &WrittenKeys,
 ) -> Result<Option<Version>, Refusal> {
     if let Some(work) = view.work { work.guard_checked(); }
-    let mut guard_def = None;
-    if let Some(predicate) = guard.predicate() {
-        let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
-        // Escrow maintenance has no changes or places index, including on refused arms.
-        if !decision_step::guard_table_admitted(def.instant_series(), rtdb_typed_model::bound::is_bound_table(&predicate.table)) {
-            return Err(Refusal::InvalidMutation { mutation: index });
-        }
-        if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
-            .map_err(|_| match predicate.mistyped_operand(def) {
-                Some(operand) => Refusal::InvalidPredicate { detail: format!("Guard {index}: {operand}") },
-                None => Refusal::InvalidMutation { mutation: index },
-            })?;
-        view.clear(predicate, written)?;
-        guard_def = Some(def);
-    }
-    let indexed = |predicate: &Predicate, since| view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {
-        rtdb_typed_model::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
-        rtdb_typed_model::submit::IndexedGuardError::History(error) => retired(index)(error),
-    });
     match guard {
         Guard::Absent { predicate } => {
-            // Such a claim would always hold, whatever its caller meant to claim.
-            if let Some(def) = guard_def && let Some(unmet) = predicate.unmet(def) {
-                return Err(Refusal::InvalidPredicate { detail: format!("Guard {index}: {unmet}") });
-            }
-            let claim = Claim::Absent;
-            let places = if predicate.has_membership() {
-                Places::Registry(indexed(predicate, registry_at(claim).map(Version))?.data.as_ref())
-            } else { Places::Own(predicate) };
-            // The read clock belongs to the assertion even when its registry selected no places.
-            if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }
-            let Some(asked) = reads(claim, predicate.valid.is_present(), places) else { return Ok(None); };
-            let predicate = asked.of;
-            let judged = predicate.with_valid(predicate.valid.at_commit(view.time));
-            Ok(view.any_visible(predicate, &judged)?.then_some(head.cut.through))
+            let def = check_guard(view, predicate, index, written)?;
+            absence_conflict(view, head, predicate, index, def)
         }
         Guard::Unchanged { predicate, since } => {
-            let since = Version(*since);
-            let predecessor = head.cut.through;
-            if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
-                return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
-            }
-            let claim = Claim::Unchanged { since: since.0 };
-            let (places, registry_changed) = if predicate.has_membership() {
-                let selection = indexed(predicate, registry_at(claim).map(Version))?;
-                if !evidence::is_of_window(since.0, predecessor.0, selection.registry_changed.map(|at| at.0), None, None) {
-                    return Err(Refusal::EvidenceUnavailable);
-                }
-                (Places::Registry(selection.data.as_ref()), selection.registry_changed)
-            } else { (Places::Own(predicate), None) };
-            // A present selection is judged through the commit's own instant: a changed version that holds anywhere
-            // from the read's present to it, or a stored one that holds at only one of them.
-            let Some(question) = unchanged::Question::at(predicate.valid.present(), view.time) else { return Ok(Some(predecessor)); };
-            let Some(asked) = reads(claim, predicate.valid.is_present(), places) else { return Ok(registry_changed); };
-            let read = asked.of;
-            let after = asked.after.ok_or(Refusal::EvidenceUnavailable)?;
-            let changes = view.view.changes(read, Version(after)).map_err(retired(index))?;
-            let (wholesale, redacted) = (changes.wholesale.map(|at| at.0), changes.redacted.map(|at| at.0));
-            if !evidence::is_of_window(since.0, predecessor.0, None, wholesale, redacted) {
-                return Err(Refusal::EvidenceUnavailable);
-            }
-            let stored = if asked.standing { view.view.visible(&read.table, read)? } else { Vec::new() };
-            let images: Vec<(u64, &Row)> = changes.images.iter().map(|(at, row)| (at.0, row)).collect();
-            let expiring: Vec<&Row> = changes.expiring.iter().collect();
-            let stored: Vec<&Row> = stored.iter().map(Cow::as_ref).collect();
-            // The question asks the valid time, so the matcher asks every other term of the predicate.
-            let every_time = read.with_valid(ValidSelect::All);
-            let chosen = view.guard_matcher(&every_time);
-            let conflict = unchanged::unchanged_conflict(
-                &question,
-                unchanged::Shown {
-                    registry: registry_changed.map(|at| at.0),
-                    wholesale,
-                    redacted,
-                    images: &images,
-                    expiring: &expiring,
-                    stored: &stored,
-                },
-                since.0, predecessor.0,
-                |row| unchanged::Seen { from: row.valid.from, to: row.valid.to, expires: row.expires, admitted: read.valid.admits(&row.valid) },
-                |row| chosen(row),
-            ).map_err(|refused| refused.unwrap_or(Refusal::EvidenceUnavailable))?;
-            if evidence::tells_of_an_erase(since.0, redacted) && !view.reads_by_place(read) {
-                view.visibility.require(view.view.label_column(&read.table).is_some(), None)
-                    .map_err(|_| Refusal::ProtectedRowUnreadable)?;
-            }
-            // The erased image can no longer show whether a row filter selected it, so a filtered guard conflicts too.
-            Ok(conflict.map(Version))
+            check_guard(view, predicate, index, written)?;
+            unchanged_guard(view, head, predicate, index, Version(*since))
         }
-        Guard::Global { record, generation } => {
-            if view.view.global_generation(record) != Some(*generation) {
-                return Err(match view.view.global_guard_ordinal(index) {
-                    Some(guard) => Refusal::GlobalChangedAt { guard },
-                    None => Refusal::GlobalChanged,
-                });
-            }
-            Ok(None)
-        }
+        Guard::Global { record, generation } => global_guard(view, index, record, *generation),
         Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)).map_err(unjudged(index)),
         Guard::Answer { sealed, recipe } => view.view.answer_conflict(sealed, recipe, Timestamp(view.time)).map_err(unjudged(index)),
     }
+}
+
+fn global_guard<V: Predecessor>(
+    view: &AtCommit<'_, V>, index: usize, record: &rtdb_typed_model::submit::GlobalRef, generation: Version,
+) -> Result<Option<Version>, Refusal> {
+    if !guard_reads::generation_holds(view.view.global_generation(record).map(|at| at.0), generation.0) {
+        return Err(match view.view.global_guard_ordinal(index) {
+            Some(guard) => Refusal::GlobalChangedAt { guard },
+            None => Refusal::GlobalChanged,
+        });
+    }
+    Ok(None)
+}
+
+fn check_guard<'v, V: Predecessor>(
+    view: &AtCommit<'v, V>, predicate: &Predicate, index: usize, written: &WrittenKeys,
+) -> Result<&'v TableDef, Refusal> {
+    let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
+    // Escrow maintenance has no changes or places index, including on refused arms.
+    if !decision_step::guard_table_admitted(def.instant_series(), rtdb_typed_model::bound::is_bound_table(&predicate.table)) {
+        return Err(Refusal::InvalidMutation { mutation: index });
+    }
+    if predicate.has_membership() { predicate.check_read(def) } else { predicate.check(def) }
+        .map_err(|_| match predicate.mistyped_operand(def) {
+            Some(operand) => Refusal::InvalidPredicate { detail: format!("Guard {index}: {operand}") },
+            None => Refusal::InvalidMutation { mutation: index },
+        })?;
+    view.clear(predicate, written)?;
+    Ok(def)
+}
+
+fn indexed_guard<'v, V: Predecessor>(
+    view: &AtCommit<'v, V>, predicate: &Predicate, since: Option<Version>, index: usize,
+) -> Result<&'v rtdb_typed_model::submit::IndexedGuardSelection, Refusal> {
+    view.view.indexed_guard_selection(predicate, since).map_err(|error| match error {
+        rtdb_typed_model::submit::IndexedGuardError::InvalidPredicate => Refusal::InvalidMutation { mutation: index },
+        rtdb_typed_model::submit::IndexedGuardError::History(error) => retired(index)(error),
+    })
+}
+
+fn absence_conflict<V: Predecessor>(
+    view: &AtCommit<'_, V>, head: Head, predicate: &Predicate, index: usize, def: &TableDef,
+) -> Result<Option<Version>, Refusal> {
+    // Such a claim would always hold, whatever its caller meant to claim.
+    if let Some(unmet) = predicate.unmet(def) {
+        return Err(Refusal::InvalidPredicate { detail: format!("Guard {index}: {unmet}") });
+    }
+    let claim = Claim::Absent;
+    let places = if predicate.has_membership() {
+        Places::Registry(indexed_guard(view, predicate, registry_at(claim).map(Version), index)?.data.as_ref())
+    } else { Places::Own(predicate) };
+    // The read clock belongs to the assertion even when its registry selected no places.
+    if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }
+    let Some(asked) = reads(claim, predicate.valid.is_present(), places) else { return Ok(None); };
+    let predicate = asked.of;
+    let judged = predicate.with_valid(predicate.valid.at_commit(view.time));
+    Ok(view.any_visible(predicate, &judged)?.then_some(head.cut.through))
+}
+
+fn unchanged_guard<V: Predecessor>(
+    view: &AtCommit<'_, V>, head: Head, predicate: &Predicate, index: usize, since: Version,
+) -> Result<Option<Version>, Refusal> {
+    let predecessor = head.cut.through;
+    if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
+        return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
+    }
+    let claim = Claim::Unchanged { since: since.0 };
+    let (places, registry_changed) = if predicate.has_membership() {
+        let selection = indexed_guard(view, predicate, registry_at(claim).map(Version), index)?;
+        if !evidence::is_of_window(since.0, predecessor.0, selection.registry_changed.map(|at| at.0), None, None) {
+            return Err(Refusal::EvidenceUnavailable);
+        }
+        (Places::Registry(selection.data.as_ref()), selection.registry_changed)
+    } else { (Places::Own(predicate), None) };
+    // A present selection is judged through the commit's own instant: a changed version that holds anywhere
+    // from the read's present to it, or a stored one that holds at only one of them.
+    let Some(question) = unchanged::Question::at(predicate.valid.present(), view.time) else { return Ok(Some(predecessor)); };
+    let Some(asked) = reads(claim, predicate.valid.is_present(), places) else { return Ok(registry_changed); };
+    judge_changes(view, index, asked, question, since, predecessor, registry_changed)
+}
+
+fn judge_changes<V: Predecessor>(
+    view: &AtCommit<'_, V>, index: usize, asked: guard_reads::Reads<'_, Predicate>, question: unchanged::Question,
+    since: Version, predecessor: Version, registry_changed: Option<Version>,
+) -> Result<Option<Version>, Refusal> {
+    let read = asked.of;
+    let after = asked.after.ok_or(Refusal::EvidenceUnavailable)?;
+    let changes = view.view.changes(read, Version(after)).map_err(retired(index))?;
+    let (wholesale, redacted) = (changes.wholesale.map(|at| at.0), changes.redacted.map(|at| at.0));
+    if !evidence::is_of_window(since.0, predecessor.0, None, wholesale, redacted) {
+        return Err(Refusal::EvidenceUnavailable);
+    }
+    let stored = if asked.standing { view.view.visible(&read.table, read)? } else { Vec::new() };
+    let images: Vec<(u64, &Row)> = changes.images.iter().map(|(at, row)| (at.0, row)).collect();
+    let expiring: Vec<&Row> = changes.expiring.iter().collect();
+    let stored: Vec<&Row> = stored.iter().map(Cow::as_ref).collect();
+    // The question asks the valid time, so the matcher asks every other term of the predicate.
+    let every_time = read.with_valid(ValidSelect::All);
+    let chosen = view.guard_matcher(&every_time);
+    let conflict = unchanged::unchanged_conflict(
+        &question,
+        unchanged::Shown {
+            registry: registry_changed.map(|at| at.0),
+            wholesale,
+            redacted,
+            images: &images,
+            expiring: &expiring,
+            stored: &stored,
+        },
+        since.0, predecessor.0,
+        |row| unchanged::Seen { from: row.valid.from, to: row.valid.to, expires: row.expires, admitted: read.valid.admits(&row.valid) },
+        |row| chosen(row),
+    ).map_err(|refused| match refused { Some(reason) => reason, None => Refusal::EvidenceUnavailable })?;
+    if evidence::tells_of_an_erase(since.0, redacted) && !view.reads_by_place(read) {
+        view.visibility.require(view.view.label_column(&read.table).is_some(), None)
+            .map_err(|_| Refusal::ProtectedRowUnreadable)?;
+    }
+    // The erased image can no longer show whether a row filter selected it, so a filtered guard conflicts too.
+    Ok(conflict.map(Version))
 }
 
 fn int64_column(def: &TableDef, column: &str, mutation: usize) -> Result<(), Refusal> {

@@ -10,6 +10,13 @@ namespace RTDB.Link.unchanged_guard
 
 open RTDB.Transaction RTDB.System.Compose
 
+theorem link_generation_holds_spec (current : Option Nat) (expected : Nat) :
+    generation_holds_spec current expected ↔ UnchangedAnswer.GenerationHolds current expected := by
+  rfl
+
+#print axioms link_generation_holds_spec
+#print axioms UnchangedAnswer.missing_generation_refuses
+
 def claimOf : UnchangedAnswer.GuardClaim → Claim
   | .absent => .Absent
   | .unchanged since => .Unchanged since

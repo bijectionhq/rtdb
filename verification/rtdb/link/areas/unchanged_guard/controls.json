@@ -7,6 +7,13 @@
     "theorem": "link_witness_held_spec"
   },
   {
+    "name": "global_guard_matches_a_different_generation",
+    "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+    "find": "current == Some(expected)",
+    "replace": "current != Some(expected)",
+    "theorem": "link_generation_holds_spec"
+  },
+  {
     "name": "registry_uses_the_predecessor",
     "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
     "find": "Claim::Unchanged { since: basis } => Some(basis)",

@@ -133634,6 +133634,7 @@
         "rtdb_typed_engine::judge::evidence::tells_of_an_erase": "rust/crates/typed-engine/src/judge/evidence.rs",
         "rtdb_typed_engine::judge::fence::claims::first_refused": "rust/crates/typed-engine/src/judge/fence/claims.rs",
         "rtdb_typed_engine::judge::fence::claims::judged": "rust/crates/typed-engine/src/judge/fence/claims.rs",
+        "rtdb_typed_engine::judge::guard_reads::generation_holds": "rust/crates/typed-engine/src/judge/guard_reads.rs",
         "rtdb_typed_engine::judge::guard_reads::reads": "rust/crates/typed-engine/src/judge/guard_reads.rs",
         "rtdb_typed_engine::judge::guard_reads::registry_at": "rust/crates/typed-engine/src/judge/guard_reads.rs",
         "rtdb_typed_engine::judge::judge_w29_step::moves_unnamed": "rust/crates/typed-engine/src/judge/judge_w29_step.rs",
@@ -134853,6 +134854,13 @@
           "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
           "find": "Reads { of, after: Some(since), standing: present }",
           "replace": "Reads { of, after: if since < u64::MAX { Some(since + 1) } else { Some(since) }, standing: present }"
+        },
+        "guard_reads_generation_holds": {
+          "function": "rtdb_typed_engine::judge::guard_reads::generation_holds",
+          "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+          "find": "Some(found) => found == expected, None => false",
+          "replace": "Some(found) => found == expected, None => true",
+          "defect": "A missing folded generation satisfies a named global guard."
         },
         "initial_page_ignores_rows": {
           "function": "rtdb_typed_engine::ordered_merge::step_parts::initial_keys",

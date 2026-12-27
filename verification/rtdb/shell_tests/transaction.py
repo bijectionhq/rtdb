@@ -3511,7 +3511,7 @@ class TransactionShellTests(ShellCase):
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
              "expiring: &expiring,", "expiring: &[],"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
-             "                    redacted,\n", "                    redacted: None,\n"),
+             "            redacted,\n", "            redacted: None,\n"),
             ("an unchanged guard conflicts at the head with a matching row expired since its basis",
              "Ok(conflict.map(Version))",
              "Ok(None)"),
@@ -4604,13 +4604,13 @@ class TransactionShellTests(ShellCase):
         shell = "adapter-judge-step"
         for law, original, replacement in (
             ("indexed absence checks only the resolved data destinations",
-             "Places::Registry(indexed(predicate, registry_at(claim).map(Version))?.data.as_ref())", "Places::Own(predicate)"),
+             "Places::Registry(indexed_guard(view, predicate, registry_at(claim).map(Version), index)?.data.as_ref())", "Places::Own(predicate)"),
             ("indexed absence checks only the resolved data destinations",
              "if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }", ""),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
-             "else { return Ok(Some(predecessor)); };\n            let Some(asked)", "else { return Ok(None); };\n            let Some(asked)"),
+             "else { return Ok(Some(predecessor)); };\n    let Some(asked)", "else { return Ok(None); };\n    let Some(asked)"),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
-             "let selection = indexed(predicate, registry_at(claim).map(Version))?;", "let selection = indexed(predicate, None)?;"),
+             "let selection = indexed_guard(view, predicate, registry_at(claim).map(Version), index)?;", "let selection = indexed_guard(view, predicate, None, index)?;"),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
              "registry: registry_changed.map(|at| at.0),", "registry: None,"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",
@@ -5831,7 +5831,7 @@ class TransactionShellTests(ShellCase):
         shell = "global-expectation"
         for law, original, mutants in (
             ("a mismatched folded generation refuses the guard before staging (R87 R94)",
-             "view.view.global_generation(record) != Some(*generation)", ("false",)),
+             "!guard_reads::generation_holds(view.view.global_generation(record).map(|at| at.0), generation.0)", ("false",)),
             ("a selected named global emits a write at the decision (R87 R94)",
              "emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });", ("drop(key);",)),
             ("an empty named globals map writes no section (R87 R94 N1)",

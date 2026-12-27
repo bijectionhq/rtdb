@@ -67,6 +67,19 @@ pub(super) open spec fn registry_at_spec(claim: Claim) -> Option<u64> {
 }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+// lean-link: unchanged_guard = RTDB.Transaction.UnchangedAnswer.GenerationHolds
+pub(super) open spec fn generation_holds_spec(current: Option<u64>, expected: u64) -> bool {
+    current == Some(expected)
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == generation_holds_spec(current, expected)))]
+pub(super) fn generation_holds(current: Option<u64>, expected: u64) -> bool {
+    match current { Some(found) => found == expected, None => false }
+}
+
 /// The position at which the registry's members are read, `None` for the predecessor. They are the members that the caller read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == registry_at_spec(claim)))]
 pub(super) fn registry_at(claim: Claim) -> Option<u64> {
@@ -101,7 +114,13 @@ pub(super) fn reads<P>(claim: Claim, present: bool, places: Places<'_, P>) -> Op
 mod tests {
     use super::*;
 
-    /// Unrun.
+    #[test]
+    fn a_missing_generation_does_not_match_even_zero() {
+        assert!(!generation_holds(None, 0));
+        assert!(!generation_holds(Some(1), 0));
+        assert!(generation_holds(Some(u64::MAX), u64::MAX));
+    }
+
     #[test]
     fn a_guard_reads_the_places_of_its_registry_from_its_basis_on() {
         let since = Claim::Unchanged { since: 4 };

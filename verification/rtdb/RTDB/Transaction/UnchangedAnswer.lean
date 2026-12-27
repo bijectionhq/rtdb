@@ -42,6 +42,12 @@ def OnlyImagesMoved (before after image : R → Prop) : Prop :=
 
 def NoneAfter (at_ : Option Nat) (since : Nat) : Prop := ∀ change, at_ = some change → change ≤ since
 
+def GenerationHolds (current : Option Nat) (expected : Nat) : Prop :=
+  current = some expected
+
+theorem missing_generation_refuses (expected : Nat) : ¬ GenerationHolds none expected := by
+  simp [GenerationHolds]
+
 inductive GuardClaim where
   | absent
   | unchanged (since : Nat)
