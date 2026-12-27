@@ -22,6 +22,9 @@
     "proof::change_policy::series_marked": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::touch_bytes": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
     "proof::change_policy::window_since": "rust/crates/adapter-feeds/src/feeds/change_policy.rs",
+    "proof::read_policy::probe_terms": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::index_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+    "proof::read_policy::slice_action": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::series_columns": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::batch_queries": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
     "proof::read_policy::plan_slots": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -36,6 +39,57 @@
     "proof::batch_step::record_direct": "rust/crates/typed-engine/src/storage/batch/batch_step.rs"
   },
   "controls": {
+    "recorded_probe_prunes_dependencies": {
+      "defect": "Reject recorded candidates before fetching their unit dependencies.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "!decided && !recording",
+          "replace": "!decided"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "probe_terms",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "invisible_slice_counted": {
+      "defect": "Count a valid slice even when its visibility was refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "visible && valid",
+          "replace": "valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "index_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "full_page_drops_lookahead": {
+      "defect": "A matching slice beyond the limit leaves the page without a resume key.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "else if full { SliceAction::Lookahead }",
+          "replace": "else if full { SliceAction::Skip }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "function": "slice_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "publish_unrequested_series_columns": {
       "defect": "A row-only request also gets an Arrow series page.",
       "mutate": [

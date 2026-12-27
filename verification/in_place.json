@@ -131276,6 +131276,9 @@
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::sums_sections": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::told_nanos": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::plan_page_step::withheld": "rust/crates/adapter-feeds/src/feeds/adapter_read/plan_page_step.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::probe_terms": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::index_admitted": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+        "rtdb_adapter_feeds::feeds::adapter_read::read_policy::slice_action": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::series_columns": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::batch_queries": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
         "rtdb_adapter_feeds::feeds::adapter_read::read_policy::plan_slots": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
@@ -131480,6 +131483,24 @@
         "rtdb_adapter_feeds::scope_filter::scope_filter_step::undone_floor": "rust/crates/adapter-feeds/src/scope_filter/scope_filter_step.rs"
       },
       "controls": {
+        "recorded_probe_prunes_dependencies": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::probe_terms",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "!decided && !recording",
+          "replace": "!decided"
+        },
+        "invisible_slice_counted": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::index_admitted",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "visible && valid",
+          "replace": "valid"
+        },
+        "full_page_drops_lookahead": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::slice_action",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "else if full { SliceAction::Lookahead }",
+          "replace": "else if full { SliceAction::Skip }"
+        },
         "publish_unrequested_series_columns": {
           "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::series_columns",
           "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",

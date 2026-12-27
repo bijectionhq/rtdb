@@ -107,6 +107,51 @@ fn the_redeemed_query_supplies_the_tables_and_the_recording() {
     assert!(!series_columns(false, true));
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum SliceAction { Skip, Return, Lookahead }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Skip) <==> !selected,
+        (out is Return) <==> selected && !full,
+        (out is Lookahead) <==> selected && full,
+))]
+pub(super) fn slice_action(selected: bool, full: bool) -> SliceAction {
+    if !selected { SliceAction::Skip }
+    else if full { SliceAction::Lookahead }
+    else { SliceAction::Return }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !visible || !valid,
+))]
+pub(super) fn index_admitted(visible: bool, valid: bool) -> bool {
+    visible && valid
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> decided || recording,
+))]
+pub(super) fn probe_terms(decided: bool, recording: bool) -> bool {
+    !decided && !recording
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_a_selected_slice_beyond_the_limit_ends_the_page() {
+    assert_eq!(slice_action(false, true), SliceAction::Skip);
+    assert_eq!(slice_action(false, false), SliceAction::Skip);
+    assert_eq!(slice_action(true, false), SliceAction::Return);
+    assert_eq!(slice_action(true, true), SliceAction::Lookahead);
+    for (first, second, admitted, probe) in [
+        (false, false, false, true), (true, false, false, false),
+        (false, true, false, false), (true, true, true, false),
+    ] {
+        assert_eq!(index_admitted(first, second), admitted);
+        assert_eq!(probe_terms(first, second), probe);
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
