@@ -7,7 +7,13 @@ use rtdb_typed::{
     read::AdapterRow,
     recorded_answer::AnswerObservation,
 };
-use rtdb_value::{coord::{TimedCut, Version}, timestamp::Timestamp};
+use rtdb_value::{
+    coord::{TimedCut, Version},
+    epochs::{EpochExpectation, ObservedEpochs},
+    timestamp::Timestamp,
+};
+
+use crate::VerifiedCut;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ReadAt {
@@ -48,6 +54,12 @@ pub struct ReadRequest {
     pub max_page_bytes: Option<u64>,
     /// Records each answer, so that a later submission can be guarded by it. A read that does not ask writes nothing.
     pub record: bool,
+    /// The structural epochs that must be in force at the cut. Where one differs, the read fails before it reads a row, and
+    /// `EpochMismatch::of_anomaly` gives the difference back. An entry without an epoch is only observed.
+    pub expect_epochs: Option<EpochExpectation>,
+    /// Fails the read unless the client has verified the record at the cut. The page then carries [`ReadPage::verified`]. A
+    /// database that has no certified writer, or a client that knows none, refuses it as unsupported.
+    pub verify: bool,
 }
 
 /// One answer per ask, in the order of the asks.
@@ -56,6 +68,11 @@ pub struct ReadPage {
     pub cut: TimedCut,
     /// The time at which the caller judges expiry over the answers, where the database has decided anything.
     pub order_time: Option<Timestamp>,
+    /// The epochs in force at the cut, in the order of the expectation. `None` for a read that expected nothing, and for one that
+    /// only observes, where the history of the epochs no longer reaches back to the cut.
+    pub epochs: Option<ObservedEpochs>,
+    /// Present exactly if the read asked to verify.
+    pub verified: Option<VerifiedCut>,
     pub answers: Vec<Answered>,
 }
 

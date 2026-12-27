@@ -684,6 +684,43 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
 }
 
 #[test]
+fn the_record_of_a_page_stands_at_its_cut_under_a_certified_writer() {
+    use proto::read_cut_evidence::{Anchor, Record};
+    use rtdb_adapter_api::evidence::{certificate::{PageRecord, sealed_frame as opened}, reply::ReplyVerifier};
+
+    let signer = Signer::generate().unwrap();
+    let segment = genesis(&signer, 1, Predecessor::Empty);
+    let database = segment.db.db.0.to_be_bytes();
+    let trust = TestIdentities::new();
+    let verifier = ReplyVerifier::new("cell", database, &trust);
+    let cut = |position, time_micros| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(position), time_micros };
+    let page = |cut, evidence| proto::ReadPage { cut: Some(cut), evidence: Some(evidence), ..Default::default() };
+
+    let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, 0);
+    let digest = opened(&sealed, &frame).unwrap().opening.header.digest();
+    let evidence = proto::ReadCutEvidence {
+        anchor: Some(Anchor::Record(Record { frame_digest: digest.to_vec().into() })), sealed: Some(sealed), frame: Some(frame),
+        ..Default::default()
+    };
+    let shown = verifier.page_record(&page(cut(2, Some(2)), evidence.clone())).unwrap();
+    assert_eq!(shown, PageRecord::Frame { digest, signs_time: true });
+    for (part, cut) in [
+        ("another position", cut(3, Some(2))), ("another time", cut(2, Some(3))), ("no time", cut(2, None)),
+        ("another database", proto::Cut { database_id: Bytes::from_static(&[9; 16]), ..cut(2, Some(2)) }),
+    ] {
+        assert!(verifier.page_record(&page(cut, evidence.clone())).is_err(), "{part}");
+    }
+    let renamed = proto::ReadCutEvidence { anchor: Some(Anchor::Record(Record { frame_digest: vec![1; 32].into() })), ..evidence.clone() };
+    assert!(verifier.page_record(&page(cut(2, Some(2)), renamed)).is_err(), "a digest of another record");
+    assert!(ReplyVerifier::new("other", database, &trust).page_record(&page(cut(2, Some(2)), evidence)).is_err(), "another cell");
+
+    let empty = proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(proto::Empty {})), ..Default::default() };
+    assert_eq!(verifier.page_record(&page(cut(0, None), empty.clone())).unwrap(), PageRecord::Empty);
+    assert!(verifier.page_record(&page(cut(1, Some(1)), empty)).is_err(), "only the empty cut has no record");
+    assert!(verifier.page_record(&proto::ReadPage { cut: Some(cut(0, None)), ..Default::default() }).is_err(), "a page without evidence");
+}
+
+#[test]
 fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut() {
     use rtdb_adapter_api::evidence::{cut::CutStanding, reply::ReplyVerifier};
     use rtdb_log::{sealed_frame::CommittedTip, writer_seal::WriterSeal};

@@ -6,16 +6,19 @@ use prost::Message;
 use rtdb_adapter_api::{
     data::v1::{self as proto, refusal::Reason},
     status,
-    typed::{self, SealedSectionCursor},
+    typed::{self, SealedSectionCursor, epochs},
 };
 use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
 use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
+    epochs::{EpochExpectation, ObservedEpochs},
     error::{Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind, UnsupportedKind},
     timestamp::Timestamp,
 };
 use tonic::Status;
+
+use crate::WriterEvidence;
 
 use answers_step::{self as step, Asked, Ending, Fate, Ruling, Said};
 
@@ -87,6 +90,35 @@ pub(crate) fn query(ask: &Ask) -> Result<proto::Query, Anomaly> {
     typed::query_to_wire(&ask.query, after.as_ref()).map_err(|status| invalid(status.message()))
 }
 
+/// The epochs that a page observed for what the read expected of them. A page can leave them out only if none was checked.
+fn observed_epochs(expected: Option<&EpochExpectation>, told: Option<&proto::StructuralEpochs>) -> Result<Option<ObservedEpochs>, Anomaly> {
+    match (expected, told) {
+        (None, None) => Ok(None),
+        (Some(expected), None) if !checks(expected) => Ok(None),
+        (Some(expected), Some(told)) => {
+            let observed = epochs::observed_epochs_from_wire(expected, told).map_err(unreadable)?;
+            // A page answers only where every checked epoch is the expected one.
+            let changed = expected.changes(&observed).ok_or_else(malformed)?;
+            if changed.catalog || changed.erasure || !changed.domains.is_empty() { return Err(malformed()); }
+            Ok(Some(observed))
+        }
+        (None, Some(_)) | (Some(_), None) => Err(malformed()),
+    }
+}
+
+fn checks(expected: &EpochExpectation) -> bool {
+    expected.catalog.is_some() || expected.erasure.is_some() || expected.domains().iter().any(|entry| entry.epoch.is_some())
+}
+
+/// The refusal of a read. One for its epochs says which differ, in the form of `EpochMismatch::of_anomaly`.
+pub(crate) fn unread(asked: &ReadRequest, refusal: &proto::Refusal) -> Anomaly {
+    let Some(Reason::EpochMismatch(told)) = &refusal.reason else { return status::refused(refusal) };
+    match epochs::epoch_mismatch_from_wire(told) {
+        Ok(told) if asked.expect_epochs.as_ref() == Some(&told.expected) => told.mismatch.into_anomaly(),
+        Ok(_) | Err(_) => malformed(),
+    }
+}
+
 /// What a read asked for, for the rule that compares it with the cut of its page.
 fn asked_at(at: ReadAt) -> Asked {
     match at {
@@ -98,23 +130,25 @@ fn asked_at(at: ReadAt) -> Asked {
 
 /// No result escapes until every slot answers the request at this cut.
 pub(crate) fn page(
-    id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, page: &proto::ReadPage,
+    id: DatabaseId, asked: &ReadRequest, sent: &proto::ReadRequest, evidence: Option<&WriterEvidence>, page: &proto::ReadPage,
 ) -> Result<ReadPage, Anomaly> {
     let at = match asked.at {
         ReadAt::Head => typed::ReadAt::Head,
         ReadAt::Exact(version) => typed::ReadAt::Exact(version.0),
         ReadAt::AtLeast(version) => typed::ReadAt::AtLeast(version.0),
     };
-    if !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || page.epochs.is_some() || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
+    if !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
         return Err(malformed());
     }
     page.admitted_edep().map_err(|_| malformed())?;
+    let epochs = observed_epochs(asked.expect_epochs.as_ref(), page.epochs.as_ref())?;
     let admitted = typed::read_admission::Page::admit(
         id, at, asked.asks.iter().map(|ask| &ask.query.predicate.table),
         asked.record, !asked.record, page,
     ).map_err(unreadable)?;
     let cut = admitted.cut();
     if !step::fits(asked_at(asked.at), cut.basis.version().0) { return Err(malformed()); }
+    let verified = evidence.map(|evidence| evidence.page(id, cut, page)).transpose()?;
     let answers = asked.asks.iter().zip(&sent.queries).zip(&page.answers).map(|((ask, query), wire)| {
         let after = query.section_after.as_ref().map(SealedSectionCursor::from_wire).transpose().map_err(unreadable)?;
         let slot = admitted.answer(&ask.query, after.as_ref(), wire).map_err(unreadable)?;
@@ -126,12 +160,11 @@ pub(crate) fn page(
         let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
         Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
     }).collect::<Result<_, Anomaly>>()?;
-    Ok(ReadPage { cut, order_time: page.order_time_micros.map(Timestamp), answers })
+    Ok(ReadPage { cut, order_time: page.order_time_micros.map(Timestamp), epochs, verified, answers })
 }
 
 /// Reads the last reply to a submission. Everything that cannot be read leaves its outcome unknown.
-pub(crate) fn decision(id: DatabaseId, terminal: typed::submit_stream::Terminal) -> Result<Decision, SubmitError> {
-    let reply = terminal.into_reply();
+pub(crate) fn decision(id: DatabaseId, reply: &proto::SubmitReply) -> Result<Decision, SubmitError> {
     use proto::submit_reply::Outcome;
     let unknown = SubmitError::Unknown;
     from_database(id, &reply.database_id).map_err(unknown)?;
@@ -245,7 +278,7 @@ mod tests {
         let mut replies = std::iter::once(reply);
         let terminal = futures::executor::block_on(exchange.receive(async || Ok(replies.next()), |_, _| {}))
             .map_err(|_| SubmitError::Unknown(malformed()))?;
-        decision(ID, terminal)
+        decision(ID, &terminal.into_reply())
     }
 
     fn told(outcome: Outcome) -> Result<Decision, SubmitError> {
@@ -266,10 +299,10 @@ mod tests {
         let refusal = Refusal::OutsideWindow(WindowSide::Late);
         assert_eq!(
             told(Outcome::Refusal(proto::Refusal::recorded(at(4), late()))),
-            Ok(Decision::Refused { refusal: refusal.clone(), recorded: true }),
+            Ok(Decision::Refused { refusal: refusal.clone(), recorded: true, receipt: None }),
         );
         let unrecorded = proto::Refusal::new(late(), RefusalEffect::NotApplied);
-        assert_eq!(told(Outcome::Refusal(unrecorded)), Ok(Decision::Refused { refusal, recorded: false }));
+        assert_eq!(told(Outcome::Refusal(unrecorded)), Ok(Decision::Refused { refusal, recorded: false, receipt: None }));
     }
 
     #[test]
@@ -311,6 +344,42 @@ mod tests {
         ] {
             assert!(matches!(told(outcome), Err(SubmitError::Unknown(_))));
         }
+    }
+
+    fn expecting(catalog: Option<u64>, erasure: Option<u64>) -> EpochExpectation { EpochExpectation::new(catalog, erasure, vec![]).unwrap() }
+
+    #[test]
+    fn a_page_tells_exactly_the_epochs_that_the_read_expected() {
+        let told = |catalog, erasure| proto::StructuralEpochs { catalog: Some(catalog), erasure, domains: vec![] };
+        let observed = ObservedEpochs { catalog: 3, erasure: None, domains: vec![] };
+        assert_eq!(observed_epochs(None, None), Ok(None));
+        assert_eq!(observed_epochs(Some(&expecting(Some(3), None)), Some(&told(3, None))), Ok(Some(observed)));
+        assert!(observed_epochs(None, Some(&told(3, None))).is_err(), "epochs that nobody asked for");
+        assert!(observed_epochs(Some(&expecting(Some(3), None)), None).is_err(), "a checked epoch is told");
+        assert!(observed_epochs(Some(&expecting(Some(3), None)), Some(&told(4, None))).is_err(), "a page at another epoch");
+        assert!(observed_epochs(Some(&expecting(Some(3), Some(1))), Some(&told(3, None))).is_err(), "a checked epoch is observed");
+        let watched = rtdb_value::epochs::DomainExpectation {
+            domain: rtdb_value::domain::DomainName::new("grants").unwrap(), bucket: None, epoch: None,
+        };
+        let watching = EpochExpectation::new(None, None, vec![watched]).unwrap();
+        assert_eq!(observed_epochs(Some(&watching), None), Ok(None));
+    }
+
+    #[test]
+    fn an_epoch_that_moved_is_told_to_the_read_that_expected_it() {
+        use rtdb_value::epochs::{EpochChange, EpochMismatch};
+        let expected = expecting(Some(3), None);
+        let mismatch = EpochMismatch {
+            observed: ObservedEpochs { catalog: 4, erasure: None, domains: vec![] },
+            changed: EpochChange { catalog: true, erasure: false, domains: vec![] },
+        };
+        let told = epochs::epoch_mismatch_to_wire(&expected, &mismatch, Some(at(4)), false).unwrap();
+        let refusal = proto::Refusal::new(Reason::EpochMismatch(told), RefusalEffect::NotApplied);
+        let asked = ReadRequest { expect_epochs: Some(expected), ..Default::default() };
+        let anomaly = unread(&asked, &refusal);
+        assert_eq!(anomaly.effect(), OutcomeEffect::NotApplied);
+        assert_eq!(EpochMismatch::of_anomaly(&anomaly), Some(mismatch));
+        assert_eq!(EpochMismatch::of_anomaly(&unread(&ReadRequest::default(), &refusal)), None);
     }
 
     #[test]

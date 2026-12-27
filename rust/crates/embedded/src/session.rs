@@ -16,7 +16,8 @@ use rtdb_typed::{
 };
 use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
 use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, BusyKind, IncorrectKind, Kind, UnavailableKind}, hash::Digest,
+    coord::{DatabaseId, TimedCut, Version}, epochs::{EpochRefusal, ObservedEpochs},
+    error::{Anomaly, BusyKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, hash::Digest,
     scope::ScopeFilter, timestamp::Timestamp,
 };
 use tokio::sync::watch;
@@ -108,23 +109,29 @@ impl Session {
     }
 
     fn answer(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
+        if request.verify { return Err(uncertified()); }
         let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
         let options = read_options(request);
         let asked = asked(request.at);
         let read = |database: &mut EmbeddedDatabase| {
             database.resume().map_err(storage)?;
             require_reached(database, session_step::least(asked))?;
-            run_inline(database.read(&queries, session_step::exact(asked), &self.scope, usize::MAX, options, None))
+            // Under one lock with the read, so both stand at one cut.
+            let epochs = epochs(database, request, asked)?;
+            let read = run_inline(database.read(&queries, session_step::exact(asked), &self.scope, usize::MAX, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
-                .map_err(|refusal| refusal.reason)
+                .map_err(|refusal| refusal.reason)?;
+            Ok::<_, Anomaly>((read, epochs))
         };
         // Only a recorded answer is written, so no other read wakes a follower.
-        let read = if request.record { self.turn(read) } else { read(&mut self.shared.core.database.lock()) }?;
+        let (read, epochs) = if request.record { self.turn(read) } else { read(&mut self.shared.core.database.lock()) }?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
             cut: read.cut,
             order_time: read.order_time.map(|time| time.timestamp()),
+            epochs,
+            verified: None,
             answers: read.result.answers.into_iter().zip(observations).map(|(answered, observation)| Ok(Answered {
                 def: answered.def,
                 answer: answered.answer.carry(|cursor| cursor.encode().map(Continuation::from_bytes), |_| ())?,
@@ -157,6 +164,13 @@ fn asked(at: ReadAt) -> Asked {
         ReadAt::Exact(version) => Asked::Exact(version.0),
         ReadAt::AtLeast(version) => Asked::AtLeast(version.0),
     }
+}
+
+/// The structural epochs that the read expects, at the cut that it will answer at.
+fn epochs(database: &EmbeddedDatabase, request: &ReadRequest, asked: Asked) -> Result<Option<ObservedEpochs>, Anomaly> {
+    let Some(expected) = &request.expect_epochs else { return Ok(None) };
+    let snapshot = database.snapshot().map_err(storage)?;
+    snapshot.check_structural_epochs(session_step::exact(asked).map(Version), expected).map(Some).map_err(EpochRefusal::into_anomaly)
 }
 
 fn require_reached(database: &EmbeddedDatabase, least: Option<u64>) -> Result<(), Anomaly> {
@@ -222,6 +236,11 @@ fn continued(ask: &Ask) -> Result<Query, Anomaly> {
 fn unavailable(message: &str) -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message) }
 
 fn storage(error: io::Error) -> Anomaly { unavailable(&error.to_string()) }
+
+/// The log of this database is signed by the process itself, and no cell certified it.
+fn uncertified() -> Anomaly {
+    Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "An embedded database has no certified writer")
+}
 
 fn basis_ahead() -> Anomaly { Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The database has not reached the version") }
 

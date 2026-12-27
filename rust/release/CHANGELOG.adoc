@@ -137,6 +137,12 @@ It does not retry either.
 The hosted client owns its connections, the second copy of a slow exact read, the order of submissions that meet, the change feed and the retries.
 `dev/architecture/client.md` states what both promise and where they differ.
 
+A read can expect structural epochs, and its page tells the ones it observed.
+With the certificate authority of the cell the hosted client verifies each recorded decision, and a read that asks for it verifies the record at its cut.
+The caller gets a `CommitReceipt` or a `VerifiedCut`, which carry the conclusion and not the proof.
+A handle can be bound to one writer epoch and one pool, and can require features of every process that answers.
+`HostedDatabase::submit_phased` tells the place of a submission in the order before it is durable.
+
 === A refusal says what stands, and no longer which workflow met it
 
 Sixteen members of `rtdb.data.v1.Refusal` are gone, and their numbers and names are reserved.

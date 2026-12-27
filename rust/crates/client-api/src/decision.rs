@@ -15,6 +15,8 @@ use rtdb_value::{
 mod decision_step;
 use decision_step::{Recovered, Told};
 
+use crate::CommitReceipt;
+
 /// A durable batch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Applied {
@@ -30,6 +32,9 @@ pub struct Applied {
     pub fences: Vec<FenceState>,
     /// The batch erases and stands, but answers that were captured before it may still be on their way after the deadline.
     pub late: bool,
+    /// What the client has verified of the record of the batch. `None` if it verifies nothing, and where the batch only found
+    /// its fences standing, which records nothing.
+    pub receipt: Option<CommitReceipt>,
 }
 
 /// What the database says of a request.
@@ -39,8 +44,8 @@ pub enum Decision {
     /// The selected arm writes nothing. The key stays free, so the same request is decided afresh.
     Validated { head: Head, branch: Branch },
     /// Nothing was applied. A `recorded` refusal is durable and answers every later send. Another one speaks of this send only,
-    /// so an earlier send whose answer was lost can still be applied.
-    Refused { refusal: Refusal, recorded: bool },
+    /// so an earlier send whose answer was lost can still be applied. Only a recorded one can have a `receipt`.
+    Refused { refusal: Refusal, recorded: bool, receipt: Option<CommitReceipt> },
 }
 
 /// Why a submission has no decision.
@@ -92,14 +97,32 @@ impl Decision {
                 head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences,
             }) => Self::Applied(Applied {
                 head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, late: false,
+                receipt: None,
             }),
             Ok(Evidence::Validated { head, branch, .. }) => Self::Validated { head, branch },
-            Ok(Evidence::Refused(refusal)) => Self::Refused { refusal, recorded: true },
+            Ok(Evidence::Refused(refusal)) => Self::Refused { refusal, recorded: true, receipt: None },
             Ok(Evidence::Unrecorded(refusal)) | Err(refusal) => match undecided(&refusal) {
                 Some(error) => return Err(error),
-                None => Self::Refused { refusal, recorded: false },
+                None => Self::Refused { refusal, recorded: false, receipt: None },
             },
         })
+    }
+
+    /// For an implementation of [`crate::Database`] that has verified the record of this decision. A decision without a record
+    /// stays as it is.
+    pub fn verified_by(mut self, verified: CommitReceipt) -> Self {
+        match &mut self {
+            Self::Applied(Applied { receipt, .. }) | Self::Refused { recorded: true, receipt, .. } => *receipt = Some(verified),
+            Self::Validated { .. } | Self::Refused { recorded: false, .. } => {}
+        }
+        self
+    }
+
+    pub fn receipt(&self) -> Option<&CommitReceipt> {
+        match self {
+            Self::Applied(Applied { receipt, .. }) | Self::Refused { receipt, .. } => receipt.as_ref(),
+            Self::Validated { .. } => None,
+        }
     }
 
     /// Whether the decision holds for every send of the request, an earlier one whose answer was lost included.

@@ -39,6 +39,8 @@ pub(crate) type Commands = stream::BoxStream<'static, proto::ChangesCommand>;
 pub(crate) struct Opening<'a> {
     pub(crate) id: DatabaseId,
     pub(crate) database: &'a str,
+    /// The one writer that may tell the changes, if the handle is bound to one.
+    pub(crate) writer_epoch: Option<u64>,
     pub(crate) after: Version,
     pub(crate) limit_commits: u32,
 }
@@ -53,7 +55,7 @@ impl Opening<'_> {
             limit_groups: self.limit_commits, until: Some(proto::changes_open::Until::of(None)), ..Default::default()
         })) };
         let capability_chain = chain.as_ref().map(Chain::bytes).unwrap_or_default();
-        let authority = typed::changes::register_authority(ONLY, proto::InterestAuthority { capability_chain, writer_epoch: None });
+        let authority = typed::changes::register_authority(ONLY, proto::InterestAuthority { capability_chain, writer_epoch: self.writer_epoch });
         let mut request = Request::new(stream::iter([open, authority]).chain(rest).boxed());
         credentials::admit(&mut request, chain.as_ref());
         address(&mut request);
@@ -82,10 +84,10 @@ pub(crate) struct LiveFeed {
 
 impl LiveFeed {
     pub(crate) async fn open(
-        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, chain: Option<Chain>,
+        client: rtdb_adapter_api::DataClient<Channel>, id: DatabaseId, follow: &Follow, chain: Option<Chain>, writer_epoch: Option<u64>,
         address: impl Fn(&mut Request<Commands>), database: &str,
     ) -> Result<Self, Anomaly> {
-        let opening = Opening { id, database, after: follow.after, limit_commits: follow.limit_commits };
+        let opening = Opening { id, database, writer_epoch, after: follow.after, limit_commits: follow.limit_commits };
         // The feed lives for as long as its commands do not end.
         let rest = stream::iter([registration(ONLY, &follow.selection)]).chain(stream::pending()).boxed();
         let replies = opening.send(client, chain, address, rest).await?;

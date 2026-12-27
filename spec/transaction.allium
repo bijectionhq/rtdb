@@ -2721,4 +2721,10 @@ invariant MeetingSubmissionsGoInTurn {
 -- Once one send has no answer, only a decision of the key itself settles the submission. Any other refusal speaks of its own send.
 -- Only a read at an exact cut that records nothing is asked for twice, and the copies stay within a twentieth of the reads and a small burst.
 -- A feed goes on at the end of the last page that its caller has. A page that starts elsewhere is never shown, and another feed is opened at the cursor.
+-- A handle can be bound to one writer epoch and to one pool. Another writer or another pool then refuses its calls, and never answers them.
+-- A handle that requires features names them on every call, and never names a build. A process that lacks one refuses before the work.
+-- A client that holds the certificate authority of the cell takes no decision without a valid record: it answers unknown, and settles nothing.
+-- What it verified it hands on as a conclusion without the proof. A page says so only if the caller asked, and only of its cut, never of its rows.
+-- A page tells the structural epochs that the read expected, or the read fails with those that differ. A page with epochs that nobody asked for, or without one that was checked, is refused.
+-- The place of a submission in the order can be told before it is durable. It is no decision, can be withdrawn, and can be told again by a repeat.
 -- A page that states a loss is never shown either. The caller hears that it has to read again, at the end of that page or later.

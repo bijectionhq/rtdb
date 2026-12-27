@@ -67,7 +67,7 @@ pub(crate) fn applied() -> Evidence {
 }
 
 fn late() -> Refusal { Refusal::OutsideWindow(WindowSide::Late) }
-fn refused(refusal: Refusal, recorded: bool) -> Result<Decision, SubmitError> { Ok(Decision::Refused { refusal, recorded }) }
+fn refused(refusal: Refusal, recorded: bool) -> Result<Decision, SubmitError> { Ok(Decision::Refused { refusal, recorded, receipt: None }) }
 fn expired() -> Anomaly { Anomaly::from_code(Kind::NotFound(NotFoundKind::KeyExpired).code(), "expired") }
 pub(crate) fn lost() -> Anomaly { Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "lost") }
 
@@ -135,6 +135,20 @@ fn only_a_recorded_refusal_or_a_conflict_speaks_for_an_earlier_send() {
     assert!(Decision::of(Ok(Evidence::Refused(late()))).unwrap().settles_the_key());
     assert!(Decision::of(Err(Refusal::KeyConflict)).unwrap().settles_the_key());
     assert!(!Decision::of(Err(Refusal::LeadsTooFar)).unwrap().settles_the_key());
+}
+
+#[test]
+fn only_a_decision_with_a_record_takes_a_receipt() {
+    let cut = TimedCut { basis: rtdb_value::coord::Cut::new(ID.0, 4), system_time: Timestamp(9) };
+    let receipt = CommitReceipt::new(cut, [5; 32], CommitEvidence::SignedOnly);
+    assert!(!receipt.is_committed());
+    for (outcome, taken) in [
+        (Ok(applied()), Some(&receipt)), (Ok(Evidence::Refused(late())), Some(&receipt)), (Err(Refusal::LeadsTooFar), None),
+    ] {
+        let decision = Decision::of(outcome).unwrap();
+        assert_eq!(decision.receipt(), None);
+        assert_eq!(decision.verified_by(receipt).receipt(), taken);
+    }
 }
 
 #[test]

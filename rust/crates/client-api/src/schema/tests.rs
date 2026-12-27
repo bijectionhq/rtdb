@@ -56,7 +56,7 @@ impl Model {
     fn asked(&self) -> Vec<&'static str> { self.0.lock().unwrap().asked.clone() }
 }
 
-fn refused(refusal: Refusal) -> Decision { Decision::Refused { refusal, recorded: false } }
+fn refused(refusal: Refusal) -> Decision { Decision::Refused { refusal, recorded: false, receipt: None } }
 
 impl Stored {
     fn decide(&mut self, op: &Mutation) -> Decision {
@@ -131,7 +131,7 @@ impl Database for Model {
             staged: stored.staged.iter().filter(|stage| stage.expires_at_micros > stored.now).cloned().collect(),
         };
         Ok(ReadPage {
-            cut: TimedCut { basis: Cut::new(ID, 1), system_time: Timestamp(stored.now) }, order_time: None,
+            cut: TimedCut { basis: Cut::new(ID, 1), system_time: Timestamp(stored.now) }, order_time: None, epochs: None, verified: None,
             answers: vec![Answered { def: def.into(), answer: Answer::Described(described), observation: None }],
         })
     }

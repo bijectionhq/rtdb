@@ -6,24 +6,26 @@ use bijection_effects::Tick;
 use bytes::Bytes;
 use futures::{FutureExt, stream};
 use parking_lot::Mutex;
-use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, status, typed};
+use rtdb_adapter_api::{data::v1 as proto, evidence::request::DecisionRequest, requirement::REQUIRE_HEADER, status, typed};
 use rtdb_client_api::{
     Database, Decision, Feed, Follow, InterestSource, InterestStream, Pin, ReadAt, ReadPage, ReadRequest, Schema,
     SchemaError, SchemaStatus, SubmitError, require_log, schema,
 };
+use rtdb_domain::names::PoolName;
 use rtdb_history::history_pin::RaisedFloor;
 use rtdb_typed::{read::UNWITNESSED_READ_FEATURE, submit::Submit};
 use rtdb_value::{
-    coord::{Cut, DatabaseId, TimedCut, Version},
-    error::{Anomaly, IncorrectKind, Kind, OutcomeEffect},
+    coord::{Cut, DatabaseId, SpeculativeGeneration, TimedCut, Version},
+    error::{Anomaly, IncorrectKind, Kind, OutcomeEffect, UnsupportedKind},
     timestamp::Timestamp,
 };
 use rtdb_wire::grpc::pool::target_database;
 use tonic::{Request, Streaming, metadata::MetadataValue};
 
 use crate::{
-    DatabaseSession, answers::{self, malformed}, connections::{Connections, Lane}, credentials::{self, Credentials}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed},
-    footprint::Footprint, hedge::Copied, retry::{self, Next, Sends, Told},
+    Capabilities, DatabaseSession, WriterEvidence, answers::{self, malformed}, connections::{Connections, Lane},
+    credentials::{self, Credentials}, feed::{Commands, Heard, LiveFeed, Opening, SharedFeed}, footprint::Footprint, hedge::Copied,
+    retry::{self, Next, Sends, Told},
 };
 
 /// Feeds between two calls of their followers.
@@ -36,6 +38,29 @@ pub struct HostedConfig {
     pub credentials: Arc<dyn Credentials>,
     /// How long one send may take. It does not bound the wait of a feed for the next commit.
     pub patience: Duration,
+    pub binding: Binding,
+    /// What each process that relays or serves a call has to have. One that lacks a feature refuses the call before the work.
+    pub requires: Capabilities,
+    /// By whom the decisions of the database are verified. With it a decision without a valid record is `Unknown`, and a read can
+    /// ask for a verified cut. Without it the client trusts the server that TLS authenticated.
+    pub evidence: Option<WriterEvidence>,
+}
+
+/// What the answers of a handle are held to beyond the database. The default holds them to nothing more.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Binding {
+    /// The one writer that may answer, by its epoch. Another one refuses every submission, read, feed and raised floor, and the
+    /// caller makes a new handle. A pin goes to whichever writer serves, because its request names none.
+    pub writer_epoch: Option<u64>,
+    /// The one pool that may answer: the one whose signer the caller admitted. A database that has moved out of it is refused.
+    pub pool: Option<PoolName>,
+}
+
+/// A place in the order that a writer has announced and not yet made durable.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpeculativeCut {
+    pub position: Version,
+    pub generation: SpeculativeGeneration,
 }
 
 /// A database that a cell serves.
@@ -88,7 +113,12 @@ impl HostedDatabase {
     fn now(&self) -> Tick { self.connections.effects.clock.now() }
 
     fn address<T>(&self, request: &mut Request<T>) {
-        target_database(request, self.session.target(), None);
+        self.route(request);
+        if let Some(names) = self.config.requires.header() { request.metadata_mut().append(REQUIRE_HEADER, names.clone()); }
+    }
+
+    fn route<T>(&self, request: &mut Request<T>) {
+        target_database(request, self.session.target(), self.config.binding.pool.as_ref());
     }
 
     pub(crate) async fn admitted<T>(&self, message: T) -> Result<Request<T>, Anomaly> {
@@ -115,31 +145,70 @@ impl HostedDatabase {
         self.session.repeated(&self.connections.effects, send).await
     }
 
+    /// The features of the process that answers this call. Another one can have others, so a caller that relies on a feature names
+    /// it in [`HostedConfig::requires`]. This tells beforehand what a cell lacks: see [`Capabilities::missing`].
+    pub async fn capabilities(&self) -> Result<Capabilities, Anomaly> {
+        self.repeated(|| self.in_time(async {
+            let chain = self.config.credentials.chain().await?;
+            let mut request = Request::new(proto::Empty {});
+            credentials::admit(&mut request, chain.as_ref());
+            // It requires nothing, or a cell that lacks a feature could not say so.
+            self.route(&mut request);
+            let mut client = self.connections.call(self.connections.turn());
+            let offered = client.capabilities(request).await.map_err(answers::failed)?.into_inner();
+            Capabilities::new(offered.features).map_err(|_| malformed())
+        })).await
+    }
+
+    /// Who verifies the page of `asked`, if it asks for that.
+    fn page_evidence(&self, asked: &ReadRequest) -> Result<Option<&WriterEvidence>, Anomaly> {
+        if !asked.verify { return Ok(None); }
+        self.config.evidence.as_ref().map(Some).ok_or_else(|| {
+            Anomaly::from_code(Kind::Unsupported(UnsupportedKind::Unsupported).code(), "The client holds no authority to verify a cut by")
+        })
+    }
+
     async fn read_once(&self, asked: &ReadRequest, message: &proto::ReadRequest, lane: Lane) -> Result<ReadPage, Anomaly> {
+        let evidence = self.page_evidence(asked)?;
         self.in_time(async {
             let mut request = self.admitted(message.clone()).await?;
             if message.unwitnessed {
-                request.metadata_mut().insert(REQUIRE_HEADER, MetadataValue::from_static(UNWITNESSED_READ_FEATURE));
+                request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(UNWITNESSED_READ_FEATURE));
             }
             let mut replies = self.connections.call(lane).read(request).await.map_err(answers::failed)?.into_inner();
             let reply = only(&mut replies).await?;
             answers::from_database(self.config.id, &reply.database_id)?;
             match reply.outcome.ok_or_else(malformed)? {
-                proto::read_reply::Outcome::Page(page) => answers::page(self.config.id, asked, message, &page),
-                proto::read_reply::Outcome::Refusal(refusal) => Err(status::refused(&refusal)),
+                proto::read_reply::Outcome::Page(page) => answers::page(self.config.id, asked, message, evidence, &page),
+                proto::read_reply::Outcome::Refusal(refusal) => Err(answers::unread(asked, &refusal)),
             }
         }).await
     }
 
-    async fn submit_once(&self, message: &proto::SubmitRequest) -> Result<Decision, SubmitError> {
+    async fn submit_once(
+        &self, sent: &Sent<'_>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
+    ) -> Result<Decision, SubmitError> {
         use typed::submit_stream::{Exchange, Failure};
-        let exchange = Exchange::new(message, None).map_err(|_| SubmitError::NotApplied(malformed()))?;
-        let request = self.admitted(stream::iter([message.clone()])).await.map_err(SubmitError::NotApplied)?;
+        let Sent { message, floor, verified_by } = sent;
+        let exchange = Exchange::new(message, *floor).map_err(|_| SubmitError::NotApplied(malformed()))?;
+        let request = self.admitted(stream::iter([proto::SubmitRequest::clone(message)])).await.map_err(SubmitError::NotApplied)?;
         let decided = self.in_time(async {
             let mut client = self.connections.call(self.connections.turn());
             let mut replies = client.submit(request).await.map_err(answers::failed)?.into_inner();
-            match exchange.receive(async || replies.message().await, |_, _| {}).await {
-                Ok(terminal) => Ok(answers::decision(self.config.id, terminal)),
+            let told = |position, generation| progress(SpeculativeCut { position: Version(position), generation });
+            match exchange.receive(async || replies.message().await, told).await {
+                Ok(terminal) => {
+                    let reply = terminal.into_reply();
+                    let receipt = match verified_by {
+                        Some((evidence, request)) => evidence.decision(self.config.id, request, &reply)?,
+                        None => None,
+                    };
+                    let decision = answers::decision(self.config.id, &reply);
+                    Ok(match receipt {
+                        Some(receipt) => decision.map(|decision| decision.verified_by(receipt)),
+                        None => decision,
+                    })
+                }
                 Err(Failure::Malformed) => Err(malformed()),
                 Err(Failure::Interrupted(status)) => Err(answers::failed(status)),
             }
@@ -151,12 +220,49 @@ impl HostedDatabase {
         }
     }
 
+    /// [`Database::submit`], and tells the place of the submission in the order before it is durable.
+    ///
+    /// `basis` is what a speculative read of the caller stood on. The submission is decided in that generation after that
+    /// position, or refused.
+    ///
+    /// `progress` is told at most once in each send, and can be told again after a lost answer. What it is told may be
+    /// withdrawn, and never comes to be if the writer fails. Only the decision that this call returns stands. It runs between
+    /// two messages of the reply, so it returns at once.
+    pub async fn submit_phased(
+        &self, request: &Submit, basis: Option<SpeculativeCut>, progress: &mut (dyn FnMut(SpeculativeCut) + Send),
+    ) -> Result<Decision, SubmitError> {
+        require_log(self.config.id, request)?;
+        let message = typed::submit_to_wire(
+            request, self.config.id, &self.config.name, self.config.binding.writer_epoch, basis.map(|basis| basis.generation),
+        ).map_err(|status| {
+            SubmitError::NotApplied(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), status.message()))
+        })?;
+        // The digest is of the request as it is sent, so nothing of a reply enters it.
+        let verified_by = self.config.evidence.as_ref().map(|evidence| DecisionRequest::submit(&message).map(|request| (evidence, request)))
+            .transpose().map_err(SubmitError::NotApplied)?;
+        let sent = Sent { message: &message, floor: basis.map(|basis| basis.position.0), verified_by };
+        let _place = self.session.turn(Footprint::of(request)).await;
+        let (mut sends, mut told) = (Sends::new(), Told::default());
+        loop {
+            let error = match told.hear(self.submit_once(&sent, progress).await) {
+                Next::Return(answer) => return answer,
+                Next::SendAgain(error) => error,
+            };
+            self.session.learn(error.anomaly());
+            let effects = &self.connections.effects;
+            let Some(pause) = sends.pause(error.anomaly(), &*effects.entropy) else { return Err(error) };
+            effects.clock.sleep(pause).await;
+        }
+    }
+
     /// Opens a feed that is registered at the cursor of `follow`, or says what ended it before that.
     async fn open_feed(&self, follow: &Follow) -> Result<LiveFeed, Result<Feed, Ended>> {
         let opened = self.in_time(async {
             let chain = self.config.credentials.chain().await?;
             let client = self.connections.feed();
-            let mut feed = LiveFeed::open(client, self.config.id, follow, chain, |request| self.address(request), &self.config.name).await?;
+            let mut feed = LiveFeed::open(
+                client, self.config.id, follow, chain, self.config.binding.writer_epoch, |request| self.address(request), &self.config.name,
+            ).await?;
             loop {
                 match feed.hear().await {
                     Heard::Registered => return Ok(Ok(feed)),
@@ -192,6 +298,14 @@ impl HostedDatabase {
     }
 }
 
+/// One submission, as each of its sends carries it and judges its answer.
+struct Sent<'a> {
+    message: &'a proto::SubmitRequest,
+    /// The position that the decision has to lie after.
+    floor: Option<u64>,
+    verified_by: Option<(&'a WriterEvidence, DecisionRequest)>,
+}
+
 /// The streams of a database that carry many interests.
 pub(crate) struct HostedInterests(pub(crate) Arc<HostedDatabase>);
 
@@ -202,8 +316,9 @@ impl InterestSource for HostedInterests {
         let clock = Arc::clone(&self.0.connections.effects.clock);
         Box::new(SharedFeed::new(id, after, clock, patience, |rest: Commands| {
             async move {
-                let chain = database.config.credentials.chain().await?;
-                let opening = Opening { id, database: &database.config.name, after, limit_commits: 0 };
+                let HostedConfig { credentials, name, binding, .. } = &database.config;
+                let chain = credentials.chain().await?;
+                let opening = Opening { id, database: name, writer_epoch: binding.writer_epoch, after, limit_commits: 0 };
                 opening.send(database.connections.feed(), chain, |request| database.address(request), rest).await
             }.boxed()
         }))
@@ -231,22 +346,7 @@ impl Database for HostedDatabase {
     fn id(&self) -> DatabaseId { self.config.id }
 
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError> {
-        require_log(self.config.id, request)?;
-        let message = typed::submit_to_wire(request, self.config.id, &self.config.name, None, None).map_err(|status| {
-            SubmitError::NotApplied(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), status.message()))
-        })?;
-        let _place = self.session.turn(Footprint::of(request)).await;
-        let (mut sends, mut told) = (Sends::new(), Told::default());
-        loop {
-            let error = match told.hear(self.submit_once(&message).await) {
-                Next::Return(answer) => return answer,
-                Next::SendAgain(error) => error,
-            };
-            self.session.learn(error.anomaly());
-            let effects = &self.connections.effects;
-            let Some(pause) = sends.pause(error.anomaly(), &*effects.entropy) else { return Err(error) };
-            effects.clock.sleep(pause).await;
-        }
+        self.submit_phased(request, None, &mut |_| {}).await
     }
 
     async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
@@ -258,7 +358,11 @@ impl Database for HostedDatabase {
         let message = proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: at.to_wire(),
             queries: request.asks.iter().map(answers::query).collect::<Result<_, _>>()?, database: self.config.name.clone(),
-            max_page_bytes: request.max_page_bytes, record_answers: request.record, unwitnessed: !request.record, ..Default::default()
+            max_page_bytes: request.max_page_bytes, record_answers: request.record, unwitnessed: !request.record,
+            writer_epoch: self.config.binding.writer_epoch,
+            expect_epochs: request.expect_epochs.as_ref().map(typed::epochs::expectation_to_wire),
+            require_cut_evidence: request.verify, signed_cut: request.verify.then(proto::SignedCutRequest::default),
+            ..Default::default()
         };
         // Only an answer that cannot change is asked for twice, and only by a read that writes nothing.
         let twice = matches!(request.at, ReadAt::Exact(_)) && !request.record;
@@ -336,7 +440,8 @@ impl Database for HostedDatabase {
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
         let message = proto::RaiseFloorRequest {
-            database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: None, floor: Some(floor.0),
+            database_id: self.id_bytes(), database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch,
+            floor: Some(floor.0),
         };
         self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;
@@ -360,7 +465,7 @@ impl Database for HostedDatabase {
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
         let message = proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))), selector: typed::ReadAt::Head.to_wire(),
-            database: self.config.name.clone(), ..Default::default()
+            database: self.config.name.clone(), writer_epoch: self.config.binding.writer_epoch, ..Default::default()
         };
         self.repeated(|| self.in_time(async {
             let request = self.admitted(message.clone()).await?;

@@ -12,7 +12,7 @@ use rtdb_typed::{
     query::{Answer, Projection, Query, Shape},
     submit::{EraseUnits, Mutation, Refusal},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, retry_identity::RetryIdentity, scope::ScopeFilter, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, epochs::{EpochExpectation, EpochMismatch}, error::{BusyKind, Kind}, retry_identity::RetryIdentity, scope::ScopeFilter, timestamp::Timestamp};
 
 mod common;
 use common::*;
@@ -120,6 +120,27 @@ fn a_read_is_at_the_cut_that_it_names() {
     assert_eq!((count(&session, ReadAt::Head), count(&session, ReadAt::AtLeast(head)), count(&session, ReadAt::Exact(empty))), (1, 1, 0));
     let ahead = wait(session.read(&notes(ReadAt::AtLeast(Version(head.0 + 9))))).unwrap_err();
     assert_eq!(ahead.kind, Kind::Busy(BusyKind::BasisAhead));
+}
+
+#[test]
+fn a_read_that_expects_epochs_observes_them_or_learns_which_moved() {
+    let (_parent, session) = open();
+    let defined = commit(&session, 1, vec![define()]);
+    let expecting = |at, catalog| ReadRequest { expect_epochs: EpochExpectation::new(Some(catalog), None, vec![]), ..notes(at) };
+    let moved = wait(session.read(&expecting(ReadAt::Head, u64::MAX))).unwrap_err();
+    let observed = EpochMismatch::of_anomaly(&moved).expect("the mismatch").observed;
+    for at in [ReadAt::Head, ReadAt::Exact(defined), ReadAt::AtLeast(defined)] {
+        assert_eq!(wait(session.read(&expecting(at, observed.catalog))).unwrap().epochs.as_ref(), Some(&observed));
+    }
+    assert_eq!(wait(session.read(&notes(ReadAt::Head))).unwrap().epochs, None);
+}
+
+#[test]
+fn a_database_without_a_certified_writer_verifies_no_cut() {
+    let (_parent, session) = open();
+    commit(&session, 1, vec![define()]);
+    let refused = wait(session.read(&ReadRequest { verify: true, ..notes(ReadAt::Head) })).unwrap_err();
+    assert!(matches!(refused.kind, Kind::Unsupported(_)));
 }
 
 #[test]

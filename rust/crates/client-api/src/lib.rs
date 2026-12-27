@@ -11,6 +11,7 @@ pub mod archive;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod client_api_step;
 mod decision;
+mod evidence;
 mod feed;
 mod interests;
 mod read;
@@ -26,10 +27,13 @@ use rtdb_value::{
 };
 
 pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
+pub use evidence::{CommitReceipt, CutRecord, VerifiedCut};
 pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
 pub use interests::{CursorEnd, InterestEvent, InterestPage, InterestSource, InterestStream, Notice};
 pub use read::{Answered, Ask, Continuation, ReadAt, ReadPage, ReadRequest};
 pub use schema::{IndexBuild, Schema, SchemaError, SchemaStatus, TableSchema, TableState};
+/// The strength of a [`CommitReceipt`].
+pub use rtdb_history::writer_evidence::CommitEvidence;
 /// What a [`Pin`] and [`Database::raise_floor`] speak of, so that a caller names no storage crate.
 pub use rtdb_history::history_pin::{FloorClamp, PinClass, RaisedFloor};
 

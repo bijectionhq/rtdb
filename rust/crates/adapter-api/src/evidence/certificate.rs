@@ -341,6 +341,52 @@ fn certified_read_page(
     verify_wire(wire, database, at.position, selection, kind, state).map(Verdict::Certified)
 }
 
+/// The record that a certified writer signed at the cut of a page of ordinary answers.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
+pub enum PageRecord {
+    /// The cut is the empty database, which has no record.
+    Empty,
+    /// `signs_time`: the time of the cut is the signed one. Otherwise the record signs none, and the time is the server's word.
+    Frame { digest: [u8; 32], signs_time: bool },
+    /// The cut this database was born at. The caller judges the origin.
+    Birth { digest: [u8; 32], birth: BirthCut },
+}
+
+impl super::reply::ReplyVerifier<'_> {
+    /// Opens the evidence of a page whose request set `ReadRequest.require_cut_evidence`: a writer the cell certified for this
+    /// database signed the record that stands at the page's cut. [`Self::read_page`] says whether that cut is shown committed.
+    ///
+    /// The rows are the serving node's word. A scan page has a certificate of its own, which [`Self::strict_scan`] checks.
+    pub fn page_record(&self, page: &proto::ReadPage) -> Result<PageRecord> {
+        use proto::read_cut_evidence::Anchor;
+        let cut = required(&page.cut)?;
+        let at = told_cut(cut)?;
+        if at.database != self.database { return Err(Invalid::Identity.anomaly()); }
+        let evidence = required(&page.evidence)?;
+        if evidence.certificate.is_some() { return Err(Invalid::Malformed.anomaly()); }
+        match required(&evidence.anchor)? {
+            Anchor::Genesis(_) if step::origin_stands_alone(at.position, evidence.frame.is_some(), evidence.sealed.is_some()) => {
+                Ok(PageRecord::Empty)
+            }
+            Anchor::Genesis(_) => Err(Invalid::Malformed.anomaly()),
+            Anchor::Record(_) => {
+                let frame = read_cut_frame(evidence)?;
+                self.admit_writer(&frame)?;
+                core::single_log(&frame, self.database, at.position).map_err(Invalid::anomaly)?;
+                let header = &frame.opening.header;
+                stands_at_signed_time(header, cut)?;
+                Ok(PageRecord::Frame { digest: header.digest(), signs_time: header.system_time()?.is_some() })
+            }
+            Anchor::Birth(_) => {
+                let (frame, birth) = birth_cut_frame(evidence, cut, self.database)?;
+                self.admit_writer(&frame)?;
+                Ok(PageRecord::Birth { digest: frame.opening.header.digest(), birth })
+            }
+        }
+    }
+}
+
 /// A scan page brings its certificate alone, and says that it is complete exactly when its window ends the requested one.
 fn check_scan_page(page: &proto::ReadPage, wire: &proto::CutCertificate, selection: &Selection) -> Result<()> {
     let evidence = required(&page.evidence)?;

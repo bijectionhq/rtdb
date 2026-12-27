@@ -74,6 +74,28 @@ The hosted client looks again after 100 ms and at most every 5 s. It does not us
 A future that is dropped ends the wait only.
 A submission that was dropped is `Unknown`.
 
+### What a read can hold a page to
+
+`ReadRequest::expect_epochs` names structural epochs that must be in force at the cut of the page.
+A hit tells every one of them in `ReadPage::epochs`, in the order of the expectation.
+A miss reads no row and fails with an anomaly from which `EpochMismatch::of_anomaly` gives the difference back.
+An entry without an epoch is only observed.
+A page leaves its epochs out only for a read that checks none, where the history of the epochs no longer reaches back to the cut.
+
+`ReadRequest::verify` fails the read unless the client has verified the record at the cut, and `ReadPage::verified` then holds a `VerifiedCut`.
+
+### What a handle of evidence says
+
+`VerifiedCut` and `CommitReceipt` hold what the client found when it verified a reply.
+They carry no segment, seal, frame or key, so a caller names no type of the proof.
+
+| Handle | What was verified | What is still the word of the server |
+| --- | --- | --- |
+| `VerifiedCut` | A writer that the cell certified for this database signed the record at the cut. `is_committed` says whether a signature also shows that the cut was committed. | The rows, that none is missing, and the time of a record that signs none. |
+| `CommitReceipt` | A certified writer signed that this request of this owner was decided as the answer says, at this cut. `is_committed` is false only for a repeated answer whose proof of commit is gone. | The details of a refusal beyond its class. |
+
+`Applied` and a recorded `Refused` have a receipt if the client verifies. Every other answer has no record, and so no receipt.
+
 ### Where a feed ends
 
 A page never leaves something out without saying so.
@@ -85,6 +107,7 @@ A page never leaves something out without saying so.
 - The embedded database works on the caller's thread. The hosted one needs a Tokio runtime.
 - A pin of the embedded database has its own terms, and a cell applies the terms of its configuration.
 - A continuation is read only by the database that gave it.
+- The embedded database has no certified writer. It refuses `verify` as unsupported, and its decisions have no receipt. It checks expected epochs as a cell does.
 
 ## What the hosted client does
 
@@ -101,9 +124,7 @@ Feeds have four of their own, because a feed holds a stream for as long as it is
 A cell is reached over TLS with the certificate of the caller. Without TLS only a loopback address is accepted.
 
 A request names its database by its id, and the router of the cell finds the pool ([the boundary](bijection-boundary-endgame.md)).
-The standalone client configures no pool, and reads no route and no pool envelope.
-An adapter that admits evidence under one pool signer can restrict the selector to that pool.
-A change of signer requires fresh admission by that adapter.
+The client reads no route and no pool envelope.
 `DatabaseSession` owns the highest generation and bounded retries of an ordinary exact read for both clients.
 An adapter passes only unobserved, retryable failures to the session and retains custody of all other answers.
 Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
@@ -136,6 +157,22 @@ It ends at the deadline of the grant, with its parent, or after 270 s, whichever
 A cell admits no leaf that lives longer than 300 s, and the last 30 s are left for a pool whose clock is behind.
 `rtdb-trust` alone encodes and signs the chain. It refuses a grant that the capability does not cover, and the cell verifies the whole chain again.
 A read that outlives its token takes the next one from its `Credentials`, which are asked before every call.
+
+### What a handle is bound to
+
+`Binding` narrows who may answer. Both of its parts are optional.
+
+- `pool` is the pool whose signer the caller admitted. The router refuses the call if the database is in another pool, so no answer comes from under another signer. After a move the caller admits the new signer and makes a new handle.
+- `writer_epoch` is the one writer that may answer. Submissions, reads, feeds and raised floors carry it, and another writer refuses them. The requests of a pin have no such field, so a pin goes to whichever writer serves.
+
+### Capabilities
+
+The client and the cell agree on the names of features, and never on builds.
+`HostedConfig::requires` lists what the caller relies on. Every call carries the list in `x-rtdb-require`, feeds included.
+Each process that relays or serves the call judges it and refuses before the work, so a reconnect cannot bring an answer from a process that lacks a feature.
+`HostedDatabase::capabilities` asks a cell what it has, and `Capabilities::missing` compares, so that a host can say at its start what is absent.
+That answer speaks of one process at one time. Only the names on the call itself hold the process that serves it.
+The client reads neither `Capabilities.revision` nor the Logkeeper revision.
 
 ### Second copies
 
@@ -197,7 +234,12 @@ If a hosted reply carries that refusal, the missing opening leaves the hosted ou
 A missing commit field alone is permitted because an empty commit proof uses the seal itself.
 Uncertain transport, malformed evidence and a second reply leave a lost send unresolved.
 These are protocol checks under the authenticated server assumption.
-A caller requiring independent writer evidence must also use `ReplyVerifier` with its admitted writers and original request.
+Independent writer evidence is a further check ([below](#what-it-verifies)).
+
+`HostedDatabase::submit_phased` is `submit` with two additions for a speculative caller.
+`basis` is the position and the generation of the speculative read that the request stands on. The writer decides the request in that generation after that position, or refuses it.
+`progress` is told the place of the request in the order before it is durable, at most once in each send, and again if a send is repeated.
+That place can still be withdrawn. Only the returned decision stands.
 
 ### Pools
 
@@ -263,11 +305,22 @@ The last follower of a selection ends its interest, and the last one of the hub 
 `rtdb-client-api` declares the stream as `InterestSource` and `InterestStream`, without a transport.
 `InterestHub::apart` serves the same followers over a `Database` without such a stream, such as the embedded one, where each follower asks for its own changes.
 
-### What it does not check
+### What it verifies
 
-The client trusts the server that TLS authenticated.
-It checks that a reply names its database, its cut and its cursor, and does not verify the signatures of certificates and seals.
-A caller that needs evidence for a third party reads it through `rtdb-adapter-api::evidence`.
+Without `HostedConfig::evidence` the client trusts the server that TLS authenticated.
+It checks that a reply names its database, its cut and its cursor, and verifies no signature.
+
+`WriterEvidence` holds the cell, the authority that certifies its writers, and the owner under whose name the handle submits.
+All three come from the installation, and never from a reply.
+
+- Each submission keeps the digest of its request, and `ReplyVerifier` judges the reply against it. A decision without a valid record is `Unknown`, and is not sent again on its own: the caller settles it.
+- A key that is erased stays `Forgotten`. The position and any frame beside it are verified, and prove nothing of the request.
+- A read that asks to verify also asks for the frame at the cut and for the signature over a committed prefix.
+  The frame is mandatory. A follower holds no signature for a cut that the caller named and leaves it out, and then `is_committed` is false. A signature that is there and does not hold fails the read.
+- The statements of a pool signer, such as the status of an erase, are not part of `Database`. An adapter judges those with `rtdb-adapter-api::evidence`.
+- Feeds and Arrow scans are not verified. Their pages carry evidence that the client does not open.
+
+A caller that hands evidence to a third party keeps the reply itself, through `rtdb-adapter-api::evidence`. The handles are conclusions, and prove nothing to anyone else.
 
 ## Archives and replication
 
@@ -330,6 +383,8 @@ Both still reach `h2` and `rustls` through Logkeeper's network client.
 
 - The installation adapter uses the shared channels, database session, queue, feed windows and reply decoders.
   It supplies the authority and signature policy and owns the tenant-specific operations beyond `Database`.
+- Bijection does not use `HostedDatabase` yet. Its adapter has to name features in the place of a set of builds before it meets a cell of this build.
+- No `VerifiedCut` or `CommitReceipt` of the client is tested against signed replies. The verifier under them is.
 - Bijection's `store_interests` can be deleted once it follows through `InterestHub`. Its delay between the last follower and the end of an interest has no counterpart here: a reader that comes back at once registers again.
 - The kept commits of a selection are bounded by their number and not by their bytes.
 - An embedded database shares no feed among its followers.

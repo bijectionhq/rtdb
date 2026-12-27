@@ -142,7 +142,8 @@ impl HostedDatabase {
     async fn arrow_once(&self, asked: &Asked<'_>, message: &proto::ReadRequest, features: &'static str, lane: Lane) -> Result<Reply, Anomaly> {
         self.in_time(async {
             let mut request = self.admitted(message.clone()).await?;
-            request.metadata_mut().insert(REQUIRE_HEADER, MetadataValue::from_static(features));
+            // Beside what the handle requires of every call.
+            request.metadata_mut().append(REQUIRE_HEADER, MetadataValue::from_static(features));
             let mut client = self.connections.call(lane);
             let mut replies = client.read_within(request, admission::affordable).await.map_err(answers::failed)?.into_inner();
             let reply = crate::database::only(&mut replies).await?;
@@ -165,7 +166,7 @@ impl ArrowPages for HostedDatabase {
         let message = proto::ReadRequest {
             identity: Some(proto::read_request::Identity::of(Some(self.id_bytes()))),
             selector: typed::ReadAt::Exact(scan.at.0).to_wire(), queries: vec![query], database: self.config.name.clone(),
-            max_page_bytes: scan.max_page_bytes, ..Default::default()
+            max_page_bytes: scan.max_page_bytes, writer_epoch: self.config.binding.writer_epoch, ..Default::default()
         };
         let features = request_step::required_features(scan.include_system_from);
         let asked = Asked { database: self.id(), at: scan.at, after };
@@ -200,7 +201,7 @@ impl ArrowPages for FromRows<'_> {
             ));
         }
         let request = ReadRequest {
-            at: ReadAt::Exact(scan.at), asks: vec![scan.query(rows, after).into()], max_page_bytes: scan.max_page_bytes, record: false,
+            at: ReadAt::Exact(scan.at), asks: vec![scan.query(rows, after).into()], max_page_bytes: scan.max_page_bytes, ..Default::default()
         };
         let page = match self.0.read(&request).await {
             Ok(page) => page,

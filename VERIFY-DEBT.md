@@ -10923,3 +10923,11 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the shell `cell-ingress` with its mutants. The five new patterns were matched against the new source once, and the mutants were not run.
   Owes the counts of `census.tsv` and of `TRACE.md` for `requirement.rs` and `requirement_step.rs`, which are those of the earlier files.
   Open: Bijection still sends `admission.served-revision` and an `=<commit>` set. A cell of this build refuses such a call as an unknown feature, so Bijection must name features before it meets one.
+- **feat(client-api,client,embedded,adapter-api): verified handles, epochs, features and phases behind `Database` (2026-12-27, by reading).** `ReadPage` tells expected structural epochs and a `VerifiedCut`, and a recorded decision has a `CommitReceipt`. `HostedConfig` takes a binding, required features and the authority to verify by. `HostedDatabase` has `capabilities` and `submit_phased`. `ReplyVerifier::page_record` is new. Nothing was compiled, tested or proved.
+  Owes `cargo test --locked` of `rtdb-client-api`, `rtdb-client` and `rtdb-embedded --test session`, `cargo test --locked -p rtdb-adapter-server the_record_of_a_page`, and a build of `rtdb-sim`, `rtdb-ffi` and `rtdb-conformance`, which link the changed types.
+  Owes `ideal.py --check`.
+  An Arrow scan, the shared feed and `witnessed_time` carry the binding and the required features too. An Arrow scan appends its own features where it replaced the header before. No test shows either.
+  Owes the Verus areas `w37_c03_steps`, `w37_c04_steps`, `w37_c05_steps`, `w37_c07_steps` and `w38_c02_steps`, whose callers changed and whose laws did not, and Cargo Verus of the four crates.
+  Owes the rows of `client/src/{capabilities,evidence}.rs`, `client-api/src/evidence.rs` and the new functions in the census and the inventory.
+  Look first at the borrow of `progress` through the async closure of `Exchange::receive`, and at whether the futures of `submit_phased` are `Send`.
+  Open: no test drives `WriterEvidence` with a signed reply, and none runs `HostedDatabase` against a cell. The requests of a pin carry no writer epoch. Submissions through `Database` expect no epochs.

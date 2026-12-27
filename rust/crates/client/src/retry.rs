@@ -110,7 +110,7 @@ mod tests {
     fn anomaly(kind: Kind) -> Anomaly { Anomaly::from_code(kind.code(), "told") }
     fn busy() -> Anomaly { anomaly(Kind::Busy(BusyKind::Busy)) }
     fn lost() -> SubmitError { SubmitError::Unknown(anomaly(Kind::Unavailable(UnavailableKind::Unavailable))) }
-    fn refused(refusal: Refusal, recorded: bool) -> Result<Decision, SubmitError> { Ok(Decision::Refused { refusal, recorded }) }
+    fn refused(refusal: Refusal, recorded: bool) -> Result<Decision, SubmitError> { Ok(Decision::Refused { refusal, recorded, receipt: None }) }
 
     #[test]
     fn a_call_ends_after_its_last_send_and_pauses_longer_each_time() {
