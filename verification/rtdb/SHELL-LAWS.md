@@ -393,7 +393,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`shard-tenure-fences`](shells/shard-tenure-fences.json) | 1 | 0 | - | `tx` |
 | [`shard-text-epochs`](shells/shard-text-epochs.json) | 6 | 4 | - | `adapter-feeds`, `fold-persisted`, `text-epochs`, `tx` |
 | [`shard-total-clearance-transfer`](shells/shard-total-clearance-transfer.json) | 0 | 1 | - | `tx` |
-| [`sharded-serving`](shells/sharded-serving.json) | 3 | 0 | - | `fold-persisted`, `plan` |
+| [`sharded-serving`](shells/sharded-serving.json) | 4 | 0 | - | `fold-persisted`, `plan` |
 | [`share-row-addresses`](shells/share-row-addresses.json) | 3 | 0 | - | `tx-contract`, `tx` |
 | [`shared-reach`](shells/shared-reach.json) | 92 | 1 | - | `blob`, `erase-ledger`, `erasure`, `gc`, `reclaim-ledger`, `unit-store`, `writer` |
 | [`signed-slice-replacement`](shells/signed-slice-replacement.json) | 6 | 0 | - | `index`, `maintenance` |
