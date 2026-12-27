@@ -75,7 +75,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let HomeWriter::Live(member) = route.peer_of(database, budget).await.unwrap() else { panic!("Home writer was unresolved") };
     assert_eq!(member.pool(), &pool);
 
-    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
+    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial, rtdb_adapter_server::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))));
     let access = reader.head_access();
     let views = rtdb_cell::cut_views::CutViews::new(
         pool.clone(), reader.log().clone(), reader.storage().clone(),
@@ -108,7 +108,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     use rtdb_net::{NetStream, TcpNetwork, dial_name};
     use rtdb_value::{coord::DatabaseId, error::Result};
 
-    const ALPN: &str = "rtdb-shard/1";
+    const ALPN: &str = "rtdb-idle-owner/1";
     let cell = Cell::new();
     let owner = cell.start_node().await.unwrap();
     let reader = cell.start_node().await.unwrap();
@@ -124,14 +124,14 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     let budget = &DispatchBudget::within(effects.monotonic(), Duration::from_secs(10));
     let HomeWriter::Live(member) = route.peer_of(database, budget).await.unwrap() else { panic!("Home writer was unresolved") };
     let address = member.addr();
-    let open = async |identity: &NodeIdentity, db_id: DatabaseId, shard: Option<u32>| -> Result<NetStream> {
+    let open = async |identity: &NodeIdentity, db_id: DatabaseId, owner: Option<u32>| -> Result<NetStream> {
         let within = Duration::from_secs(10);
         let mut tls = identity.client_config(PeerPolicy::Cell(identity.scope().cell)).unwrap();
         Arc::make_mut(&mut tls).alpn_protocols = vec![ALPN.as_bytes().to_vec()];
         let name = rustls::pki_types::ServerName::try_from("rtdb-peer").unwrap();
         let mut stream = dial_name(&net, address, within).await?.secure_client(name, tls, within).await?;
         assert_eq!(stream.alpn_protocol(), Some(ALPN.as_bytes()));
-        peer_protocol::write_frame(&mut stream, ALPN, &serde_json::json!({ "db_id": db_id, "shard": shard })).await?;
+        peer_protocol::write_frame(&mut stream, ALPN, &serde_json::json!({ "db_id": db_id, "owner": owner })).await?;
         peer_protocol::read_frame::<Result<()>>(&mut stream, ALPN).await??;
         Ok(stream)
     };

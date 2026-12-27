@@ -925,6 +925,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - build: include restore-plan and trim unused production edges (unverified) — Run `python3 tools/crate-graph/production_features.py`, `cargo test --locked -p rtdb-adapter-api` and `cargo check --locked -p rtdb-tx -p rtdb-typed -p rtdb-plan --all-targets`.
 
+- refactor(protocols): serve budgeted owner marks through the cell port (unverified) — Run targeted cell opening, host cell, adapter-server Mark and wire frame tests. Check the moved Verus mounts and control-plane shell bindings.
+
 - refactor(identity-issuer): use hyper for lambda runtime calls (unverified) — Run `cargo test --locked -p rtdb-identity-issuer --bin bootstrap` and exercise polling, deadlines and both error endpoints against a Lambda runtime.
 
 - refactor(cell): consume replay and receipt contracts without production tx or format edges (unverified) — Run `cargo test --locked -p rtdb-cell -p rtdb-tx -p rtdb-writer -p rtdb-database` for receipts, refused opens and deadline visibility. Upstream f4faf192404 removed the family roster cursor entirely.

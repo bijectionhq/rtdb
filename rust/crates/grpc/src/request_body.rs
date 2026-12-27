@@ -58,7 +58,7 @@ impl RequestMemory {
 
     /// `request` with its body charged here. `may_open_silent` is for a call that holds no place among the concurrent
     /// calls: it may wait as long as it likes before its first message.
-    pub(crate) fn meter(&self, request: http::Request<Body>, may_open_silent: bool) -> http::Request<Body> {
+    pub fn meter(&self, request: http::Request<Body>, may_open_silent: bool) -> http::Request<Body> {
         let memory = self.clone();
         request.map(|inner| Body::new(MeteredBody { inner, memory, framing: Framing::default(), charge: None, stall: None, begun: may_open_silent }))
     }

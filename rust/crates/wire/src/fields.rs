@@ -236,7 +236,12 @@ static OWN: LazyLock<Schemas<Infallible>> = LazyLock::new(|| {
 
 /// Refuses a message of this crate with a field that its table, or that of a message in it, does not have.
 pub fn check<M: Name>(bytes: &[u8]) -> Result<(), Fault<'static, Infallible>> {
-    OWN.walk(OWN.schema::<M>().ok_or(Fault::NoSchema)?, bytes, false).map(drop)
+    checked_memory::<M>(bytes).map(drop)
+}
+
+/// The decoded allocation bound from the same strict field walk.
+pub fn checked_memory<M: Name>(bytes: &[u8]) -> Result<usize, Fault<'static, Infallible>> {
+    OWN.walk(OWN.schema::<M>().ok_or(Fault::NoSchema)?, bytes, false).map(|walk| walk.memory)
 }
 
 #[cfg(test)]

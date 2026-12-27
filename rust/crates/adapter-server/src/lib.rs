@@ -32,3 +32,5 @@ impl ShardProc {
         database.exec_procedure(&self.0, call, principal, visibility, grant).await
     }
 }
+
+pub mod idle_owner;

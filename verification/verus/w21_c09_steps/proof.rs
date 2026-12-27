@@ -4,7 +4,7 @@
 mod egress_step;
 #[path = "../../../rust/crates/index/src/generation_step.rs"]
 mod generation_step;
-#[path = "../../../rust/crates/cell/src/peer/idle_owner_step.rs"]
+#[path = "../../../rust/crates/adapter-server/src/idle_owner/idle_owner_step.rs"]
 mod idle_owner_step;
 #[path = "../../../rust/crates/typed/src/optimizer_step.rs"]
 mod optimizer_step;

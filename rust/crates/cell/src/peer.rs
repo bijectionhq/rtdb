@@ -42,7 +42,6 @@ pub mod idle_owner;
 mod heard_step;
 pub mod image_holders;
 pub mod keeper_probes;
-pub(crate) mod mark_codec;
 pub mod node;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod open_step;
@@ -875,8 +874,8 @@ mod tests {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let member = certified("pool-a");
         let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..member.clone() };
-        let open = |shard| serde_json::from_value::<idle_owner::OwnerOpen>(serde_json::json!({
-            "db_id": DatabaseId::from_log_number(7), "shard": shard,
+        let open = |owner| serde_json::from_value::<idle_owner::OwnerOpen>(serde_json::json!({
+            "db_id": DatabaseId::from_log_number(7), "owner": owner,
         })).unwrap();
         assert!(idle_owner::admits_idle_owner(&own, &member, &open(None)));
         assert!(idle_owner::admits_idle_owner(&own, &follower, &open(None)));

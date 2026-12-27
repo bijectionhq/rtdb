@@ -60,7 +60,9 @@ use rtdb_cell::edge::front::{Front, GrpcIngress, PgwireIngress};
 use rtdb_cell::edge::ingress::Splice;
 #[cfg(feature = "servers")]
 use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
-use rtdb_cell::peer::{Dialer, advertised, idle_owner::IdleOwnerProtocol};
+use rtdb_cell::peer::{Dialer, advertised};
+#[cfg(feature = "servers")]
+use rtdb_cell::peer::idle_owner::IdleOwnerProtocol;
 #[cfg(feature = "servers")]
 use rtdb_cell::pool_reads::HomeRoute;
 #[cfg(feature = "servers")]
@@ -1067,7 +1069,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                 let heads = {
                     let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
                     let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
-                    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
+                    let beacon = Arc::new(RemoteIdleBeacon::new(route, dial, rtdb_adapter_server::idle_owner::MarkTransport::new(&settings.memory)));
                     let reader = SealedChangesReader::new(views.clone()).with_idle_beacon(beacon);
                     let heads = NodeHeads::new(settings.access.with_pool_envelope(pool_envelope), settings.runtime.frame_facts(), CellHeadsCollaborators {
                         pool_watch: Some(PoolWatch::new(
@@ -1382,7 +1384,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![
-            Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent))),
+            #[cfg(feature = "servers")]
+            Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_server::idle_owner::MarkTransport::new(server.node().memory()))),
             #[cfg(feature = "servers")]
             Arc::new(rtdb_adapter_server::admin::maintenance::Maintenance {
                 agent: Arc::clone(&agent),

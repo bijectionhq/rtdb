@@ -799,7 +799,7 @@ impl Cell {
             node: Arc::clone(&agent),
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
-            extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent)))],
+            extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_server::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))))],
             member_routes: Vec::new(),
             grpc: None,
             roots_rotated: Arc::new(|_| {}),
