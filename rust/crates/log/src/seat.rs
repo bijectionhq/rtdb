@@ -1034,6 +1034,62 @@ impl Seat {
         verifier: Arc<dyn EvidenceVerifier>,
     ) -> WriteResult<VerifiedPending> {
         let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
+        let (sent_segment, records, caller_expected) = self.checked_records(writer.as_ref(), at, records, max_wall_us)?;
+        let (stand, authority) = self.sending_stand(&sent_segment).await?;
+        let (submits, round) = self.claim_round(kind, &records)?;
+        let database = self.demand_database(&stand);
+        let mut sending = Sending::begin(&self.owed);
+        let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| judge.clock.start());
+        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us, start));
+        if let Err(error) = &outcome {
+            Self::refused_send(&stand, caller_expected, round.as_ref(), error);
+            sending.judge(reply_of(error));
+        }
+        let mut pending = outcome?;
+        let Some(bound) = caller_expected.refine(&pending.expectation()) else {
+            stand.mark_unknown_claim(caller_expected);
+            if let Some((capacity, round)) = round {
+                capacity.unknown(&round);
+            }
+            drop(pending);
+            drop(sending);
+            drop(held);
+            return Ok(VerifiedPending {
+                expected: caller_expected,
+                stand,
+                outcome: Box::pin(std::future::ready(Err(VerifiedAppendError::ExpectationMismatch))),
+            });
+        };
+        let withdrawn = Arc::clone(&self.withdrawn);
+        // Raw Seat callers can also use a bound seat. Once bound, only its
+        // original trust anchors may turn a reply into a verified claim.
+        let verifier = self.sending_verifier(verifier);
+        // The clock reading this very append took. No reading taken later can support its lease.
+        let lease = pending.take_lease();
+        let pending_stand = Arc::clone(&stand);
+        let mut guard = InFlightGuard::new(Arc::clone(&stand), held, sending, bound);
+        Ok(VerifiedPending {
+            expected: bound,
+            stand: pending_stand,
+            outcome: Box::pin(async move {
+                let verified = Self::verify_reply(
+                    &mut guard, &stand, pending, sent_segment, bound, verifier, authority,
+                ).await;
+                guard.settle();
+                let told = Self::charge_reply(round, database, submits, &verified);
+                Self::publish_lease(&stand, &withdrawn, lease, told, &verified);
+                verified
+            }),
+        })
+    }
+
+    fn sending_verifier(&self, supplied: Arc<dyn EvidenceVerifier>) -> Arc<dyn EvidenceVerifier> {
+        self.settlement_origin.get().map_or(supplied, |(origin, _)| Arc::clone(&origin.verifier))
+    }
+
+    fn checked_records(
+        &self, writer: &dyn Writer, at: Lsn, records: Claimed, max_wall_us: Option<i64>,
+    ) -> WriteResult<(SegmentRef, Vec<Record>, AppendExpectation)> {
         if records.is_empty() {
             return Err(WriteError::Definite(Refusal::Malformed));
         }
@@ -1055,19 +1111,29 @@ impl Seat {
         }
         let caller_expected = AppendExpectation::for_records(sent_segment.id, at, &records, max_wall_us)
             .ok_or(WriteError::Definite(Refusal::Malformed))?;
+        Ok((sent_segment, records, caller_expected))
+    }
+
+    async fn sending_stand(
+        &self, sent_segment: &SegmentRef,
+    ) -> WriteResult<(Arc<Stand>, Option<Arc<dyn crate::database_scope::CellWriteFence>>)> {
         let stand = self.stand();
         if stand.segment.id != sent_segment.id {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
         let authority = self.cell_write_fence.clone();
         if let Some(authority) = &authority {
-            observed(&stand, admitted_by_cell(authority.as_ref(), &sent_segment).await)?;
+            observed(&stand, admitted_by_cell(authority.as_ref(), sent_segment).await)?;
         }
         match stand.standing(self.is_withdrawn()) {
             Standing::Open => {}
             Standing::Fenced => return Err(Refusal::Fenced.into()),
             Standing::Doubtful => return Err(WriteError::unknown(UnknownCause::Append)),
         }
+        Ok((stand, authority))
+    }
+
+    fn claim_round(&self, kind: AppendKind, records: &[Record]) -> WriteResult<(Option<usize>, Option<CapacityRound>)> {
         let submits = seat_w32_step::counted_submits(matches!(kind, AppendKind::Submits), records.len());
         let bytes = seat_w32_step::claimed_bytes(
             records.iter().map(|record| record.bytes.len() as u64).fold(0u64, u64::saturating_add));
@@ -1076,108 +1142,104 @@ impl Seat {
                 .map(|round| (Arc::clone(capacity), round))
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;
-        let database = self.demand_database(&stand);
-        let mut sending = Sending::begin(&self.owed);
-        let start = self.lease_clock.as_ref().map_or_else(LeaseStart::none, |judge| judge.clock.start());
-        let outcome = observed(&stand, writer.append_with_ceiling(at, records, max_wall_us, start));
-        if let (Some((capacity, round)), Err(WriteError::Unknown(_))) = (&round, &outcome) {
-            capacity.unknown(round);
-        }
-        if matches!(&outcome, Err(WriteError::Definite(Refusal::KeyUnavailable))) {
-            stand.mark_key_refused();
-        }
-        if matches!(&outcome, Err(WriteError::Unknown(_))) {
-            stand.mark_unknown_claim(caller_expected);
-        }
-        if let Err(error) = &outcome { sending.judge(reply_of(error)); }
-        let mut pending = outcome?;
-        let Some(bound) = caller_expected.refine(&pending.expectation()) else {
-            stand.mark_unknown_claim(caller_expected);
-            if let Some((capacity, round)) = round {
-                capacity.unknown(&round);
+        Ok((submits, round))
+    }
+
+    fn refused_send(stand: &Stand, expected: AppendExpectation, round: Option<&CapacityRound>, error: &WriteError) {
+        use crate::seat_step::{SendFailureMark, send_failure_mark};
+        let unknown = matches!(error, WriteError::Unknown(_));
+        let key = matches!(error, WriteError::Definite(Refusal::KeyUnavailable));
+        match send_failure_mark(unknown, key) {
+            SendFailureMark::Unknown => {
+                if let Some((capacity, claim)) = round { capacity.unknown(claim); }
+                stand.mark_unknown_claim(expected);
             }
-            drop(pending);
-            drop(sending);
-            drop(held);
-            return Ok(VerifiedPending {
-                expected: caller_expected,
-                stand,
-                outcome: Box::pin(std::future::ready(Err(VerifiedAppendError::ExpectationMismatch))),
-            });
-        };
-        let withdrawn = Arc::clone(&self.withdrawn);
-        // Raw Seat callers can also use a bound seat. Once bound, only its
-        // original trust anchors may turn a reply into a verified claim.
-        let verifier = self.settlement_origin.get()
-            .map_or(verifier, |(origin, _)| Arc::clone(&origin.verifier));
-        // The clock reading this very append took. No reading taken later can support its lease.
-        let lease = pending.take_lease();
-        let pending_stand = Arc::clone(&stand);
-        let mut guard = InFlightGuard::new(Arc::clone(&stand), held, sending, bound);
-        Ok(VerifiedPending {
-            expected: bound,
-            stand: pending_stand,
-            outcome: Box::pin(async move {
-                let raw = observed(&stand, pending.await);
-                if let Err(WriteError::Unknown(_)) = &raw {
+            SendFailureMark::KeyRefused => stand.mark_key_refused(),
+            SendFailureMark::Other => {}
+        }
+    }
+
+    async fn verify_reply(
+        guard: &mut InFlightGuard, stand: &Stand, pending: logkeeper_contract::Pending,
+        sent_segment: SegmentRef, bound: AppendExpectation, verifier: Arc<dyn EvidenceVerifier>,
+        authority: Option<Arc<dyn crate::database_scope::CellWriteFence>>,
+    ) -> Result<VerifiedAppend, VerifiedAppendError> {
+        let raw = observed(stand, pending.await);
+        if let Err(WriteError::Unknown(_)) = &raw {
+            stand.mark_unknown_claim(bound);
+        }
+        match raw {
+            Ok(appended) => match appended.verify(&sent_segment, &bound, verifier.as_ref()) {
+                Ok(verified) => {
+                    Self::record_ack(guard, stand, verified, authority).await
+                }
+                Err(error) => {
                     stand.mark_unknown_claim(bound);
+                    guard.release_hold();
+                    Err(VerifiedAppendError::InvalidAck(error))
                 }
-                let verified = match raw {
-                    Ok(appended) => match appended.verify(&sent_segment, &bound, verifier.as_ref()) {
-                        Ok(verified) => {
-                            guard.claim = verified.packet().expectation();
-                            stand.retain_verified(guard.claim);
-                            stand.keep_votes(&verified);
-                            guard.sending.judge(Reply::Stored(guard.claim.last().0));
-                            guard.release_hold();
-                            let cell_holds = match authority {
-                                Some(authority) => observed(&stand, admitted_by_cell(authority.as_ref(), &stand.segment).await).is_ok(),
-                                None => true,
-                            };
-                            if turn::told(Answer::Done, true, cell_holds) == Told::Stored {
-                                Ok(verified)
-                            } else {
-                                stand.mark_unknown();
-                                Err(VerifiedAppendError::Write(WriteError::unknown(UnknownCause::Append)))
-                            }
-                        }
-                        Err(error) => {
-                            stand.mark_unknown_claim(bound);
-                            guard.release_hold();
-                            Err(VerifiedAppendError::InvalidAck(error))
-                        }
-                    },
-                    Err(error) => {
-                        guard.sending.judge(reply_of(&error));
-                        guard.release_hold();
-                        Err(VerifiedAppendError::Write(error))
-                    }
-                };
-                guard.settle();
-                let told = match &verified {
-                    Ok(_) => Told::Stored,
-                    Err(VerifiedAppendError::Write(error)) => turn::told(answer_of(error), false, true),
-                    // A quorum answered, and its reply is not that of this packet.
-                    Err(VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_)) =>
-                        turn::told(Answer::Done, false, true),
-                };
-                if let Some((capacity, round)) = round {
-                    match told {
-                        Told::Stored => capacity.acknowledge(&round, database, submits),
-                        Told::NotStored => {}
-                        Told::Unknown => capacity.unknown(&round),
-                    }
-                }
-                if let Ok(acknowledged) = &verified
-                    && turn::extends_lease(told, stand.standing(withdrawn.load(Ordering::Acquire)))
-                    && let Some(next) = lease.and_then(|lease| lease.acknowledged(acknowledged))
-                {
-                    let mut last = lock(&stand.head_lease);
-                    *last = Some(HeadLease::latest(last.take(), next));
-                }
-                verified
-            }),
-        })
+            },
+            Err(error) => {
+                guard.sending.judge(reply_of(&error));
+                guard.release_hold();
+                Err(VerifiedAppendError::Write(error))
+            }
+        }
+    }
+
+    async fn record_ack(
+        guard: &mut InFlightGuard, stand: &Stand, verified: VerifiedAppend,
+        authority: Option<Arc<dyn crate::database_scope::CellWriteFence>>,
+    ) -> Result<VerifiedAppend, VerifiedAppendError> {
+        guard.claim = verified.packet().expectation();
+        stand.retain_verified(guard.claim);
+        stand.keep_votes(&verified);
+        guard.sending.judge(Reply::Stored(guard.claim.last().0));
+        guard.release_hold();
+        let cell_holds = match authority {
+            Some(authority) => observed(stand, admitted_by_cell(authority.as_ref(), &stand.segment).await).is_ok(),
+            None => true,
+        };
+        if turn::told(Answer::Done, true, cell_holds) == Told::Stored {
+            Ok(verified)
+        } else {
+            stand.mark_unknown();
+            Err(VerifiedAppendError::Write(WriteError::unknown(UnknownCause::Append)))
+        }
+    }
+
+    fn charge_reply(
+        round: Option<CapacityRound>, database: u128, submits: Option<usize>,
+        verified: &Result<VerifiedAppend, VerifiedAppendError>,
+    ) -> Told {
+        let told = match verified {
+            Ok(_) => Told::Stored,
+            Err(VerifiedAppendError::Write(error)) => turn::told(answer_of(error), false, true),
+            // A quorum answered, and its reply is not that of this packet.
+            Err(VerifiedAppendError::ExpectationMismatch | VerifiedAppendError::InvalidAck(_)) =>
+                turn::told(Answer::Done, false, true),
+        };
+        if let Some((capacity, round)) = round {
+            match told {
+                Told::Stored => capacity.acknowledge(&round, database, submits),
+                Told::NotStored => {}
+                Told::Unknown => capacity.unknown(&round),
+            }
+        }
+        told
+    }
+
+    fn publish_lease(
+        stand: &Stand, withdrawn: &AtomicBool, lease: Option<logkeeper_contract::SentLease>, told: Told,
+        verified: &Result<VerifiedAppend, VerifiedAppendError>,
+    ) {
+        if let Ok(acknowledged) = verified
+            && turn::extends_lease(told, stand.standing(withdrawn.load(Ordering::Acquire)))
+            && let Some(next) = lease.and_then(|lease| lease.acknowledged(acknowledged))
+        {
+            let mut last = lock(&stand.head_lease);
+            *last = Some(HeadLease::latest(last.take(), next));
+        }
     }
 
     pub async fn checkpoint(&self, through: Lsn, root: Digest32) -> ReadResult<Checkpoint> {
@@ -1883,6 +1945,8 @@ fn answer_of(error: &WriteError) -> Answer {
         WriteError::Unknown(_) => Answer::Unknown,
     }
 }
+
+type CapacityRound = (Arc<AppendCapacity>, crate::append_capacity::Round);
 
 /// One append its seat counts as owed. Dropped without a judgement it is lost.
 struct Sending(Option<Arc<Mutex<OwedRows>>>);

@@ -27,7 +27,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "the reply is verified against the sending segment": "Ok\\(appended\\) => match appended\\.verify\\(&sent_segment, &bound, verifier\\.as_ref\\(\\)\\) \\{\\s*Ok\\(verified\\) => \\{\\s*guard\\.claim = verified\\.packet\\(\\)\\.expectation\\(\\);\\s*stand\\.retain_verified\\(guard\\.claim\\);"
+        "the reply is verified against the sending segment": "Ok\\(appended\\)\\s+=>\\s+match\\s+appended\\.verify\\(\\&sent_segment,\\s+\\&bound,\\s+verifier\\.as_ref\\(\\)\\)\\s+\\{\\s+Ok\\(verified\\)\\s+=>\\s+\\{\\s+Self::record_ack\\(guard,\\s+stand,\\s+verified,\\s+authority\\)\\.await\\s+\\}\\s+Err\\(error\\)\\s+=>\\s+\\{\\s+stand\\.mark_unknown_claim\\(bound\\);\\s+guard\\.release_hold\\(\\);\\s+Err\\(VerifiedAppendError::InvalidAck\\(error\\)\\)\\s+\\}\\s+\\},\\s+Err\\(error\\)\\s+=>\\s+\\{\\s+guard\\.sending\\.judge\\(reply_of\\(\\&error\\)\\);\\s+guard\\.release_hold\\(\\);\\s+Err\\(VerifiedAppendError::Write\\(error\\)\\)\\s+\\}\\s+\\}\\s+\\}\\s+async\\s+fn\\s+record_ack\\(\\s+guard:\\s+\\&mut\\s+InFlightGuard,\\s+stand:\\s+\\&Stand,\\s+verified:\\s+VerifiedAppend,\\s+authority:\\s+Option<Arc<dyn\\s+crate::database_scope::CellWriteFence>>,\\s+\\)\\s+\\->\\s+Result<VerifiedAppend,\\s+VerifiedAppendError>\\s+\\{\\s+guard\\.claim\\s+=\\s+verified\\.packet\\(\\)\\.expectation\\(\\);\\s+stand\\.retain_verified\\(guard\\.claim\\);"
       }
     },
     {

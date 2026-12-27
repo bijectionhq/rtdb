@@ -24928,9 +24928,12 @@ rust/crates/log/src/seat.rs	before_page	shell	Finds the retained slice before th
 rust/crates/log/src/seat.rs	begin	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	bind_origin	shell	turn::tenure_holds decides; thin structural adapter
 rust/crates/log/src/seat.rs	capture_pending	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	charge_reply	shell	Translates the verified outcome through turn::told and delivers the matching capacity feedback.
 rust/crates/log/src/seat.rs	check_live_resumed	shell	seat_step::live_resumption_valid, seat_step::live_wait_fences, turn::after_live_error decides; thin async I/O shell over log ports
 rust/crates/log/src/seat.rs	check_rolled_chain	shell	turn::installs decides; thin structural adapter
+rust/crates/log/src/seat.rs	checked_records	shell	Applies frame_fits and outgrows, checks registration and asks Logkeeper for the exact caller expectation.
 rust/crates/log/src/seat.rs	checkpoint	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	claim_round	shell	Projects record lengths and append kind into claimed_bytes and counted_submits and acquires the optional capacity permit.
 rust/crates/log/src/seat.rs	classify_claim_found	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/seat.rs	clear_key_refused	shell	thin log engine shell
 rust/crates/log/src/seat.rs	committed_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -24994,14 +24997,17 @@ rust/crates/log/src/seat.rs	pause_or_observed	shell	turn::after_reseal decides; 
 rust/crates/log/src/seat.rs	prior_roll	shell	selection::prior_roll, selection::between decides; thin structural adapter
 rust/crates/log/src/seat.rs	propose_witness_ceiling	shell	thin predicate/accessor over log state
 rust/crates/log/src/seat.rs	proposes_no_ceiling	shell	thin predicate/accessor over log state
+rust/crates/log/src/seat.rs	publish_lease	shell	Checks extends_lease and joins the acknowledged send reading with the latest retained lease under the stand lock.
 rust/crates/log/src/seat.rs	publish_resumed_stand	shell	turn::after_reseal decides; thin structural adapter
 rust/crates/log/src/seat.rs	publish_rolled_stand	shell	turn::dropped_prefix decides; thin structural adapter
 rust/crates/log/src/seat.rs	query_answer	shell	Projects keeper replies and refusals into classify_unfenced_query and maps its verdict to Asked.
 rust/crates/log/src/seat.rs	reading	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	ready	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	record_ack	shell	Retains the verified claim and votes before releasing the guard and checks cell authority through turn::told.
 rust/crates/log/src/seat.rs	recover_append	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	recover_via_head	shell	seat_step::live_resumption_valid decides; thin async I/O shell over log ports
 rust/crates/log/src/seat.rs	recover_via_reseal	shell	Keeps votes before reseal and follows after_reseal through retry_reseal or recovery from the scoped head.
+rust/crates/log/src/seat.rs	refused_send	shell	Applies send_failure_mark to update the capacity and the retained claim or report a refused key.
 rust/crates/log/src/seat.rs	register_rolled_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	register_segment	shell	turn::registered decides; thin async I/O shell over log ports
 rust/crates/log/src/seat.rs	release_hold	shell	thin adapter delegating to log contract or runtime primitives
@@ -25029,7 +25035,10 @@ rust/crates/log/src/seat.rs	segment	shell	thin adapter delegating to log contrac
 rust/crates/log/src/seat.rs	segment_database	shell	Converts the segment log id to the database coordinate through log_address.
 rust/crates/log/src/seat.rs	select_recovery_head	shell	turn::follows_tip, turn::after_seal decides; thin structural adapter
 rust/crates/log/src/seat.rs	send_group_on_held	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	send_on	shell	Binds the checked records to the writer expectation and keeps the capability guard alive through verification, accounting and lease publication.
 rust/crates/log/src/seat.rs	send_waiting_stand	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	sending_stand	shell	Checks the sending segment and cell fence before dispatching on the stand verdict.
+rust/crates/log/src/seat.rs	sending_verifier	shell	Uses the bound settlement origin verifier when present and otherwise passes through the caller verifier.
 rust/crates/log/src/seat.rs	set_clock_offset	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/seat.rs	settle	shell	thin log engine shell
 rust/crates/log/src/seat.rs	settle_live	shell	thin async I/O shell delegating to head, segment, or keeper ports
@@ -25046,6 +25055,7 @@ rust/crates/log/src/seat.rs	truncate_pending	shell	thin structural dispatch over
 rust/crates/log/src/seat.rs	unfenced	shell	Samples the stand before querying and gives the reply and the later fence observation to authority::unfenced.
 rust/crates/log/src/seat.rs	unknown_seen	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
 rust/crates/log/src/seat.rs	verify_loss_link	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	verify_reply	shell	Observes the pending result, asks Logkeeper to verify the bound packet and records failures before releasing the capability.
 rust/crates/log/src/seat.rs	wait_for_pipeline_room	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/seat.rs	walk_empty	shell	Traverses retained segments newest first and checks the target against reaches_tail before and after each predecessor.
 rust/crates/log/src/seat.rs	with_lease_clock	shell	thin adapter delegating to log contract or runtime primitives
