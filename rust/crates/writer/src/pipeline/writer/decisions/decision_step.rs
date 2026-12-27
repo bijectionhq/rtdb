@@ -218,3 +218,14 @@ pub fn read_action(needs_task: bool, deadline_due: bool, pinned: bool) -> ReadAc
         ReadAction::Defer
     }
 }
+
+/// The captured hold publishes only the notice of this exact committed occurrence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (owed == Some(position)),
+))]
+pub fn hold_publication_due(owed: Option<u64>, position: u64) -> bool {
+    match owed {
+        Some(at) => at == position,
+        None => false,
+    }
+}

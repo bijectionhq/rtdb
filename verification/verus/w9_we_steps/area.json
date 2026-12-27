@@ -119,7 +119,8 @@
     "proof::evidence_step::below_certificate_cut": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::submission_step::arrival": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
     "proof::submission_step::retry_wall": "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs",
-    "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
+    "proof::decision_step::read_action": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+    "proof::decision_step::hold_publication_due": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs"
   },
   "controls": {
     "keep_stale_overlay_after_replacement": {
@@ -1695,6 +1696,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
           "function": "read_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_hold_publication_due": {
+      "defect": "Allow a stale owed notice to publish a later hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "find": "        Some(at) => at == position,",
+          "replace": "        Some(at) => at <= position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
+          "function": "hold_publication_due",
           "category": "postcondition not satisfied"
         }
       ]

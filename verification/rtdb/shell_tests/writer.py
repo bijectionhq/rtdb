@@ -1726,7 +1726,7 @@ class WriterShellTests(ShellCase):
             ("a lost mark goes back only from the owner of the head, after its incident and with the owed erase",
              "if new { self.tell_silent_ledger(erase).await; }", ""),
             ("an erase commits only once the one before it was told",
-             "if erases && let Err(error) = self.erasure().require_predecessor_told().await {", "if false {"),
+             "if let Err(error) = self.erasure().require_predecessor_told().await {", "if false {"),
             ("an erase commits only once the one before it was told",
              "self.database.erasure().require_predecessor_told().await?;", ""),
             ("a new ledger entry over the unrooted mark requires a pass",

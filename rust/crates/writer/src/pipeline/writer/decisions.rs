@@ -1813,6 +1813,32 @@ impl WriterCore {
         premises: rtdb_tx_contract::premises::FreshPremises<'_>,
         hold: Option<&ForkFence>,
     ) -> Result<SerialReceipt> {
+        let planned = self.plan_serial_transaction(request, order, premises).await?;
+        let planned = match planned {
+            Planned::Answer(unsent) => {
+                let receipt = unsent.answer(self).await?;
+                if receipt.replayed { return Ok(self.finish_transaction_replay(receipt).await?); }
+                Planned::Answer(Unsent::Current(receipt))
+            }
+            planned => planned,
+        };
+        if let Err(error) = self.require_fresh_transaction_order(request, order).await {
+            return Err(match planned {
+                Planned::Answer(_) | Planned::Rehearsed(_) => error,
+                Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
+            });
+        }
+        match planned {
+            Planned::Answer(unsent) => self.settle_serial_answer(request, unsent).await,
+            Planned::Append(write) => self.commit_serial_write(request, order, write, hold).await,
+            Planned::Rehearsed(_) => Err(order_error("A decision whose copies stand was only rehearsed")),
+        }
+    }
+
+    async fn plan_serial_transaction(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>,
+        premises: rtdb_tx_contract::premises::FreshPremises<'_>,
+    ) -> Result<Planned> {
         let scope = order.authority();
         let claims = verify_claims_in(
             self.options.database,
@@ -1834,92 +1860,91 @@ impl WriterCore {
             }
             decided => decided,
         };
-        let planned = self.answer_decided(request, decided).await?;
-        let planned = match planned {
-            Planned::Answer(unsent) => {
-                let receipt = unsent.answer(self).await?;
-                if receipt.replayed { return Ok(self.finish_transaction_replay(receipt).await?); }
-                Planned::Answer(Unsent::Current(receipt))
-            }
-            planned => planned,
-        };
-        if let Err(error) = self.require_fresh_transaction_order(request, order).await {
-            return Err(match planned {
-                Planned::Answer(_) | Planned::Rehearsed(_) => error,
-                Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
-            });
-        }
+        self.answer_decided(request, decided).await
+    }
+
+    async fn settle_serial_answer(&mut self, request: &GuardedWrite, unsent: Unsent) -> Result<SerialReceipt> {
         // An answered refusal folds no receipt: the pins it arms settle by a logged refusal, which also fences its key
         // (Forks::refuse_pin_request). A validation arms nothing.
-        if matches!(planned, Planned::Answer(_)) {
-            self.forks().refuse_pin_request(request.key.as_bytes()).await?;
+        self.forks().refuse_pin_request(request.key.as_bytes()).await?;
+        let receipt = unsent.answer(self).await?;
+        if matches!(&receipt.adapter, Some(rtdb_typed_model::submit::Evidence::Unrecorded(
+            rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. },
+        ))) {
+            return Ok(SerialReceipt { receipt, new_position: None });
         }
-        let write = match planned {
-            Planned::Answer(unsent) => {
-                let receipt = unsent.answer(self).await?;
-                if matches!(&receipt.adapter, Some(rtdb_typed_model::submit::Evidence::Unrecorded(
-                    rtdb_typed_model::submit::Refusal::DescendantBindingUnread { .. },
-                ))) {
-                    return Ok(SerialReceipt { receipt, new_position: None });
-                }
-                if resolution_step::complete_attempt(receipt.replayed, self.is_suspended())
-                    && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
-                {
-                    if decisions_w29_step::ticket_lapsed(self.reservation_now().0, ticket.lapse().0) {
-                        return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
-                    }
-                    let writer = self.authority()?;
-                    self.writes().append_control(writer, Record::Reservation(ReservationRecord {
-                        sequence: ticket.sequence(), event: ReservationEvent::Ended,
-                    })).await?;
-                }
-                return Ok(self.finish_transaction_replay(receipt).await?);
+        self.end_serial_attempt(request, receipt.replayed).await?;
+        Ok(self.finish_transaction_replay(receipt).await?)
+    }
+
+    async fn end_serial_attempt(&mut self, request: &GuardedWrite, replayed: bool) -> Result<()> {
+        if resolution_step::complete_attempt(replayed, self.is_suspended())
+            && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
+        {
+            if decisions_w29_step::ticket_lapsed(self.reservation_now().0, ticket.lapse().0) {
+                return Err(rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired));
             }
-            Planned::Append(write) => write,
-            Planned::Rehearsed(_) => return Err(order_error("A decision whose copies stand was only rehearsed")),
-        };
+            let writer = self.authority()?;
+            self.writes().append_control(writer, Record::Reservation(ReservationRecord {
+                sequence: ticket.sequence(), event: ReservationEvent::Ended,
+            })).await?;
+        }
+        Ok(())
+    }
+
+    async fn prepare_serial_erase(&mut self, write: &Append) -> Result<()> {
+        if let Err(error) = self.erasure().require_predecessor_told().await {
+            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
+        }
+        if let Some(erase) = write.transaction() && let Err(error) = self.erasure().require_ledger_room(erase) {
+            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
+        }
+        self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
+        Ok(())
+    }
+
+    async fn commit_serial_write(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, write: Append, hold: Option<&ForkFence>,
+    ) -> Result<SerialReceipt> {
         let writer_epoch = self.authority()?;
-        let namespace = scope.map(|authority| authority.receipt_namespace);
+        let namespace = order.authority().map(|authority| authority.receipt_namespace);
         if !write.matches_request(self.database_id(), request, namespace) {
             let error = order_error("The staged decision belongs to another request");
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
         let original = write.at;
         let erases = request.uses_erasure();
-        if erases && let Err(error) = self.erasure().require_predecessor_told().await {
-            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
-        }
-        if erases && let Some(erase) = write.transaction() && let Err(error) = self.erasure().require_ledger_room(erase) {
-            return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
-        }
         if erases {
-            self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
+            self.prepare_serial_erase(&write).await?;
         }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = submission::applied_receipt(&request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?;
         if erases {
-            // The erase is durable. Whatever keeps it from being acknowledged leaves its outcome to a retry, never refused.
-            let acknowledged: AfterApply<()> = async {
-                // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
-                // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
-                if let Some(fence) = hold
-                    && self.require_prefix()?.transactions.owed_notice().is_some_and(|owed| owed.at().0 == receipt.basis.position())
-                {
-                    fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
-                }
-                self.retire_staged_payload_keys().await?;
-                self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
-                // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
-                // the erase is acknowledged.
-                self.erasure_work().refresh_ledgers().await?;
-                self.publish_exact_mirror();
-                self.erasure().report_due().await;
-                self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
-                Ok(())
-            }.await;
-            acknowledged?;
+            self.acknowledge_serial_erase(&receipt, hold).await?;
         }
         Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
+    }
+
+    /// The erase is durable, so any failure to acknowledge it leaves the outcome to a retry.
+    async fn acknowledge_serial_erase(&mut self, receipt: &Answer, hold: Option<&ForkFence>) -> AfterApply<()> {
+        // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
+        // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
+        if let Some(fence) = hold
+            && decision_step::hold_publication_due(
+                self.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0), receipt.basis.position(),
+            )
+        {
+            fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
+        }
+        self.retire_staged_payload_keys().await?;
+        self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
+        // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
+        // the erase is acknowledged.
+        self.erasure_work().refresh_ledgers().await?;
+        self.publish_exact_mirror();
+        self.erasure().report_due().await;
+        self.erasure().require_acknowledgeable(receipt.basis.position()).await?;
+        Ok(())
     }
 
     async fn finish_transaction_replay(&mut self, receipt: Answer) -> AfterApply<SerialReceipt> {
