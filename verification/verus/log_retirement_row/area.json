@@ -18,6 +18,8 @@
     "proof::log_retirement_step::is_unreadable": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::held": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::uncovered_cut_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::laws::an_unreadable_record_has_no_key_and_no_copy": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::a_later_pass_takes_nothing_back": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::a_key_that_is_gone_stays_gone": "verification/verus/log_retirement_row/laws.rs"

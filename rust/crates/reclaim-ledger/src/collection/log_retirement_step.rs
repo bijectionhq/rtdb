@@ -8,6 +8,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// An absent row starts from the empty retirement and must be created.
+/// A replacement must compare against the tag that supplied the edited row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match observed {
+        None => out == (empty, None),
+        Some((row, tag)) => out == (row, Some(tag)),
+    },
+))]
+pub(super) fn observation_step<R, T>(observed: Option<(R, T)>, empty: R) -> (R, Option<T>) {
+    match observed {
+        Some((row, tag)) => (row, Some(tag)),
+        None => (empty, None),
+    }
+}
+
+/// A racing edit may already have covered the cut, even between shredding and trimming.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if gone < through { Some(through) } else { None },
+))]
+pub(super) fn uncovered_cut_step(gone: u64, through: u64) -> Option<u64> {
+    if gone >= through { return None; }
+    Some(through)
+}
+
 /// Where a live log is given up to: the newest segment end at or below the cut, or what an earlier pass recorded, if that is
 /// higher. What was given up stays given up.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -81,6 +105,20 @@ pub(super) fn is_gone(disposed: bool, copies: usize) -> bool { disposed && copie
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_existing_empty_row_still_requires_its_tag() {
+        assert_eq!(observation_step(None::<(u64, u64)>, 0), (0, None));
+        assert_eq!(observation_step(Some((0, 7)), 0), (0, Some(7)));
+        assert_eq!(observation_step(Some((9, 8)), 0), (9, Some(8)));
+    }
+
+    #[test]
+    fn key_work_stops_at_the_observed_cut() {
+        assert_eq!(uncovered_cut_step(8, 9), Some(9));
+        assert_eq!(uncovered_cut_step(9, 9), None);
+        assert_eq!(uncovered_cut_step(10, 9), None);
+    }
 
     #[test]
     fn a_lower_cut_takes_nothing_back() {

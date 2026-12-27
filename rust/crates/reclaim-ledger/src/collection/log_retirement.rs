@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::log_retirement_step as step;
 pub use step::Held;
-use super::{COLLECTION_FORMAT, CollectionKey, CollectionRecords, Completion, is_past, key_step, malformed_retirement};
+use super::{COLLECTION_FORMAT, CollectionKey, CollectionRecords, Completion, ObjectKey, Tag, is_past, key_step, malformed_retirement};
 
 /// More running key leases than this become fewer: the newest takes over the one before it.
 const MAX_KEY_LEASES: usize = 16;
@@ -180,8 +180,13 @@ impl CollectionRecords<'_> {
     /// The row of `database`. A log that was never given up in part or as a whole has the default one.
     pub async fn log_retirement(&self, database: Uuid) -> Result<LogRetirement> {
         let key = CollectionKey::LogRetirement { database }.encode()?;
-        let stored = self.store.get_tagged(&key).await?;
-        stored.map_or_else(|| Ok(LogRetirement::default()), |(bytes, _)| LogRetirement::decode(&bytes))
+        Ok(self.tagged_log_retirement(&key).await?.0)
+    }
+
+    async fn tagged_log_retirement(&self, key: &ObjectKey) -> Result<(LogRetirement, Option<Tag>)> {
+        let observed = self.store.get_tagged(key).await?
+            .map(|(bytes, tag)| LogRetirement::decode(&bytes).map(|row| (row, tag))).transpose()?;
+        Ok(step::observation_step(observed, LogRetirement::default()))
     }
 
     /// Makes `edit` on the row as it is read, and again on every winner of a race.
@@ -191,12 +196,11 @@ impl CollectionRecords<'_> {
         loop {
             backoff.wait().await;
             if rtdb_buggify::buggify!("reclaim_ledger::delay_log_retirement") { rtdb_effects::yield_now().await; }
-            let stored = self.store.get_tagged(&key).await?;
-            let current = stored.as_ref().map(|(bytes, _)| LogRetirement::decode(bytes)).transpose()?;
-            let mut next = current.clone().unwrap_or_default();
+            let (current, tag) = self.tagged_log_retirement(&key).await?;
+            let mut next = current.clone();
             edit(&mut next)?;
-            if current.as_ref().unwrap_or(&LogRetirement::default()) == &next { return Ok(next); }
-            if self.write_tagged_bytes(&key, stored.as_ref().map(|(_, tag)| tag), next.encode()?).await? { return Ok(next); }
+            if current == next { return Ok(next); }
+            if self.write_tagged_bytes(&key, tag.as_ref(), next.encode()?).await? { return Ok(next); }
         }
     }
 
@@ -230,22 +234,29 @@ impl CollectionRecords<'_> {
         self.retire_copies(log, row).await
     }
 
-    async fn trim_log(
-        &self, log: &DatabaseLog, basis: &TrimBasis, accounted: &AccountedHistory, mut row: LogRetirement,
+    async fn shred_log_keys(
+        &self, log: &DatabaseLog, basis: &TrimBasis, accounted: &AccountedHistory, row: LogRetirement,
     ) -> Result<LogRetirement> {
-        let through = row.through();
-        if row.keys_gone_through() < through.0
+        if let Some(through) = step::uncovered_cut_step(row.keys_gone_through(), row.through).map(Lsn)
             && let Some(shredded) = log.shred_through(basis, accounted, through).await?
         {
-            row = self.record_keys_gone(log, through, shredded.unusable_from()).await?;
+            return self.record_keys_gone(log, through, shredded.unusable_from()).await;
         }
+        Ok(row)
+    }
+
+    async fn trim_log(
+        &self, log: &DatabaseLog, basis: &TrimBasis, accounted: &AccountedHistory, row: LogRetirement,
+    ) -> Result<LogRetirement> {
+        let through = row.through();
+        let mut row = self.shred_log_keys(log, basis, accounted, row).await?;
         let trimmed = match log.trim_through(basis, accounted, through).await {
             Ok(trimmed) => trimmed,
             // The head still needs one of the segments, or its chain does not show yet that it does not.
             Err(WriteFailure::Definite(Cause::Needed { .. })) => return Ok(row),
             Err(error) => return Err(rtdb_log::write_error(error)),
         };
-        if row.keys_gone_through() < through.0
+        if let Some(through) = step::uncovered_cut_step(row.keys_gone_through(), through.0).map(Lsn)
             && let Some(until) = log.trimmed_keys_unusable_from(&trimmed).await?
         {
             row = self.record_keys_gone(log, through, until).await?;

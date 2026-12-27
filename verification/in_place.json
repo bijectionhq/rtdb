@@ -84979,6 +84979,8 @@
         "rtdb_reclaim_ledger::collection::log_retirement_step::is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::is_unreadable": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::key_is_gone": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::uncovered_cut_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::awaits_cut": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::corroborates": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
         "rtdb_reclaim_ledger::collection::lost_cut_step::pin_write_step": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
@@ -85413,6 +85415,20 @@
           "file": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs",
           "find": "recorded && readable && named <= capacity\n}",
           "replace": "recorded && named <= capacity\n}"
+        },
+        "log_retirement_forgets_existing_tag": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::observation_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some((row, tag)) => (row, Some(tag)),",
+          "replace": "Some((row, _tag)) => (row, None),",
+          "defect": "Attempts a create after reading an existing retirement row."
+        },
+        "log_retirement_shreds_covered_cut": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::uncovered_cut_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "if gone >= through { return None; }",
+          "replace": "if gone > through { return None; }",
+          "defect": "Requests key work again at the exact frontier already covered."
         },
         "log_retirement_a_lower_cut_replaces_a_higher_one": {
           "function": "rtdb_reclaim_ledger::collection::log_retirement_step::given_up_through",
