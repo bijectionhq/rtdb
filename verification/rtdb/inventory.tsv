@@ -6402,6 +6402,7 @@ rust/crates/log/src/seat.rs	w32_c06_steps	verus	keep	r-w1-core	W32-C06: Pure dec
 rust/crates/log/src/seat.rs	w42_a10_steps	verus	keep	r-w1-core	W42-A10: When a settlement refusal stops a writer and which refusal an ended node's settlement plan reports. (w42_a10_steps)	inferred	active
 rust/crates/log/src/seat/claims.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/seat/held.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome the sending seat holds the packets of one group: its own database, writer epoch and end (holds), consumed by publish_order::owned before install and again before acknowledgement	design	active
+rust/crates/log/src/seat/opening_step.rs	log_engine_steps	verus	keep	r-w1-core	Writer identity, installation version and the empty links back to a retained tail	design	active
 rust/crates/log/src/seat/owed.rs	receipt_evidence	verus	keep	r-w10-system	RTDB.System.Multi.SuccessionTokens evidence_answer/owes_settled: a stored receipt opens only with evidence of its own prefix, and a seat that owes nothing above a prefix has no row there	design	active
 rust/crates/log/src/seat/owned.rs	fresh_cut	verus	keep	r-w4-query	Shared input of fresh_cut: what a seat lends as evidence that it owns the head of its database	inferred	active
 rust/crates/log/src/seat/owned.rs	receipt_evidence	verus	keep	r-w10-system	RTDB.System.Multi.SuccessionTokens evidence_answer/owes_settled: a stored receipt opens only with evidence of its own prefix, and a seat that owes nothing above a prefix has no row there	design	active
@@ -6417,9 +6418,11 @@ rust/crates/log/src/seat/settlement.rs	settle_claims	verus	keep	r-w1-core	A seat
 rust/crates/log/src/seat/turn.rs	seat_turn	verus	keep	r-w1-core	What a seat may send, what it tells of an append, and how it goes on after an unknown one (seat_turn)	design	active
 rust/crates/log/src/seat_step.rs	log_engine_steps	verus	keep	r-w1-core	LOG-ENGINE-STEPS-1..6: pure verified scope, segment, scoped-head and seat transition steps (log_engine_steps)	design	active
 rust/crates/log/src/segment_continuity.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+rust/crates/log/src/segment_continuity.rs	log_engine_steps	verus	keep	r-w1-core	Direct and checkpoint predecessor identity before a carried end can be used	design	active
 rust/crates/log/src/segment_continuity.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path residual	design	active
 rust/crates/log/src/segment_continuity/carried.rs	packet_cover	verus	keep	r-w1-log-link	Shared input of packet_cover: the segment end that the record of a predecessor carries	inferred	active
 rust/crates/log/src/segment_continuity/cold_install.rs	cold_install	verus	keep	r-w1-core	Whether an installed segment is the planned one	design	active
+rust/crates/log/src/segment_continuity/prior_step.rs	log_engine_steps	verus	keep	r-w1-core	Direct and checkpoint predecessor identity before a carried end can be used	design	active
 rust/crates/log/src/segment_log.rs	append_groups	verus	keep	r-w1-log-link	Preflight every group before first send and repeat for settlement	design	active
 rust/crates/log/src/segment_log.rs	append_landing	verus	keep	r-w1-core	What the replies to a sent batch say of it	inferred	active
 rust/crates/log/src/segment_log.rs	batch_send	verus	keep	r-w1-core	The groups of one batch on the seat	design	active

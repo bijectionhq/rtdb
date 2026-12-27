@@ -21,6 +21,12 @@ pub mod window_step;
 #[path = "../../../rust/crates/log/src/segment_log/record_step.rs"]
 pub mod record_step;
 
+#[path = "../../../rust/crates/log/src/seat/opening_step.rs"]
+pub mod opening_step;
+
+#[path = "../../../rust/crates/log/src/segment_continuity/prior_step.rs"]
+pub mod prior_step;
+
 mod laws;
 
 fn main() {}

@@ -1,6 +1,7 @@
 {
   "summary": "Pure Verus-verified decision steps carved out of database_scope, segment_log, scoped_head, and seat: sweep budgets and pre-barrier gating, park/resume control transitions, key-observation and refusal classification, page/trimmed/extension/idle-beacon validation, move-evidence and replication policy fit combination, and seat send/roll/recover/unfenced transition gates.",
   "caller_sources": [
+    "rust/crates/log/src/segment_continuity.rs",
     "rust/crates/log/src/segment_log/scan.rs",
     "rust/crates/log/src/recovery_history/segments.rs",
     "rust/crates/log/src/limits.rs",
@@ -17,6 +18,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::prior_step::names_prior": "rust/crates/log/src/segment_continuity/prior_step.rs",
+    "proof::prior_step::checkpoint_of": "rust/crates/log/src/segment_continuity/prior_step.rs",
+    "proof::opening_step::same_opening": "rust/crates/log/src/seat/opening_step.rs",
+    "proof::opening_step::bridges_tail": "rust/crates/log/src/seat/opening_step.rs",
+    "proof::opening_step::reaches_tail": "rust/crates/log/src/seat/opening_step.rs",
+    "proof::opening_step::empty_link": "rust/crates/log/src/seat/opening_step.rs",
+    "proof::opening_step::observes_install": "rust/crates/log/src/seat/opening_step.rs",
     "proof::record_step::remaining_bytes": "rust/crates/log/src/segment_log/record_step.rs",
     "proof::record_step::over_limit": "rust/crates/log/src/segment_log/record_step.rs",
     "proof::record_step::try_compression": "rust/crates/log/src/segment_log/record_step.rs",
@@ -99,6 +107,41 @@
     "proof::laws::idle_floor_rejects_overflow": "verification/verus/log_engine_steps/laws.rs"
   },
   "controls": {
+    "prior_step_names_prior": {
+      "defect": "Uses a different predecessor with the same start.",
+      "mutate": [{"file": "rust/crates/log/src/segment_continuity/prior_step.rs", "find": "    id == prior && base == start\n", "replace": "    base == start\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_continuity/prior_step.rs", "function": "names_prior", "category": "postcondition not satisfied"}]
+    },
+    "prior_step_checkpoint_of": {
+      "defect": "Accepts a checkpoint of another genesis.",
+      "mutate": [{"file": "rust/crates/log/src/segment_continuity/prior_step.rs", "find": "    same_genesis && same_log\n", "replace": "    same_log\n"}],
+      "expect": [{"file": "rust/crates/log/src/segment_continuity/prior_step.rs", "function": "checkpoint_of", "category": "postcondition not satisfied"}]
+    },
+    "opening_step_same_opening": {
+      "defect": "Accepts a distinct segment sharing a fence.",
+      "mutate": [{"file": "rust/crates/log/src/seat/opening_step.rs", "find": "    segment == other && same_fence\n", "replace": "    same_fence\n"}],
+      "expect": [{"file": "rust/crates/log/src/seat/opening_step.rs", "function": "same_opening", "category": "postcondition not satisfied"}]
+    },
+    "opening_step_bridges_tail": {
+      "defect": "Crosses empty segments back to the same segment.",
+      "mutate": [{"file": "rust/crates/log/src/seat/opening_step.rs", "find": "    page != stood && opening == last && base != 0 && base - 1 == last\n", "replace": "    opening == last && base != 0 && base - 1 == last\n"}],
+      "expect": [{"file": "rust/crates/log/src/seat/opening_step.rs", "function": "bridges_tail", "category": "postcondition not satisfied"}]
+    },
+    "opening_step_reaches_tail": {
+      "defect": "Stops on another segment with the same end.",
+      "mutate": [{"file": "rust/crates/log/src/seat/opening_step.rs", "find": "    segment == stood && end == last && same_chain\n", "replace": "    end == last && same_chain\n"}],
+      "expect": [{"file": "rust/crates/log/src/seat/opening_step.rs", "function": "reaches_tail", "category": "postcondition not satisfied"}]
+    },
+    "opening_step_empty_link": {
+      "defect": "Crosses an intervening record.",
+      "mutate": [{"file": "rust/crates/log/src/seat/opening_step.rs", "find": "    id == target && base == page && end == last\n", "replace": "    id == target && base == page\n"}],
+      "expect": [{"file": "rust/crates/log/src/seat/opening_step.rs", "function": "empty_link", "category": "postcondition not satisfied"}]
+    },
+    "opening_step_observes_install": {
+      "defect": "Accepts the version of a different head.",
+      "mutate": [{"file": "rust/crates/log/src/seat/opening_step.rs", "find": "    same_head && observed >= installed\n", "replace": "    observed >= installed\n"}],
+      "expect": [{"file": "rust/crates/log/src/seat/opening_step.rs", "function": "observes_install", "category": "postcondition not satisfied"}]
+    },
     "record_step_remaining_bytes": {
       "defect": "Restores the entire allowance when adjacent bytes exhaust it.",
       "mutate": [{"file": "rust/crates/log/src/segment_log/record_step.rs", "find": "if beside < limit { limit - beside } else { 0 }", "replace": "if beside < limit { limit - beside } else { limit }"}],
