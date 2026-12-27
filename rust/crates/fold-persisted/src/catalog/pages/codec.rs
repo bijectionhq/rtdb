@@ -362,7 +362,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     match codec_step::format_of(format, PAGE_FORMAT, RETIRED_MASKED_FORMAT, RETIRED_EXTENSION_FORMAT) {
         codec_step::Layout::Retired => return Err(super::extension::retired_layout()),
         codec_step::Layout::Unsupported => return Err(Anomaly::from_code(
-            rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format",
+            rtdb_format::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format",
         )),
         codec_step::Layout::Current => {}
     }

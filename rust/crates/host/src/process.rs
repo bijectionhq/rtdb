@@ -191,7 +191,7 @@ pub fn node_domain(
         Arc::clone(effects.monotonic()), Arc::new(rtdb_erasure::ProgressCoverage), removal, opener.masking_marks().cloned(),
     ).with_head_codec(runtime.head_codec())
         .with_merge_config(merge_config)
-        .with_observer(Arc::new(rtdb_writer::incidents::CompactionIncidents::new(Arc::clone(opener.incidents()))))
+        .with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(Arc::clone(opener.incidents()))))
         .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), erasure_time));
     Ok(NodeDomain { opener, collection, jobs, units, families: opened.families, cold_tier_policy })
 }
@@ -232,7 +232,7 @@ pub(crate) fn worker_jobs(
         .with_merge_config(merge_config);
     // Without an exporter nothing reads a counter, and the default observer logs.
     Ok(Arc::new(match incidents {
-        Some(incidents) => jobs.with_observer(Arc::new(rtdb_writer::incidents::CompactionIncidents::new(incidents))),
+        Some(incidents) => jobs.with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(incidents))),
         None => jobs,
     }))
 }

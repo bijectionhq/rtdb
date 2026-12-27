@@ -24340,6 +24340,12 @@ rust/crates/maintenance/src/failure.rs	write_json_line	shell	serializes the even
 rust/crates/maintenance/src/held_units.rs	hold_to	shell	Applies the row fold and inserts missed digests in the selected sets.
 rust/crates/maintenance/src/held_units.rs	hold_to_page	shell	Decodes a recorded page and passes the readable rows to the evidence fold.
 rust/crates/maintenance/src/held_units.rs	missed	shell	Copies the evidence into the file report when the row count requires one.
+rust/crates/maintenance/src/incidents.rs	incident	shell	names the metric, the code and the database of a finding
+rust/crates/maintenance/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
+rust/crates/maintenance/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
+rust/crates/maintenance/src/incidents.rs	removal_behind	shell	the state of the removal names its metric
+rust/crates/maintenance/src/incidents.rs	units_missed	shell	Records an already detected unit omission with the UNITS_MISSED metric and code
+rust/crates/maintenance/src/incidents.rs	unread_cell	shell	Reports the carried file and database under the fixed UNREAD_CELL metric and code
 rust/crates/maintenance/src/job.rs	attach_purge_deadlines	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	attach_table_job_context	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
 rust/crates/maintenance/src/job.rs	available_jobs	shell	Compaction job planning and catalog IO wrapper delegating rewrite rules, ranking, redating, and graduation decisions to job_plan_step and job_step
@@ -29041,12 +29047,12 @@ rust/crates/reclaim-ledger/src/held_answers/recording.rs	confirm	shell	ReserveRu
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	ended_read	shell	says for each end of a run what the reader is told
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	hold	shell	checks the admission and the name of the answer, seals it and spends the tag of its slot
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	hold_in	shell	hold_run decides; fills or compares the lease and maps the refusal
+rust/crates/reclaim-ledger/src/held_answers/recording.rs	issued	shell	compares the database and the mount of an admission
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	passed_cut	shell	words a refusal
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	require_recordable	shell	position_step decides over each position; names the refusal
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	reservation_act	shell	carries out one act that ReserveRun asked for
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	reserve	shell	require_recordable refuses the handles and reserve_run decides; carries out its acts
 rust/crates/reclaim-ledger/src/held_answers/recording.rs	told_unlike	shell	tells other bytes, a missing lease and a corrupt one alike, and passes any other failure
-rust/crates/reclaim-ledger/src/held_answers/recording.rs	issued	shell	compares the database and the mount of an admission
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep	shell	one put of the unit; open callees: put_unit (unit-store/src/unit_store.rs)
 rust/crates/reclaim-ledger/src/receipt_seals.rs	keep_restore_opening	shell	Claims the authorized slot and on conflict reloads the same signed opening before recording its version, propagating all other errors
 rust/crates/reclaim-ledger/src/receipt_seals.rs	owns	shell	Projects scoped_path::name under the database prefix and fails closed on malformed paths
@@ -30366,8 +30372,8 @@ rust/crates/session/src/session/state.rs	allocation_overflow	shell	delegates pur
 rust/crates/session/src/session/state.rs	append	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	application_name	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_characteristics_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	apply_staged_once	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	apply_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	apply_staged_once	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	asker	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	at_pinned	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	autonomous	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
@@ -30521,15 +30527,15 @@ rust/crates/session/src/settings.rs	render_statement_timeout	shell	renders the i
 rust/crates/session/src/settings.rs	retained_bytes	shell	folds fixed_bytes, with_text and with_guc over the held capacities and reports checked overflow
 rust/crates/session/src/settings.rs	set	shell	Gives each typed name to its own setter with the value that stated or stated_or picks, and every other name to with_guc.
 rust/crates/session/src/settings.rs	show	shell	dispatches typed settings to their displays including access_reply and render_statement_timeout, or fetches a user setting
+rust/crates/session/src/settings.rs	stated_gucs	shell	Collects the user settings in lower case, and refuses a typed name, a name that comes twice and what refuse_identity and refuse_unobeyed name.
 rust/crates/session/src/settings.rs	timeout_unit	shell	Names the unit of each of the texts that PostgreSQL takes.
 rust/crates/session/src/settings.rs	told	shell	access_reply supplies canonical text for access mode and leaves other values as given
 rust/crates/session/src/settings.rs	user_guc	shell	gives back what it holds
-rust/crates/session/src/settings.rs	stated_gucs	shell	Collects the user settings in lower case, and refuses a typed name, a name that comes twice and what refuse_identity and refuse_unobeyed name.
 rust/crates/session/src/settings.rs	with_changes	shell	applies carried to each typed field and each name in the two maps while retaining the session database
 rust/crates/session/src/settings.rs	with_guc	shell	Refuses what refuse_identity and refuse_unobeyed name; stated_or picks the value, and none removes the name.
+rust/crates/session/src/settings.rs	with_stated_path	shell	path_given decides; an unnamed schema is refused.
 rust/crates/session/src/settings.rs	with_statement_timeout	shell	Passes the original duration through timeout_enabled with its full seconds and nanoseconds under the session-state law.
 rust/crates/session/src/settings.rs	with_timezone	shell	normalize_timezone decides
-rust/crates/session/src/settings.rs	with_stated_path	shell	path_given decides; an unnamed schema is refused.
 rust/crates/session/src/settings/known.rs	agrees	shell	compares the trimmed word with the words of its rule; says and is_unlimited judge a switch and a timeout
 rust/crates/session/src/settings/known.rs	boolean	shell	compares the value with the words of PostgreSQL; known_step::abbreviates and truth decide
 rust/crates/session/src/settings/known.rs	is_kept	shell	looks the name up in the two lists; known_step::is_kept and of_application decide
@@ -39316,24 +39322,24 @@ rust/crates/unit-store/src/decoded_cache.rs	sweep_for	shell	the memory budget al
 rust/crates/unit-store/src/decoded_cache.rs	sweep_pressure	shell	sums and stops by decoded_cache_step, one shard lock at a time
 rust/crates/unit-store/src/decoded_cache.rs	sweep_start	shell	indexes the shard that decoded_cache_step computes
 rust/crates/unit-store/src/decoded_cache.rs	unlink	shell	writes the list ends and index that decoded_cache_step returns
+rust/crates/unit-store/src/ephemeral.rs	announce_lease	shell	stores a marker or resumes one after lease, which decides whether the key is one; LeaseSpace::resume decides which marker gives way
 rust/crates/unit-store/src/ephemeral.rs	change_witness_fence	shell	WitnessFence::changed decides what is written; reads and swaps the register until one swap holds
 rust/crates/unit-store/src/ephemeral.rs	covered_by	shell	RetirementHandle::covers_leases decides; open callees: covers_leases (blob/src/spaces.rs)
 rust/crates/unit-store/src/ephemeral.rs	decode	shell	format_tag::body and the codec decide what the bytes hold; no register is the first fence
 rust/crates/unit-store/src/ephemeral.rs	encode	shell	puts the image behind its tag
 rust/crates/unit-store/src/ephemeral.rs	fence	shell	reads one register; WitnessFence::decode decides what it holds; open callees: decode (this file), read_register (this file)
+rust/crates/unit-store/src/ephemeral.rs	fill_lease	shell	one conditional replace after lease, which decides whether the key is one
 rust/crates/unit-store/src/ephemeral.rs	head_fresh	shell	one fresh head after lease, which decides whether the key is a lease; open callees: lease (this file), head_fresh (unit-store/src/unit_store.rs)
+rust/crates/unit-store/src/ephemeral.rs	is_of	shell	compares two pointers
 rust/crates/unit-store/src/ephemeral.rs	key	shell	names the object of a fence
 rust/crates/unit-store/src/ephemeral.rs	lease	shell	refuses a key that KeyFamily::custody puts in durable custody
 rust/crates/unit-store/src/ephemeral.rs	list_page	shell	lists_leases decides whether the directory is of leases
+rust/crates/unit-store/src/ephemeral.rs	mount	shell	hands out the identity of the provider
 rust/crates/unit-store/src/ephemeral.rs	read_exact	shell	one fresh read after lease, which decides whether the key is a lease; open callees: lease (this file), read_object (unit-store/src/unit_store.rs)
 rust/crates/unit-store/src/ephemeral.rs	read_register	shell	reads_register decides whether the key is a register
 rust/crates/unit-store/src/ephemeral.rs	same_provider	shell	compares two pointers
 rust/crates/unit-store/src/ephemeral.rs	space_of	shell	names each space for ephemeral_step
 rust/crates/unit-store/src/ephemeral.rs	swap_witness_fence	shell	one create or one conditional replace of the register
-rust/crates/unit-store/src/ephemeral.rs	announce_lease	shell	stores a marker or resumes one after lease, which decides whether the key is one; LeaseSpace::resume decides which marker gives way
-rust/crates/unit-store/src/ephemeral.rs	fill_lease	shell	one conditional replace after lease, which decides whether the key is one
-rust/crates/unit-store/src/ephemeral.rs	is_of	shell	compares two pointers
-rust/crates/unit-store/src/ephemeral.rs	mount	shell	hands out the identity of the provider
 rust/crates/unit-store/src/layout.rs	key	shell	Renders the version, optional epoch and optional partition directory selected by the layout steps.
 rust/crates/unit-store/src/layout.rs	new	shell	Constructs the default storage root from the single partition coordinates.
 rust/crates/unit-store/src/layout.rs	nonnegative	shell	Translates an absent storage position into the named negative-position anomaly.
@@ -40715,10 +40721,6 @@ rust/crates/writer/src/image_export.rs	through	shell	Projects the last suffix re
 rust/crates/writer/src/image_export.rs	uncommitted	shell	constructs the typed refusal for a position above the committed head
 rust/crates/writer/src/image_export.rs	unreachable_cut	shell	translates keeper scan errors to recovery anomalies and forwards underlying read errors
 rust/crates/writer/src/image_export.rs	unrooted	shell	attaches the recovery root anomaly code to the supplied diagnostic
-rust/crates/writer/src/incidents.rs	outside_bounds	shell	Records the reported bounds violation and database with the fixed OUTSIDE_BOUNDS code
-rust/crates/writer/src/incidents.rs	refused	shell	records one incident; the variant names its metric and code
-rust/crates/writer/src/incidents.rs	units_missed	shell	Records an already detected unit omission with the UNITS_MISSED metric and code
-rust/crates/writer/src/incidents.rs	unread_cell	shell	Reports the carried file and database under the fixed UNREAD_CELL metric and code
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	aligned	shell	names the interpreters of this build
 rust/crates/writer/src/opener.rs	anchor	shell	places a given anchor under the lineage keys, or answers the home place

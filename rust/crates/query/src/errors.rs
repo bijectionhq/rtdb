@@ -34,6 +34,11 @@ pub const CPU_TIME_UNMEASURABLE: Code = Code::new(
     "rtdb.query/cpu-time-unmeasurable",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+/// The charge of a page that must still change has another holder.
+pub const SHARED_CHARGE: Code = Code::new(
+    "rtdb.query/shared-charge",
+    Kind::Fault(FaultKind::Internal),
+);
 pub const EXTERNAL_BATCH: Code = Code::new(
     "rtdb.query/external-batch",
     Kind::Fault(FaultKind::Internal),

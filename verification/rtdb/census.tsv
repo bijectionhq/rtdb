@@ -2196,6 +2196,7 @@ rust/crates/format/src/ordered_index_key.rs	rust/crates/format	kernel+test	18	0	
 rust/crates/format/src/ordered_index_key/declared.rs	rust/crates/format	kernel	2	2	0	0	0	0	0	0	0	0	2	0	scalar_table
 rust/crates/format/src/ordered_index_key/family.rs	rust/crates/format	kernel	3	2	0	0	0	0	0	0	0	1	2	0	scalar_table;sql_key_order;w19_c14_steps;w20_c16_steps
 rust/crates/format/src/ordered_index_key_step.rs	rust/crates/format	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w19_c14_steps;w20_c16_steps
+rust/crates/maintenance/src/incidents.rs	rust/crates/maintenance	kernel	10	0	0	2	0	1	0	7	0	0	0	0	-
 rust/crates/maintenance/src/typed_projections.rs	rust/crates/maintenance	kernel+test	18	0	0	0	0	0	0	15	3	0	0	0	-
 rust/crates/maintenance/src/typed_projections/typed_projections_step.rs	rust/crates/maintenance	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w8_tx_steps
 rust/crates/scalar/src/packed_bits.rs	rust/crates/scalar	kernel+test	13	10	0	0	0	0	0	0	3	0	10	0	arrow_allocation;arrow_slice_rules;column_values;packed_bits;w23_c07_steps
@@ -5351,7 +5352,6 @@ rust/crates/writer/src/image_export.rs	rust/crates/writer	kernel	16	0	0	0	0	0	0	
 rust/crates/writer/src/image_export/cut_step.rs	rust/crates/writer	kernel+test	5	1	1	0	0	0	0	0	2	1	2	0	opening_step;w19_c01_steps
 rust/crates/writer/src/image_export/export_step.rs	rust/crates/writer	kernel	9	6	2	0	0	0	0	0	0	1	8	0	w19_c01_steps
 rust/crates/writer/src/image_export/tests.rs	rust/crates/writer	test	16	0	0	0	0	0	0	0	16	0	0	0	-
-rust/crates/writer/src/incidents.rs	rust/crates/writer	kernel	7	0	0	2	0	1	0	4	0	0	0	0	-
 rust/crates/writer/src/opener.rs	rust/crates/writer	kernel+test	87	0	0	25	0	0	0	48	14	0	0	0	-
 rust/crates/writer/src/opener/opener_step.rs	rust/crates/writer	kernel	7	5	0	0	0	0	0	0	0	2	5	0	w14_c06_steps
 rust/crates/writer/src/parked_floor.rs	rust/crates/writer	kernel+test	24	0	0	16	0	0	0	5	3	0	0	0	-

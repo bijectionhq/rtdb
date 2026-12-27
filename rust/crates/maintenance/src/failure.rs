@@ -294,6 +294,11 @@ pub struct StarvedJob {
     pub job: crate::jobs::JobKind,
 }
 
+/// The refusal of a derived publication whose uploads collection may soon take.
+pub fn late_publication() -> Anomaly {
+    Anomaly::from_code(crate::errors::JOB_LATE, "The claim on the uploads of a derived job ends too soon to publish it")
+}
+
 /// A job of a database that took longer than the claim on its uploads allows, so its result was not published.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LateJob {

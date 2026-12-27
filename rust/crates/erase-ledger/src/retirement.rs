@@ -155,12 +155,12 @@ const OPEN_CONDITIONS: &[&str] = &[
 impl EnabledRetirement {
     pub fn authorize(windows: Windows, producers: &BTreeSet<String>) -> Result<Self> {
         if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {
-            return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
+            return Err(Anomaly::from_code(rtdb_format::errors::FORMAT_UNSUPPORTED,
                 "Erase retirement requires both family subject scan and unit binding adoption producers"));
         }
         match OPEN_CONDITIONS {
             [] => Ok(Self(windows)),
-            open => Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, format!(
+            open => Err(Anomaly::from_code(rtdb_format::errors::FORMAT_UNSUPPORTED, format!(
                 "Erase retirement is not available yet. Remove domainStorage.eraseRetirement from the configuration. Still open: {}",
                 open.join("; ")))),
         }

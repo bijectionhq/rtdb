@@ -246,7 +246,7 @@ impl Storage {
             Arc::new(rtdb_erasure::ProgressCoverage), ErasurePolicy::new(inflight), opener.masking_marks().cloned(),
         ).with_head_codec(opener.head_codec())
             .with_merge_config(MergeConfig::default())
-            .with_observer(Arc::new(rtdb_writer::incidents::CompactionIncidents::new(incidents)))
+            .with_observer(Arc::new(rtdb_maintenance::incidents::CompactionIncidents::new(incidents)))
             .with_removal_standing(Arc::clone(collection.erasure_behind_registry()), Arc::new(KeeperErasureTime::over(pool.clone())));
         Ok(Self {
             database: uuid::Builder::from_random_bytes(random(effects.entropy().as_ref())?).into_uuid(),

@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg
 import cyclegate
+import error_codes
 import ideal
 import kernel_vocabulary
 import meta_from_manifests
@@ -32,6 +33,7 @@ def main():
     failed |= root_entrypoints.check(meta, REPO)
     failed |= production_features.check(meta)
     failed |= kernel_vocabulary.check(REPO)
+    failed |= error_codes.main(["--check"], loaded=loaded)
     if not args.landing:
         failed |= stalerefs.main(["--repo", str(REPO), "--check"], loaded=loaded)
         failed |= purity.main(["--check"], loaded=loaded)

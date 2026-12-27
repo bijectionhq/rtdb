@@ -371,7 +371,7 @@ mod tests {
         }
         for producers in ["", "typed.family-subject-scan", "typed.unit-binding-adoption", both] {
             let refused = configured(producers).unwrap_err();
-            assert_eq!(refused.code, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(refused.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
         }
     }
 

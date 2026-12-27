@@ -47,7 +47,7 @@
         "rust/crates/erasure/src/passes/erasure/patch.rs"
       ],
       "require": {
-        "an erase that a page stops is told with the name of its file": "database:\\s+issuer,\\s+table:\\s+site\\.table\\.clone\\(\\),\\s+file:\\s+site\\.original\\.to_string\\(\\),\\s+block,\\s+\\};\\s+self\\.storage\\.incidents\\(\\)\\.record\\(rtdb_observe::Incident::new\\(rtdb_maintenance::PATCH_OUTGROWN_TOTAL,",
+        "an erase that a page stops is told with the name of its file": "database:\\s+issuer,\\s+table:\\s+site\\.table\\.clone\\(\\),\\s+file:\\s+site\\.original\\.to_string\\(\\),\\s+block,\\s+\\};\\s+self\\.storage\\.incidents\\(\\)\\.record\\(outgrown\\.incident\\(\\)\\);",
         "an erase goes through a Parquet file one row group at a time and sends the file that read back": "let\\s+\\(\\(held,\\s+changed\\),\\s+file\\)\\s+=\\s+rewrite\\.rewrite_beside\\(runtime,\\s+state,\\s+move\\s+\\|\\(units,\\s+changed\\),\\s+index,\\s+batch\\|\\s+\\{[\\s\\S]*?\\},\\s+move\\s+\\|batch\\|\\s+\\{\\s+let\\s+slot\\s+=\\s+\\|iid,\\s+at,\\s+version,\\s+ordinal\\|\\s+left\\.slot\\(iid,\\s+at,\\s+version,\\s+ordinal\\);\\s+Ok\\(slot_event_page\\(batch,\\s+slot,\\s+false,\\s+seed,\\s+\\&room\\)\\?\\.is_none\\(\\)\\)\\s+\\}\\)\\.await\\?;\\s+units\\s+=\\s+held;[\\s\\S]*?sealing\\.put_unit_scratch\\([^;]*?&PARQUET_FILE,\\s+&file\\)\\.await\\?;"
       }
     },

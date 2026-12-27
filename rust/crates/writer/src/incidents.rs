@@ -1,9 +1,5 @@
 //! Operational incident metrics emitted by writer.
 
-use std::sync::Arc;
-
-use rtdb_maintenance::{CompactionFailure, CompactionObserver, LoggingCompactionObserver, MissedUnits, OutsideBounds, RefusedFile, ROWS_OUTSIDE_BOUNDS_TOTAL, UNITS_MISSED_TOTAL, UNREAD_CELL_TOTAL, Refused, RemovalBehind, RemovalState};
-use rtdb_observe::{Incident, IncidentSink};
 use rtdb_value::error::Code;
 
 /// Appends a keeper answered as equivocation (Logkeeper's `Refusal::Equivocated` or `UnknownCause::Equivocated`).
@@ -19,38 +15,6 @@ pub const SUSPENSION_LAPSE_LEFT_TOTAL: &str = "rtdb_suspension_lapse_left_total"
 
 /// A boundary root that did not publish, pinning the sealed segments below it and their keys (retire-root Q5).
 pub const BOUNDARY_ROOT_PENDING_TOTAL: &str = "rtdb_boundary_root_pending_total";
-
-/// Reports of a live file no rewrite could account for: one when it is refused, then one a minute while the file is live
-/// and its database is planned here. The alert clears when the count stops rising.
-pub const REWRITE_UNACCOUNTED_TOTAL: &str = "rtdb_rewrite_unaccounted_total";
-
-/// Reports of a job, no compaction, to which no worker gave a usable reply: one when it is refused, then one a minute while a
-/// plan wants the job. The alert clears when the count stops rising.
-pub const JOB_UNUSABLE_REPLY_TOTAL: &str = "rtdb_job_unusable_reply_total";
-
-/// Maintenance jobs refused because the node or worker that built them had not the memory. A table whose compactions are
-/// refused so gathers files until its writes are refused as a compaction backlog.
-pub const JOB_MEMORY_TOTAL: &str = "rtdb_job_memory_total";
-
-/// Maintenance jobs that were built but took longer than the claim on their uploads allows, so nothing was published.
-pub const JOB_LATE_TOTAL: &str = "rtdb_job_late_total";
-
-/// Reports of a table whose index sections have stayed without a build for 15 minutes, then one a minute while the builds go on
-/// failing. A new index of the table is not complete until then.
-pub const SECTION_UNBUILT_TOTAL: &str = "rtdb_section_unbuilt_total";
-
-/// Reports of a warm run with a value that Parquet cannot hold, which stays warm: one when its move is refused, then one a
-/// minute while the run is live and its database is planned here.
-pub const COLD_RUN_REFUSED_TOTAL: &str = "rtdb_cold_run_refused_total";
-
-/// Reports of a physical removal that is projected past a legal deadline, at the configured or at the measured rate: one when
-/// it falls behind, then one a minute while it is planned here and stays behind. Writes still pass.
-pub const ERASURE_BEHIND_TOTAL: &str = "rtdb_erasure_behind_total";
-
-/// Reports of a database whose writes are refused, because its removal stayed behind after its rewrites ran first: one when the
-/// refusals begin, then one a minute while they last. Erases still pass. It goes on while only the tables that could not be read
-/// refuse theirs, and names them.
-pub const ERASURE_THROTTLE_TOTAL: &str = "rtdb_erasure_throttle_total";
 
 /// Replies to an erase, first or retried, that came too late to certify its in-flight bound. The erase stands.
 pub const ERASE_ACKNOWLEDGED_LATE_TOTAL: &str = "rtdb_erase_acknowledged_late_total";
@@ -139,24 +103,12 @@ pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 pub const ERASE_JOB_UNARMED_TOTAL: &str = "rtdb_erase_job_unarmed_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 40] = [
+pub const METRICS: [(&str, Code); 28] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
     (BOUNDARY_ROOT_PENDING_TOTAL, crate::errors::BOUNDARY_ROOT_PENDING),
-    (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
-    (ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS),
-    (UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED),
-    (UNREAD_CELL_TOTAL, rtdb_maintenance::errors::UNREAD_CELL),
-    (rtdb_maintenance::PATCH_OUTGROWN_TOTAL, rtdb_format::errors::PATCHED_PAGE_OUTGROWN),
-    (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
-    (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
-    (JOB_LATE_TOTAL, rtdb_maintenance::errors::JOB_LATE),
-    (SECTION_UNBUILT_TOTAL, rtdb_maintenance::errors::SECTION_UNBUILT),
-    (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
-    (ERASURE_BEHIND_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
-    (ERASURE_THROTTLE_TOTAL, rtdb_catalog::errors::ERASURE_BEHIND),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
     (MASKING_MARK_LOST_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
     (ERASE_LEDGER_SILENT_TOTAL, rtdb_erase_ledger::errors::MASKING_MARK_MISSING),
@@ -181,53 +133,3 @@ pub const METRICS: [(&str, Code); 40] = [
     (BOUND_SEED_STUCK_TOTAL, rtdb_log::errors::RECORD_TOO_LARGE),
     (BOUND_SEED_STUCK_TOTAL, rtdb_budget::errors::READ_OVER_MEMORY),
 ];
-
-/// Passive: raises an incident for each file a rewrite refuses, each page with rows outside its recorded time bounds, each run that cannot move to the cold tier, each job without a
-/// usable reply, refused for memory or too late, each table whose index sections stay unbuilt and each removal that is behind,
-/// and logs failed jobs.
-pub struct CompactionIncidents(Arc<dyn IncidentSink>);
-
-impl CompactionIncidents {
-    pub fn new(incidents: Arc<dyn IncidentSink>) -> Self { Self(incidents) }
-}
-
-impl CompactionObserver for CompactionIncidents {
-    fn failed(&self, failure: &CompactionFailure) { LoggingCompactionObserver.failed(failure); }
-
-    fn refused(&self, refused: &Refused) {
-        let (metric, code) = match refused {
-            Refused::File(_) | Refused::Table(_) => (REWRITE_UNACCOUNTED_TOTAL, rtdb_maintenance::errors::UNACCOUNTED),
-            Refused::Job(_) => (JOB_UNUSABLE_REPLY_TOTAL, rtdb_maintenance::errors::UNUSABLE_REPLY),
-            Refused::Memory(_) => (JOB_MEMORY_TOTAL, rtdb_maintenance::errors::JOB_MEMORY),
-            Refused::Late(_) => (JOB_LATE_TOTAL, rtdb_maintenance::errors::JOB_LATE),
-            Refused::Section(_) => (SECTION_UNBUILT_TOTAL, rtdb_maintenance::errors::SECTION_UNBUILT),
-            Refused::Graduation(_) => (COLD_RUN_REFUSED_TOTAL, rtdb_maintenance::errors::STAYS_WARM),
-        };
-        self.0.record(Incident::new(metric, code.name, refused.to_string())
-            .with_database(refused.database().to_string()));
-    }
-
-    fn removal_behind(&self, behind: &RemovalBehind) {
-        let metric = match behind.state {
-            RemovalState::Slow { .. } | RemovalState::Late | RemovalState::Unread => ERASURE_BEHIND_TOTAL,
-            RemovalState::WritesRefused | RemovalState::TablesRefused => ERASURE_THROTTLE_TOTAL,
-        };
-        self.0.record(Incident::new(metric, rtdb_catalog::errors::ERASURE_BEHIND.name, behind.to_string())
-            .with_database(behind.database.to_string()));
-    }
-
-    fn outside_bounds(&self, found: &OutsideBounds) {
-        self.0.record(Incident::new(ROWS_OUTSIDE_BOUNDS_TOTAL, rtdb_maintenance::errors::OUTSIDE_BOUNDS.name, found.to_string())
-            .with_database(found.database.to_string()));
-    }
-
-    fn units_missed(&self, missed: &MissedUnits) {
-        self.0.record(Incident::new(UNITS_MISSED_TOTAL, rtdb_maintenance::errors::UNITS_MISSED.name, missed.to_string())
-            .with_database(missed.database.to_string()));
-    }
-
-    fn unread_cell(&self, held: &RefusedFile) {
-        self.0.record(Incident::new(UNREAD_CELL_TOTAL, rtdb_maintenance::errors::UNREAD_CELL.name, held.carried().to_string())
-            .with_database(held.database.to_string()));
-    }
-}

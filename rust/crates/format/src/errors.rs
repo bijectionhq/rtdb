@@ -120,6 +120,8 @@ pub const INVALID_HLL: Code = Code::new(
 );
 /// Stored sketch registers that no writer makes.
 pub const CORRUPT_HLL: Damage = Damage::of("rtdb.format/corrupt-hll");
+/// Stored bytes in a format that this build does not read, whatever crate reads them.
+///
 /// R87 X.37.1: an `Xact` share whose kind is absent (pre-cutover bytes) or names a role this build does not know. The
 /// refusal's `reason` context says which: `xact-share-kind-absent` or `xact-share-kind-unknown`.
 pub const FORMAT_UNSUPPORTED: Code = Code::new(

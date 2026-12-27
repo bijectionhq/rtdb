@@ -339,8 +339,7 @@ impl<'a> Patcher<'a> {
                     let found = rtdb_maintenance::OutsideBounds {
                         database: issuer, table: named.table.clone(), file: original.clone(), page: index, rows: outside,
                     };
-                    incidents.record(rtdb_observe::Incident::new(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL,
-                        rtdb_maintenance::errors::OUTSIDE_BOUNDS.name, found.to_string()).with_database(issuer.to_string()));
+                    incidents.record(found.incident());
                 }
                 let slot = |iid, at, version, ordinal| named.slot(iid, at, version, ordinal);
                 let redacted = slot_event_page(batch, slot, blooms, seed, &budget)?;
@@ -400,8 +399,7 @@ impl<'a> Patcher<'a> {
                     let outgrown = rtdb_maintenance::OutgrownPatch {
                         database: issuer, table: site.table.clone(), file: site.original.to_string(), block,
                     };
-                    self.storage.incidents().record(rtdb_observe::Incident::new(rtdb_maintenance::PATCH_OUTGROWN_TOTAL,
-                        rtdb_format::errors::PATCHED_PAGE_OUTGROWN.name, outgrown.to_string()).with_database(issuer.to_string()));
+                    self.storage.incidents().record(outgrown.incident());
                 })? else { continue };
                 let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units().seal_of(&leaf.0).await? };
                 let over = successors_over(self.storage.units(), &leaf.0, seal, leaf.1, site.follows).await?;
@@ -429,8 +427,7 @@ impl<'a> Patcher<'a> {
             patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?
         };
         if let Some(missed) = units.missed(issuer, site.table, site.original, EvidenceRewrite::Erase) {
-            self.storage.incidents().record(rtdb_observe::Incident::new(rtdb_maintenance::UNITS_MISSED_TOTAL,
-                rtdb_maintenance::errors::UNITS_MISSED.name, missed.to_string()).with_database(issuer.to_string()));
+            self.storage.incidents().record(missed.incident());
         }
         // Every index section beside the file is rewritten without the entries and retractions naming an erased version
         // (wave 46 I8: a retraction's key discloses the version's content), in this patch, so the replacement carries

@@ -73,7 +73,7 @@ fn owned_charge(charge: &mut Arc<MemoryReservation>) -> rtdb_value::error::Resul
     use definition_search_step::{Lease, lease};
     match lease(Arc::get_mut(charge)) {
         Lease::Sole(charge) => Ok(charge),
-        Lease::Shared => Err(invalid(rtdb_columnar::errors::PAGE_ALLOCATION_SIZE, "A charge that must still change is shared")),
+        Lease::Shared => Err(invalid(crate::errors::SHARED_CHARGE, "A charge that must still change is shared")),
     }
 }
 

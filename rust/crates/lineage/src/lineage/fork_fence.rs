@@ -366,7 +366,7 @@ async fn read_fence_record<T: serde::de::DeserializeOwned>(
     store: &UnitStore, key: &ObjectKey, format: u8, name: &str,
 ) -> Result<Option<(T, Tag)>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
-    let body = unframed(&bytes, format, crate::errors::FORMAT_UNSUPPORTED, name)?;
+    let body = unframed(&bytes, format, rtdb_format::errors::FORMAT_UNSUPPORTED, name)?;
     Ok(Some((serde_json::from_slice(body).map_err(|_| malformed())?, tag)))
 }
 
@@ -1352,7 +1352,7 @@ mod tests {
     #[test]
     fn the_slot_rejects_an_earlier_fence_format() {
         let bytes = framed(3, b"{}");
-        let error = unframed(&bytes, SLOT_FORMAT, crate::errors::FORMAT_UNSUPPORTED, "A family fence slot").unwrap_err();
-        assert_eq!(error.code, crate::errors::FORMAT_UNSUPPORTED);
+        let error = unframed(&bytes, SLOT_FORMAT, rtdb_format::errors::FORMAT_UNSUPPORTED, "A family fence slot").unwrap_err();
+        assert_eq!(error.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
     }
 }

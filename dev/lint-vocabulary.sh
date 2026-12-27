@@ -113,6 +113,7 @@ python3 -I -B verification/credential_fields.py --self-test || failed=1
 python3 -I -B tools/crate-graph/tools/test_persisted.py || failed=1
 python3 -I -B tools/crate-graph/tools/test_production_features.py || failed=1
 python3 -I -B tools/crate-graph/purity.py --selftest || failed=1
+python3 -I -B tools/crate-graph/error_codes.py --selftest || failed=1
 python3 -I -B tools/crate-graph/sealed.py --selftest || failed=1
 python3 -I -B tools/crate-graph/root_entrypoints.py --self-test || failed=1
 python3 -I -B tools/crate-graph/kernel_vocabulary.py --selftest || failed=1

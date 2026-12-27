@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind};
 
 pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
 pub const ERASE_LEDGER_BUDGET: Code = Code::new(rtdb_value::error::Overload::Erase.code(),
@@ -18,7 +18,6 @@ pub const TOO_MANY_UNITS: Code =
 /// one of those units is closed.
 pub const CLOSED_UNITS_SHORT: Code = Code::new("rtdb.erasure/closed-units-short", Kind::Fault(FaultKind::Internal));
 pub const ERASE_RETIRED: Code = Code::new("rtdb.erasure/erase-retired", Kind::Conflict(ConflictKind::EraseRetired));
-pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A publisher tried to raise the mark of a database that has ended.
 pub const MASKING_MARK_CLOSED: Code = Code::new("rtdb.directory/masking-mark-closed", Kind::Conflict(ConflictKind::EraseRetired));
 pub const MASKING_MARK_CONTENDED: Code = Code::new("rtdb.directory/masking-mark-contended", Kind::Busy(BusyKind::Busy));

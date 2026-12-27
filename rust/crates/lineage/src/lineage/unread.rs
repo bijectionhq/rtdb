@@ -145,7 +145,7 @@ where
 
 pub(super) async fn read_record<T: serde::de::DeserializeOwned>(store: &UnitStore, key: &ObjectKey, format: u8) -> Result<Option<(T, Tag)>> {
     let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
-    let body = unframed(&bytes, format, crate::errors::FORMAT_UNSUPPORTED, "A disposal record")?;
+    let body = unframed(&bytes, format, rtdb_format::errors::FORMAT_UNSUPPORTED, "A disposal record")?;
     Ok(Some((serde_json::from_slice(body).map_err(|_| malformed())?, tag)))
 }
 

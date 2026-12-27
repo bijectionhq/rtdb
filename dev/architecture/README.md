@@ -768,6 +768,9 @@ Take a name off the list when an RTDB type replaces it, and add none that an RTD
 - Foundation's value and decision code, the index fold and the Query engine's decision and execution code are pure.
   Supply time, scheduling, transport and byte access through explicit values or ports.
   Roots inject effect implementations, including side-index implementations, into the consumers of those ports.
+- A crate raises the error codes of its own `errors` module, and production code reads the codes of a lower band alone.
+  Inside one band the owner is a base of that band, and `VOCABULARY` in `tools/crate-graph/error_codes.py` names it with its readers and the reason.
+  A crate that wants the code of another neighbour declares its own, or the code moves to the band below both.
 - `#[path]` must stay within the owning crate, including in tests.
 - A build script must not read a file in the directory of another crate.
   One crate owns each directory of internal schemas: `rtdb-format`, `rtdb-catalog` and `rtdb-fold-persisted` publish theirs through their Cargo `links` keys, and a dependent's build script takes the path from Cargo.

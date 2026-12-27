@@ -111,11 +111,6 @@ pub(crate) const WRITER_UPLOAD_LEASE: Duration = Duration::from_secs(15 * 60);
 /// preventing a late-completing writer from committing objects after collection could reclaim them.
 pub(crate) const UPLOAD_COMMIT_MARGIN: Duration = Duration::from_secs(5 * 60);
 
-/// The refusal of a derived publication whose uploads collection may soon take.
-fn late_job() -> Anomaly {
-    Anomaly::from_code(rtdb_maintenance::errors::JOB_LATE, "The claim on the uploads of a derived job ends too soon to publish it")
-}
-
 /// Whether every object of `added` has an upload claim of `root`'s writer epoch that ends no earlier than the end that the job
 /// is held to. A job whose uploads have no end is held by its writer's epoch.
 async fn claimed_to(store: &UnitStore, database: uuid::Uuid, root: &JobRoot, added: &[rtdb_value::object::ObjectName]) -> Result<bool> {
@@ -1200,7 +1195,7 @@ impl PreparedPublication {
     ) -> Result<()> {
         if self.epoch.epoch.0 != root.epoch { return Err(no_writer()); }
         if self.files.is_ok() && !claimed_to(store, database, root, &self.record().added_objects()?).await? {
-            self.files = Err(late_job());
+            self.files = Err(rtdb_maintenance::late_publication());
         }
         self.upload_expires = root.upload_expires;
         self.checkpoint = checkpoint;
@@ -2025,7 +2020,7 @@ impl FlushWriter<'_> {
                 Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "Cold offload needs a fresh planning root"),
             derived_run::Refusal::ObjectGone =>
                 Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "An object of the derived job is no longer stored. Replan at a fresh root"),
-            derived_run::Refusal::Late => late_job(),
+            derived_run::Refusal::Late => rtdb_maintenance::late_publication(),
             derived_run::Refusal::Stray => misplaced_derived_step(),
         })?;
         let writer_epoch = port.epoch.ok_or_else(misplaced_derived_step)?;
@@ -3201,7 +3196,7 @@ impl FlushRead<'_> {
     /// committed after the job was `planned` the job is not published, so its claims would only hold up the purge.
     pub(super) async fn renew_job_uploads(&self, root: &JobRoot, planned: &rtdb_fold_core::erasure::LedgerMark) -> Result<u64> {
         if self.database.authority()?.epoch.0 != root.epoch { return Err(no_writer()); }
-        if !self.has_upload_lease_margin(root.upload_expires).await? { return Err(late_job()); }
+        if !self.has_upload_lease_margin(root.upload_expires).await? { return Err(rtdb_maintenance::late_publication()); }
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
         if self.database.ledger_overtaken(descent, planned).await? {
             return Err(rtdb_erase_ledger::erase_ledger::overtaken_refusal());
