@@ -18,7 +18,7 @@ use rtdb_typed_model::{
     changes::{ChangeAction, EditSeen}, erase::binding::{BindingRef, BindingState, DescendantBindingProbe},
     index_projection::{counts_ended, folds_expired, keeps_on_erase, kept_group, maintained_keys},
     model::{PLACE, Row, TableName}, purge::{ErasureState, PurgeFacts},
-    submit::{erasure_of, FamilyHoldVersion, Refusal, UnitVersion, Write},
+    submit::{erasure_of, Refusal, Write},
 };
 use rtdb_typed_model::erase::binding::{self, AdoptionBirth};
 use rtdb_typed_engine::judge::StoredRows;
@@ -186,7 +186,7 @@ pub(super) struct MemberHistory(Mutex<PublishedCuts>);
 /// A new member owes a full first publication. Other profiles never track edits.
 #[derive(Clone, Default)]
 struct PublishedCuts {
-    cuts: imbl::OrdMap<u64, RetainedCut>,
+    cuts: imbl::OrdMap<u64, Weak<State>>,
     changed: Option<imbl::OrdSet<u64>>,
 }
 
@@ -201,20 +201,6 @@ fn lease_of(histories: &BTreeMap<DatabaseId, Arc<MemberHistory>>, id: &DatabaseI
     histories.get(id).map(Arc::downgrade).unwrap_or_default()
 }
 
-type OpenCut = (Version, Arc<State>, Arc<Vec<StoredChange>>);
-
-#[derive(Clone)]
-struct RetainedCut {
-    state: Weak<State>,
-    feed: Weak<Vec<StoredChange>>,
-}
-
-impl RetainedCut {
-    fn of(entry: &super::Entry) -> Self {
-        Self { state: Arc::downgrade(&entry.state), feed: Arc::downgrade(&entry.feed) }
-    }
-}
-
 impl MemberHistory {
     pub(super) fn snapshot_clone(&self) -> Arc<Self> {
         Arc::new(Self(Mutex::new(self.0.lock().expect("memory member history").clone())))
@@ -222,14 +208,14 @@ impl MemberHistory {
 
     pub(super) fn remember(&self, position: u64, entry: &super::Entry) {
         let mut history = self.0.lock().expect("memory member history");
-        history.cuts.insert(position, RetainedCut::of(entry));
+        history.cuts.insert(position, Arc::downgrade(&entry.state));
         history.note(position);
     }
 
     fn replace(&self, position: u64, entry: &super::Entry) {
         let mut history = self.0.lock().expect("memory member history");
         if let Some(cut) = history.cuts.get_mut(&position) {
-            *cut = RetainedCut::of(entry);
+            *cut = Arc::downgrade(&entry.state);
             history.note(position);
         }
     }
@@ -254,14 +240,7 @@ impl MemberHistory {
     fn latest(&self) -> Option<(Version, Arc<State>)> {
         let cuts = self.0.lock().expect("memory member history");
         let (position, cut) = cuts.cuts.get_max()?;
-        Some((Version(*position), cut.state.upgrade()?))
-    }
-
-    fn newest_first(&self) -> Result<Vec<OpenCut>, Refusal> {
-        self.0.lock().expect("memory member history").cuts.iter().rev().map(|(&position, cut)| {
-            Ok((Version(position), cut.state.upgrade().ok_or(Refusal::EvidenceUnavailable)?,
-                cut.feed.upgrade().ok_or(Refusal::EvidenceUnavailable)?))
-        }).collect()
+        Some((Version(*position), cut.upgrade()?))
     }
 }
 
@@ -282,7 +261,6 @@ struct CommittedErase {
     units: BTreeSet<KeyId>,
     /// The issuer's tables that held a version it closed.
     tables: BTreeSet<TableName>,
-    held: u64,
     kept_totals: BTreeSet<KeptTotalIdentity>,
     members: BTreeMap<DatabaseId, MemberPurge>,
 }
@@ -667,158 +645,6 @@ impl Family {
         self.lineage(id).skip(1).any(|(_, ancestor)| ancestor.open())
     }
 
-    fn head_seen_versions(
-        &self,
-        issuer: DatabaseId,
-        head: &State,
-        digests: &BTreeSet<KeyId>,
-        units: &BTreeSet<Vec<u8>>,
-    ) -> BTreeSet<rtdb_index::projection::VersionId> {
-        let closed = self.closed_units(issuer);
-        head.tables.values().flat_map(|table| table.unit_events(digests))
-            .filter(|event| Self::event_holds_units(event, units) && !event.erased(&closed))
-            .map(|event| event.version).collect()
-    }
-
-    fn family_members_for(&self, issuer: DatabaseId) -> Vec<DatabaseId> {
-        std::iter::once(issuer)
-            .chain(self.members.keys().copied().filter(|id| *id != issuer && self.lineage(*id).any(|(a, _)| a == issuer)))
-            .collect()
-    }
-
-    pub(super) fn hold_versions(
-        &self, issuer: DatabaseId, head: &State, units: &BTreeSet<Vec<u8>>,
-    ) -> Result<Vec<FamilyHoldVersion>, Refusal> {
-        if units.is_empty() { return Ok(Vec::new()); }
-        let mut series_seen = BTreeSet::new();
-        let mut digests = units.iter().map(|unit| KeyId::of(unit)).collect();
-        let mut seen = self.head_seen_versions(issuer, head, &digests, units);
-        let mut copies = Vec::new();
-        for id in self.family_members_for(issuer) {
-            let Some(member) = self.members[&id].lease.upgrade() else { continue };
-            let mut closed = self.closed_units(id);
-            let mut incarnations = BTreeSet::new();
-            for (position, state, feed) in member.newest_first()? {
-                self.hold_series_winners(id, &state, units, &closed, &mut series_seen, &mut copies)?;
-                Self::hold_series_feed_puts(id, position, &state, &feed, units, &closed, &mut copies)?;
-                (digests, closed) = Self::hold_state_tables(&state, digests, units, closed, &mut incarnations, &mut seen, &mut copies);
-            }
-        }
-        Ok(copies)
-    }
-
-    fn event_holds_units(event: &Event, units: &BTreeSet<Vec<u8>>) -> bool {
-        event.row().is_some_and(|row| !row.units.is_disjoint(units))
-    }
-
-    fn hold_series_winners(
-        &self,
-        id: DatabaseId,
-        state: &State,
-        units: &BTreeSet<Vec<u8>>,
-        closed: &BTreeSet<KeyId>,
-        series_seen: &mut BTreeSet<(DatabaseId, SeriesKey, i64, Version)>,
-        copies: &mut Vec<FamilyHoldVersion>,
-    ) -> Result<(), Refusal> {
-        for (key, rows) in &state.instant_series {
-            for (version, sample) in rows.values() {
-                if sample.units.is_disjoint(units) || sample.is_erased(|unit| closed.contains(unit)) { continue; }
-                let (owner, _) = self.lineage(id).find(|(_, member)| member.parent.is_none_or(|(_, cap)| *version > cap))
-                    .ok_or(Refusal::EvidenceUnavailable)?;
-                if !series_seen.insert((owner, key.clone(), sample.at_micros, *version)) { continue; }
-                Self::push_series_winner(state, key, *version, sample, owner, copies)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn push_series_winner(
-        state: &State,
-        key: &SeriesKey,
-        version: Version,
-        sample: &Sample,
-        owner: DatabaseId,
-        copies: &mut Vec<FamilyHoldVersion>,
-    ) -> Result<(), Refusal> {
-        let (name, place, series) = key;
-        let table = state.tables.get(name).ok_or(Refusal::EvidenceUnavailable)?;
-        let label_col = table.visibility.as_ref().map(|v| v.column.clone());
-        copies.push(sample.hold_version(name, place, series, version.0, 0, owner, label_col).ok_or(Refusal::EvidenceUnavailable)?);
-        Ok(())
-    }
-
-    fn is_duplicate_feed_winner(
-        state: &State,
-        position: Version,
-        key: &SeriesKey,
-        sample: &Sample,
-        starts: &mut BTreeSet<(SeriesKey, i64)>,
-    ) -> Result<bool, Refusal> {
-        if starts.insert((key.clone(), sample.at_micros))
-            && let Some((version, winner)) = state.instant_series.get(key).and_then(|rows| rows.get(&sample.at_micros))
-            && *version == position
-        {
-            if winner != sample { return Err(Refusal::EvidenceUnavailable); }
-            return Ok(true);
-        }
-        Ok(false)
-    }
-
-    fn hold_series_feed_puts(
-        id: DatabaseId,
-        position: Version,
-        state: &State,
-        feed: &[StoredChange],
-        units: &BTreeSet<Vec<u8>>,
-        closed: &BTreeSet<KeyId>,
-        copies: &mut Vec<FamilyHoldVersion>,
-    ) -> Result<(), Refusal> {
-        let mut starts = BTreeSet::new();
-        for event in feed.iter().rev() {
-            let ChangeAction::InstantSeries(edit) = &event.change.action else { continue };
-            let rtdb_typed_model::instant::Op::Put(sample) = &edit.op else { continue };
-            let key = (edit.table.clone(), edit.place.clone(), edit.series_id.clone());
-            if Self::is_duplicate_feed_winner(state, position, &key, sample, &mut starts)? { continue; }
-            if sample.units.is_disjoint(units) || sample.is_erased(|unit| closed.contains(unit)) { continue; }
-            let label_col = event.visibility.as_ref().map(|v| v.column.clone());
-            copies.push(sample.hold_version(&edit.table, &edit.place, &edit.series_id, position.0, event.series_ordinal, id, label_col)
-                .ok_or(Refusal::EvidenceUnavailable)?);
-        }
-        Ok(())
-    }
-
-    fn build_table_hold_version(name: &TableName, table: &Table, event: &Event) -> Option<FamilyHoldVersion> {
-        let row = event.stored_row(&table.def)?;
-        Some(FamilyHoldVersion {
-            source: UnitVersion {
-                table: name.clone(), key: row.key(), version: version_at(event.version), units: row.units.clone(),
-                row: Some(row), origin: event.at,
-            },
-            database: DatabaseId(event.owner),
-            label_column: table.visibility.as_ref().map(|visibility| visibility.column.clone()),
-            presence: Default::default(),
-        })
-    }
-
-    fn hold_state_tables(
-        state: &State,
-        digests: BTreeSet<KeyId>,
-        units: &BTreeSet<Vec<u8>>,
-        closed: BTreeSet<KeyId>,
-        incarnations: &mut BTreeSet<(u64, TableName, u64)>,
-        seen: &mut BTreeSet<rtdb_index::projection::VersionId>,
-        copies: &mut Vec<FamilyHoldVersion>,
-    ) -> (BTreeSet<KeyId>, BTreeSet<KeyId>) {
-        let holds = |event: &Event| Self::event_holds_units(event, units);
-        for (name, table) in &state.tables {
-            if name.is_retention_hold() || !incarnations.insert((state.incarnation, name.clone(), table.generation)) { continue; }
-            for event in table.unit_events(&digests).filter(|event| holds(event) && !event.erased(&closed) && seen.insert(event.version)) {
-                if let Some(copy) = Self::build_table_hold_version(name, table, event) { copies.push(copy); }
-            }
-        }
-        (digests, closed)
-    }
-
     pub(super) fn live_child_of(&self, child: DatabaseId, parent: DatabaseId, at: Version) -> bool {
         self.members.get(&child).is_some_and(|entry| {
             purge_step::direct_child(
@@ -848,7 +674,7 @@ impl Family {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
-        &mut self, erased: TimedCut, requested_at: Option<Timestamp>, ids: &[[u8; 16]], units: BTreeSet<KeyId>, tables: BTreeSet<TableName>, held: u64,
+        &mut self, erased: TimedCut, requested_at: Option<Timestamp>, ids: &[[u8; 16]], units: BTreeSet<KeyId>, tables: BTreeSet<TableName>,
         kept_totals: BTreeSet<KeptTotalIdentity>, purged: rtdb_value::key_id::PurgedGenerations, cover: Option<u64>,
     ) -> Result<()> {
         let from = Timestamp(purge_step::erase_deadline_origin(requested_at.map(|t| t.0), erased.system_time.0));
@@ -870,7 +696,7 @@ impl Family {
         let receipt = CommittedErase {
             published_at: None,
             sequence: self.epoch,
-            erased, ids: ids.iter().copied().collect(), units, tables, held, kept_totals, members,
+            erased, ids: ids.iter().copied().collect(), units, tables, kept_totals, members,
             requested_at, target, erase_by,
         };
         self.erases.insert((issuer, Version(erased.basis.position())), receipt);
@@ -1098,7 +924,7 @@ impl MemoryDatabase {
         let (settled, pages, sections) = Self::erase_settled_totals(&family, issuer, all_copies, erased.system_time);
         let databases = std::iter::once(issuer).chain(all_copies.members.keys().copied().filter(|db| *db != issuer)).collect();
         let evidence = PurgeFacts {
-            erased, databases, held: all_copies.held,
+            erased, databases,
             backups: self.retention.pins_before(erased.system_time), pages, derived: 0, sections, settled: Some(settled),
             audited: &BTreeSet::new(), routers: &BTreeSet::new(), routers_at: None, kept_totals: all_copies.kept_totals.clone(), durable: None, family_mask_digest: None,
         }.evidence_at_local_barrier(all_copies.published_at);
@@ -1410,7 +1236,7 @@ impl Family {
             let Some(MemberPurge::Settled { observed, work }) = erase.members.get(&id) else {
                 return Err(super::snapshot::invalid());
             };
-            snapshot_write!(out, (erase.erased, erase.requested_at, &erase.ids, &erase.units, &erase.tables, erase.held,
+            snapshot_write!(out, (erase.erased, erase.requested_at, &erase.ids, &erase.units, &erase.tables,
                 &erase.kept_totals, observed, work.snapshots, work.sections, work.names_keys, erase.published_at));
         }
         Ok(())
@@ -1422,8 +1248,8 @@ impl Family {
         let lease = family.join(id, None)?;
         let mut previous = 0;
         for _ in 0..count {
-            let (cut, requested_at, ids, units, tables, held, totals, observed, snapshots, sections, names_keys, published_at):
-                (TimedCut, _, Vec<[u8; 16]>, _, _, _, _, Timestamp, _, _, Option<Version>, Option<Timestamp>) = snapshot_read!(input);
+            let (cut, requested_at, ids, units, tables, totals, observed, snapshots, sections, names_keys, published_at):
+                (TimedCut, _, Vec<[u8; 16]>, _, _, _, Timestamp, _, _, Option<Version>, Option<Timestamp>) = snapshot_read!(input);
             let at = cut.basis.position();
             if !purge_step::snapshot_key_matches(at, names_keys.map(|target| target.0), published_at.is_some()) {
                 return Err(super::snapshot::invalid());
@@ -1433,7 +1259,7 @@ impl Family {
             ) {
                 return Err(super::snapshot::invalid());
             }
-            family.record(cut, requested_at, &ids, units, tables, held, totals, Default::default(), cover)?;
+            family.record(cut, requested_at, &ids, units, tables, totals, Default::default(), cover)?;
             let erase = family.erases.get_mut(&(id, Version(at))).ok_or_else(super::snapshot::invalid)?;
             erase.published_at = published_at;
             erase.members.insert(id, MemberPurge::Settled { observed, work: PurgeWork { snapshots, sections, names_keys } });
@@ -1483,7 +1309,7 @@ impl Family {
             // A replacement may fill the entire image budget before the
             // retirement barrier. Charge the witness slot even while pending.
             let publication = (erase.published_at.is_some(), erase.published_at.unwrap_or(Timestamp(0)));
-            snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, erase.held, &erase.kept_totals, erase.members.len(), publication));
+            snapshot_write!(out, (erase.erase_by, &erase.units, &erase.tables, &erase.kept_totals, erase.members.len(), publication));
             for (&member_id, status) in &erase.members {
                 let encoded = match status {
                     MemberPurge::Awaiting(_) => None,
@@ -1562,8 +1388,8 @@ impl Family {
         let (issuer, at, sequence, erased, requested_at, ids, target): (
             DatabaseId, Version, usize, TimedCut, Option<Timestamp>, BTreeSet<[u8; 16]>, Timestamp,
         ) = snapshot_read!(input);
-        let (erase_by, units, tables, held, kept_totals, purge_count, publication): (
-            Timestamp, BTreeSet<KeyId>, BTreeSet<TableName>, u64, BTreeSet<KeptTotalIdentity>, usize, (bool, Timestamp),
+        let (erase_by, units, tables, kept_totals, purge_count, publication): (
+            Timestamp, BTreeSet<KeyId>, BTreeSet<TableName>, BTreeSet<KeptTotalIdentity>, usize, (bool, Timestamp),
         ) = snapshot_read!(input);
         let published_at = match publication {
             (true, observed) => Some(observed),
@@ -1578,7 +1404,7 @@ impl Family {
         }
         let purge_members = Self::decode_full_snapshot_purge_members(histories, purge_count, erased.system_time, input)?;
         Ok(((issuer, at), CommittedErase {
-            published_at, sequence, erased, ids, requested_at, target, erase_by, units, tables, held, kept_totals, members: purge_members,
+            published_at, sequence, erased, ids, requested_at, target, erase_by, units, tables, kept_totals, members: purge_members,
         }))
     }
 

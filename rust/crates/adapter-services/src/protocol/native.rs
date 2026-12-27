@@ -10,7 +10,7 @@ use rtdb_auth::{Right, RightSet, WritePath, WriteUse};
 use rtdb_tx_contract::premises::FencePremises;
 use typed_wire::{submit_cut_to_wire, submit_refusal_to_wire};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
-use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::limit_of, unit::{Unit, UnitForm, unit_of}};
+use rtdb_wire::told::{field::present, reach::limit_of, unit::{Unit, UnitForm, unit_of}};
 use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
@@ -496,28 +496,6 @@ fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEd
     })
 }
 
-fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
-    use proto::hold::At;
-    hold.whole().map_err(field_refused)?;
-    let told = hold.at.as_ref().map(|at| match at {
-        At::Place(place) => Placement::At(place),
-        At::SourcePlace(_) => Placement::Source,
-    });
-    let at = match placed(told).map_err(field_refused)? {
-        Placement::At(place) => tx::HoldAt::Place(place.to_vec()),
-        Placement::Source => tx::HoldAt::Source,
-    };
-    let on = hold.on.iter().map(|on| {
-        let stands = present("hold.on.stands", on.stands).map_err(field_refused)?;
-        Ok((on.unit.to_vec(), if stands { tx::HeldUnit::Stands } else { tx::HeldUnit::MayBeGone }))
-    }).collect::<Result<std::collections::BTreeMap<_, _>, Status>>()?;
-    if !native_step::distinct_entries(on.len(), hold.on.len()) { return Err(invalid_request_status("a hold repeats a unit that it is on")); }
-    let rows = hold.rows.iter().map(|row| Ok((typed_wire::table(row.table.as_ref())?, row.id.to_vec())))
-        .collect::<Result<std::collections::BTreeSet<_>, Status>>()?;
-    if !native_step::distinct_entries(rows.len(), hold.rows.len()) { return Err(invalid_request_status("a hold repeats a record that it is on")); }
-    Ok(tx::Hold { id: hold.id.to_vec(), at, on, rows })
-}
-
 /// The units a removal carries, as a canonical set names them.
 fn removal_units(wire: &[Bytes]) -> Result<std::collections::BTreeSet<Vec<u8>>, Status> {
     let units: std::collections::BTreeSet<_> = wire.iter().map(|unit| unit.to_vec()).collect();
@@ -627,7 +605,6 @@ fn lower_upkeep_op(mutation: &proto::Mutation) -> Result<Option<tx::Mutation>, D
                 units: erase.units.iter().map(|unit| Ok(unit.to_vec()))
                     .chain(erase.generation_units.iter().map(generation_unit)).collect::<Result<_, Status>>()?,
                 permit: permit(&erase.permit_digest)?,
-                hold: limit_of("erase.spared", carried::erase_hold(erase)).map_err(field_refused)?.map(lower_hold).transpose()?,
                 requested_at: erase.requested_micros.map(rtdb_value::timestamp::Timestamp),
             })
         }
@@ -681,7 +658,7 @@ mod tests {
     #[test]
     fn r97_native_submit_refuses_a_short_unit() {
         let database = DatabaseId([7; 16]);
-        let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], hold: None, requested_at: None });
+        let erase = tx::Mutation::Erase(tx::EraseUnits { units: [vec![0; 7]].into(), permit: [9; 32], requested_at: None });
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,
             database_id: LogId::of(database).bytes(),
@@ -702,7 +679,7 @@ mod tests {
         let database = DatabaseId([7; 16]);
         let old = GenerationUnit { protection: [5; 32], generation: 6 };
         let ops = vec![
-            tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], hold: None, requested_at: None }),
+            tx::Mutation::Erase(tx::EraseUnits { units: [old.to_unit()].into(), permit: [9; 32], requested_at: None }),
         ];
         let submit = tx::Submit { fence_lineage: None, blinding: None, database_id: LogId::of(database).bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![],
             ops: ops.clone(), within: None };
@@ -786,7 +763,7 @@ mod tests {
             retry_identity: Some(proto::RetryKey { kind: Some(proto::retry_key::Kind::Perpetual(Bytes::from_static(&[8; 16]))) }),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
             mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
+                generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]),
                 requested_micros: None, listed: Some(1),
             })) }],
             within: Some(proto::HistoryWindow::open()), bound: Some(proto::submit_request::Bound::of(None)), incarnation: Some(proto::submit_request::Incarnation::of(None)), ..Default::default()
@@ -887,7 +864,7 @@ mod tests {
                         lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
                     },
                     delta.clone(),
-                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit(), second.to_unit()].into(), permit: [9; 32], hold: None, requested_at: None }),
+                    tx::Mutation::Erase(tx::EraseUnits { units: [generation.to_unit(), second.to_unit()].into(), permit: [9; 32], requested_at: None }),
                     tx::Mutation::RequireUnique(tx::UniqueCondition {
                         table: table.clone(), index: "by_data".into(), place: b"home".to_vec(), values: vec![Value::Int64(42)],
                     }),
@@ -1050,58 +1027,6 @@ mod tests {
         assert_eq!(retract(open(), bound(None)).unwrap_err().message(), "retract.to is missing");
     }
 
-    #[test]
-    fn an_erase_says_that_it_spares_no_hold() {
-        let erase = |spared| lower_mutations(&[proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-            units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), generation_units: Vec::new(),
-            requested_micros: None, spared, listed: Some(1),
-        })) }], &BTreeMap::new());
-        assert!(erase(Some(proto::erase_units::Spared::NoHold(proto::Empty {}))).is_ok());
-        let Err(DataSubmitError::Malformed(refused)) = erase(None) else { panic!("a lost hold is not an erase without one") };
-        assert_eq!(refused.message(), "erase.spared is missing");
-    }
-
-    #[test]
-    fn a_hold_says_where_its_copies_go() {
-        use proto::hold::At;
-        let hold = |at| lower_hold(&proto::Hold { id: Bytes::from_static(b"hold"), at, on: Vec::new(), rows: Vec::new(), listed: Some(0) });
-        assert_eq!(hold(Some(At::Place(Bytes::from_static(b"custody")))).unwrap().at, tx::HoldAt::Place(b"custody".to_vec()));
-        assert_eq!(hold(Some(At::SourcePlace(proto::Empty {}))).unwrap().at, tx::HoldAt::Source);
-        assert_eq!(hold(None).unwrap_err().message(), "hold.at is missing");
-        assert_eq!(hold(Some(At::Place(Bytes::new()))).unwrap_err().message(), "hold.place is missing");
-    }
-
-    #[test]
-    fn a_hold_says_of_each_unit_whether_it_stands() {
-        let on = |unit: &'static [u8], stands| proto::hold::On { unit: Bytes::from_static(unit), stands };
-        let mut hold = proto::Hold {
-            id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})),
-            on: vec![on(b"unit/row", Some(true)), on(b"unit/file", Some(false))],
-            rows: Vec::new(), listed: Some(2),
-        };
-        assert_eq!(lower_hold(&hold).unwrap().on,
-            [(b"unit/row".to_vec(), tx::HeldUnit::Stands), (b"unit/file".to_vec(), tx::HeldUnit::MayBeGone)].into());
-        let lost = proto::Hold { on: hold.on[..1].to_vec(), ..hold.clone() };
-        assert_eq!(lower_hold(&lost).unwrap_err().message(), "hold.listed has another number of entries than its sender counted");
-        hold.on.push(on(b"unit/row", Some(false)));
-        hold.listed = Some(3);
-        assert_eq!(lower_hold(&hold).unwrap_err().message(), "a hold repeats a unit that it is on");
-        hold.on = vec![on(b"unit/row", None)];
-        hold.listed = Some(1);
-        assert_eq!(lower_hold(&hold).unwrap_err().message(), "hold.on.stands is missing", "a hold does not guess that its unit can be gone");
-    }
-
-    #[test]
-    fn a_hold_names_each_record_once_and_with_its_table() {
-        let table = TableName::new("app", "records").unwrap();
-        let row = || proto::hold::Row { table: Some(typed_wire::table_to_wire(&table)), id: Bytes::from_static(b"row") };
-        let hold = |rows| lower_hold(&proto::Hold {
-            id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})), on: Vec::new(), rows, listed: None,
-        }.counted());
-        assert_eq!(hold(vec![row()]).unwrap().rows, [(table.clone(), b"row".to_vec())].into());
-        assert!(hold(vec![row(), row()]).is_err());
-        assert!(hold(vec![proto::hold::Row { table: None, ..row() }]).is_err());
-    }
 
     #[test]
     fn a_generation_that_was_left_out_is_not_the_first_one() {

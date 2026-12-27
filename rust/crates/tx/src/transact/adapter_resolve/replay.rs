@@ -1,7 +1,6 @@
 //! Validate a resolved record against its authenticated typed submit frame.
 
 use rtdb_value::{coord::{DatabaseId, HOME_OWNER}, id::{Iid, PlacementClass}};
-use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_domain::retry_identity::same_slot;
 use super::*;
 use rtdb_typed_model::erase::binding::{self, BindingDecision, BindingIntent, BindingPoint, BindingRef, BoundUnit};
@@ -73,7 +72,6 @@ struct Asked<'a> {
     dropped: BTreeSet<&'a TableName>,
     /// The erases by their permit and by each unit that they name, since an erase writes any number of rows.
     erases: Erases<'a>,
-    holds: bool,
 }
 
 impl<'a> Asked<'a> {
@@ -81,7 +79,6 @@ impl<'a> Asked<'a> {
         Self {
             rows: adapter::row_addresses(ops), removals: removals_of(ops), erases: erases_of(ops),
             dropped: ops.iter().filter_map(|op| match op { adapter::Mutation::DropTable { table, .. } => Some(table), _ => None }).collect(),
-            holds: ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.hold.is_some())),
         }
     }
 
@@ -91,7 +88,6 @@ impl<'a> Asked<'a> {
     fn puts(&self, table: &TableName, key: Vec<u8>) -> Asks {
         Asks {
             row: self.rows.contains(&(table.clone(), key)), table: self.drops(table), units: false,
-            copies: self.holds && table.is_retention_hold(),
         }
     }
 
@@ -149,7 +145,6 @@ pub(in crate::transact) fn check_record(
         return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
             || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
-            || tx.retained_copies != 0
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
     };
@@ -269,10 +264,6 @@ pub(in crate::transact) fn check_record(
                 }
             }
             if adds.next().is_some() || !erased.is_empty() || deadlines.next().is_some() {
-                return Err(invalid_record());
-            }
-            // Only an erase under a hold copies anything.
-            if tx.retained_copies != 0 && !ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.hold.is_some())) {
                 return Err(invalid_record());
             }
             use rtdb_fold_persisted::history::CounterDecision;
@@ -398,7 +389,7 @@ pub(in crate::transact) fn check_record(
                     LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Drop }) => Some((table,
                         super::super::candidate::dropped_storage(current(table).cloned().unwrap_or_default(), cut.basis.position()))),
                     LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Visibility(label) })
-                        if ScopeTagColumn::builtin(table).is_none() => {
+                        => {
                         let mut definition = current(table).cloned().ok_or_else(invalid_record)?;
                         definition.visibility = Some(label.clone());
                         Some((table, definition))
@@ -514,17 +505,9 @@ pub(in crate::transact) fn check_record(
             {
                 return Err(invalid_record());
             }
-            // The copies that records ahead of it wrote are among those it counts. The head's register compares them with what
-            // those records put ([`rtdb_fold_persisted::history::held_copies_step`]).
-            if tx.effects.iter().any(|effect| matches!(effect, Effect::HeldCopies { step, .. }
-                if !record_step::copies_counted(finished_copies(step), tx.retained_copies)))
-            {
-                return Err(invalid_record());
-            }
-            // Every row effect was matched above, and an expiry fold is matched below. A record carries no other effect.
             if tx.effects.iter().any(|effect| replay_w31_step::is_stray(effect.written_table().is_some(), effect.is_tally(),
                 matches!(effect, Effect::BindingPremise { .. } | Effect::LineageAttach(_) | Effect::RowsOwed { .. }
-                    | Effect::HeldCopies { .. })))
+                   )))
             {
                 return Err(invalid_record());
             }
@@ -547,7 +530,7 @@ pub(in crate::transact) fn check_record(
         }
         BatchOutcome::Refused(cause) => {
             let effects = reclaim_effects(frame.reclaimed_bounds(), receipt.timed_cut())?;
-            if tx.effects != effects || !tx.metadata.is_empty() || tx.retained_copies != 0
+            if tx.effects != effects || !tx.metadata.is_empty()
             {
                 return Err(invalid_record());
             }
@@ -563,14 +546,6 @@ pub(in crate::transact) fn check_record(
 
     }
     Ok(())
-}
-
-/// The copies that a step names in all, where it is the one that finishes.
-fn finished_copies(step: &HeldCopiesStep) -> Option<u64> {
-    match step {
-        HeldCopiesStep::Finished { copies } => Some(*copies),
-        HeldCopiesStep::Written { .. } | HeldCopiesStep::Removed { .. } => None,
-    }
 }
 
 /// The rows that the writes of a frame end, and the versions that they erase. Only an expiry fold asks for them.
@@ -912,30 +887,26 @@ mod tests {
     fn a_change_that_no_operation_names_is_refused_before_its_append_and_reported_after() {
         let table = TableName::new("app", "stock").unwrap();
         let other = TableName::new("app", "orders").unwrap();
-        let held = TableName::new("rtdb", "held").unwrap();
         let key = |id: &[u8]| rtdb_value::place::row_key(b"place", id);
         let none = BTreeSet::new();
-        let erase = |hold| Mutation::Erase(adapter::EraseUnits {
-            units: [b"unit".to_vec()].into(), permit: [7; 32], hold, requested_at: None,
+        let erase = || Mutation::Erase(adapter::EraseUnits {
+            units: [b"unit".to_vec()].into(), permit: [7; 32], requested_at: None,
         });
         let ops = [
             Mutation::Delete { table: table.clone(), place: b"place".to_vec(), id: b"one".to_vec(), units: BTreeSet::new() },
             Mutation::DropTable { table: other.clone(), permit: [7; 32] },
-            erase(None),
+            erase(),
         ];
         let asked = Asked::by(&ops);
         let unasked = Asks::default();
         assert_eq!(asked.puts(&table, key(b"one")), Asks { row: true, ..unasked });
         assert_eq!(asked.puts(&table, key(b"two")), unasked);
         assert_eq!(asked.puts(&other, key(b"two")), Asks { table: true, ..unasked });
-        assert_eq!(asked.puts(&held, key(b"two")), unasked);
         assert!(!names(Change::Put, unasked) && !names(Change::Erase, Asks { row: true, ..unasked }));
         assert!(asked.deletes(&table, &key(b"one"), &none) && !asked.deletes(&table, &key(b"two"), &none));
         assert!(asked.drops(&other) && !asked.drops(&table));
         assert!(asked.erases(&[7; 32], &[b"unit".to_vec()].into()));
         assert!(!asked.erases(&[8; 32], &[b"unit".to_vec()].into()) && !asked.erases(&[7; 32], &[b"else".to_vec()].into()));
-        let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source, on: [(b"unit".to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }))];
-        assert_eq!(Asked::by(&holds).puts(&held, key(b"two")), Asks { copies: true, ..unasked });
 
         let bounds = rtdb_typed_model::bound::bounds_table().table;
         for change in [Change::Put, Change::Erase, Change::Drop, Change::RemoveFromCommit] {

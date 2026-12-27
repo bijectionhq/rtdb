@@ -1,5 +1,4 @@
-//! Pure Verus-verified refusal-effect, status normalization, gRPC code mapping, and read-edep
-//! merging decisions for `adapter-services/src/protocol/status.rs`.
+//! Refusal effects, status normalization and gRPC code mapping.
 //!
 //! `verification/verus/w11_awmhc_steps` mounts this file and `rust/crates/adapter-server` verifies it in place.
 
@@ -89,16 +88,6 @@ pub enum ReasonSource {
     FromRefusal,
     FromAnomaly,
     FromCode,
-}
-
-/// Opening selection for `observe_read_edep`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum PageOpeningKind {
-    FromCertificate,
-    SingleLog,
-    None,
 }
 
 /// Reason family derived from a bare gRPC status code number (0..=16).
@@ -198,23 +187,6 @@ pub fn after_handoff_reason_source(has_refusal: bool, has_anomaly: bool) -> Reas
 ))]
 pub fn relayed_placed_next(local_placed: bool, is_critical_placed: bool) -> bool {
     local_placed || is_critical_placed
-}
-
-/// Classifies how `observe_read_edep` chooses the opening from certificate and cut presence.
-#[cfg_attr(verus_keep_ghost, verus_spec(kind =>
-    ensures
-        kind is FromCertificate <==> has_certificate,
-        kind is SingleLog <==> (!has_certificate && has_cut),
-        kind is None <==> (!has_certificate && !has_cut),
-))]
-pub fn observe_page_opening_kind(has_certificate: bool, has_cut: bool) -> PageOpeningKind {
-    if has_certificate {
-        PageOpeningKind::FromCertificate
-    } else if has_cut {
-        PageOpeningKind::SingleLog
-    } else {
-        PageOpeningKind::None
-    }
 }
 
 /// Maps a standard gRPC status code integer (matching `tonic::Code as i32`) to its fallback reason group.

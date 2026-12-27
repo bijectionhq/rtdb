@@ -139,7 +139,6 @@ fn read_source(request: &Request) -> ReadsFor<'_> {
         Request::Write(write) => Source::Write(write),
         Request::Publication(_) => Source::Publication,
         Request::Resolve(_) => Source::Resolution,
-        Request::HeldCopies(_) => Source::HeldCopies,
         Request::Router(router) => Source::Router(router),
         Request::RouterCalibration(router) => Source::Calibration(router),
     }
@@ -267,10 +266,6 @@ pub(crate) fn dispatch<'v>(
         }
         Request::Resolve(resolution) => {
             crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
-                .map(DispatchOutcome::Transaction)
-        }
-        Request::HeldCopies(record) => {
-            crate::transact::decide::held_copies::decide_held_copies(view, record, context.frame, context.now, context.write.legal_erasure_bound)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Router(router) => {

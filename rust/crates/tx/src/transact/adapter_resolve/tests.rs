@@ -1099,7 +1099,7 @@ async fn rows_since_a_cut_and_a_seek_at_the_head_show_what_their_whole_histories
             0 if at < LAST - 1 => delete(id),
             1 if at < LAST - 1 && !carried.is_empty() => {
                 let erased = carried.swap_remove(any(carried.len() as u64) as usize);
-                Mutation::Erase(EraseUnits { units: [unit(erased)].into(), permit: [7; 32], hold: None, requested_at: None })
+                Mutation::Erase(EraseUnits { units: [unit(erased)].into(), permit: [7; 32], requested_at: None })
             }
             kind => {
                 // The last put lies after every commit, so the delete ends all of it.

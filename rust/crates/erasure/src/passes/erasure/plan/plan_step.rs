@@ -48,15 +48,13 @@ pub fn hidden_artefact_included(planned_before: bool, is_visible: bool) -> bool 
 /// Whether a table's files are searched by attachment for closed units rather than ledger subjects alone.
 #[cfg_attr(verus_keep_ghost, verus_spec(searched =>
     ensures
-        searched == (is_retention_hold || is_held_units || is_receipts || untyped_writable),
+        searched == (is_receipts || untyped_writable),
 ))]
 pub fn searched_by_attachment_kind(
-    is_retention_hold: bool,
-    is_held_units: bool,
     is_receipts: bool,
     untyped_writable: bool,
 ) -> bool {
-    is_retention_hold || is_held_units || is_receipts || untyped_writable
+    is_receipts || untyped_writable
 }
 
 /// Whether `SegmentPages::held_versions` must scan a file view (either unnamed search or attachment search).

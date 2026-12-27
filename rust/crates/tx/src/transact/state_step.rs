@@ -74,15 +74,14 @@ pub fn plain_adapter_fences_and_pub(
 /// Whether an adapter submission carries no staged guards, witnesses, turn/ancestor state, bindings, or holds.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_staged_or_witnesses && no_turn_or_closed && no_binding_ops && no_holds),
+        out == (no_staged_or_witnesses && no_turn_or_closed && no_binding_ops),
 ))]
-pub fn plain_adapter_guards_and_holds(
+pub fn plain_adapter_guards(
     no_staged_or_witnesses: bool,
     no_turn_or_closed: bool,
     no_binding_ops: bool,
-    no_holds: bool,
 ) -> bool {
-    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops && no_holds
+    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops
 }
 
 /// Whether two rebindable write requests agree on key, require, window, anchor, and admission digests.

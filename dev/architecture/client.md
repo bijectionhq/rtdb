@@ -417,7 +417,7 @@ With the anchors, each of these calls verifies its answer before it returns:
 | --- | --- | --- |
 | A submission | `CommitReceipt` | |
 | A read that asks to verify | `VerifiedCut` | |
-| `HostedDatabase::erase_progress` | `VerifiedPurgeReceipt`, once it is purged | `PurgeReceipt` |
+| `HostedDatabase::erase_progress` | `ErasureCertificate` | `ErasureProof` |
 | `HostedDatabase::floor_inventory` | `VerifiedFloorInventory` | `FloorStatement` |
 | `Database::retained_floor` and `raise_floor`, under a capability | Their plain answer | |
 | `HostedDatabase::lineage` | `VerifiedLineage` | `LineageEnvelope` |

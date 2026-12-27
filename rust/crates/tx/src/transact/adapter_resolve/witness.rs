@@ -785,11 +785,7 @@ fn witness_part_at(
         None
     };
     let expiry = earlier(expiry, corpus_expiry);
-    // Held copies stored at or below the witness's cut, and shown only after it: no commit since names one.
-    let held = witness.selection().table.is_retention_hold()
-        || witness.footprint().memberships().any(|membership| membership.section.table.is_retention_hold());
-    let shown = held.then(|| meta.held_copies_shown_after(Version(since))).flatten();
-    let first_change = router.into_iter().chain(epoch).chain(shown).min();
+    let first_change = router.into_iter().chain(epoch).min();
     let conflict = changed_at(!causes.is_empty(), named(&causes).0).map(Version);
     Ok(Some(WitnessPart { commits, first_change, expiry, summary_slices, summary_kept, kept_commits, conflict }))
 }

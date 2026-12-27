@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::data::v1::{
-    self as wire, answer::{Answer, Rows}, edep_evidence::Observation::{self, Base, NoneThrough}, read_reply::Outcome,
+    self as wire, answer::{Answer, Rows}, read_reply::Outcome,
     refusal::{LimitKind, Reason},
 };
 use rtdb_typed_model::model::Value;
@@ -13,19 +13,10 @@ fn request() -> Asked<'static> { Asked { database: DatabaseId([7; 16]), at: Vers
 
 fn after(cursor: &Keyset) -> Asked<'_> { Asked { after: Some(cursor), ..request() } }
 
-fn evidence(observation: Observation) -> Option<wire::EdepEvidence> {
-    Some(wire::EdepEvidence { observation: Some(observation) })
-}
-
-fn footprint(edep_evidence: Option<wire::EdepEvidence>) -> Option<wire::ReadFootprint> {
-    Some(wire::ReadFootprint { edep_evidence, ..Default::default() })
-}
-
-fn page(observation: Observation) -> wire::ReadPage {
-    let edep_evidence = evidence(observation);
+fn page() -> wire::ReadPage {
     let rows = Rows {
         arrow_ipc: Bytes::from_static(b"ipc"),
-        footprint: footprint(edep_evidence.clone()),
+        footprint: Some(wire::ReadFootprint::default()),
         ..Default::default()
     };
     wire::ReadPage {
@@ -33,10 +24,9 @@ fn page(observation: Observation) -> wire::ReadPage {
         complete: true,
         answers: vec![wire::Answer {
             answer: Some(Answer::Rows(rows)),
-            summary_footprint: footprint(edep_evidence.clone()),
+            summary_footprint: Some(wire::ReadFootprint::default()),
             ..Default::default()
         }],
-        edep_evidence,
         ..Default::default()
     }
 }
@@ -63,35 +53,6 @@ fn admit(page: wire::ReadPage) -> Result<Admitted, ReadError> { judge(&request()
 fn keyset(cursor: &Keyset) -> wire::Keyset { typed::keyset_to_wire(cursor) }
 
 #[test]
-fn a_present_footprint_must_repeat_the_exact_observation_even_for_absence() {
-    assert_eq!(admit(page(Base(0))).unwrap().custody, Some(0));
-    assert_eq!(admit(page(Base(u64::MAX))).unwrap().custody, Some(u64::MAX));
-    assert_eq!(admit(page(NoneThrough(9))).unwrap().custody, None);
-    for observation in [Base(0), NoneThrough(9), NoneThrough(10)] {
-        assert!(admit(page(observation.clone())).is_ok());
-        let mut no_footprints = page(observation.clone());
-        rows(&mut no_footprints).footprint = None;
-        no_footprints.answers[0].summary_footprint = None;
-        assert!(admit(no_footprints).is_ok());
-        for other in [None, Some(wire::EdepEvidence::default()), evidence(Base(8)), evidence(NoneThrough(11))] {
-            let mut answer = page(observation.clone());
-            rows(&mut answer).footprint = footprint(other.clone());
-            assert!(admit(answer).is_err());
-            let mut summary = page(observation.clone());
-            summary.answers[0].summary_footprint = footprint(other);
-            assert!(admit(summary).is_err());
-        }
-    }
-    let mut short = page(NoneThrough(8));
-    assert_eq!(admit(short.clone()), Err(ReadError::Protocol("missing or insufficient custody observation")));
-    short.evidence.get_or_insert_with(Default::default).certificate = Some(Default::default());
-    assert_eq!(admit(short), Err(ReadError::Protocol("unknown custody opening")));
-    let mut missing = page(Base(0));
-    missing.edep_evidence = None;
-    assert!(admit(missing).is_err());
-}
-
-#[test]
 fn a_foreign_reply_cannot_report_a_refusal_or_a_missing_outcome() {
     let read = request();
     let deliver = |id: u8, outcome| {
@@ -111,7 +72,7 @@ fn a_foreign_reply_cannot_report_a_refusal_or_a_missing_outcome() {
 
 #[test]
 fn genesis_must_match_the_selected_version_before_checking_the_timestamp() {
-    let mut genesis = page(NoneThrough(0));
+    let mut genesis = page();
     let cut = genesis.cut.as_mut().unwrap();
     cut.position = Some(0);
     cut.time_micros = Some(0);
@@ -125,16 +86,16 @@ fn genesis_must_match_the_selected_version_before_checking_the_timestamp() {
 
 #[test]
 fn witness_and_shape_checks_precede_exposing_the_rows_payload() {
-    let mut invalid = page(Base(3));
+    let mut invalid = page();
     rows(&mut invalid).arrow_ipc = Bytes::new();
     assert_eq!(admit(invalid), Err(ReadError::Protocol("invalid PrimaryRows answer")));
-    let mut count = page(Base(3));
+    let mut count = page();
     count.answers[0].answer = Some(Answer::Count(7));
     assert_eq!(admit(count.clone()), Err(ReadError::Protocol("expected a Rows answer")));
     count.answers[0].summary_footprint.as_mut().unwrap().dependency =
         Some(wire::read_footprint::Dependency::Unwitnessed(wire::Empty {}));
     assert_eq!(admit(count), Err(ReadError::Protocol("PrimaryRows returned an unwitnessed footprint")));
-    let mut valid = page(Base(3));
+    let mut valid = page();
     let after = Keyset(vec![Value::Binary(vec![1, 0])]);
     rows(&mut valid).resume = Some(keyset(&after));
     let payload = admit(valid).unwrap();
@@ -145,7 +106,7 @@ fn witness_and_shape_checks_precede_exposing_the_rows_payload() {
 #[test]
 fn an_ordinary_resume_cannot_hide_a_ranked_cursor_or_an_unwitnessed_footprint() {
     let next = Keyset(vec![Value::Binary(vec![1])]);
-    let mut ranked = page(NoneThrough(9));
+    let mut ranked = page();
     rows(&mut ranked).resume = Some(keyset(&next));
     rows(&mut ranked).ranked_resume = Some(Default::default());
     assert_eq!(admit(ranked.clone()), Err(ReadError::Protocol("invalid PrimaryRows answer")));
@@ -162,29 +123,29 @@ fn another_cut_and_incomplete_or_ranked_answers_are_refused() {
         let reply = wire::ReadReply { database_id: database_id.into(), outcome: None };
         assert_eq!(judge(&request(), reply), Err(ReadError::SelectionUnavailable));
     }
-    let mut foreign = page(Base(3));
+    let mut foreign = page();
     foreign.cut.as_mut().unwrap().database_id = vec![8; 16].into();
     assert_eq!(admit(foreign), Err(ReadError::SelectionUnavailable));
-    let mut unopened = page(Base(3));
+    let mut unopened = page();
     unopened.evidence.get_or_insert_with(Default::default).certificate = Some(Default::default());
-    assert_eq!(admit(unopened), Err(ReadError::Protocol("unknown custody opening")));
-    let mut wrong = page(Base(3));
+    assert_eq!(admit(unopened), Err(ReadError::Protocol("unknown cut opening")));
+    let mut wrong = page();
     wrong.cut.as_mut().unwrap().position = Some(8);
     assert_eq!(admit(wrong), Err(ReadError::SelectionUnavailable));
-    let mut absent = page(Base(3));
+    let mut absent = page();
     absent.cut.as_mut().unwrap().position = None;
     assert!(admit(absent).is_err());
-    let mut incomplete = page(Base(3));
+    let mut incomplete = page();
     incomplete.complete = false;
     assert!(admit(incomplete).is_err());
-    let mut unwitnessed = page(Base(3));
+    let mut unwitnessed = page();
     rows(&mut unwitnessed).footprint.as_mut().unwrap().dependency =
         Some(wire::read_footprint::Dependency::Unwitnessed(wire::Empty {}));
     assert!(admit(unwitnessed).is_err());
-    let mut ranked = page(Base(3));
+    let mut ranked = page();
     rows(&mut ranked).ranked_meta = Some(Default::default());
     assert!(admit(ranked).is_err());
-    let mut extra = page(Base(3));
+    let mut extra = page();
     extra.answers.push(extra.answers[0].clone());
     assert!(admit(extra).is_err());
 }
@@ -192,7 +153,7 @@ fn another_cut_and_incomplete_or_ranked_answers_are_refused() {
 #[test]
 fn an_invalid_predecessor_cannot_restart_a_scan_at_the_first_cursor() {
     let next = Keyset(vec![Value::Binary(vec![1])]);
-    let mut page = page(Base(3));
+    let mut page = page();
     rows(&mut page).resume = Some(keyset(&next));
     let told = reply(Outcome::Page(page));
     assert_eq!(judge(&request(), told.clone()).unwrap().resume, Some(next.clone()));
@@ -212,7 +173,7 @@ fn an_empty_window_can_advance_by_time_but_cannot_repeat_or_change_key_shape() {
     let first = cursor(Some(0));
     let read = after(&first);
     for (time, valid) in [(Some(1), true), (Some(0), false), (Some(-1), false), (None, false)] {
-        let mut page = page(Base(3));
+        let mut page = page();
         rows(&mut page).resume = Some(keyset(&cursor(time)));
         assert_eq!(judge(&read, reply(Outcome::Page(page))).is_ok(), valid);
     }
@@ -224,7 +185,7 @@ fn a_zero_byte_extends_a_cursor_even_when_valid_time_goes_backwards() {
     let first = cursor(vec![1], i64::MAX);
     let read = after(&first);
     for (key, valid) in [(vec![1, 0], true), (vec![0, 255], false), (vec![1], false)] {
-        let mut page = page(Base(3));
+        let mut page = page();
         rows(&mut page).resume = Some(keyset(&cursor(key, i64::MIN)));
         assert_eq!(judge(&read, reply(Outcome::Page(page))).is_ok(), valid);
     }
@@ -289,14 +250,10 @@ fn only_an_admitted_refusal_can_reduce_the_page_size() {
         ..Default::default()
     };
     assert!(admit(valid.clone()).page_size_exceeded());
-    for edep_evidence in [evidence(Base(0)), evidence(NoneThrough(0)), evidence(Base(u64::MAX))] {
-        assert!(admit(wire::Refusal { edep_evidence, ..valid.clone() }).page_size_exceeded());
-    }
     for kind in [i32::MIN, 0, LimitKind::PageSize as i32, i32::MAX] {
         assert!(!(ReadError::LimitExceeded { kind, limit: Some(11) }).page_size_exceeded());
     }
     for malformed in [
-        wire::Refusal { edep_evidence: Some(wire::EdepEvidence::default()), ..valid.clone() },
         wire::Refusal { effect: 0, ..valid.clone() },
         wire::Refusal { effect: i32::MAX, ..valid.clone() },
         wire::Refusal { effect: Effect::MayHaveApplied as i32, ..valid.clone() },
@@ -379,7 +336,7 @@ fn flight_status_preserves_a_proxied_refusal_without_inferring_it_from_the_messa
 
 #[test]
 fn the_summary_precedes_every_present_join_fusion_or_section_footprint() {
-    let stated = |n| footprint(evidence(Base(n)));
+    let stated = |n: u8| Some(wire::ReadFootprint { places: vec![Bytes::from(vec![n])], ..Default::default() });
     let rows = |n| Rows { footprint: stated(n), ..Default::default() };
     let component = |n| wire::answer::fused::Component { footprint: stated(n), ..Default::default() };
     let answer = |arm| wire::Answer { summary_footprint: stated(1), answer: Some(arm), ..Default::default() };

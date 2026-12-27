@@ -206,7 +206,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_erase_meets_everything() {
-        let erase = Mutation::Erase(EraseUnits { units: [vec![1; 16]].into(), permit: [1; 32], hold: None, requested_at: None });
+        let erase = Mutation::Erase(EraseUnits { units: [vec![1; 16]].into(), permit: [1; 32], requested_at: None });
         assert!(meet(request(vec![], vec![erase]), request(vec![], vec![delete("a", 1)])));
     }
 }

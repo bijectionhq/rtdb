@@ -67,45 +67,8 @@ mod generation_name;
 #[cfg(verus_keep_ghost)]
 pub use generation_name::{names, one_name};
 
-#[allow(clippy::indexing_slicing, reason = "Verus proves the slice in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod held_form;
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_id_step;
-
-const HELD_UNIT: &[u8] = b"rtdb.held-unit.v1\0";
-
-/// The unit that a copy under a retention hold carries for the unit `unit` of its image. An erase that names `unit` alone
-/// leaves the copy to its hold, and an erase that names this unit as well takes the copy too. It keeps the first eight
-/// bytes of `unit`, so both have one anchor.
-pub fn held_unit(unit: &[u8]) -> Vec<u8> {
-    let digest = Sha256::new_with_prefix(HELD_UNIT).chain_update(unit).finalize();
-    key_id_step::anchored(unit, HELD_UNIT, digest.as_slice())
-}
-
-/// Whether `unit` has the form of a [`held_unit`]. Only a copy under a hold carries one.
-pub fn is_held_unit(unit: &[u8]) -> bool { held_form::is_anchored(HELD_UNIT, unit) }
-
-const HELD_PREPARATION: &[u8] = b"rtdb.held-preparation.v1\0";
-
-/// The unit that every copy of one preparation carries: the copies that an erase under a hold writes in records of their
-/// own before the one that closes its units. `preparation` differs for each attempt, so no attempt finds copies of another.
-pub fn held_preparation(preparation: &[u8; 32]) -> Vec<u8> { key_id_step::tagged(HELD_PREPARATION, preparation) }
-
-/// Whether `unit` has the form of a [`held_preparation`]. Only the writer's own copies carry one, and no erase names one.
-pub fn is_held_preparation(unit: &[u8]) -> bool { crate::format_tag::body(HELD_PREPARATION, unit).is_some() }
-
-const HELD_SOURCE: &[u8] = b"rtdb.held-source.v1\0";
-
-/// The unit that every copy of the record `source_id` carries under every hold, whatever its table and place. Its postings
-/// answer which copies of one record stand, at all places at once. It stands for no person: no erase names one.
-pub fn held_source(source_id: &[u8]) -> Vec<u8> {
-    key_id_step::tagged(HELD_SOURCE, Sha256::new_with_prefix(HELD_SOURCE).chain_update(source_id).finalize().as_slice())
-}
-
-/// Whether `unit` has the form of a [`held_source`]. Only a copy under a hold carries one.
-pub fn is_held_source(unit: &[u8]) -> bool { held_form::is_tagged(HELD_SOURCE, unit) }
 
 /// The prefix of the entries that a receipt row keeps beside raw units (`rtdb_fold_core::erasure::dependency`).
 pub const RECEIPT_DEPENDENCY: &[u8] = b"rtdb.receipt-dependency.v1\0";
@@ -253,33 +216,6 @@ mod tests {
         assert_ne!(old.to_unit(), successor.to_unit());
         assert_ne!(old.to_unit(), different_protection.to_unit());
         assert_eq!(GenerationUnit::from_unit(&old.to_unit()[..40]), None);
-    }
-
-    #[test]
-    fn a_held_unit_keeps_the_anchor_of_its_unit_and_is_no_unit_of_an_image() {
-        let (ada, bob) = (b"\0\0\0\0\0\0\0\x07ada".as_slice(), b"\0\0\0\0\0\0\0\x07bob".as_slice());
-        assert!(is_held_unit(&held_unit(ada)));
-        assert_ne!(held_unit(ada), held_unit(bob));
-        assert_eq!(unit_prefix_number(&held_unit(ada)).unwrap(), unit_prefix_number(ada).unwrap());
-        for other in [ada.to_vec(), GenerationUnit { protection: [9; 32], generation: 1 }.to_unit(), held_unit(ada)[..40].to_vec()] {
-            assert!(!is_held_unit(&other));
-            assert!(!is_held_preparation(&other));
-            assert!(!is_held_source(&other));
-        }
-        let mark = held_preparation(&[7; 32]);
-        assert!(is_held_preparation(&mark) && !is_held_unit(&mark) && !names_receipt_dependency(&mark));
-        assert!(GenerationUnit::from_unit(&mark).is_none());
-    }
-
-    #[test]
-    fn a_held_source_names_one_record_and_is_no_other_form() {
-        let source = held_source(b"a");
-        assert!(is_held_source(&source) && !is_held_unit(&source) && !is_held_preparation(&source) && !names_receipt_dependency(&source));
-        assert!(GenerationUnit::from_unit(&source).is_none());
-        assert_ne!(source, held_source(b"b"));
-        assert_eq!(held_source(&[7; 4096]).len(), source.len(), "a long id gives no long unit");
-        assert!(!is_held_source(&source[..40]));
-        assert!(unit_prefix_number(&source).is_ok());
     }
 
     #[test]

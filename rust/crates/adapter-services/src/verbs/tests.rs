@@ -25,12 +25,6 @@ use crate::protocol::{
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
 
-/// The dependency of a page at `position` whose server observed no custody version.
-fn no_custody(position: u64) -> Option<proto::EdepEvidence> {
-    use rtdb_adapter_api::evidence::edep;
-    edep::encode(None, edep::Opening::SingleLog, position).unwrap()
-}
-
 /// One submit session's replies as a transport serves them: in request order, ending after a session-ending reply.
 /// `dispatch` answers each submit the session hands to its writer.
 fn submit_session<F>(
@@ -199,7 +193,6 @@ impl TestBackend {
             cut: Some(cut(position)),
             answers: (0..request.query_count).map(|_| proto::Answer { answer: Some(proto::answer::Answer::Count(1)), ..Default::default() }).collect(),
             complete,
-            edep_evidence: no_custody(position),
             ..Default::default()
         };
         let pages = if request.query_count == 0 {
@@ -757,7 +750,6 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     assert_eq!(
         reply.outcome,
         Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-            edep_evidence: None,
             ..proto::Refusal::new(reason, RefusalEffect::NotApplied)
         }))
     );
@@ -883,7 +875,7 @@ impl FeedBackend {
         let invalidated = self.witness_invalidated_at.filter(|at| head >= *at).into_iter()
             .flat_map(|_| interests.active_authorities().flat_map(|(_, _, ids)| ids.iter().copied()))
             .filter(|id| matches!(interests.target(*id), Some(Target::Witnessed(_))))
-            .map(|id| proto::WitnessInvalidated { drains_rows: None, id, observed: Some(cut(head)), edep_evidence: None })
+            .map(|id| proto::WitnessInvalidated { drains_rows: None, id, observed: Some(cut(head)) })
             .collect();
         change_feed::WitnessAdvances { observed: Some(head), invalidated, stable: Vec::new() }
     }
@@ -1033,7 +1025,6 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             vec![]
         };
         Ok(change_feed::FeedPage::Read(Cleared::fixture(RowChangeResponse::Page(proto::RowChangePage {
-            edep_evidence: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
             frame: None, owner_complete_through: None,
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
@@ -1463,7 +1454,7 @@ async fn a_bounded_feed_waits_then_certifies_the_exact_limit_and_closes() {
 #[test]
 fn pending_invalidations_preserve_equal_positions_cancel_and_deliver_in_observation_order() {
     let mut pending = PendingInvalidations::default();
-    let reply = |id, at| proto::WitnessInvalidated { drains_rows: None, id, observed: Some(cut(at)), edep_evidence: None };
+    let reply = |id, at| proto::WitnessInvalidated { drains_rows: None, id, observed: Some(cut(at)) };
     for (id, at) in [(7, 3), (2, 4), (5, 4), (6, 8), (1, 4)] {
         pending.insert(at, reply(id, at));
     }
@@ -1822,7 +1813,6 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = DecodedChangesOpen::try_from(&feed_open(4)).unwrap();
     let interests = SealedInterests::decode(&[proto::Interest { id: Some(7), target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ScopeFilter::Unrestricted).0;
     let mut page = proto::RowChangePage {
-        edep_evidence: None,
         certificate: None, frame: None, owner_complete_through: None,
         after: 4,
         through: Some(cut(7)),
@@ -2111,7 +2101,7 @@ fn adapter_read_work_has_one_valid_report_per_query_only_when_asked() {
 
 fn held_page(position: u64) -> proto::ReadPage {
     proto::ReadPage {
-        cut: Some(cut(position)), complete: true, edep_evidence: no_custody(position), ..Default::default()
+        cut: Some(cut(position)), complete: true, ..Default::default()
     }
 }
 
@@ -2214,7 +2204,6 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
                     cut: Some(cut(8)),
                     complete,
                     evidence: Some(evidence),
-                    edep_evidence: no_custody(8),
                     ..Default::default()
                 })
             });
@@ -2246,7 +2235,6 @@ async fn adapter_held_read_loss_after_a_page_names_that_log() {
             let chunks = [
                 Ok(proto::ReadPage {
                     cut: Some(cut(8)),
-                    edep_evidence: no_custody(8),
                     ..Default::default()
                 }),
                 Err(Reason::LogRegressed(LogRegressed {
@@ -2298,73 +2286,22 @@ async fn erase_status_reply(backend: TestBackend, request: proto::EraseStatusReq
 }
 
 #[tokio::test]
-async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_its_receipt() {
+async fn adapter_erase_status_returns_the_certificate_and_issuer_path() {
     use proto::erase_status_reply::Outcome;
 
     const ERASURE: &[u8] = &[0, 0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0];
     let mut backend = TestBackend::new();
-    let replica_unavailable = Some(proto::erase_pending::ReplicaUnavailable {
-        regions: vec![proto::erase_pending::UnavailableRegion { region: "west".into(), since_micros: Some(51) }],
-    });
-    let pending = proto::ErasePending {
-        erased: Some(cut(10)), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true, replica_unavailable,
-        evidence: Some(proto::AnswerEvidence { cut: Some(cut(12)), ..Default::default() }), requested_micros: Some(-9),
-    };
-    let answer = |status| Some(EraseAnswer { status, issuer_lineage: vec![proto::ReadCutEvidence::default()] });
-    backend.erase_status = answer(EraseStatus::Pending(pending.clone()));
-    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
-    assert_eq!(reply.database_id, to_wire(BOUND));
-    assert_eq!(reply.outcome, Some(Outcome::Pending(pending)));
-    assert_eq!(reply.issuer_lineage, [proto::ReadCutEvidence::default()], "the proof of the issuer comes with the answer");
-
-    let receipt = proto::PurgeReceipt {
-        erasure: Bytes::from_static(ERASURE),
-        erased: Some(cut(10)),
-        requested_micros: Some(-9),
-        purged_micros: 900,
-        target_micros: 86_400_000_051,
-        deadline_micros: 2_592_000_000_051,
-        surfaces: vec![proto::SurfacePurge {
-            surface: proto::PurgeSurface::Pages as i32,
-            status: Some(proto::surface_purge::Status::Deleted(proto::Empty {})),
-            deleted_count: 2,
-            punctured_count: 0,
-            digest: Bytes::from_static(&[7; 32]),
-            settled_micros: None,
-        }],
-        key_posture: Bytes::from_static(&[8; 32]),
-        databases: vec![Bytes::from_static(&DATABASE)],
-        held: Some(1),
-        audit: Bytes::from_static(&[9; 32]),
-        seal: Bytes::new(),
-        kept_totals: Vec::new(),
-        durable_settlement: None,
-        family_mask_digest: Bytes::from_static(&[10; 32]),
-        retired: None,
-        log_holds: Vec::new(),
-        lost_regions: Vec::new(),
-        erasure_assurance: 0,
-    };
-    let unproven = proto::EraseUnproven {
-        erased: Some(cut(10)), target_micros: 86_400_000_051, erase_by_micros: 1_051,
-        missing: vec![proto::erase_unproven::Line { kind: proto::erase_unproven::line::Kind::Audit as i32, ..Default::default() }],
-        ..Default::default()
-    };
-    backend.erase_status = answer(EraseStatus::Unproven(unproven.clone()));
-    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
-    assert_eq!(reply.outcome, Some(Outcome::Unproven(unproven)), "neither pending nor purged");
-
-    backend.erase_status = answer(EraseStatus::Purged(receipt.clone()));
-    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
-    assert_eq!(reply.outcome, Some(Outcome::Purged(receipt.clone())));
-
-    let mut retired = receipt;
-    retired.retired = Some(proto::purge_receipt::Retirement {
-        floor: 11, digest: Bytes::from_static(&[11; 32]),
-    });
-    backend.erase_status = answer(EraseStatus::Retired(retired.clone()));
-    let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
-    assert_eq!(reply.outcome, Some(Outcome::Retired(retired)));
+    for status in [proto::erasure_certificate::Status::Pending, proto::erasure_certificate::Status::Destroyed] {
+        let certificate = proto::ErasureCertificate {
+            erasure_id: Bytes::from_static(ERASURE), erased_at_micros: Some(51),
+            status: Some(status as i32), proof: Bytes::from_static(b"proof"),
+        };
+        backend.erase_status = Some(EraseAnswer { certificate: certificate.clone(), issuer_lineage: vec![proto::ReadCutEvidence::default()] });
+        let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
+        assert_eq!(reply.database_id, to_wire(BOUND));
+        assert_eq!(reply.outcome, Some(Outcome::Certificate(certificate)));
+        assert_eq!(reply.issuer_lineage, [proto::ReadCutEvidence::default()]);
+    }
 
     backend.erase_status = None;
     let reply = erase_status_reply(backend, erase_status_request(ERASURE)).await.unwrap();
@@ -2823,7 +2760,6 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     let mut output = read_with(move |_| async move { Err(retired) }, request);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-        edep_evidence: None,
         ..proto::Refusal::new(expected, RefusalEffect::NotApplied)
     })));
     assert!(output.next().await.is_none());
@@ -2841,7 +2777,6 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     let mut output = read_with(move |_| async move { Err(undone) }, request);
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
-        edep_evidence: None,
         ..proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied)
     })));
     assert!(output.next().await.is_none());
@@ -3336,7 +3271,6 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
         crate::protocol::seal_evidence::seal_evidence(genesis, Some(&batch), kind)
     };
     let page = |sealed| proto::RowChangePage {
-        edep_evidence: None,
         certificate: None, frame: None, owner_complete_through: None,
         after: 1,
         through: Some(cut(3)),
@@ -3380,7 +3314,6 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
 
     let zero_request = SealedChangeRange { after: 0, through: Some(0), ..range };
     let zero_page = proto::RowChangePage {
-        edep_evidence: None,
         certificate: None, frame: None, owner_complete_through: None,
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: Some(0), time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,
@@ -3404,12 +3337,6 @@ fn a_page_of_a_sealed_range_carries_an_exact_seal_of_its_cut_and_a_refusal_ends_
     assert!(ended.next.is_none());
     let reply = ended.frame.control().expect("a refusal carries no answer and takes no release");
     assert_eq!(reply.outcome, Some(proto::changes_reply::Outcome::Refusal(proto::Refusal::new(expired.clone(), RefusalEffect::NotApplied))));
-    let observed = rtdb_typed_engine::read::ReadReport::default();
-    observed.observe_cover(Some(4)).unwrap();
-    let Some(proto::changes_reply::Outcome::Refusal(refusal)) =
-        sealed_feed_step(range, &observed, Err(expired)).unwrap().reply().unwrap().outcome.clone() else { panic!("a refusal") };
-    assert_eq!(refusal.admitted_edep().unwrap(), Some((rtdb_adapter_api::evidence::edep::Opening::SingleLog, 4)),
-        "the refusal names the erase that refused the page");
 }
 
 #[test]
@@ -3433,7 +3360,6 @@ fn a_submit_erases_only_when_nonempty_and_every_mutation_erases() {
 
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
             generation_units: vec![], units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]),
-            spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
             requested_micros: None, listed: Some(1),
         })),
     };

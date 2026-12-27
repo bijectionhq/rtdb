@@ -6,7 +6,7 @@ mod lowering_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lowering_w35_step;
 use lowering_step as step;
-use lowering_w35_step::{named_source, names_place, valid_end};
+use lowering_w35_step::{names_place, valid_end};
 
 use super::*;
 use rtdb_typed_model::bound;
@@ -45,17 +45,15 @@ pub(in crate::transact) enum EngineOp {
 
 /// How a row and its index entries are written.
 #[derive(Clone, Copy, Default)]
-pub(in crate::transact) struct Placing<'a> {
+pub(in crate::transact) struct Placing {
     /// Whether the table is placed, so that the row and each entry name their place.
     pub(super) placed: bool,
     pub(super) permit: Option<[u8; 32]>,
-    /// The retention-hold copy that the row is.
-    pub(super) held: Option<&'a typed::Row>,
 }
 
 /// A typed batch under construction. A row of an indexed table changes only through [`rtdb_typed_engine::seek::put_row`] and
 /// [`rtdb_typed_engine::seek::remove_row`], which write its change entry in the same step.
-pub(super) type TypedBatch<'a> = rtdb_typed_engine::seek::RowBatch<RowEdit, Placing<'a>, EngineOp>;
+pub(super) type TypedBatch = rtdb_typed_engine::seek::RowBatch<RowEdit, Placing, EngineOp>;
 
 /// The operations of one typed batch, in order. Only [`lowered`] makes them, from a batch whose changed rows are posted.
 pub(in crate::transact) struct Lowered(Vec<LoweredOp>);
@@ -129,10 +127,10 @@ pub(in crate::transact) fn lower(
 }
 
 /// `batch`, then the steps of `writes` at its position.
-pub(super) fn lower_onto<'a>(
-    mut batch: TypedBatch<'a>, writes: &'a [adapter::Write], commit_time: Timestamp,
+pub(super) fn lower_onto(
+    mut batch: TypedBatch, writes: &[adapter::Write], commit_time: Timestamp,
     placed: &dyn Fn(&TableRef) -> bool,
-) -> Result<TypedBatch<'a>> {
+) -> Result<TypedBatch> {
     let mut lowering = Lowering { placed, defined_placed: BTreeSet::new(), commit_time };
     for write in writes {
         batch = lowering.lower_write(batch, write)?;
@@ -157,7 +155,7 @@ impl Lowering<'_> {
         Interval::new(self.commit_time, Timestamp::MAX).map(ValidTime::Literal)
     }
 
-    fn lower_write<'a>(&mut self, batch: TypedBatch<'a>, write: &'a adapter::Write) -> Result<TypedBatch<'a>> {
+    fn lower_write(&mut self, batch: TypedBatch, write: &adapter::Write) -> Result<TypedBatch> {
         match write {
             adapter::Write::Define { def, lineage, visibility, uncovered_fields } =>
                 self.lower_definition(batch, def, lineage, visibility.as_ref(), uncovered_fields),
@@ -186,10 +184,10 @@ impl Lowering<'_> {
         }
     }
 
-    fn lower_definition<'a>(
-        &mut self, mut batch: TypedBatch<'a>, def: &TableDef, lineage: &adapter::Lineage,
+    fn lower_definition(
+        &mut self, mut batch: TypedBatch, def: &TableDef, lineage: &adapter::Lineage,
         visibility: Option<&rtdb_domain::scope::ScopeTagColumn>, uncovered_fields: &BTreeSet<String>,
-    ) -> Result<TypedBatch<'a>> {
+    ) -> Result<TypedBatch> {
         let position = batch.position();
         let table = def.table.table_ref();
         // A table is placed by what it declares and never changes it: a define of a table the head places that
@@ -220,14 +218,14 @@ impl Lowering<'_> {
         Ok(batch)
     }
 
-    fn lower_drop<'a>(mut batch: TypedBatch<'a>, table: &TableName) -> TypedBatch<'a> {
+    fn lower_drop(mut batch: TypedBatch, table: &TableName) -> TypedBatch {
         for dropped in std::iter::once(table.table_ref()).chain(Index::ALL.map(|kind| kind.of(table))) {
             batch = batch.other(EngineOp::Catalog(CatalogEffect::Declare { table: dropped, change: Declaration::Drop }));
         }
         batch.other(EngineOp::Undefine { id: cells::definition_id(table) })
     }
 
-    fn lower_put<'a>(&self, batch: TypedBatch<'a>, table: &TableName, row: &'a typed::Row) -> Result<TypedBatch<'a>> {
+    fn lower_put(&self, batch: TypedBatch, table: &TableName, row: &typed::Row) -> Result<TypedBatch> {
         let is_placed = self.is_placed(table);
         let edit = |valid, cells| RowEdit::Put { valid: Some(valid), cells };
         let stored = cells::cells(row)?;
@@ -237,16 +235,16 @@ impl Lowering<'_> {
             batch.other(EngineOp::Bound { row: bound, edit: edit(self.from_commit()?, stored), placed: is_placed })
         } else {
             let valid = ValidTime::Literal(Interval::from_micros(row.valid.from, valid_end(row.valid.to))?);
-            let note = Placing { placed: is_placed, permit: None, held: table.is_retention_hold().then_some(row) };
+            let note = Placing { placed: is_placed, permit: None };
             rtdb_typed_engine::seek::put_row(batch, table, row, edit(valid, stored), note).ok_or_else(invalid_record)?
         };
         Ok(batch)
     }
 
-    fn lower_delete<'a>(
-        &self, batch: TypedBatch<'a>, table: &TableName, key: &[u8], valid: &adapter::DeleteValidTime,
+    fn lower_delete(
+        &self, batch: TypedBatch, table: &TableName, key: &[u8], valid: &adapter::DeleteValidTime,
         units: &BTreeSet<Vec<u8>>,
-    ) -> Result<TypedBatch<'a>> {
+    ) -> Result<TypedBatch> {
         let is_placed = self.is_placed(table);
         let valid = match valid {
             adapter::DeleteValidTime::FromCommit => Some(self.from_commit()?),
@@ -265,9 +263,9 @@ impl Lowering<'_> {
         Ok(batch)
     }
 
-    fn lower_expiries<'a>(
-        &self, mut batch: TypedBatch<'a>, table: &TableName, key: &[u8], expiries: &BTreeSet<i64>,
-    ) -> TypedBatch<'a> {
+    fn lower_expiries(
+        &self, mut batch: TypedBatch, table: &TableName, key: &[u8], expiries: &BTreeSet<i64>,
+    ) -> TypedBatch {
         let is_placed = self.is_placed(table);
         for entry in rtdb_typed_engine::seek::expiry_ends(table, key, expiries) {
             batch = batch.entry(entry, Placing { placed: is_placed, ..Placing::default() });
@@ -280,17 +278,17 @@ impl Lowering<'_> {
 /// erased units, and the ends `expiries` go with them. The commit judge's erase by unit and a fork's
 /// resolution of its family's erase both end here, so a guard hears of either.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn erase_posted<'a>(
-    batch: TypedBatch<'a>, table: &TableName, key: &[u8], digests: impl IntoIterator<Item = [u8; 32]>, versions: &[VersionAt],
+pub(super) fn erase_posted(
+    batch: TypedBatch, table: &TableName, key: &[u8], digests: impl IntoIterator<Item = [u8; 32]>, versions: &[VersionAt],
     expiries: &BTreeSet<i64>, permit_digest: Option<[u8; 32]>, ends_visible: bool, placed: bool,
-) -> Result<TypedBatch<'a>> {
+) -> Result<TypedBatch> {
     let versions = versions.iter().map(|version| EraseMark { time: version.system_from, version: version.version, ordinal: version.ordinal }).collect();
     let edit = RowEdit::Erase { versions, permit_digest, ends_visible };
-    rtdb_typed_engine::seek::remove_posted(batch, table, key, true, digests, expiries, edit, Placing { placed, permit: permit_digest, held: None }).ok_or_else(invalid_record)
+    rtdb_typed_engine::seek::remove_posted(batch, table, key, true, digests, expiries, edit, Placing { placed, permit: permit_digest }).ok_or_else(invalid_record)
 }
 
 /// The operations of a finished batch, one for each step, in order.
-pub(super) fn lowered(batch: TypedBatch<'_>) -> Result<Lowered> {
+pub(super) fn lowered(batch: TypedBatch) -> Result<Lowered> {
     batch.into_steps().into_iter().map(|step| match step {
         index::Step::Row(row, edit, note) => {
             let (table, key) = row.into_parts();
@@ -328,14 +326,13 @@ fn engine_op(op: EngineOp) -> LoweredOp {
 }
 
 /// The write of one index entry. An entry of a placed table names the place of its row.
-fn entry_op(entry: rtdb_typed_engine::seek::Entry, note: Placing<'_>) -> Result<LoweredOp> {
-    let Placing { placed, permit, held } = note;
+fn entry_op(entry: rtdb_typed_engine::seek::Entry, note: Placing) -> Result<LoweredOp> {
+    let Placing { placed, permit } = note;
     // The row `id` of a placed table, named with the locality value that places it: its key's place.
     let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
     let put_entry = |index, key: Vec<u8>, row, place| {
         let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
         if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
-        if let Some(held) = named_source(held, rtdb_domain::typed_tables::is_held_units(&index)) { name_source(&mut cells, held)?; }
         Ok::<_, Anomaly>(LoweredOp::Put { table: index, id: entity_id(&key), valid: None, cells })
     };
     let erase = |index, key: Vec<u8>, place: Vec<u8>| if placed {
@@ -353,18 +350,6 @@ fn entry_op(entry: rtdb_typed_engine::seek::Entry, note: Placing<'_>) -> Result<
         })
     };
     entry.lower(put_entry, erase, end)
-}
-
-/// Names in the `cells` of an entry the row that the retention-hold copy `held` was made of, and the units that it carries.
-fn name_source(cells: &mut StructFields<Value>, held: &typed::Row) -> Result<()> {
-    for column in ["source_table", "source_place", "source_id"] {
-        if let Some(value) = held.columns.get(column) {
-            cells.insert(column.to_owned(), cells::stored(value)?);
-        }
-    }
-    cells.insert(rtdb_domain::typed_tables::HELD_POSTING_UNITS.to_owned(),
-        Value::list(held.units.iter().map(|unit| Value::Binary(rtdb_value::key_id::KeyId::of(unit).0.to_vec())).collect()));
-    Ok(())
 }
 
 /// Whether the record of a refusal may hold `write`: a move in the ledger of a bound, and no change that an operation of the

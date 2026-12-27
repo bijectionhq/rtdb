@@ -26,7 +26,7 @@ fn asked(work: &MaintenanceWork) -> Asked {
     match work {
         MaintenanceWork::Pass => Asked::Pass,
         MaintenanceWork::ExpireIndex(_) => Asked::ExpireIndex,
-        MaintenanceWork::HeldCopies => Asked::HeldCopies,
+        MaintenanceWork::FinishErase => Asked::FinishErase,
         MaintenanceWork::ReplaceDamagedRoot { .. } => Asked::DamagedRoot,
         MaintenanceWork::PruneHistory => Asked::PruneHistory,
         MaintenanceWork::SettleHoldLease => Asked::HoldLease,
@@ -41,7 +41,7 @@ pub(super) fn due_kind(work: &MaintenanceWork) -> DueKind {
     match asked_passes_step::asker_of(asked(work)) {
         AskedBy::Maintenance => DueKind::Maintenance,
         AskedBy::IndexExpiry => DueKind::IndexExpiry,
-        AskedBy::HeldCopies => DueKind::HeldCopies,
+        AskedBy::FinishErase => DueKind::FinishErase,
         AskedBy::Collect => DueKind::Collect,
         AskedBy::Awake => DueKind::Awake,
         AskedBy::RowExpiry => DueKind::RowExpiry,
@@ -166,7 +166,7 @@ mod tests {
         let now = rtdb_effects::system::monotonic().now();
         let Begun::Pass(first) = passes.begin(db, &MaintenanceWork::Pass, now) else { panic!("nothing runs yet") };
         assert!(matches!(passes.begin(db, &MaintenanceWork::Pass, now), Begun::Running));
-        assert!(matches!(passes.begin(db, &MaintenanceWork::HeldCopies, now), Begun::Pass(_)), "it cancels no jobs");
+        assert!(matches!(passes.begin(db, &MaintenanceWork::FinishErase, now), Begun::Pass(_)), "it cancels no jobs");
         assert!(matches!(passes.begin(other, &MaintenanceWork::Pass, now), Begun::Pass(_)));
 
         let error = || Anomaly::from_code(rtdb_cell_registers::errors::DUE_STOPPED, "stopped");

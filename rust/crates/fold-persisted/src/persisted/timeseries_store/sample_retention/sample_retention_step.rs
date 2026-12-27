@@ -53,21 +53,6 @@ pub(crate) fn decode_charge(extent: u64, need: u64) -> u64 {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if total + bytes > usize::MAX { usize::MAX as int } else { total + bytes },
-))]
-pub(crate) fn unit_charge(total: usize, bytes: usize) -> usize {
-    if bytes > usize::MAX - total { usize::MAX } else { total + bytes }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures (ordinal == u64::MAX ==> out is None),
-        (ordinal < u64::MAX ==> out is Some && out->Some_0 == ordinal + 1),
-))]
-pub(crate) fn event_ordinal(ordinal: u64) -> Option<u64> {
-    if ordinal == u64::MAX { None } else { Some(ordinal + 1) }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (origin >= held),
 ))]
 pub(crate) fn newest(origin: u64, held: u64) -> bool {

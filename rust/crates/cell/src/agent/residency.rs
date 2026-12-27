@@ -788,7 +788,7 @@ impl NodeServing {
         use rtdb_cell_due::due_runner::MaintenanceWork;
         let db = Db(hold.db_id.uuid());
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
-        if matches!(work, MaintenanceWork::HeldCopies) {
+        if matches!(work, MaintenanceWork::FinishErase) {
             // It waits its turn behind an erase that is under way here. One whose record can still land keeps the due.
             let finished = seat.writer().finish_erases().await?;
             self.require_in_tenure(db, &hold).await?;

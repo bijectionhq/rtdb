@@ -37,11 +37,11 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         | Refusal::IncompatibleDefinition { .. } => table_kind(cause),
         Refusal::Duplicate { .. } | Refusal::CapacityExceeded(_) => index_kind(cause),
         Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
-        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::HoldDestinationsUnread(_)
+        | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_)
         | Refusal::ConstraintAboveWriter | Refusal::Interest(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
         | Refusal::Unauthorized | Refusal::Unsupported { .. } | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
         | Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired
-        | Refusal::InvalidPredicate { .. } | Refusal::UnitIdTooShort | Refusal::HoldUnfound { .. } => Err(unrecorded()),
+        | Refusal::InvalidPredicate { .. } | Refusal::UnitIdTooShort => Err(unrecorded()),
     }
 }
 

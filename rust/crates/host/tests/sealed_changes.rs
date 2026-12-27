@@ -151,7 +151,7 @@ fn delete(id: &[u8]) -> adapter::Mutation {
 }
 
 fn erase(unit: &[u8]) -> adapter::Mutation {
-    adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None, requested_at: None })
+    adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], requested_at: None })
 }
 
 /// Each event of the page as (position, id, kind).
@@ -1497,7 +1497,7 @@ async fn a_parked_child_answers_a_binding_probe_until_the_root_erases_the_unit()
     cell.pass_writes();
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
         adapter::Mutation::Erase(adapter::EraseUnits {
-            units: [unit.bytes()].into(), permit: [8; 32], hold: None,
+            units: [unit.bytes()].into(), permit: [8; 32],
             requested_at: None,
         }),
     ]), None, DecisionScope::unrestricted()).await.unwrap();

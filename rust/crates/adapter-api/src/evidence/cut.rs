@@ -66,58 +66,18 @@ impl ReplyVerifier<'_> {
         self.signed_cut(present(&page.signed_cut)?, required(&page.cut)?)
     }
 
-    /// Verifies the pending status of `erasure`: the pool signer of `pool` stated it, at a cut a certified writer signed. An
-    /// ancestor can have issued the erase, and then its signed births have to show that ([`Self::erase_issuer`]).
-    pub fn pending_erase(
-        &self, reply: &proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot,
-    ) -> Result<SignedThrough> {
-        let Some(proto::erase_status_reply::Outcome::Pending(pending)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
-        self.erase_issuer(reply, required(&pending.erased)?, erasure)?;
-        answer::verify_pending(pending, &self.database, erasure, self.origin(pool), slot)?;
-        self.answer_cut(&pending.evidence)
-    }
-
-    /// Verifies the answer that `erasure` was carried out and can not be proved, and gives it with the database that issued the
-    /// erase, judged as in [`Self::pending_erase`]. An answer that names no missing line is refused. It proves only that the pool
-    /// said so: the caller must not count the erase as purged, nor its content as destroyed while `may_remain` names a database.
-    pub fn unproven_erase<'p>(
-        &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot,
-    ) -> Result<(&'p proto::EraseUnproven, [u8; 16])> {
-        let Some(proto::erase_status_reply::Outcome::Unproven(unproven)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
-        if !cut_step::names_missing(unproven.missing.len()) { return Err(Invalid::Malformed.anomaly()); }
-        let issuer = self.erase_issuer(reply, required(&unproven.erased)?, erasure)?;
-        answer::verify_unproven(unproven, &self.database, erasure, self.origin(pool), slot)?;
-        self.answer_cut(&unproven.evidence)?;
-        unproven.whole().map_err(|_| Invalid::Malformed.anomaly())?;
-        Ok((unproven, issuer))
-    }
-
-    /// Verifies the receipt of `erasure`, whose purge is complete, and answers it with the database that issued the erase. The pool
-    /// signer of `pool` in this cell sealed the receipt. Where its issuer is not this database, signed births show that it is an
-    /// ancestor whose history this one began with. Another name is never taken on the node's word.
-    pub fn purged_erase<'p>(
-        &self, reply: &'p proto::EraseStatusReply, erasure: &[u8], pool: &str, slot: &PoolSignerSlot, accepted: super::purge::AcceptedAssurance,
-    ) -> Result<(&'p proto::PurgeReceipt, [u8; 16])> {
-        use proto::erase_status_reply::Outcome;
-        let Some(Outcome::Purged(receipt) | Outcome::Retired(receipt)) = &reply.outcome else { return Err(Invalid::Malformed.anomaly()) };
-        let issuer = self.erase_issuer(reply, required(&receipt.erased)?, erasure)?;
-        let sealed = super::purge::verify_accepting(receipt, slot, accepted)?;
-        if !cut_step::receipt_matches(receipt.erasure.as_ref() == erasure, sealed.cell == self.cell, sealed.pool == pool) {
+    /// Verify the pool statement for this database and the signed path to the erase issuer.
+    pub fn erasure_certificate<'p>(
+        &self, reply: &'p proto::EraseStatusReply, erasure: &[u8; 16], pool: &str, slot: &PoolSignerSlot,
+    ) -> Result<(&'p proto::ErasureCertificate, [u8; 16])> {
+        let malformed = || Invalid::Malformed.anomaly();
+        let Some(proto::erase_status_reply::Outcome::Certificate(certificate)) = &reply.outcome else { return Err(malformed()) };
+        if !super::reply_step::same_database(&reply.database_id, &self.database) || certificate.erasure_id.as_ref() != erasure {
             return Err(Invalid::Identity.anomaly());
         }
-        Ok((receipt, issuer))
-    }
-
-    /// The database that issued the erase of `reply`, which `erased` names: this one, or an ancestor to which the births in the
-    /// reply lead. A writer that the cell certified for its child signed each birth.
-    fn erase_issuer(&self, reply: &proto::EraseStatusReply, erased: &proto::Cut, erasure: &[u8]) -> Result<[u8; 16]> {
-        let malformed = || Invalid::Malformed.anomaly();
-        if !super::reply_step::same_database(&reply.database_id, &self.database) { return Err(Invalid::Identity.anomaly()); }
-        let erased = told_cut(erased)?;
-        let issuer = erased.database;
-        let key = rtdb_value::record_field::fixed(erasure).ok_or_else(malformed)?;
-        let (position, _) = rtdb_typed_model::submit::erasure_of(key).ok_or_else(malformed)?;
-        if !cut_step::erased_at(erased.position, position.0) { return Err(malformed()); }
+        certificate.erased_at_micros.ok_or_else(malformed)?;
+        proto::erasure_certificate::Status::try_from(certificate.status.ok_or_else(malformed)?).map_err(|_| malformed())?;
+        let (position, _) = rtdb_typed_model::submit::erasure_of(*erasure).ok_or_else(malformed)?;
         let mut child = self.database;
         let mut births = Vec::with_capacity(reply.issuer_lineage.len());
         for evidence in &reply.issuer_lineage {
@@ -127,8 +87,9 @@ impl ReplyVerifier<'_> {
             births.push(ancestry::Birth { child, source: source.database_id(), through: source.position() });
             child = source.database_id();
         }
-        if !ancestry::leads_to(self.database, &births, issuer, erased.position) { return Err(Invalid::Identity.anomaly()); }
-        Ok(issuer)
+        if !ancestry::leads_to(self.database, &births, child, position.0) { return Err(Invalid::Identity.anomaly()); }
+        answer::verify_erasure(certificate, &self.database, &child, self.origin(pool), slot)?;
+        Ok((certificate, child))
     }
 
     fn origin<'a>(&'a self, pool: &'a str) -> Origin<'a> { Origin { cell: self.cell, pool } }

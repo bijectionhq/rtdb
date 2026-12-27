@@ -69,12 +69,11 @@ impl PageStart {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self.after <= out,
         forall|at: u64| self.after < at ==> (#[trigger] is_within(at, self.after, out, self.inside) == (
-            at <= seen && at <= settled && at <= self.after + most && (asked matches Some(end) ==> at <= end))),
+            at <= seen && at <= self.after + most && (asked matches Some(end) ==> at <= end))),
     ))]
-    pub(super) fn reach(self, asked: Option<u64>, seen: u64, settled: u64, most: u64) -> u64 {
+    pub(super) fn reach(self, asked: Option<u64>, seen: u64, most: u64) -> u64 {
         let mut end = if u64::MAX - self.after < most { u64::MAX } else { self.after + most };
         if seen < end { end = seen; }
-        if settled < end { end = settled; }
         let asked = match asked {
             Some(asked) => asked,
             None => end,
@@ -98,10 +97,8 @@ mod tests {
         assert!(event.finishes(Some(7)) && !event.finishes(Some(8)) && !commit.finishes(Some(7)));
         assert_eq!((commit.holds_until(8, 20), event.holds_until(8, 20)), (20, 7), "a page that starts at a drop reads the table after it");
         assert_eq!((commit.holds_until(10, 20), commit.holds_until(21, 20), commit.holds_until(5, 20)), (9, 20, 20));
-        assert_eq!(commit.reach(None, 20, 30, 5), 12);
-        assert_eq!(commit.reach(None, 20, 30, u64::MAX), 20);
-        assert_eq!(commit.reach(Some(9), 20, 30, 5), 9);
-        assert_eq!(commit.reach(None, 20, 10, 5), 10);
-        assert_eq!(commit.reach(None, 20, 3, 5), 7);
+        assert_eq!(commit.reach(None, 20, 5), 12);
+        assert_eq!(commit.reach(None, 20, u64::MAX), 20);
+        assert_eq!(commit.reach(Some(9), 20, 5), 9);
     }
 }

@@ -48,12 +48,3 @@ pub(super) fn valid_end(to: Option<i64>) -> i64 {
         None => i64::MAX,
     }
 }
-
-/// The retention-hold copy whose source an entry names. Only an entry of the copies' units names one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    of_units ==> out == held,
-    !of_units ==> out is None,
-))]
-pub(super) fn named_source<T>(held: Option<T>, of_units: bool) -> Option<T> {
-    if of_units { held } else { None }
-}

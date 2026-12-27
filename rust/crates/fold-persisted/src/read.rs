@@ -124,10 +124,7 @@ pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Resu
     read_prefix(root, suffix, selected)
 }
 
-/// The one maker of a [`Read`] of a log's own rows, so that each hides the held copies that became final after its cut.
 fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Result<Read> {
-    let shown = root.read_at(cut.basis.version());
-    let root: &HeadState = &shown;
     let snapshot = root.snapshot().clone().with_read_floor(root.catalog().fold().read_floor());
     partition_share::require_single_log_meta(&root.meta)?;
     root.meta.require_database_id(cut.basis)?;
@@ -251,8 +248,7 @@ pub fn published_text_statistics_at_clock(
     if named.is_some_and(|rows| rows.values().flatten().any(|boundary| later(boundary.issuer, boundary.version.0))) {
         return Ok(None);
     }
-    let visibility = rtdb_domain::scope::ScopeTagColumn::builtin(&key.table)
-        .or_else(|| head.meta.definition_at_version(&key.table, at)?.visibility.as_ref())
+    let visibility = head.meta.definition_at_version(&key.table, at).and_then(|table| table.visibility.as_ref())
         .map(|held| held.column.as_str());
     let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
         return Ok(None);

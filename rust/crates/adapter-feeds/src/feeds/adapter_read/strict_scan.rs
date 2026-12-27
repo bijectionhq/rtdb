@@ -113,8 +113,6 @@ pub async fn read_strict_scan_at(
     let mut budget = storage.read_budget()?;
     let table = query.predicate.table.table_ref();
     let version = cut.basis.version();
-    let evidence = head.owner_read_evidence();
-    report.observe_cover(evidence.edep_at(version)?)?;
     let context = SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
         head.incarnation_at(head.cut().basis.position()));
     let (remaining, predecessor) = scan_start(query, cut, context, cells)?;
@@ -158,7 +156,7 @@ pub async fn read_strict_scan_at(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         order_time: head.order_time(cut),
-        cut, incarnation: head.incarnation_at(version.0), local_sections: true, custody_edep: report.evidence().cover,
+        cut, incarnation: head.incarnation_at(version.0), local_sections: true,
         answers, join: None, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],
         scan: Some(ScanPage { window, predecessor }), frame: None,

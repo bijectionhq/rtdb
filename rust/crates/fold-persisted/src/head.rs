@@ -394,30 +394,6 @@ impl HeadState {
         self.clone().with_snapshot(self.snapshot().clone().without_masks())
     }
 
-    /// This head as a reader sees it under `erased`. The held copies that no closing record keeps yet are hidden, as if their
-    /// unit were closed: no reader takes one for held (spec/erasure.allium `UnfinishedCopiesAreHidden`). Every head that serves
-    /// a read goes through here. A writer decides on its own head, where it finds them.
-    pub fn for_readers(&self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
-        let Some(open) = self.meta.open_held_copies() else { return self.with_lineage_erasures(erased) };
-        let mut masks = (*erased).clone();
-        masks.close_units([open.unit], rtdb_value::timestamp::Timestamp::MAX);
-        self.with_lineage_erasures(Arc::new(masks))
-    }
-
-    /// This head as a read at `cut` sees it. Where an erase wrote its held copies in several records and `cut` lies between
-    /// them, the copies are hidden, all or none, as they were for every reader there before the erase closed. The answer is that
-    /// of the last position before the first copy and tells nobody of the copies (spec/erasure.allium
-    /// `UnfinishedCopiesAreHidden`). Every head that is read at an earlier cut goes through here.
-    ///
-    /// Read no later cut under it: the copies would be hidden where they are final.
-    pub fn read_at(&self, cut: rtdb_value::coord::Version) -> std::borrow::Cow<'_, Self> {
-        let erased = self.snapshot().lineage_erasures();
-        let mut hidden = self.meta.held_copies_hidden_at(cut).filter(|unit| !erased.closes_in_memory(unit)).peekable();
-        if hidden.peek().is_none() { return std::borrow::Cow::Borrowed(self); }
-        let mut masks = (**erased).clone();
-        masks.close_units(hidden, rtdb_value::timestamp::Timestamp::MAX);
-        std::borrow::Cow::Owned(self.with_lineage_erasures(Arc::new(masks)))
-    }
 
     /// Admits the owner under the whole committed family mask and its own folded erases (SHARD-v2 R52).
     pub fn admit_lineage_erasures(&self, committed: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {

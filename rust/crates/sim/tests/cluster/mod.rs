@@ -414,7 +414,6 @@ fn shadow_erase(db: &mut MemoryDatabase, seq: u64, unit_tag: &str, ts: i64) {
         ops: vec![Mutation::Erase(EraseUnits {
             units: BTreeSet::from([unit_tag.as_bytes().to_vec()]),
             permit: [1; 32],
-            hold: None,
             requested_at: None,
         })],
     };

@@ -9,7 +9,6 @@ use super::state::{Input, Rows, View};
 use super::*;
 
 pub(in crate::transact) mod author;
-pub(crate) mod held_copies;
 pub(crate) mod resolve;
 pub(crate) mod router;
 pub(super) mod sql_indexes;
@@ -220,7 +219,7 @@ fn append_plain<'v>(
     }
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),
         adapter_frame: None, write_admission: None,

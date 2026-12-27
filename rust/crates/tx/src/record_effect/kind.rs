@@ -27,7 +27,6 @@ pub enum EffectKind {
     CensusIndex,
     FoldExpired,
     Place,
-    HeldCopies,
     BindingPremise,
     LineageAttach,
 }
@@ -104,7 +103,6 @@ pub open spec fn ledger_of(kind: EffectKind, marks: bool) -> LedgerPart {
         EffectKind::CensusIndex => LedgerPart::Keeps,
         EffectKind::FoldExpired => LedgerPart::Keeps,
         EffectKind::Place => LedgerPart::Places,
-        EffectKind::HeldCopies => LedgerPart::Keeps,
         EffectKind::BindingPremise => LedgerPart::Keeps,
         EffectKind::LineageAttach => LedgerPart::Keeps,
     }
@@ -127,7 +125,6 @@ pub open spec fn entry_of(kind: EffectKind, marks: bool, keyed: bool) -> Entry {
         EffectKind::CensusIndex => Entry::Keeps,
         EffectKind::FoldExpired => Entry::Keeps,
         EffectKind::Place => Entry::Places,
-        EffectKind::HeldCopies => Entry::Keeps,
         EffectKind::BindingPremise => Entry::Keeps,
         EffectKind::LineageAttach => Entry::Keeps,
     }
@@ -141,10 +138,10 @@ pub open spec fn tally(kind: EffectKind) -> bool {
     kind is CountGroup || kind is CensusIndex || kind is FoldExpired
 }
 
-/// What a suspended database may record: an erase, the copies that a hold keeps of it, and the counts that it moves. A
+/// What a suspended database may record: an erase, and the counts that it moves. A
 /// census recount follows a declaration, which is none of these.
 pub open spec fn passes_a_suspension(kind: EffectKind) -> bool {
-    erasing(kind) || kind is HeldCopies || kind is CountGroup || kind is FoldExpired
+    erasing(kind) || kind is CountGroup || kind is FoldExpired
 }
 
 pub open spec fn has_event(change: RowChange) -> bool { !(change is Versions) }
@@ -164,7 +161,7 @@ impl EffectKind {
             Self::Erase | Self::EraseIid => Some(RowChange::Row),
             Self::EraseVersions => Some(RowChange::Versions),
             Self::FamilyErase | Self::RowsOwed | Self::CountGroup | Self::CensusIndex | Self::FoldExpired
-            | Self::Place | Self::HeldCopies | Self::BindingPremise | Self::LineageAttach => None,
+            | Self::Place | Self::BindingPremise | Self::LineageAttach => None,
         }
     }
 
@@ -181,7 +178,7 @@ impl EffectKind {
             Self::Erase | Self::EraseIid | Self::EraseVersions => Entry::Erases,
             Self::FamilyErase | Self::RowsOwed => Entry::Closes,
             Self::Place => Entry::Places,
-            Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::HeldCopies | Self::BindingPremise
+            Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::BindingPremise
             | Self::LineageAttach => Entry::Keeps,
         }
     }
@@ -195,7 +192,7 @@ impl EffectKind {
             Self::FamilyErase | Self::RowsOwed => LedgerPart::Closes,
             Self::Place => LedgerPart::Places,
             Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup | Self::CensusIndex
-            | Self::FoldExpired | Self::HeldCopies | Self::BindingPremise | Self::LineageAttach => LedgerPart::Keeps,
+            | Self::FoldExpired | Self::BindingPremise | Self::LineageAttach => LedgerPart::Keeps,
         }
     }
 
@@ -205,7 +202,7 @@ impl EffectKind {
         match self {
             Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup => true,
             Self::EraseVersions | Self::FamilyErase | Self::RowsOwed | Self::CensusIndex | Self::FoldExpired
-            | Self::Place | Self::HeldCopies | Self::BindingPremise | Self::LineageAttach => false,
+            | Self::Place | Self::BindingPremise | Self::LineageAttach => false,
         }
     }
 
@@ -215,7 +212,7 @@ impl EffectKind {
         match self {
             Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed => true,
             Self::Put | Self::Delete | Self::DeletePlaced | Self::CountGroup | Self::CensusIndex | Self::FoldExpired
-            | Self::Place | Self::HeldCopies | Self::BindingPremise | Self::LineageAttach => false,
+            | Self::Place | Self::BindingPremise | Self::LineageAttach => false,
         }
     }
 
@@ -225,7 +222,7 @@ impl EffectKind {
         match self {
             Self::FamilyErase | Self::RowsOwed => true,
             Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::EraseVersions
-            | Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::Place | Self::HeldCopies
+            | Self::CountGroup | Self::CensusIndex | Self::FoldExpired | Self::Place
             | Self::BindingPremise | Self::LineageAttach => false,
         }
     }
@@ -236,7 +233,7 @@ impl EffectKind {
         match self {
             Self::CountGroup | Self::CensusIndex | Self::FoldExpired => true,
             Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::EraseVersions
-            | Self::FamilyErase | Self::RowsOwed | Self::Place | Self::HeldCopies | Self::BindingPremise
+            | Self::FamilyErase | Self::RowsOwed | Self::Place | Self::BindingPremise
             | Self::LineageAttach => false,
         }
     }
@@ -246,7 +243,7 @@ impl EffectKind {
     pub fn commits_beyond_erasure(self) -> bool {
         match self {
             Self::Erase | Self::EraseIid | Self::EraseVersions | Self::FamilyErase | Self::RowsOwed
-            | Self::HeldCopies | Self::CountGroup | Self::FoldExpired => false,
+            | Self::CountGroup | Self::FoldExpired => false,
             Self::Put | Self::Delete | Self::DeletePlaced | Self::CensusIndex | Self::Place | Self::BindingPremise
             | Self::LineageAttach => true,
         }

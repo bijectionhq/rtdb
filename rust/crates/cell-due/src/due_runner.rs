@@ -303,9 +303,9 @@ impl DuePlace {
 pub enum MaintenanceWork {
     Pass,
     ExpireIndex(rtdb_domain::typed_tables::IndexStageExpiry),
-    /// Finish an erase that landed, remove the held copies whose erase never closed, and name the rows that an erase still owes.
+    /// Finish an erase that landed and name the rows it still owes.
     /// A writer that finds none of these, and has no undecided append, has nothing to do.
-    HeldCopies,
+    FinishErase,
     /// Cut a new root in the place of this published one, by its position and catalog, or of the birth root of a database
     /// that has published none. A collection could not open its object.
     ReplaceDamagedRoot { root: Option<(u64, [u8; 32])> },
@@ -945,9 +945,9 @@ impl DueReporter for CellDueReporter {
         })
     }
 
-    fn arm_held_copies(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+    fn arm_finish_erase(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            self.arm(database, DatabaseDue::now(&self.pool, Db(database), DueKind::HeldCopies, &self.armed_by)).await
+            self.arm(database, DatabaseDue::now(&self.pool, Db(database), DueKind::FinishErase, &self.armed_by)).await
         })
     }
 

@@ -44,38 +44,6 @@ pub fn retain_fence_actor(has_actor: bool, needs_actor: bool) -> bool {
     has_actor && needs_actor
 }
 
-/// Whether `HeldCopiesAhead::Planned` clears the adapter's append tracker.
-#[cfg_attr(verus_keep_ghost, verus_spec(clear =>
-    ensures
-        clear == is_planned,
-))]
-pub fn planned_copies_clear_append(is_planned: bool) -> bool {
-    is_planned
-}
-
-/// Whether a hold family version's copy presence should be promoted to `Present`.
-#[cfg_attr(verus_keep_ghost, verus_spec(promote =>
-    ensures
-        promote == copied,
-))]
-pub fn copy_presence_promoted(copied: bool) -> bool {
-    copied
-}
-
-/// Whether any guard, answer, or witness of a guarded write reads the retention-hold table.
-#[cfg_attr(verus_keep_ghost, verus_spec(reads_hold =>
-    ensures
-        reads_hold == (has_adapter && (guard_reads_hold || answer_reads_hold || witness_reads_hold)),
-))]
-pub fn guards_held_copies_decision(
-    has_adapter: bool,
-    guard_reads_hold: bool,
-    answer_reads_hold: bool,
-    witness_reads_hold: bool,
-) -> bool {
-    has_adapter && (guard_reads_hold || answer_reads_hold || witness_reads_hold)
-}
-
 /// Whether a guarded write admits fence writes given whether an adapter is present and admits them.
 #[cfg_attr(verus_keep_ghost, verus_spec(admits =>
     ensures

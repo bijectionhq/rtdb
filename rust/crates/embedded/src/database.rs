@@ -466,7 +466,7 @@ impl EmbeddedDatabase {
 
     fn owes(&self, erasures: &[[u8; 16]]) -> io::Result<bool> {
         for id in erasures {
-            let pending = self.owner.running()?.local.erase_status(id)?.map(|state| matches!(state, ErasureState::Pending { .. }));
+            let pending = self.is_erase_pending(id)?;
             if database_w33_step::still_owed(pending) { return Ok(true); }
         }
         Ok(false)
@@ -500,7 +500,10 @@ impl EmbeddedDatabase {
     /// Whether the next submission runs a checkpoint first. A host can run it earlier, while nobody waits.
     pub fn checkpoint_due(&self) -> io::Result<bool> { self.owner.running()?.local.checkpoint_due() }
 
-    pub fn erase_status(&self, id: &[u8; 16]) -> io::Result<Result<ErasureState, Anomaly>> { self.owner.running()?.local.erase_status(id) }
+    /// Whether local maintenance still owes work. An embedded store cannot attest destruction.
+    pub fn is_erase_pending(&self, id: &[u8; 16]) -> io::Result<Result<bool, Anomaly>> {
+        Ok(self.owner.running()?.local.erase_status(id)?.map(|state| !matches!(state, ErasureState::Purged { .. })))
+    }
 
     /// Random bytes of the host.
     pub(crate) fn draw<const N: usize>(&self) -> io::Result<[u8; N]> {

@@ -2,14 +2,14 @@
 
 use rtdb_typed_model::{
     filter::{places::each_pair, Predicate, ValidSelect}, generation_floor::{GenerationFloors, LiveGenerations},
-    judge::{decision_step, held_account, held_copy, judge_step, own_write::Ended, BatchOutcome},
+    judge::{decision_step, judge_step, own_write::Ended, BatchOutcome},
     model::{
-        retention_hold_definition, valid_time::kept_parts, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef,
+        valid_time::kept_parts, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef,
         TableName, ValidTime, Value,
     },
     submit::{
         edit_time::written, erasure_id, interest::InterestEdit, sorts::Ask, AddResult, ChangeError, DeleteValidTime,
-        ExpiredEvent, ExpiryEntry, Guard, Head, HeldUnit, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal,
+        ExpiredEvent, ExpiryEntry, Guard, Head, Instant, Key, Lineage, Mutation, PutRow, Recorded, Refusal,
         RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term,
         UniqueCondition, UniqueRead, VersionAt, WitnessError, Write,
     },
@@ -23,9 +23,9 @@ use crate::submit::Predecessor;
 use crate::client_write::{self, Admitted};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}};
 use crate::submit::SubmitWork;
-use crate::erase::{open_units::{open_in_ledger, Barred}, valid_held_attachments};
+use crate::erase::{open_units::{open_in_ledger, Barred}};
 use rtdb_value::{
-    key_id::{is_held_preparation, is_held_source, is_held_unit}, place::{row_key, split_key, with_row_key},
+    place::{row_key, split_key, with_row_key},
 };
 use sha2::{Digest as _, Sha256};
 
@@ -851,42 +851,6 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     }
 }
 
-/// The copy of one version that an erase under `hold` closes, or nothing where an erase named the held unit of one of
-/// its units, in this batch or before it: that erase takes the version from every hold, so no later copy brings it back.
-fn kept_copy(
-    view: &impl Predecessor, hold: &rtdb_typed_model::submit::Hold, source: &rtdb_typed_model::submit::UnitVersion, image: &Row,
-    closing: &BTreeSet<Vec<u8>>, source_database: Option<rtdb_value::coord::DatabaseId>,
-) -> Result<Option<Row>, Refusal> {
-    let copy = held_copy(hold, source, image, closing, source_database);
-    let held: Vec<&Vec<u8>> = copy.units.iter().filter(|unit| is_held_unit(unit)).collect();
-    let taken = match open_in_ledger(&held, |unit| if closing.contains(*unit) { Ok(true) } else { view.is_erased(unit) }) {
-        Ok(()) => false,
-        Err(Barred::Closed(_)) => true,
-        Err(Barred::Unread(_)) => return Err(Refusal::EvidenceUnavailable),
-    };
-    Ok((!taken).then_some(copy))
-}
-
-/// A version that an erase under a hold closes, with its image. A hold copies images, and a delete has none.
-#[derive(Clone, Copy)]
-struct ClosedVersion<'a> {
-    source: &'a rtdb_typed_model::submit::UnitVersion,
-    image: &'a Row,
-    /// Its writer, where the family's evidence brings it.
-    database: Option<rtdb_value::coord::DatabaseId>,
-    /// Whether its copies stand already, in records ahead of the decision.
-    ahead: bool,
-}
-
-/// Each unit that `hold` is on, in order, with whether a version of `closed` carries it.
-fn held_on(hold: &rtdb_typed_model::submit::Hold, closed: &[ClosedVersion<'_>]) -> Vec<held_account::HeldOn> {
-    let carried: BTreeSet<&[u8]> = closed.iter().flat_map(|version| &version.image.units)
-        .filter(|unit| hold.on.contains_key(*unit)).map(Vec::as_slice).collect();
-    hold.on.iter().map(|(unit, held)| held_account::HeldOn {
-        stands: *held == HeldUnit::Stands, carried: carried.contains(unit.as_slice()),
-    }).collect()
-}
-
 fn stage_begun_records(
     committed: &Defined,
     target: &TableDef,
@@ -1057,7 +1021,7 @@ fn admit_removal(
     view: &impl Predecessor, raised: &GenerationFloors, generations: Option<rtdb_typed_model::generation_floor::LiveGenerations<'_>>,
     closing: &BTreeSet<Vec<u8>>, units: &BTreeSet<Vec<u8>>, mutation: usize,
 ) -> Result<(), Refusal> {
-    let bad = units.iter().any(|unit| unit.is_empty() || unit.len() > rtdb_typed_model::model::MAX_KEY_BYTES || is_held_preparation(unit));
+    let bad = units.iter().any(|unit| unit.is_empty() || unit.len() > rtdb_typed_model::model::MAX_KEY_BYTES);
     if !decision_step::removal_units_valid(rtdb_typed_model::model::admitted_row_units(units), bad) {
         return Err(Refusal::InvalidMutation { mutation });
     }
@@ -1077,12 +1041,10 @@ fn unclosed(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, units: &BTreeS
     })
 }
 
-/// Admits the stored attachments of each put, including puts produced by adds and by capture into a hold.
+/// Admits the stored attachments of each put, including puts produced by adds.
 /// Refuses `Erased` for a unit this batch closes in either order, or that an earlier erase closed.
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
-    let Write::Put { table, row } = write else { return Ok(()) };
-    let admitted = if table.is_retention_hold() { valid_held_attachments(row) } else { !row.units.iter().any(|unit| is_held_unit(unit) || is_held_preparation(unit) || is_held_source(unit)) };
-    if !admitted { return Err(Refusal::InvalidMutation { mutation }); }
+    let Write::Put { row, .. } = write else { return Ok(()) };
     unclosed(view, closing, &row.units, mutation)
 }
 
@@ -1336,7 +1298,7 @@ fn materialize<'v, V: Predecessor>(
     let mut cancellations = Cancellations::at(identity.time.0);
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
-        if let Write::Put { table, row } = &write && !table.is_retention_hold() {
+        if let Write::Put { table, row } = &write {
             raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
         }
         unerased(view, &closing, &write, mutation)?;
@@ -1348,12 +1310,8 @@ fn materialize<'v, V: Predecessor>(
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
     let mut erasures = Vec::new();
-    let mut retained_copies = 0;
-    // Two erases of one batch under one hold can reach one version. Its copy counts for the first of them.
-    let mut held_keys = BTreeSet::new();
     let mut erased = ErasedVersions::default();
     let mut named = NamedErased::default();
-    let mut copies_ahead = 0;
     let mut issued_bindings = BTreeMap::new();
     let mut binding_verdicts = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
@@ -1578,72 +1536,19 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::Erase(erase) => {
                 // An erase is issued at the root of its fork family, whence its ledger entry reaches every descendant.
-                if view.has_open_ancestor() || !crate::erase::names_its_held_units(erase)
+                if view.has_open_ancestor()
                     || erase.requested_at.is_some_and(|requested| requested > identity.time)
-                    || erase.hold.as_ref().is_some_and(|hold| !crate::erase::names_what_it_is_on(hold))
                 {
                     return Err(Refusal::InvalidMutation { mutation });
                 }
-                let family = erase.hold.as_ref().map(|_| view.family_hold_versions(&erase.units)).transpose()?;
-                // §2.10-H.15.7: an issuer version a pre-copy already copied below this decision is not copied again here.
-                let precopied: BTreeSet<(TableName, Vec<u8>, VersionAt)> = family.iter().flatten()
-                    .filter(|version| version.presence == rtdb_typed_model::submit::CopyPresence::PresentLocal)
-                    .map(|version| (version.source.table.clone(), version.source.key.clone(), version.source.version)).collect();
-                // The versions with an image that this erase closes, where it has a hold: the issuer's own and then the family's.
-                let mut closed: Vec<ClosedVersion> = Vec::new();
                 // Exactly the versions that carry an erased unit are erased, each as a tombstone over its own valid-time
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 // A delete among them stays a delete: closing what it depended on never uncovers what it removed.
                 for source in erased.carrying(view, &erase.units)? {
-                    // A hold copies images, and a delete has none.
-                    if erase.hold.is_some() && let Some(image) = &source.row && mutation_policy::copyable_image(
-                        source.table.is_retention_hold(), rtdb_typed_model::erase::binding::is_system_table(&source.table),
-                    ) {
-                        judged.require_visible(&source.table, image)?;
-                        if !precopied.contains(&(source.table.clone(), source.key.clone(), source.version)) {
-                            closed.push(ClosedVersion { source, image, database: None, ahead: false });
-                        }
-                    }
                     let (versions, units) = rows.entry((source.table.clone(), source.key.clone())).or_default();
                     versions.insert(source.version);
                     units.extend(source.units.intersection(&erase.units).cloned());
-                }
-                for version in family.iter().flatten() {
-                    let source = &version.source;
-                    if rtdb_typed_model::erase::binding::is_system_table(&source.table) { continue; }
-                    let Some(image) = &source.row else { continue; };
-                    judged.require_label(version.label_column.as_deref(), image)?;
-                    closed.push(ClosedVersion {
-                        source, image, database: Some(version.database), ahead: version.presence != rtdb_typed_model::submit::CopyPresence::Absent,
-                    });
-                }
-                if let Some(hold) = &erase.hold {
-                    held_account::met(&held_on(hold, &closed), rtdb_typed_model::submit::MAX_UNFOUND)
-                        .map_err(|places| Refusal::HoldUnfound { mutation, places })?;
-                    // A copy that stands already counts here, and only if this decision would have made it. The register of the
-                    // preparation compares the count, so no copy stands that an erase before this one should have taken.
-                    let covered = covered(&closed, |version| hold.covers(&version.source.table, version.image));
-                    let mut versions = Vec::with_capacity(covered.len());
-                    let mut found = Vec::with_capacity(covered.len());
-                    for ClosedVersion { source, image, database, ahead } in covered {
-                        let copy = kept_copy(view, hold, source, image, &closing, database)?;
-                        versions.push(held_account::Covered {
-                            taken: copy.is_none(), ahead,
-                            repeated: copy.as_ref().is_some_and(|copy| !held_keys.insert(copy.key())),
-                        });
-                        found.push(copy);
-                    }
-                    let account = held_account::account(&versions);
-                    retained_copies += account.puts.len() as u64 + account.ahead;
-                    copies_ahead += account.ahead;
-                    let copies = account.puts.iter().map(|at| found.get_mut(*at).and_then(Option::take).ok_or(Refusal::EvidenceUnavailable))
-                        .collect::<Result<Vec<Row>, _>>()?;
-                    if !copies.is_empty() {
-                        view.require_hold_destinations(copies.iter().map(Row::key).collect())?;
-                        let table = retention_hold_definition().table;
-                        emitted.extend(copies.into_iter().map(|row| Write::Put { table: table.clone(), row }));
-                    }
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;
@@ -1704,7 +1609,7 @@ fn materialize<'v, V: Predecessor>(
         emitted.iter().try_for_each(|write| labelled(&overlay, write, mutation))?;
         for write in emitted {
             // Held images carry the original generations as exact purge attachments.
-            if let Write::Put { table, row } = &write && !table.is_retention_hold() {
+            if let Write::Put { table, row } = &write {
                 raised.require(predecessor_floor, judged.generations, &row.units, mutation)?;
             }
             unerased(view, &closing, &write, mutation)?;
@@ -1792,7 +1697,7 @@ fn materialize<'v, V: Predecessor>(
     writes.extend(bounded);
     Ok(BatchOutcome::Writes {
         writes, bindings: binding_verdicts, adds, row_deadlines,
-        cancelled, erasures, retained_copies, rows_owed: left.map_or(0, |left| left.versions), copies_ahead,
+        cancelled, erasures, rows_owed: left.map_or(0, |left| left.versions),
     })
 }
 

@@ -226,8 +226,6 @@ impl Filter {
 pub(crate) enum Unmet {
     /// Every operand of a conjunct over the id or the unit column is empty or longer than a key.
     Key(Column),
-    /// A conjunct asks a copy under a hold for a unit that is neither its hold's nor its record's.
-    HeldUnit,
     /// The whole condition asks for a null in a column that holds none.
     Null(Column),
 }
@@ -236,7 +234,6 @@ impl fmt::Display for Unmet {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Key(column) => write!(f, "No row has the key that the test over column {} names, as it is empty or longer than {MAX_KEY_BYTES} bytes", column.name()),
-            Self::HeldUnit => write!(f, "A filter over {} sees only the unit of the hold and the unit of the record on a copy, so no copy has the unit that the test names. Read the copies and compare their images", Column::Units.name()),
             Self::Null(column) => write!(f, "No row has a null in column {}, so no row meets the condition", column.name()),
         }
     }
@@ -260,7 +257,7 @@ impl Filter {
             Self::IsNull(column) => (Conjunct::Null(column.holds_null(def)), column.clone()),
             Self::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => (Conjunct::Key(operand_step::id_prefix(prefix.len(), MAX_KEY_BYTES)), Column::Id),
             Self::Contains { column: Column::Units, value: Value::Binary(unit) } =>
-                (Conjunct::Key(operand_step::unit_visible(held(unit), def.table.is_retention_hold(), crate::erase::is_shown_on_a_copy(unit))), Column::Units),
+                (Conjunct::Key(held(unit)), Column::Units),
             _ => (meaning::named_ids(self).map_or(Conjunct::Other, |ids| Conjunct::Key(ids.iter().any(|id| held(id)))), Column::Id),
         }
     }
@@ -273,10 +270,9 @@ impl Predicate {
         let (asked, mut columns): (Vec<_>, Vec<_>) = conjuncts(filter).into_iter().map(|term| term.meetable(def)).unzip();
         let at = first_refused(&asked, operand_step::null_is_decisive(matches!(filter, Filter::And(_))))?;
         let column = columns.swap_remove(at);
-        let reason = operand_step::refusal(matches!(filter, Filter::IsNull(_)), matches!(column, Column::Units), def.table.is_retention_hold());
+        let reason = operand_step::refusal(matches!(filter, Filter::IsNull(_)));
         Some(match reason {
             operand_step::Refusal::Null => Unmet::Null(column),
-            operand_step::Refusal::HeldUnit => Unmet::HeldUnit,
             operand_step::Refusal::Key => Unmet::Key(column),
         })
     }
@@ -358,7 +354,7 @@ mod tests {
         let named = |filter: Filter| Predicate {
             table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All,
             filter: Some(Filter::And(vec![Filter::IsNull(field("n")), filter])),
-        }.unmet(&def).map(|unmet| match unmet { Unmet::Key(column) | Unmet::Null(column) => column, Unmet::HeldUnit => Column::Units });
+        }.unmet(&def).map(|unmet| match unmet { Unmet::Key(column) | Unmet::Null(column) => column });
         let id = |op, length| Filter::Compare { column: Column::Id, op, value: Value::Id(key(length)) };
         let among = |values: Vec<Value>| Filter::In { column: Column::Id, values };
         let unit = |length| Filter::Contains { column: Column::Units, value: Value::Binary(key(length)) };
@@ -378,24 +374,6 @@ mod tests {
         for computed in [nothing, among(vec![Value::Null]), Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Null }] {
             assert_eq!(named(computed), None);
         }
-    }
-
-    #[test]
-    fn a_copy_under_a_hold_is_asked_for_no_unit_but_its_holds_and_its_records() {
-        let held = crate::model::retention_hold_definition();
-        let unmet = |def: &TableDef, filter| Predicate {
-            table: def.table.clone(), places: Default::default(), families: Default::default(), valid: crate::filter::ValidSelect::All, filter: Some(filter),
-        }.unmet(def);
-        let unit = |unit: Vec<u8>| Filter::Contains { column: Column::Units, value: Value::Binary(unit) };
-        let subject = b"unit/subject".to_vec();
-        for other in [subject.clone(), rtdb_value::key_id::held_unit(&subject), b"hold:short".to_vec(), vec![]] {
-            assert_eq!(unmet(&held, unit(other.clone())), Some(Unmet::HeldUnit));
-            assert_eq!(unmet(&held, Filter::And(vec![Filter::IsNull(Column::ValidTo), unit(other.clone())])), Some(Unmet::HeldUnit));
-            assert_eq!(unmet(&held, Filter::Not(Box::new(unit(other)))), None);
-        }
-        assert_eq!(unmet(&held, unit(rtdb_domain::typed_tables::hold_unit(b"case"))), None);
-        assert_eq!(unmet(&held, unit(rtdb_value::key_id::held_source(b"record"))), None);
-        assert_eq!(unmet(&def(), unit(subject)), None, "a row of another table shows each unit that it carries");
     }
 
     #[test]

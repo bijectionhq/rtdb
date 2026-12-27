@@ -1978,7 +1978,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
         submit(retry, vec![proto::mutation::Op::Erase(proto::EraseUnits {
             generation_units: vec![], units: units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
             permit_digest: vec![7; 32].into(),
-            spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
             requested_micros: None, listed: Some(units.len() as u64),
         })], vec![])
     }
@@ -2015,14 +2014,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
     /// How many rows of `app.notes` read at `at`, the head when `None`.
     async fn count(client: &mut Data, at: Option<u64>) -> u64 {
-        count_with_edep(client, at).await.0
-    }
-
-    fn observed(version: u64) -> proto::EdepEvidence {
-        proto::EdepEvidence { observation: Some(proto::edep_evidence::Observation::Base(version)) }
-    }
-
-    async fn count_with_edep(client: &mut Data, at: Option<u64>) -> (u64, Option<proto::EdepEvidence>) {
         let query = proto::Query {
             predicate: Some(proto::Predicate { table: Some(table()), places: vec![Bytes::from_static(PLACE)], ..Default::default() }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
@@ -2036,7 +2027,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         let reply = client.read_outcome(request).await;
         let read_reply::Outcome::Page(page) = reply else { panic!("expected a read page: {reply:?}") };
         match page.answers.as_slice() {
-            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)), .. }] => (*count, page.edep_evidence),
+            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)), .. }] => *count,
             other => panic!("expected one count answer: {other:?}"),
         }
     }
@@ -2304,104 +2295,6 @@ use rtdb_adapter_services::data::service::DataRoutes;
     }
 
     #[tokio::test]
-    async fn stamped_submit_and_erase_answer_the_admitted_cut_and_mask() {
-        let running = start().await;
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-        cell.create(DATABASE).await;
-        let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_attachment::access::AttachmentAccess::Open)));
-        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
-        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
-        running.node.attach_hosted(
-            "tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: 1 }, permit,
-        ).await.unwrap();
-
-        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let home = rtdb_value::key_id::HOME_UNIT_PREFIX.to_be_bytes();
-        let erased_unit = [home.as_slice(), b"erased"].concat();
-        let kept_unit = [home.as_slice(), b"kept"].concat();
-        let submit_reply::Outcome::Applied(written) = send(&mut client, proto::SubmitRequest {
-            custody_edep: Some(11), ..define_and_put(1, &[row(b"a", &erased_unit)])
-        }).await else { panic!("stamped Submit must apply"); };
-        let written = written.cut.unwrap().position.unwrap();
-        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
-
-        let stamped = |edep| proto::SubmitRequest { custody_edep: Some(edep), ..puts(7, &[row(b"b", &kept_unit)]) };
-        let submit_reply::Outcome::Applied(second) = send(&mut client, stamped(41)).await else { panic!("a second stamped Submit must apply"); };
-        let second = second.cut.unwrap().position.unwrap();
-        assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
-        assert_eq!(count_with_edep(&mut client, Some(second)).await, (2, Some(observed(41))));
-
-        let submit_reply::Outcome::Applied(replayed) = send(&mut client, stamped(41)).await else { panic!("a stamped retry must answer"); };
-        assert_eq!(replayed.cut.unwrap().position.unwrap(), second);
-        let conflict = send(&mut client, stamped(42)).await;
-        assert!(matches!(conflict, submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::KeyConflict(_)), .. })));
-
-        let mut writer = Data::connect(&running.server, Some("writer:secret")).await;
-        let request = writer.request(futures::stream::iter([proto::SubmitRequest {
-            database: "tenant".into(), ..erase(2, &[&erased_unit])
-        }]));
-        let status = writer.client.submit(request).await.unwrap_err();
-        assert_eq!(status.code(), tonic::Code::PermissionDenied);
-        assert_eq!(count_with_edep(&mut client, Some(second)).await, (2, Some(observed(41))));
-
-        cell.pass_writes();
-        let submit_reply::Outcome::Applied(erased) = send(&mut client, proto::SubmitRequest {
-            custody_edep: Some(90), ..erase(2, &[&erased_unit])
-        }).await else { panic!("stamped erase must apply"); };
-        let erased = erased.cut.unwrap().position.unwrap();
-        assert_eq!(count_with_edep(&mut client, Some(written)).await, (0, Some(observed(90))));
-        assert_eq!(count_with_edep(&mut client, Some(erased)).await, (1, Some(observed(90))));
-
-        let point = proto::Query {
-            predicate: Some(proto::Predicate {
-                table: Some(table()), places: vec![Bytes::from_static(PLACE)],
-                filter: Some(proto::Filter {
-                    filter: Some(proto::filter::Filter::Compare(proto::filter::Compare {
-                        column: Some(proto::Column { column: Some(proto::column::Column::Id(proto::Empty {})) }),
-                        op: Some(proto::CompareOp::Eq.into()),
-                        value: Some(rtdb_adapter_api::typed::value_to_wire(&Value::Id(b"a".to_vec()))),
-                    })),
-                }),
-                ..Default::default()
-            }),
-            shape: Some(proto::query::Shape::PrimaryRows(proto::query::PrimaryRows { limit: 1, ..Default::default() })),
-            ..Default::default()
-        };
-        let read = |queries| proto::ReadRequest {
-            database: "tenant".into(),
-            identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())),
-            selector: Some(proto::read_request::Selector::At(written)),
-            queries, ..Default::default()
-        };
-        let read_reply::Outcome::Page(empty) = client.read_outcome(read(vec![point])).await else {
-            panic!("masked key must answer its point read");
-        };
-        assert_eq!(empty.edep_evidence, Some(observed(90)));
-        let decoded = rtdb_adapter_api::typed::answer(&definition(), &empty.answers[0]).unwrap();
-        let rtdb_typed_model::query::Answer::Rows { rows, .. } = decoded.answer else {
-            panic!("expected point rows");
-        };
-        assert!(rows.is_empty());
-
-        let query = proto::Query {
-            predicate: Some(proto::Predicate {
-                table: Some(proto::Table { schema: "app".into(), name: "missing".into() }),
-                places: vec![Bytes::from_static(PLACE)],
-                ..Default::default()
-            }),
-            shape: Some(proto::query::Shape::Count(proto::Empty {})),
-            ..Default::default()
-        };
-        let reply = client.read_outcome(read(vec![query])).await;
-        let read_reply::Outcome::Refusal(refused) = reply else { panic!("unknown table") };
-        assert!(matches!(refused.reason, Some(Reason::UnknownTable(_))));
-        assert_eq!(refused.edep_evidence, Some(observed(90)));
-
-        running.stop().await;
-    }
-
-    #[tokio::test]
     async fn a_typed_erase_by_unit_over_grpc_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
         let running = start().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
@@ -2436,26 +2329,10 @@ use rtdb_adapter_services::data::service::DataRoutes;
         for at in [Some(written), Some(erased_at), None] {
             assert_eq!(count(&mut client, at).await, 1, "only the kept unit's row reads at {at:?}");
         }
-        let recorded = crate::fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, erased_at).await;
-        // The receipt is a line that never goes back once it is decided (`RTDB.System.Sim.settlementWatch`).
-        let mut settlement = crate::storage_law::SettlementWatch::default();
-        let mut observe = |state: &erase_status_reply::Outcome| {
-            let verdict = match state {
-                erase_status_reply::Outcome::Pending(_) => logkeeper_contract::Verdict::Pending,
-                erase_status_reply::Outcome::Purged(_) => logkeeper_contract::Verdict::Decided("purged"),
-                other => panic!("a recorded erase is pending or purged: {other:?}"),
-            };
-            settlement.observe("purge receipt", verdict).unwrap_or_else(|violation| panic!("{violation}"));
-        };
-        let accepted = status(&mut client, &erasure).await;
-        observe(&accepted);
-        match accepted {
-            erase_status_reply::Outcome::Pending(pending) => {
-                assert_eq!(pending.erased.map(|cut| (cut.position, cut.time_micros)), Some((Some(erased_at), Some(recorded.t_e.0))));
-                assert_eq!(pending.erase_by_micros, recorded.erase_by.0, "the pending deadline is the one the ledger entry recorded");
-            }
-            other => panic!("an erase is pending until its erase job covers it: {other:?}"),
-        }
+        let unsigned = |answer| assert!(matches!(answer, erase_status_reply::Outcome::Refusal(
+            proto::Refusal { reason: Some(Reason::Unavailable(_)), .. }
+        )));
+        unsigned(status(&mut client, &erasure).await);
         let sibling = Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(erased_at), 1));
         assert!(matches!(status(&mut client, &sibling).await,
             erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
@@ -2471,36 +2348,13 @@ use rtdb_adapter_services::data::service::DataRoutes;
         for outcome in outcomes.values() {
             assert!(outcome.audit == Some(Default::default()), "{outcome:?}");
         }
-        let covered = status(&mut client, &erasure).await;
-        observe(&covered);
-        assert!(matches!(covered, erase_status_reply::Outcome::Pending(_)), "the log still holds the erased rows: {covered:?}");
+        unsigned(status(&mut client, &erasure).await);
 
         running.node.detach_local("tenant".into()).await.unwrap();
         seat.shutdown().await.unwrap();
         cell.settle_erase(DATABASE, erased_at).await;
         let _seat = attach(&running, &cell).await;
-        let purged = status(&mut client, &erasure).await;
-        observe(&purged);
-        match purged.clone() {
-            erase_status_reply::Outcome::Purged(receipt) => {
-                assert_eq!(receipt.erasure, erasure);
-                assert_eq!(receipt.erased.and_then(|cut| cut.position), Some(erased_at));
-                assert_eq!(receipt.deadline_micros, recorded.erase_by.0, "the receipt states the deadline the ledger entry recorded");
-                let settlement = receipt.durable_settlement.expect("hosted durable settlement");
-                assert_eq!(settlement.key_shredded_positions, [erased_at]);
-                let [member] = settlement.members.as_slice() else { panic!("expected only the issuer") };
-                assert_eq!(member.database_id.as_ref(), DATABASE.as_bytes());
-                assert_eq!(member.erase_position, erased_at);
-                assert!(matches!(member.discharge,
-                    Some(proto::purge_receipt::member_settlement::Discharge::CoveredThrough(through)) if through >= erased_at));
-            }
-            other => panic!("every review of the erase settled: {other:?}"),
-        }
-        cell.collector().run_erasures(DATABASE).await.unwrap();
-        let again = status(&mut client, &erasure).await;
-        observe(&again);
-        assert_eq!(again, purged, "a published receipt is the answer from then on");
-        settlement.settled().unwrap_or_else(|violation| panic!("{violation}"));
+        unsigned(status(&mut client, &erasure).await);
         assert!(matches!(status(&mut client, &sibling).await,
             erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
         for at in [Some(written), None] {
@@ -2552,7 +2406,7 @@ use rtdb_adapter_services::data::service::DataRoutes;
         seat.shutdown().await.unwrap();
         cell.settle_erase(DATABASE, erased_at).await;
         let _seat = attach(&running, &cell).await;
-        assert!(matches!(status(&mut client, erasure).await, erase_status_reply::Outcome::Purged(_)));
+        assert!(matches!(status(&mut client, erasure).await, erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unavailable(_)), .. })));
 
         assert_eq!(cell.objects_holding(ERASED_KEY).await, Default::default());
         assert!(!cell.objects_holding(KEPT_KEY).await.is_empty(), "the purge keeps the other row");
@@ -2722,13 +2576,10 @@ use rtdb_adapter_services::data::service::DataRoutes;
 
         let reply = ask(erasure).await;
         assert_eq!(reply.database_id.as_ref(), FORK.as_bytes(), "the reply is the fork's");
-        let Some(erase_status_reply::Outcome::Pending(pending)) = &reply.outcome else { panic!("the erase is pending: {reply:?}") };
-        let issued = pending.erased.as_ref().unwrap();
-        assert_eq!((issued.database_id.as_ref(), issued.position), (DATABASE.as_bytes().as_slice(), Some(erased_at)), "the parent issued it");
-        assert_eq!(reply.issuer_lineage.len(), 1, "one birth leads to the parent");
+        assert!(matches!(reply.outcome, Some(erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unavailable(_)), .. }))));
 
         let none = ask(Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(rtdb_value::coord::Version(written), 0))).await;
-        assert!(!matches!(none.outcome, Some(erase_status_reply::Outcome::Pending(_) | erase_status_reply::Outcome::Purged(_))), "{none:?}");
+        assert!(!matches!(none.outcome, Some(erase_status_reply::Outcome::Certificate(_))));
         running.stop().await;
     }
 

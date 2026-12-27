@@ -98,7 +98,6 @@ pub(crate) struct SpeculativeReadRelease {
     position: u64,
     epoch: Option<u64>,
     pool: Option<String>,
-    report: rtdb_typed_engine::read::ReadReport,
     mask: [u8; 32],
 }
 
@@ -106,7 +105,6 @@ impl SpeculativeReadRelease {
     pub(crate) async fn require_current(&self) -> Result<rtdb_domain::region_answer::RegionServed> {
         let (current, region) = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
         if current.family_closure().read_fingerprint() != self.mask {
-            self.report.observe_cover(current.family_closure().admitted_custody_edeps().max())?;
             return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                 "The speculative read missed a committed erasure; re-open it"));
         }
@@ -224,7 +222,7 @@ impl HostedDatabase {
             let captured = self.handle.applied_head().await?;
             let admission = &self.handle.admit_head(floor, &captured).await?;
             let (interest, delivery) = self.handle.protected_answer(admission,
-                captured, None, None, |head, read_ctx| async move {
+                captured, None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
                     admission.require_cut(cut.basis.position())?;
@@ -454,7 +452,6 @@ impl AdapterLifecyclePort<'_> {
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found, and so is
     /// one of this database's own line without that erase. A position that it inherited names the database that wrote it.
-    /// The count of held copies is the one of the erase's ledger entry or stored receipt.
     /// The cut is the head the state was read at.
     pub async fn erase_status(
         &self, position: u64, ordinal: u32, cancellation: &CancellationToken,
@@ -669,7 +666,7 @@ impl HostedDatabase {
         if !serving_step::should_recheck_family_on_read_err(rows_is_err, work.enabled()) {
             return Ok(());
         }
-        if let Err(error) = self.handle.check_current_family(&InflightBasis::of(head), Some(work)).await {
+        if let Err(error) = self.handle.require_current_family(&InflightBasis::of(head)).await {
             work.discard();
             return Err(error);
         }
@@ -689,9 +686,9 @@ impl HostedDatabase {
             let (admission, _) = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
             let release = SpeculativeReadRelease {
                 database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
-                report: work.clone(), mask: admission.family_closure().read_fingerprint(),
+                mask: admission.family_closure().read_fingerprint(),
             };
-            let (rows, view) = self.handle.protected_answer(&admission, UnopenedHead::from(head), Some(release), None, |head, read_ctx| async move {
+            let (rows, view) = self.handle.protected_answer(&admission, UnopenedHead::from(head), Some(release), |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let cut = head.cut();
                 let options = rtdb_adapter_feeds::feeds::TypedReadOptions { prefer_columnar, max_page_bytes, ..Default::default() };
@@ -825,8 +822,6 @@ impl HostedDatabase {
         let (answer, held) = joined?;
         rows.join = Some(answer);
         rows.memory = Arc::new(held);
-        // The read had looked at no table when it took its evidence.
-        rows.custody_edep = work.evidence().cover;
         Ok(())
     }
 
@@ -865,7 +860,7 @@ impl HostedDatabase {
             let witness = self.reserve_answer_witness(record_answers, strict_scan).await?;
             let (admission, captured_head) = self.admit_cut(at).await?;
             let admission = &admission;
-            self.handle.protected_answer(admission, captured_head, None, Some(work), |head, read_ctx| async move {
+            self.handle.protected_answer(admission, captured_head, None, |head, read_ctx| async move {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let exact = at.selected(&head)?;
                 let cut = rtdb_adapter_feeds::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
@@ -1033,13 +1028,9 @@ impl HostedDatabase {
 
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        scope: &rtdb_domain::scope::ScopeFilter, now: Timestamp, report: &rtdb_typed_engine::read::ReadReport,
-    ) -> Result<(rtdb_tx_contract::premises::LiveWitness, Option<u64>)> {
-        let head = observed.captured();
-        let dependency = head.owner_read_evidence().edep_at(observed.cut().basis.version())?;
-        report.observe_cover(dependency)?;
-        let judged = head.live_witness(&self.storage, witness, scope, now).await?;
-        Ok((judged, dependency))
+        scope: &rtdb_domain::scope::ScopeFilter, now: Timestamp,
+    ) -> Result<rtdb_tx_contract::premises::LiveWitness> {
+        observed.captured().live_witness(&self.storage, witness, scope, now).await
     }
 
     /// The timed cut of the commit at `at`, at or below the judged head: where an invalidation it caused is stamped.

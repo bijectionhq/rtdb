@@ -8,9 +8,8 @@
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed_engine::read::{ReadEvidence, ReadReport};
+use rtdb_typed_engine::read::{ReadReport};
 use rtdb_value::{ending::WriteState, error::{Anomaly, BusyKind, Kind, OutcomeEffect}};
-use rtdb_adapter_api::evidence::edep;
 use tonic::{Code, Status, metadata::MetadataMap};
 
 use crate::protocol::{
@@ -36,7 +35,6 @@ mod order;
 mod status_step;
 mod write;
 use class::Class;
-pub(crate) use effect::has_read_evidence;
 pub use order::Refused;
 pub use write::WriteRefused;
 pub(crate) use write::WriteStatus;
@@ -223,34 +221,9 @@ pub fn status_from_refusal(refusal: Refusal, message: impl Into<String>) -> Stat
     status_with_metadata(code, message, refusal, MetadataMap::new())
 }
 
-/// Attach the local read's examined dependency while preserving a relayed refusal's evidence.
-pub fn read_status(error: Status, report: &ReadReport) -> Status {
-    let (error, mut refusal) = with_refusal(error, RefusalEffect::NotApplied);
-    let evidence = match relayed_read_evidence(&refusal, report.evidence()) {
-        Ok(evidence) => evidence,
-        Err(error) => return status_from_anomaly(error, RefusalEffect::NotApplied),
-    };
-    if let Err(error) = attach_read_evidence(&mut refusal, evidence) {
-        return status_from_anomaly(error, RefusalEffect::NotApplied);
-    }
+pub fn read_status(error: Status, _report: &ReadReport) -> Status {
+    let (error, refusal) = with_refusal(error, RefusalEffect::NotApplied);
     status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
-}
-
-pub(crate) fn relayed_read_evidence(
-    refusal: &Refusal, mut local: ReadEvidence,
-) -> rtdb_value::error::Result<ReadEvidence> {
-    if let Some((opening, dependency)) = edep::admit_refused(refusal.edep_evidence.as_ref(), None)? {
-        local.cover = local.cover.max(Some(dependency));
-        local.placed = status_step::relayed_placed_next(local.placed, opening == edep::Opening::CriticalPlaced);
-    }
-    Ok(local)
-}
-
-pub fn attach_read_evidence(
-    refusal: &mut Refusal, evidence: ReadEvidence,
-) -> rtdb_value::error::Result<()> {
-    refusal.edep_evidence = edep::encode_refused(evidence.cover, edep::Opening::from_placed(evidence.placed))?;
-    Ok(())
 }
 
 /// The single `tonic::Status` constructor for `adapter-server`: carries `refusal` encoded in the
@@ -524,31 +497,3 @@ pub fn internal_status(message: impl Into<String>, effect: RefusalEffect) -> Sta
 
 #[cfg(test)]
 mod tests;
-
-pub fn observe_read_edep(
-    report: &ReadReport, page: &crate::protocol::proto::ReadPage,
-) -> Result<(), Status> {
-    let normalize = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    let cert = page.evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref());
-    let opening = match status_step::observe_page_opening_kind(cert.is_some(), page.cut.is_some()) {
-        status_step::PageOpeningKind::FromCertificate => match cert {
-            Some(certificate) => Some(edep::Opening::of(certificate).map_err(normalize)?),
-            None => None,
-        },
-        status_step::PageOpeningKind::SingleLog => Some(edep::Opening::SingleLog),
-        status_step::PageOpeningKind::None => None,
-    };
-    observe_wire_edep(report, edep::admit_page(page, opening))
-}
-
-/// Joins the dependency that a peer's reply was admitted with.
-pub fn observe_wire_edep(
-    report: &ReadReport, admitted: rtdb_value::error::Result<Option<(edep::Opening, u64)>>,
-) -> Result<(), Status> {
-    let normalize = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
-    match admitted.map_err(normalize)? {
-        Some((edep::Opening::SingleLog, version)) => report.observe_cover(Some(version)).map_err(normalize),
-        Some((edep::Opening::CriticalPlaced, version)) => report.observe_placed_edep(Some(version)).map_err(normalize),
-        None => Ok(()),
-    }
-}

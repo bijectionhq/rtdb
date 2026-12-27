@@ -22,8 +22,8 @@ use crate::{
         fork_filter_entry::Ids, fork_request::{BoundTo, Inherits}, id_range, seal_terminal_request::Cause, ForkFilter, ForkFilterEntry, ForkRequest, IdRange,
         RegionLoss, RestoreRequest, SealTerminalRequest},
     data::v1::{
-        changes_open, erase_units::Spared, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
-        ChangesOpen, ChangesRestored, Cut, Empty, EraseUnits, AtomicAdd, HistoryWindow, Hold, NamedCut,
+        changes_open, history_window::{End, Start}, index_def::{total::{Bound as BoundOfTotal, Limit}, Total}, instant_series_edit::{span, Span}, sealed_range, valid_time_bound::Bound,
+        ChangesOpen, ChangesRestored, Cut, Empty, AtomicAdd, HistoryWindow, NamedCut,
         AdvanceRetentionFloorRequest, ReadFootprint, Retract, SealedRange, UnitBindingRef, ValidTimeBound,
         read_footprint::Dependency, ChangeColumns, Filter, Predicate, Selection, Table, ValidSelect,
     },
@@ -503,21 +503,6 @@ pub fn total(wire: &Total) -> TotalForm<'_> {
     }
 }
 
-/// The hold that an erase spares. An erase without one takes everything, and says so.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is None <==> wire.spared is None,
-    (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),
-    out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),
-))]
-pub fn erase_hold(wire: &EraseUnits) -> Option<Reach<&Hold>> {
-    let EraseUnits { units: _, permit_digest: _, generation_units: _, requested_micros: _, spared, listed: _ } = wire;
-    match spared {
-        Some(Spared::NoHold(_)) => Some(Reach::Everything),
-        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),
-        None => None,
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
 pub fn binding_flags(wire: &UnitBindingRef) -> BindingFlags {
     let UnitBindingRef { place: _, subject: _, proposed_unit: _, must_exist, descendant: _, attach_only } = wire;
@@ -614,7 +599,7 @@ pub fn selected_message(
 pub fn footprint(wire: &ReadFootprint) -> FootprintForm<'_> {
     let ReadFootprint {
         table: _, places, families, text_statistics_partition_limit, count_contributor_digest, aggregate_contributor_digest,
-        edep_evidence: _, text_scores_may_be_sampled, dependency: _,
+        text_scores_may_be_sampled, dependency: _,
     } = wire;
     FootprintForm {
         rows: SelectorForm { places, families }, statistics_limited: *text_statistics_partition_limit,
@@ -632,7 +617,7 @@ pub fn footprint_message(table: Table, row: FootprintRow, dependency: Dependency
     let FootprintRow { rows: SelectorRow { places, families }, statistics_limited, may_be_sampled, count_digest, aggregate_digest } = row;
     ReadFootprint {
         table: Some(table), places, families, text_statistics_partition_limit: Some(statistics_limited),
-        count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest, edep_evidence: None,
+        count_contributor_digest: count_digest, aggregate_contributor_digest: aggregate_digest, 
         text_scores_may_be_sampled: Some(may_be_sampled), dependency: Some(dependency),
     }
 }

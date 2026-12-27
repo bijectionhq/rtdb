@@ -23,7 +23,7 @@ impl Adapter {
         };
         let defined = applied(self.submit_batch(&fixture.batch(1, vec![Mutation::Define(def.clone())])).await?)?;
         let put = applied(self.submit_batch(&fixture.batch(2, vec![Mutation::Put { table: def.table.clone(), row: erased }])).await?)?;
-        let erase = Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], hold: None, requested_at: None });
+        let erase = Mutation::Erase(EraseUnits { units: [subject].into(), permit: [1; 32], requested_at: None });
         applied(self.submit_batch(&fixture.batch(3, vec![erase])).await?)?;
 
         let target = wire::interest::Target::Selection(typed::selection_to_wire(&selection));

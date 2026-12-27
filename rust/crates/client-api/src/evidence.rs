@@ -4,13 +4,12 @@
 //! record to compare two handles. The constructors are for an implementation of [`crate::Database`] that has done the checks,
 //! and nobody else has a reason to call them.
 //!
-//! What a caller keeps to show later is an envelope, such as [`PurgeReceipt`]: bytes that only RTDB reads. An envelope proves
+//! What a caller keeps to show later is an envelope, such as [`ErasureProof`]: bytes that only RTDB reads. An envelope proves
 //! nothing by itself. `rtdb_client::evidence::EvidenceVerifier` reads one under the trust anchors of a cell and gives the
 //! conclusion, which is a type whose name begins with `Verified`.
 use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 use rtdb_value::{coord::{DatabaseId, TimedCut, Version}, hash::Digest, timestamp::Timestamp};
 
-mod evidence_w40_step;
 
 /// What a read asks to have verified of its cut.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -125,8 +124,8 @@ macro_rules! envelopes {
 envelopes! {
     /// Self-contained RTDB evidence, interpreted only against independent trust and a requested coordinate.
     CommitProof;
-    /// The sealed proof that an erase was carried out, with the births that lead to the database that issued it.
-    PurgeReceipt;
+    /// The sealed erasure status, with the births that lead to the database that issued it.
+    ErasureProof;
     /// What a pool stated of how a database ended.
     DatabaseEnd;
     /// The sealed floors of a database, each a cut that a restore can still reach.
@@ -155,11 +154,6 @@ macro_rules! conclusions {
 }
 
 conclusions! {
-    /// The signer of a pool stated that this erase is carried out everywhere, over attested key custody.
-    ///
-    /// Where another database issued the erase, certified writers signed the births that lead to it. The receipt names the erase
-    /// and not its units: the caller that ordered it knows them.
-    VerifiedPurgeReceipt of Purge;
     /// The signer of a pool stated this end of this birth of the database.
     ///
     /// It is no permission to delete. A key can leak and a node can read wrongly, so whoever deletes data because a database
@@ -178,35 +172,19 @@ conclusions! {
     VerifiedRecoveryCertificate of Recovery;
 }
 
-/// An erase that is carried out.
+/// A pool attestation at the erase commit time, with its opaque proof of origin.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Purge {
-    /// The database that was asked about.
-    pub database: DatabaseId,
-    /// The database that issued the erase: the same one, or an ancestor.
-    pub issuer: DatabaseId,
-    pub erasure: [u8; 16],
-    /// The cut of `issuer` at which the erase was committed.
-    pub erased: TimedCut,
-    /// When the erasure was asked for, if the submission said so.
-    pub requested_at: Option<Timestamp>,
-    pub purged_at: Timestamp,
-    /// By when it had to be carried out.
-    pub erase_by: Timestamp,
-    /// Every database that the purge covers, `issuer` first.
-    pub databases: Vec<DatabaseId>,
-    /// The copies that a legal hold keeps.
-    pub held: u64,
-    /// The regions whose copies count as gone because an operator stated their storage destroyed.
-    pub regions_stated_destroyed: Vec<String>,
-    /// The floor below which the history of the erase itself was retired.
-    pub retired_floor: Option<Version>,
-    /// Names the receipt.
-    pub digest: Digest,
+pub struct ErasureCertificate {
+    pub erasure_id: [u8; 16],
+    pub erased_at_micros: i64,
+    pub status: ErasureStatus,
+    pub proof: ErasureProof,
 }
 
-impl Purge {
-    pub fn is_late(&self) -> bool { evidence_w40_step::is_late(self.purged_at.0, self.erase_by.0) }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ErasureStatus {
+    Pending,
+    Destroyed,
 }
 
 /// How a database ended, as a pool stated it.

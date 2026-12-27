@@ -9,7 +9,6 @@ use vstd::prelude::*;
 /// Whose rule admits a record, by the namespace of its receipt.
 pub(crate) enum AdmissionRoute {
     Resolution,
-    HeldCopies,
     Router,
     /// The namespace belongs to a retired extension.
     Retired,
@@ -18,8 +17,8 @@ pub(crate) enum AdmissionRoute {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn routed(resolution: bool, held_copies: bool, router: bool, retired: bool) -> int {
-    if resolution { 0 } else if held_copies { 1 } else if router { 2 } else if retired { 3 } else { 4 }
+pub open spec fn routed(resolution: bool, router: bool, retired: bool) -> int {
+    if resolution { 0 } else if router { 2 } else if retired { 3 } else { 4 }
 }
 
 pub open spec fn label_shaped(len: usize) -> bool {
@@ -33,16 +32,13 @@ pub open spec fn extended(section: bool, addresses: bool, retired_receipt: bool,
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Resolution <==> routed(resolution, held_copies, router, retired) == 0,
-        out is HeldCopies <==> routed(resolution, held_copies, router, retired) == 1,
-        out is Router <==> routed(resolution, held_copies, router, retired) == 2,
-        out is Retired <==> routed(resolution, held_copies, router, retired) == 3,
+        out is Resolution <==> routed(resolution, router, retired) == 0,
+        out is Router <==> routed(resolution, router, retired) == 2,
+        out is Retired <==> routed(resolution, router, retired) == 3,
 ))]
-pub(crate) fn admission_route(resolution: bool, held_copies: bool, router: bool, retired: bool) -> AdmissionRoute {
+pub(crate) fn admission_route(resolution: bool, router: bool, retired: bool) -> AdmissionRoute {
     if resolution {
         AdmissionRoute::Resolution
-    } else if held_copies {
-        AdmissionRoute::HeldCopies
     } else if router {
         AdmissionRoute::Router
     } else if retired {

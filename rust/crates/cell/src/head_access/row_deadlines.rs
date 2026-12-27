@@ -533,7 +533,7 @@ impl PendingDuesRead<'_> {
 
     /// Clears what was rendered from this capture once its family, and then the capture itself, are rechecked.
     pub async fn clear<T>(&self, rendered: T) -> std::result::Result<Cleared<T>, PendingRowDuesError> {
-        let rendered = self.read.view.handle().clear_family(&InflightBasis::of(&self.head), None, rendered).await?;
+        let rendered = self.read.view.handle().clear_family(&InflightBasis::of(&self.head), rendered).await?;
         // The confirmed head includes the annex that supplied suspension standing.
         self.read.confirm().await?;
         if self.read.terminal {

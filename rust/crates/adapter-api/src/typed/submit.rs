@@ -5,11 +5,11 @@ use rtdb_history::row_deadline::Edit;
 use rtdb_typed_model::{
     fence::FenceIncarnation,
     model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
-    submit::{EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
+    submit::{EraseUnits, HistoryWindow, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term, UniqueCondition},
 };
 use rtdb_typed_model::erase::binding::BindingRef;
 use {rtdb_value::{coord::{DatabaseId, LogId}, timestamp::Timestamp, key_id::GenerationUnit}, rtdb_domain::retry_identity::RetryIdentity};
-use rtdb_wire::told::{holds::{Placement, placed}, reach::{Reach, reach}, unit::{Unit, UnitForm, unit_form}};
+use rtdb_wire::told::{unit::{Unit, UnitForm, unit_form}};
 use rtdb_wire::status::Status;
 
 use crate::{carried, status::field_refused};
@@ -116,24 +116,6 @@ fn generation_unit_to_wire(unit: GenerationUnit) -> proto::GenerationUnit {
     let unit = Unit { protection: unit.protection, generation: unit.generation };
     let UnitForm { protection, generation } = unit_form(&unit);
     proto::GenerationUnit { protection: Bytes::copy_from_slice(protection), generation }
-}
-
-fn hold_to_wire(hold: &rtdb_typed_model::submit::Hold) -> Result<proto::Hold, Status> {
-    let at = match &hold.at {
-        HoldAt::Place(place) => Placement::At(place),
-        HoldAt::Source => Placement::Source,
-    };
-    let at = match placed(Some(at)).map_err(field_refused)? {
-        Placement::At(place) => proto::hold::At::Place(Bytes::copy_from_slice(place)),
-        Placement::Source => proto::hold::At::SourcePlace(proto::Empty {}),
-    };
-    let on = hold.on.iter().map(|(unit, held)| proto::hold::On {
-        unit: Bytes::copy_from_slice(unit), stands: Some(*held == HeldUnit::Stands),
-    }).collect();
-    let rows = hold.rows.iter().map(|(table, id)| proto::hold::Row {
-        table: Some(table_to_wire(table)), id: Bytes::copy_from_slice(id),
-    }).collect();
-    Ok(proto::Hold { id: Bytes::copy_from_slice(&hold.id), at: Some(at), on, rows, listed: None }.counted())
 }
 
 fn mutations_to_wire<'a>(
@@ -256,10 +238,6 @@ fn erase_to_wire(erase: &EraseUnits) -> Result<proto::EraseUnits, Status> {
         generation_units: erase.units.iter().filter_map(|unit| GenerationUnit::from_unit(unit))
             .map(generation_unit_to_wire).collect(),
         permit_digest: Bytes::copy_from_slice(&erase.permit),
-        spared: Some(match reach(erase.hold.as_ref()) {
-            Reach::Everything => proto::erase_units::Spared::NoHold(proto::Empty {}),
-            Reach::To(hold) => proto::erase_units::Spared::Hold(hold_to_wire(hold)?),
-        }),
         requested_micros: erase.requested_at.map(|at| at.0),
         listed: None,
     }.counted())

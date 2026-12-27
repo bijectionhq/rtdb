@@ -1975,7 +1975,7 @@ async fn an_act_without_a_free_wake_goes_back_after_one_ceiling() {
     let (_, due) = runner(Arc::clone(&exec));
     let _all = due.wake_permits.acquire_many(due.config.max_wake_concurrency as u32).await.unwrap();
     let began = tokio::time::Instant::now();
-    let outcome = due.fire_purpose(Db(Uuid::from_u128(92)), &DuePurpose::HeldCopies).await.unwrap();
+    let outcome = due.fire_purpose(Db(Uuid::from_u128(92)), &DuePurpose::FinishErase).await.unwrap();
     assert_eq!(outcome, FireOutcome::NotYet);
     assert!(began.elapsed() < due.config.escalation_ceiling * 2);
     assert!(exec.purposes.lock().is_empty());

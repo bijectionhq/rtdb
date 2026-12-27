@@ -70,7 +70,7 @@ fn filter_leaf_vectorized(filter: &Filter, def: &TableDef) -> bool {
         Filter::Prefix { column, prefix } => prefix_supports_vectorized(column, prefix, def),
         Filter::IsNull(column) => is_null_supports_vectorized(column, def),
         Filter::Contains { column, value } => primary_step::vectorized_contains_admitted(
-            matches!(column, Column::Units), matches!(value, Value::Binary(_)), def.table.is_retention_hold(),
+            matches!(column, Column::Units), matches!(value, Value::Binary(_)),
         ),
         _ => false,
     }
@@ -250,7 +250,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         access: RowAccess<'_>,
     ) -> Option<Self> {
         if !primary_step::columnar_plan_precheck(
-            query.staged.is_empty(), query.predicate.has_membership(), query.predicate.table.is_retention_hold(),
+            query.staged.is_empty(), query.predicate.has_membership(),
         ) { return None; }
         let (project, limit, after, order, include_system_from) = Self::columnar_shape_parts(query, destinations)?;
         let after = Self::columnar_filter_and_cursor(query, defined, project, after)?;

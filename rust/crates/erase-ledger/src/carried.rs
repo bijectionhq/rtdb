@@ -55,8 +55,6 @@ pub struct CarriedErase {
     pub erase_by: Timestamp,
     /// Never empty.
     pub erase_ordinals: BTreeSet<u32>,
-    /// How many copies the erase made in `rtdb.held`.
-    pub retained_copies: u64,
 }
 
 /// An open erase as the image names it, with what tells whether a replacement masks it.
@@ -94,7 +92,6 @@ impl ImagedErase {
         Self {
             erase: CarriedErase {
                 position, t_e: entry.t_e, requested_at: entry.requested_at, erase_by: entry.erase_by, erase_ordinals: entry.erase_ordinals,
-                retained_copies: entry.retained_copies,
             },
             removal_due, units: units_digest(&entry.units.into_iter().collect()),
         }

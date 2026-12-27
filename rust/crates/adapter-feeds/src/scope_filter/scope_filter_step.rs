@@ -30,8 +30,8 @@ pub open spec fn sought_publication_spec(standing: bool, timed: bool) -> bool {
 }
 
 // lean-link: row_image = RTDB.Read.Visibility.hasDeclaration
-pub open spec fn row_rule_spec(built_in: bool, dropped: Option<bool>) -> bool {
-    built_in || dropped == Some(false)
+pub open spec fn row_rule_spec(dropped: Option<bool>) -> bool {
+    dropped == Some(false)
 }
 
 // lean-link: row_image = RTDB.Read.Visibility.imageCandidate
@@ -52,11 +52,10 @@ pub open spec fn missed<F>(position: u64, floor: Option<(u64, F)>) -> Option<F> 
 }
 
 /// `definition` holds whether the declaration is dropped, and its label column.
-pub open spec fn rule<V>(builtin: Option<V>, definition: Option<(bool, Option<V>)>) -> RowRule<V> {
-    match (builtin, definition) {
-        (Some(label), _) => RowRule::Governed(label),
-        (None, Some((false, Some(label)))) => RowRule::Governed(label),
-        (None, Some((false, None))) => RowRule::Ungoverned,
+pub open spec fn rule<V>(definition: Option<(bool, Option<V>)>) -> RowRule<V> {
+    match definition {
+        Some((false, Some(label))) => RowRule::Governed(label),
+        Some((false, None)) => RowRule::Ungoverned,
         _ => RowRule::Undeclared,
     }
 }
@@ -120,33 +119,15 @@ pub(crate) fn sought_publication<H, C>(hold: Option<H>, cut: Option<C>) -> Optio
     }
 }
 
-/// A point read uses the built-in column first, even at a cut without a catalog entry.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires builtin is None ==> call_requires(lookup, ()),
-    ensures
-        builtin is Some ==> out == builtin,
-        builtin is None ==> call_ensures(lookup, (), out),
-))]
-pub(crate) fn cut_column<V, F: FnOnce() -> Option<V>>(builtin: Option<V>, lookup: F) -> Option<V> {
-    match builtin {
-        Some(column) => Some(column),
-        None => lookup(),
-    }
-}
-
-/// What governs the rows of a table. A builtin label comes before any declaration, and a dropped one governs nothing.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == rule(builtin, definition),
-        !(out is Undeclared) <==> row_rule_spec(builtin is Some, match definition {
+        out == rule(definition),
+        !(out is Undeclared) <==> row_rule_spec(match definition {
             Some((dropped, _)) => Some(dropped),
             None => None,
         }),
 ))]
-pub(crate) fn row_rule<V>(builtin: Option<V>, definition: Option<(bool, Option<V>)>) -> RowRule<V> {
-    if let Some(label) = builtin {
-        return RowRule::Governed(label);
-    }
+pub(crate) fn row_rule<V>(definition: Option<(bool, Option<V>)>) -> RowRule<V> {
     match definition {
         Some((false, Some(label))) => RowRule::Governed(label),
         Some((false, None)) => RowRule::Ungoverned,

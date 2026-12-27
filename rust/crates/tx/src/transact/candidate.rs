@@ -218,17 +218,7 @@ impl<'a> Candidate<'a> {
 
 
 
-    /// The cell a put of `table`'s row `id` registers its units at (SHARD-v2 §5.1 K3): the cell of the row, except a held copy's,
-    /// which lies at its source row's cell (R33, R57 §6), where its index entries and its owner's decision lie. A copy registers its
-    /// stored attachments (its hold's unit, the exact generation units the decision left open and the held unit of every other unit) at the place of its source row, so the family of its hold spans the owners of
-    /// the places its copies lie at, and a split, merge or seat transfer of a place carries the copies' markers with the place
-    /// (K13). A copy naming no source row lies at the row's own cell, a home table's.
     fn registered_cell(&self, table: &TableRef, id: &EntityId, cells: &StructFields<Value>) -> Result<RowCell> {
-        if table.is_retention_hold()
-            && let Some((source, key)) = crate::typed::hold_places::hold_source_cells(cells)
-        {
-            return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));
-        }
         row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
     }
 
@@ -1110,10 +1100,6 @@ impl<'a> Candidate<'a> {
     }
 
     fn declare_visibility(&self, table: &TableRef, definition: &mut BranchTable, visibility: &ScopeTagColumn) -> Result<bool> {
-        if let Some(builtin) = ScopeTagColumn::builtin(table) {
-            if builtin == visibility { return Ok(true); }
-            return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "The kernel table keeps its visibility column"));
-        }
         validate_label_column(&definition.schema, visibility)?;
         let same = definition.visibility.as_ref() == Some(visibility);
         let needs_row_check = candidate_step::visibility_declare_action(definition.ttl_micros.is_some(), same, definition.visibility.is_some(), false)
@@ -1530,10 +1516,9 @@ mod registration_tests {
 
     #[test]
     fn an_untyped_arm_cannot_write_or_redeclare_a_system_or_typed_table() {
-        let held = rtdb_typed_model::model::retention_hold_definition().table;
         let typed = rtdb_typed_model::model::TableName::new("app", "docs").unwrap();
         for table in [
-            held.table_ref(), rtdb_typed_model::seek::Index::Units.of(&held), rtdb_fold_core::temporal::time_map::receipts_table(),
+        rtdb_fold_core::temporal::time_map::receipts_table(),
             rtdb_fold_core::temporal::time_map::batches_table(), rtdb_fold_persisted::history::group_counts_table(),
             typed.table_ref(), rtdb_typed_model::seek::Index::Changes.of(&typed), TableRef::new("rtdb", "_tables"),
             rtdb_typed_model::erase::binding::table().table_ref(), TableRef::new("rtdb", "bounds"),

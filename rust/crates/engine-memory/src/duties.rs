@@ -103,7 +103,7 @@ impl DutyRunner {
             Duty::Erase => self.erase().await,
             Duty::Collect => self.collect().await,
             Duty::Pass => self.pass().await,
-            Duty::HeldCopies => Ok(if self.held.seated()?.writer.finish_erases().await? { Left::Nothing } else { self.soon() }),
+            Duty::FinishErase => Ok(if self.held.seated()?.writer.finish_erases().await? { Left::Nothing } else { self.soon() }),
             Duty::RowExpiry => {
                 let status = self.held.seated()?.writer.status();
                 Ok(status.expiry_invitation.fired(status.row_expiry_due, self.dues.now()).map_or(Left::Nothing, Left::At))

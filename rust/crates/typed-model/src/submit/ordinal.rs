@@ -77,7 +77,7 @@ fn named_mutation(cause: &mut Refusal) -> Option<&mut usize> {
         | Erased { mutation, .. } | BindingClosed { mutation, .. }
         | BindingConflict { mutation, .. } | BindingProposalExpired { mutation, .. }
         | GenerationBelowFloor { mutation, .. } | Duplicate { mutation: Some(mutation), .. }
-        | HoldUnfound { mutation, .. } => Some(mutation),
+        => Some(mutation),
         _ => None,
     }
 }

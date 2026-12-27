@@ -147,7 +147,7 @@ impl<'a> PredecessorView<'a> {
                 data.posted_keys(&rtdb_typed_engine::seek::unit_entries(unit))
             }).collect();
             for (key, events) in probed_rows(&data.rows, &keys) {
-                Self::collect_row_unit_versions(table, data, key, events, requested, erased, &mut units);
+                Self::collect_row_unit_versions(table, key, events, requested, erased, &mut units);
             }
         }
         units
@@ -155,7 +155,6 @@ impl<'a> PredecessorView<'a> {
 
     fn collect_row_unit_versions(
         table: &TableName,
-        data: &Table,
         key: &Vec<u8>,
         events: &EventList,
         requested: &BTreeSet<Vec<u8>>,
@@ -166,7 +165,7 @@ impl<'a> PredecessorView<'a> {
             let carried = event.units().filter(|carried| !carried.is_disjoint(requested))?;
             Some(UnitVersion {
                 table: table.clone(), key: key.clone(), version: version_at(event.version), units: carried.clone(),
-                row: event.stored_row(&data.def), origin: event.at,
+                expires: event.row().and_then(|row| row.expires),
             })
         }));
     }
@@ -329,7 +328,6 @@ impl<'a> PredecessorView<'a> {
             let scan = predecessor_step::guard_table_needs_unit_scan(
                 data.unit_keys.is_empty(),
                 rtdb_typed_model::bound::is_bound_table(&predicate.table),
-                predicate.table.is_retention_hold(),
             );
             if !scan { noted_all_tables.insert(&predicate.table); continue; }
             self.note_one_guard_predicate(predicate, data, &mut noted_all_tables, &mut noted_places, &mut noted_keys, &mut scratch);
@@ -690,9 +688,6 @@ impl Predecessor for PredecessorView<'_> {
         self.replay_answer_conflict(answer, table, members, time, access, label)
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
-    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal> {
-        self.family.hold_versions(DatabaseId(self.db.id), &self.db.state, units)
-    }
     fn has_open_ancestor(&self) -> bool { self.family.has_open_ancestor(DatabaseId(self.db.id)) }
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
         let table = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
@@ -731,7 +726,6 @@ impl Predecessor for PredecessorView<'_> {
         Ok(rtdb_typed_model::submit::RowEnds { held, kept: BTreeSet::new() })
     }
     fn erases_in_parts(&self) -> bool { false }
-    fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }
 
 impl PredecessorView<'_> {

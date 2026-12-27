@@ -4,11 +4,10 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod judgment_step;
 
-use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_typed_model::client_write;
 use rtdb_value::coord::HOME_OWNER;
 use super::super::decide::author::Author;
-use super::{*, closing_step::{Ahead, Closing, closing, is_leg_live, runs_from}};
+use super::{*, closing_step::{is_leg_live, runs_from}};
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
 pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evidence) -> Receipt {
@@ -149,7 +148,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             Err(Refusal::BoundUnread { keys }) => {
                 predecessor.read_bound_rows(view, keys)?;
             }
-            Err(Refusal::HoldDestinationsUnread(keys)) => predecessor.read_hold_destinations(keys)?,
             Err(Refusal::UniqueUnread(reads)) => {
                 let counts = all_read(reads.into_iter().map(|read| {
                     let table = read.table.table_ref();
@@ -253,7 +251,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, Decided { metadata, effects, author }) = match batch.outcome() {
-        BatchOutcome::Writes { writes, bindings, rows_owed, copies_ahead, .. } => {
+        BatchOutcome::Writes { writes, bindings, rows_owed, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
 
             let closed = closed_units(submit.ops.as_slice());
@@ -274,8 +272,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             then.record_binding_premises(bindings)?;
             then.check_constraints(visibility)?;
             let mut decided = then.into_decided();
-            // A hold is ordered by the decision of the owner of its source place at the grant (SHARD-v2 R33). An erase is a
-            // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
             let selected = submit.ops.as_slice();
             decided.metadata.set_globals(writes);
             if let Some(decision) = counter_decision(selected, adapter.fence_actor, witnessed_lower)? {
@@ -298,22 +294,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             // The judge left rows of the closed units to later records of this database. Each version is a mask and a boundary
             // in the ledger's readers, and each part of the erase a few more.
             if judgment_step::record_debt(*rows_owed) { decided.effects.push(Effect::RowsOwed { subjects: 3 * *rows_owed as u64 }); }
-            // The copies that stand already are of the one open preparation, and this record names all of them or closes nothing:
-            // a copy that it did not count was to be taken by an erase before it, and one that it misses was never written.
-            let open = view.meta().open_held_copies();
-            let (ahead, unit) = match adapter.held_copies {
-                None => (Ahead::Unsaid, None),
-                Some(HeldCopiesAhead::Planned) => (Ahead::Planned, None),
-                Some(HeldCopiesAhead::Written(unit)) => (Ahead::Written { is_open: open.is_some_and(|open| open.unit == unit) }, Some(unit)),
-            };
-            match (closing(open.map(|open| open.state), ahead, *copies_ahead), unit) {
-                // The writer asks before it writes the copies, and appends nothing of this.
-                (Closing::Bare | Closing::Asked, _) => {}
-                (Closing::Finishes, Some(unit)) =>
-                    decided.effects.push(Effect::HeldCopies { unit, step: HeldCopiesStep::Finished { copies: *copies_ahead } }),
-                _ => return Err(Anomaly::from_code(crate::errors::HELD_COPIES_UNFINISHED,
-                    "The held copies ahead of this erase are not the ones it keeps. It closes nothing, and they are removed before a retry")),
-            }
             decided.metadata.set_instant_series(Version(position), writes);
             decided.metadata.set_custody_edep(adapter.custody_edep, &decided.effects);
             if let Some(settlement) = &adapter.publication_settlement {
@@ -360,10 +340,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let fingerprint = *batch.fingerprint();
     // A scope the answer names is the denied arm's, whose rows no effect carries.
     let receipt_units = submit.denied_units(batch.outcome());
-    let retained_copies = match batch.outcome() {
-        BatchOutcome::Writes { retained_copies, .. } => *retained_copies,
-        BatchOutcome::Refused(_) => 0,
-    };
     let left = match batch.outcome() {
         BatchOutcome::Writes { writes, .. } => predecessor.left_counts(writes, cut.system_time),
         BatchOutcome::Refused(_) => Default::default(),
@@ -371,7 +347,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     Ok(Decision::Append {
         tx: ResolvedTransact {
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
-            receipt_units, ended_labels: Default::default(), retained_copies, dated_units: Vec::new(),
+            receipt_units, ended_labels: Default::default(), dated_units: Vec::new(),
             request: Some(recorded),
             adapter_frame: Some(frame), write_admission: None,
             opened: super::super::opened::Opened::requested(&input.canonical_request).leaving(left), appended: None,

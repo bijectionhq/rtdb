@@ -33,7 +33,7 @@ fn owed(purpose: &DuePurpose) -> Owed {
         DuePurpose::Dispose { at_micros } => Owed::Dispose(at_micros),
         DuePurpose::RowExpiry { at_micros } => Owed::RowExpiry(at_micros),
         DuePurpose::ReceiptReclamation { at_micros } => Owed::ReceiptReclamation(at_micros),
-        DuePurpose::HeldCopies => Owed::HeldCopies,
+        DuePurpose::FinishErase => Owed::FinishErase,
         _ => Owed::Elsewhere,
     }
 }
@@ -66,10 +66,10 @@ mod tests {
 
     /// Unrun.
     #[test]
-    fn copies_without_the_record_of_their_erase_are_due_now_whether_the_database_serves_or_is_parked() {
+    fn an_unfinished_erase_is_due_immediately_until_the_database_ends() {
         let input = DeriveInput { has_unfinished_erase: true, ..DeriveInput::default() };
         for disposition in [Disposition::Serving, Disposition::Parked] {
-            assert_eq!(due_commit(&derive(&input, disposition)), [Due { kind: DueKind::HeldCopies, at: 0 }]);
+            assert_eq!(due_commit(&derive(&input, disposition)), [Due { kind: DueKind::FinishErase, at: 0 }]);
             assert!(due_commit(&derive(&DeriveInput::default(), disposition)).is_empty(), "the last removal ends it");
         }
         assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());

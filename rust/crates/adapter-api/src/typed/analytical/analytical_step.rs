@@ -1,4 +1,4 @@
-//! What an analytical page may ask for, and what its reply says of the cut and of custody.
+//! Analytical page requests and cut selection.
 //!
 //! `verification/verus/w38_c09_steps` mounts this file and `rust/crates/adapter-api` verifies it in place.
 
@@ -8,15 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What the custody read saw of the rows on a page.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Seen {
-    /// The version that it saw.
-    Base(u64),
-    /// It saw none up to this position.
-    NoneThrough(u64),
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -25,13 +16,6 @@ pub(super) open spec fn page_limit(asked: Option<u64>, ceiling: usize) -> Option
     match asked {
         Some(bytes) => if 0 < bytes && bytes <= ceiling { Some(bytes as usize) } else { None },
         None => if 0 < ceiling { Some(ceiling) } else { None },
-    }
-}
-
-pub(super) open spec fn seen(custody: Option<u64>, at: u64) -> Seen {
-    match custody {
-        Some(version) => Seen::Base(version),
-        None => Seen::NoneThrough(at),
     }
 }
 
@@ -71,15 +55,6 @@ pub(super) fn is_plain(same: bool, staged: bool, continued: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_database && position == at && same_table)))]
 pub(super) fn is_of_page(same_database: bool, position: u64, at: u64, same_table: bool) -> bool {
     same_database && position == at && same_table
-}
-
-/// What the reply says of custody. That nothing was seen is said too, up to the cut of the page.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == seen(custody, at)))]
-pub(super) fn observed(custody: Option<u64>, at: u64) -> Seen {
-    match custody {
-        Some(version) => Seen::Base(version),
-        None => Seen::NoneThrough(at),
-    }
 }
 
 /// The time that the reply gives its cut.

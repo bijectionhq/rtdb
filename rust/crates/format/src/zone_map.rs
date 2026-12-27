@@ -510,8 +510,7 @@ impl PageZoneMapBuilder {
         self.observe_borrowed(event, label_column, units.as_deref());
     }
 
-    /// Zero-copy observation of one borrowed [`EventRef`] with caller-resolved erasure unit digests
-    /// (allowing compaction to include table-specific unit columns such as `rtdb.held`).
+    /// Zero-copy observation of one borrowed [`EventRef`] with caller-resolved erasure unit digests.
     pub fn observe_event_ref_with_units(
         &mut self,
         event: &EventRef<'_>,

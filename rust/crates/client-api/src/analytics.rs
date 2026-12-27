@@ -46,9 +46,6 @@ impl ArrowScan {
 #[derive(Clone, Debug)]
 pub struct ArrowPage {
     pub cut: TimedCut,
-    /// The newest version of the erasure state that the rows of the page depend on, or `None` if the database looked up to the
-    /// cut and found none. It is opaque: only its order says something.
-    pub mark: Option<u64>,
     pub batches: Vec<RecordBatch>,
 }
 

@@ -35,8 +35,7 @@ message Refusal {
   message Conflict {
     // Zero-based index in the batch's mutations. Absent if the conflict is of the whole request.
     optional uint32 mutation_index = 1;
-    // Zero-based places inside that mutation: of a binding in PutBound.bindings, or of units in the ascending byte order of
-    // the units in Hold.on. At most the first 256.
+    // Zero-based positions in PutBound.bindings, at most the first 256.
     repeated uint32 places = 2;
     // What stands instead. Absent if RTDB does not tell.
     oneof standing {
@@ -1034,7 +1033,7 @@ message Refusal {
   reserved "edep_max";
   reserved 140;
   reserved "edep_cover";
-  EdepEvidence edep_evidence = 141;
+  reserved 141;
   // This exchange issued no append of the refused write, and none can follow the refusal.
   // In a Submit session it covers every request the session has not answered.
   // It says nothing of other exchanges under the same key, from this process or another: one may have applied it.

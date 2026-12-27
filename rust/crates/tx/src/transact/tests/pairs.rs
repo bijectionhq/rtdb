@@ -44,7 +44,6 @@ fn followers(batch: Batch) -> &'static [Batch] {
     match batch {
         Batch::Bind => &[Batch::Rebind, Batch::Unbind],
         Batch::Attach => &[Batch::Adopt, Batch::Unbind],
-        Batch::Hold => &[Batch::Lift],
         Batch::Samples => &[Batch::Samples, Batch::EraseSamples, Batch::Samples],
         Batch::Global => &[Batch::Global],
         Batch::CloseGeneration => &[Batch::CloseGeneration],
@@ -561,7 +560,7 @@ async fn a_landing_adopts_the_units_that_its_branch_attached_beside_others_and_b
 
         // An erase closes an attached unit, so no later adoption brings it back. Another unit of the subject can follow it.
         assert!(pairs.land(vec![bound(3, vec![named(4, attach(fourth))])]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
-        let erase = rtdb_typed_model::submit::EraseUnits { units: [fourth.bytes()].into(), permit: [7; 32], hold: None, requested_at: None };
+        let erase = rtdb_typed_model::submit::EraseUnits { units: [fourth.bytes()].into(), permit: [7; 32], requested_at: None };
         assert!(pairs.land(vec![Mutation::Erase(erase)]).await?.is_some(), "over {on:?}: {:?}", pairs.answered);
         let closed = named(4, adopt(fourth));
         assert!(pairs.land(vec![bound(3, vec![closed.clone()])]).await?.is_none(), "the unit is erased over {on:?}");

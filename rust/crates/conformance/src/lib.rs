@@ -230,7 +230,6 @@ impl Conflict {
             Refusal::BindingConflict { mutation, current, binding_ref_index, .. } => {
                 (*mutation, vec![*binding_ref_index], Some(current.bytes()))
             }
-            Refusal::HoldUnfound { mutation, places } => (*mutation, places.iter().map(|place| *place as usize).collect(), None),
             _ => return None,
         };
         Some(Self { mutation, places, unit })
@@ -927,7 +926,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 batch.ops.push(Mutation::Erase(EraseUnits {
                     units: [observed.bound_units[unit].bytes()].into(),
                     permit: *permit,
-                    hold: None,
                     requested_at: None,
                 }));
                 observed.decision(runner.submit_on(*database, &batch).await?, expected);

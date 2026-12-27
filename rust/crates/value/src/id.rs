@@ -18,7 +18,7 @@ impl Iid {
         u64::from_be_bytes(bytes)
     }
 
-    /// The iid of a row derived from a base row that has its own iid (a held copy, a witness row): the base row's cell
+    /// The iid of a row derived from a base row that has its own iid (a witness row): the base row's cell
     /// `iid[0..8]`, then eight bytes of the derived row's own digest, so routing the iid by its cell reaches the base
     /// row's owner.
     ///
@@ -69,12 +69,10 @@ mod row_address;
 pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table;
-pub use table::{TableRef, matches_retention_hold_table, survives_restore};
+pub use table::{TableRef, survives_restore};
 
 /// The table of the retry receipts. It has no index table.
 pub const RECEIPTS_TABLE: (&str, &str) = (table::RECEIPTS_SCHEMA, table::RECEIPTS_NAME);
-/// The table of the copies under a retention hold.
-pub const RETENTION_HOLD_TABLE: (&str, &str) = (table::RETENTION_HOLD_SCHEMA, table::RETENTION_HOLD_NAME);
 
 /// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
 /// the table holds a declaration or a row.

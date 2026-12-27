@@ -277,7 +277,6 @@
 -- An empty place and one longer than a key are refused there too, as a destination of a place set and as its registry place, because no row stands at either.
 -- A selection without a place and without a family still selects every place, and the empty family has the places that begin with a zero byte.
 -- An absent guard is also refused where a conjunct names only ids, or a unit, that are empty or longer than a key, or an id prefix longer than one: its claim would always hold.
--- On rtdb.held a filter over _units sees only the unit of the hold and the unit of the record, so an absent guard there is refused too where a conjunct asks for a unit that has neither form.
 -- An absent guard is refused too where its whole condition over a row is a null test of an id, the units, the start of valid time or a column that is not nullable.
 -- A null test beside its own negation stays admitted, as a program selects nothing by it on purpose.
 -- A read and an unchanged guard admit such a conjunct, as the read answers nothing and stays unchanged.
@@ -633,14 +632,7 @@ entity ReadSession {
 }
 
 entity TypedRead {
-    -- R123 uses the selected cut to read the owner register and joins it with the admitted family mask.
-    -- A witness carries the same evidence as the read that authored it.
-    -- The family mask's contribution includes a stamped entry even when its erase lies above the selected cut.
-    -- Point reads carry their observed cover even when a key is absent or masked.
-    -- An embedded read with no queries observes no cover. A hosted page always says what it found.
-    -- On the wire a page that found no version names the position up to which it looked, at or above its cut.
-    -- A client refuses a page that carries neither. A refusal may carry neither, because it may come before any cut.
-    custody_edep: Integer?
+    -- Read pages and witnesses carry no external custody watermark.
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
     -- Typed admission and recording agree on section positions before evaluation.
     -- Only committed Rows take row sections, Count, Aggregate and contributor redemption take aggregate sections, and StrictScan takes scan sections.
@@ -1055,9 +1047,6 @@ entity TypedRead {
     -- Preserve each original interval as a dependency even after all its matching keys have contributed.
     -- The membership table's reader scope applies independently of the data table's scope.
     -- The registry rows are admitted under the reader's registry scope at the same retained cut as the data read.
-    -- R123 discovery records each registry owner's identity and admitted dependency before opening its posting section.
-    -- A refusal returns the examined registry owners and their dependencies, including the owner whose section refused, and joins them into its cover.
-    -- An empty result still holds the registry owners until answer projection.
     -- The operand names a Binary or Id column in the ordered index whose value names a logical place in the family.
     -- A null, empty, oversized or out-of-family destination admits no member.
     -- The explicit place limit does not bound the number of admitted members.
@@ -1215,19 +1204,6 @@ entity TypedRead {
     -- It applies the erasure mask to those indexed candidates at the admitted cut.
     -- For rows, counts and row aggregates, the unit seek is independent of broader queries in the same batch.
     -- A recorded answer of such a query also gathers its erasure dependencies through the unit seek.
-    -- The rtdb.held unit index supports seeks by hold unit and by the unit of a record, and purges by exact generation and by held unit, over the stored attachments.
-    -- A UnitRows read by the unit of a record pages the copies of that record at every place, under every hold and under every table that held it. No page without a resume point leaves one out.
-    -- The kernel governs rtdb.held by its intrinsic _place at every cut, including held copies at an empty place.
-    -- Public readers cannot read rtdb.held.
-    -- A scoped reader sees a copy only when its admitted read labels include the copy's hold ID.
-    -- The copy's place determines routing.
-    -- These postings are carried with the held copy at the source row's owner.
-    -- Every index entry of a held copy uses the same logical cell as its source row.
-    -- An older held copy from before source-unit postings has none.
-    -- Closing a stored attachment masks the held version at read admission.
-    -- A generation closed in the decision that made the copy is present in the canonical image alone.
-    -- R42 and R66 answer records that depend on held images bind their stored attachments under the hold ID visibility rule.
-    -- A record issued before that premise requires a new read and is retired by erasure collection.
     -- UnitRows walks the nominated unit's postings in ascending storage-key order.
     -- Where the query names places, it seeks the postings of each selected place by itself and reads none of another place, so neither the answer nor its work tells what stands there.
     -- The members of a family are the places that the places index names at the same cut. Every put writes that entry in its own batch.
@@ -1573,15 +1549,7 @@ entity SealedSnapshotRead {
 -- Native scoped query requests for explicit cut selection, tracking, pagination or applied positions refuse before capturing the query.
 -- Data Read's evidence-bearing response requires an unrestricted reader until its fields can be projected over the admitted view.
 -- Scoped Data Read refuses before opening a database, requesting a read index or relaying the request.
--- R103 a Read refusal reports the maximum of the owner registers and masks examined before it refused.
--- Before any observation, a refusal may be silent. Present evidence must have an observation.
--- A registry owner must name its identity. Single-log evidence is never evidence for a placed registry owner.
--- Change pages and owner progress answer for their own positions. Their combined dependency is the maximum admitted
--- version under the same opening, including zero, with no version only when neither observed one.
--- A relay preserves the serving peer's reported maximum.
--- Every footprint on a ReadPage repeats the page's custody observation exactly, including the horizon of NoneThrough.
--- Two different observations that each cover the cut are still a disagreement. This applies with or without a certificate.
--- Every ReadPage names its cut. An observed version zero is distinct from observing none.
+-- Every ReadPage names its cut.
 -- A refused or undeliverable read reports no rows returned.
 -- For an indexed place set, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.
 -- A destination with no matching data still contributes one, and duplicate grants to the same destination contribute one together.
@@ -1678,11 +1646,7 @@ entity EmbeddedKeyedFeedPage {
 }
 
 entity TypedFeedPage {
-    -- R123 uses the page's delivered through cut after group and event bounds.
-    -- A named place's receiving owner contributes its register once the delivered window reaches that tenure.
-    -- A receiver serving a retired giver's history contributes from the first covered tenure.
-    -- The stamp includes mask evidence from the scans that admitted the returned prefix.
-    custody_edep: Integer?
+    -- A change page advances through its delivered prefix without a custody stamp.
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.
     -- A whole-commit merge intersects every admitted source's coverage, even when it contributes no event.
@@ -1739,7 +1703,7 @@ entity TypedFeedPage {
     -- It is retired where the history no longer holds every version after the cursor, and names the floor from which it does.
     -- It is retired too where an erase after the cursor names its rows no more, and then the floor is that erase or a later commit. So a reader of a retired feed reads anew at the floor or later, in place of all that he holds.
     -- It is cut where an erase took a row that the reader may hold, and names the head. The history after the cursor stands, so the end does not claim that a version is gone.
-    -- It is to be reread where a page cannot tell of a change at or below the cursor: a held copy that was shown later, or a commit whose receipts have another order now.
+    -- It is to be reread where a page cannot tell of a change at or below the cursor: a commit whose receipts have another order now.
     -- The same request after a cut ends again. So its reader reads anew at the head or later, in place of all that he holds, and follows from that cut.
     -- A reader of labels gets one answer for every cause: to read anew at the head or later, without a time. It is made of the cursor and the head alone, so it does not tell of an erase.
     -- A reader of labels can still learn of an erase from what the feed does and not from its answer: from an end where a cursor so close to the head cannot have expired. No rule hides that, short of ending such feeds at times that rest on no erase.
@@ -2797,14 +2761,8 @@ surface ReadSurface {
 -- Legal-hold copies and their erasure attachments have their own lifecycle.
 
 
--- D5 evidence carries the maximum admitted custody-sequencer version, including observed zero.
--- No examined input gives no observation.
--- The critical placed dependency arm refuses typed before any client floor changes.
 -- An expired cursor projects the captured restore.
 -- It omits the cap instant at position zero and at an untimed positive position.
--- Clients refuse an unsupported critical placed dependency before exposing a witness invalidation or refusal to the caller.
--- This includes refusal details carried by gRPC status and each examined registry owner within a refusal.
--- Refusals include each examined registry owner and the observation accumulated before refusal.
 
 -- A requested single-log evidence reply carries an opened Exact Home frame.
 -- Opening it yields the frame's position, version, header and database, and its segment only as the header names it after the seal matched that header to the carried genesis.

@@ -50,11 +50,6 @@ pub struct RecordedBody {
     pub erasure: AnswerErasure,
 }
 
-pub fn witness_reads_held_images(witness: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> bool {
-    witness.selection().table.is_retention_hold()
-        || witness.footprint().memberships().any(|membership| membership.section.table.is_retention_hold())
-}
-
 impl RecordedBody {
     pub fn open(handle: AnswerHandle, body: &[u8]) -> Result<(Self, RecordedKind)> {
         if AnswerHandle::from_body(handle.position, body) != handle {
@@ -67,9 +62,6 @@ impl RecordedBody {
         Ok((held, kind))
     }
 
-    fn reads_held_images(&self) -> bool {
-        witness_reads_held_images(&self.witness)
-    }
 }
 
 /// What a row page or a covered count read, for a recorded answer over it.
@@ -167,7 +159,6 @@ impl AnswerObservation {
 pub const HELD_ENCODING: &[u8] = b"rtdb.held-answer\x04";
 pub const AGGREGATE_PAGE_ENCODING: &[u8] = b"rtdb.held-answer.aggregate\x04";
 pub const LIVE_AGGREGATE_ENCODING: &[u8] = b"rtdb.held-answer.live-aggregate\x01";
-pub const HELD_ERASURE_PREMISE: &[u8] = b"rtdb.held-answer.hold-attachments\x01";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum RecordedKind {
@@ -187,7 +178,6 @@ pub fn holds(query: &Query, indexed: bool, aggregate_page: bool) -> bool { recor
 
 /// Recognizes the envelope of a stored answer body.
 pub fn is_recorded_body(body: &[u8]) -> bool {
-    let body = body.strip_prefix(HELD_ERASURE_PREMISE).unwrap_or(body);
     [HELD_ENCODING, AGGREGATE_PAGE_ENCODING, LIVE_AGGREGATE_ENCODING].iter().any(|tag| body.starts_with(tag))
 }
 
@@ -196,24 +186,7 @@ pub fn recorded_erasure(body: &[u8]) -> Result<(TimedCut, AnswerErasure)> {
     Ok((held.witness.cut(), held.erasure))
 }
 
-/// A recognized answer with obsolete hold attachments must be retired during purge.
-pub fn recorded_erasure_for_purge(body: &[u8]) -> Result<Option<(TimedCut, AnswerErasure)>> {
-    if body.starts_with(HELD_ERASURE_PREMISE) {
-        return recorded_erasure(body).map(Some);
-    }
-    let (held, _) = decode_tagged_recorded_body(body)?;
-    if held.reads_held_images() { return Ok(None); }
-    Ok(Some((held.witness.cut(), held.erasure)))
-}
-
 fn decode_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKind)> {
-    let recorded_erasure = body.strip_prefix(HELD_ERASURE_PREMISE);
-    let (held, kind) = decode_tagged_recorded_body(recorded_erasure.unwrap_or(body))?;
-    if recorded_erasure.is_some() != held.reads_held_images() { return Err(AnswerReadToken::invalid()); }
-    Ok((held, kind))
-}
-
-fn decode_tagged_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKind)> {
     let (body, kind) = [
         (HELD_ENCODING, RecordedKind::Ordinary),
         (AGGREGATE_PAGE_ENCODING, RecordedKind::AggregatePage),
@@ -232,40 +205,10 @@ mod tests {
     use rtdb_value::coord::Cut;
 
     #[test]
-    fn pre_cutover_held_image_answers_require_a_new_read() {
-        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
-        let selective = WitnessSelection {
-            table: crate::model::retention_hold_definition().table, places: [b"one".to_vec()].into(),
-            families: BTreeSet::new(), valid: ValidSelect::All,
-        };
-        let unit = KeyId::of(b"image-unit");
-        let answer = RecordedBody {
-            witness: WitnessEvidence::new(cut, 1, &ScopeFilter::Unrestricted, selective,
-                DerivedFootprint::place_selection(), cut.system_time),
-            recipe: [1; 32], digest: [2; 32], spans_places: false,
-            erasure: AnswerErasure { units: [unit].into(), versions: BTreeMap::new() },
-        };
-        let mut old = HELD_ENCODING.to_vec();
-        witness_encoding().serialize_into(&mut old, &answer).unwrap();
-        assert!(recorded_erasure(&old).is_err());
-        assert!(is_recorded_body(&old));
-        assert!(recorded_erasure_for_purge(&old).unwrap().is_none());
-        let former = [b"rtdb.held-answer.hold-generation\x01".as_slice(), &old].concat();
-        assert!(!is_recorded_body(&former));
-        assert!(recorded_erasure(&former).is_err());
-
-        let current = [HELD_ERASURE_PREMISE, &old].concat();
-        assert!(is_recorded_body(&current));
-        let (_, erasure) = recorded_erasure(&current).unwrap();
-        assert!(erasure.intersects(|closed| *closed == unit, |_, _| false));
-        assert_eq!(recorded_erasure_for_purge(&current).unwrap(), Some((cut, erasure)));
-    }
-
-    #[test]
     fn purge_refuses_malformed_recognized_answer_bodies() {
-        for body in [HELD_ENCODING.to_vec(), [HELD_ERASURE_PREMISE, HELD_ENCODING].concat()] {
+        for body in [HELD_ENCODING.to_vec(), AGGREGATE_PAGE_ENCODING.to_vec()] {
             assert!(is_recorded_body(&body));
-            assert!(recorded_erasure_for_purge(&body).is_err());
+            assert!(recorded_erasure(&body).is_err());
         }
     }
 

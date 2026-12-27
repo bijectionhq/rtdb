@@ -56,17 +56,6 @@ pub(super) fn placing(same: bool, at_home: bool, to_home: bool) -> Placing {
     }
 }
 
-/// Whether the copies that a record counts account for a copy step. Only a step that finishes names all its copies.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (finished is Some && finished->Some_0 <= counted),
-))]
-pub(super) fn copies_counted(finished: Option<u64>, counted: u64) -> bool {
-    match finished {
-        Some(copies) => copies <= counted,
-        None => false,
-    }
-}
-
 /// Whether a refusal says that a bound is full exactly where it has no headroom.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (full <==> headroom == 0)))]
 pub(super) fn tells_room(full: bool, headroom: u64) -> bool {

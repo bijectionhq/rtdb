@@ -161,7 +161,7 @@ impl EmbeddedDatabase<Bound> {
             return Err(broken("A page of a scan lacks the commit times of its rows"));
         }
         let batch = answered_batch(&answered.def, &rows, answered.row_system_from.as_deref()).map_err(broken)?;
-        Ok(Fetched::Page { page: ArrowPage { cut: read.cut, mark: read.custody_edep, batches: vec![batch] }, resume })
+        Ok(Fetched::Page { page: ArrowPage { cut: read.cut, batches: vec![batch] }, resume })
     }
 
     /// The whole join holds the database, so every page of it stands at one cut.

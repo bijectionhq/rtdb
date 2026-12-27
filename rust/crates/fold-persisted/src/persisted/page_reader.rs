@@ -1952,7 +1952,7 @@ pub async fn held_versions_of(
 ) -> Result<HeldVersions> {
     if units.is_empty() { return HeldVersions::none(memory); }
     let wanted: BTreeSet<_> = units.iter().collect();
-    let mode = reader_step::held_version_mode(rtdb_domain::typed_tables::is_units(table), rtdb_domain::typed_tables::is_held_units(table));
+    let mode = reader_step::held_version_mode(rtdb_domain::typed_tables::is_units(table));
     let posting = matches!(mode, reader_step::HeldVersionMode::PostingId);
     let selected: &[&str] = if posting { &[rtdb_typed_model::model::ID] } else { rtdb_domain::typed_tables::unit_columns(table) };
     let columns: Vec<_> = selected.iter().map(|column| (*column).to_owned()).collect();

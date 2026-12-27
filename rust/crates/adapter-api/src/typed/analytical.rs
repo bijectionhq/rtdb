@@ -1,6 +1,6 @@
 //! A client's exact, one-place PrimaryRows request over a
 //! private transport. Reuse Data.Read on both sides, including its cursor,
-//! Arrow schema, system time and custody observation. The caller owns
+//! Arrow schema and system time. The caller owns
 //! authentication, placement, scope, admission of the issued read and delivery.
 use bytes::Bytes;
 use prost::Message as _;
@@ -46,29 +46,23 @@ impl PrimaryPage {
     pub fn budget(&self) -> usize { self.budget }
 
     /// The caller admitted this page with the native issuer before encoding.
-    /// Preserve even a negative observation in every footprint.
     pub fn reply(
-        &self, cut: TimedCut, answers: &[TypedAnswer], witnesses: &[Option<Vec<u8>>], custody: Option<u64>,
+        &self, cut: TimedCut, answers: &[TypedAnswer], witnesses: &[Option<Vec<u8>>],
     ) -> Result<Vec<u8>, Status> {
         let ([answer], [witness]) = (answers, witnesses) else { return Err(not_witnessed()) };
         let same_database = cut.basis.database_id() == self.database;
         if !step::is_of_page(same_database, cut.basis.position(), self.at, answer.def.table == self.query.predicate.table) {
             return Err(not_witnessed());
         }
-        let mut wire = sealed_answer_to_wire(
+        let wire = sealed_answer_to_wire(
             answer, FootprintWitness::sealed(witness.as_deref()), None, &MemoryBudget::new(self.budget),
         )?;
-        let evidence = proto::EdepEvidence { observation: Some(observation(step::observed(custody, self.at))) };
-        let Some(proto::answer::Answer::Rows(rows)) = &mut wire.answer else { return Err(not_witnessed()) };
-        // A primary scan can have no footprint at all. Never invent one.
-        for footprint in rows.footprint.iter_mut().chain(wire.summary_footprint.iter_mut()) {
-            footprint.edep_evidence = Some(evidence.clone());
-        }
-        Ok(self.framed(cut, evidence, wire).encode_to_vec())
+        if !matches!(wire.answer.as_ref(), Some(proto::answer::Answer::Rows(_))) { return Err(not_witnessed()); }
+        Ok(self.framed(cut, wire).encode_to_vec())
     }
 
     /// The whole reply around its one answer.
-    fn framed(&self, cut: TimedCut, evidence: proto::EdepEvidence, answer: proto::Answer) -> proto::ReadReply {
+    fn framed(&self, cut: TimedCut, answer: proto::Answer) -> proto::ReadReply {
         let database_id = Bytes::copy_from_slice(&self.database);
         proto::ReadReply {
             database_id: database_id.clone(),
@@ -76,7 +70,6 @@ impl PrimaryPage {
                 cut: Some(proto::Cut {
                     database_id, position: Some(self.at), time_micros: step::cut_time(self.at, cut.system_time.0),
                 }),
-                edep_evidence: Some(evidence),
                 answers: vec![answer],
                 complete: true,
                 ..Default::default()
@@ -108,13 +101,6 @@ fn envelope(
         queries: vec![query],
         max_page_bytes,
         ..Default::default()
-    }
-}
-
-fn observation(seen: step::Seen) -> proto::edep_evidence::Observation {
-    match seen {
-        step::Seen::Base(version) => proto::edep_evidence::Observation::Base(version),
-        step::Seen::NoneThrough(position) => proto::edep_evidence::Observation::NoneThrough(position),
     }
 }
 
@@ -164,12 +150,10 @@ mod tests {
             basis: rtdb_value::coord::Cut::new([7; 16], 0),
             system_time: rtdb_value::timestamp::Timestamp(0),
         };
-        let bytes = page.reply(cut, &[answer], &[None], None).unwrap();
+        let bytes = page.reply(cut, &[answer], &[None]).unwrap();
         let reply = proto::ReadReply::decode(bytes.as_slice()).unwrap();
         let Some(proto::read_reply::Outcome::Page(reply)) = reply.outcome else { panic!("missing page") };
         assert_eq!(reply.cut.unwrap().time_micros, None);
-        assert!(matches!(reply.edep_evidence.unwrap().observation,
-            Some(proto::edep_evidence::Observation::NoneThrough(0))));
         assert!(read(&request, [8; 16]).is_err());
         request.queries[0].shape = None;
         assert!(read(&request, [7; 16]).is_err());

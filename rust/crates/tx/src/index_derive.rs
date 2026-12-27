@@ -62,7 +62,7 @@ pub(crate) fn needs_epoch_rows(
     text_writes: Option<&TextWriteUpdates>,
 ) -> Result<EpochRows> {
     let mut rows = BTreeSet::new();
-    let visibility = ScopeTagColumn::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
+    let visibility = definition.visibility.as_ref().map(|label| label.column.as_str());
     let begun = sql::begun_text_sections(meta.table(table), definition, time);
     for declaration in definition.maintained_sql_indexes(time).filter(|declaration| declaration.kind == rtdb_schema_vocab::index_declaration::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {

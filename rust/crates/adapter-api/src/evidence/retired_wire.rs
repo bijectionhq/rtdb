@@ -3,14 +3,14 @@
 //! `rtdb_wire::fields` has the walk, and this file has the rules of the adapter's protocols and their refusals.
 //! The same walk sums what Prost may allocate for a request, so that its codec charges the memory before it decodes.
 
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::sync::LazyLock;
 
 use prost::{Message, Name};
 
 use rtdb_typed_model::model::MAX_QUERIES;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
 pub use rtdb_wire::fields::Walked;
-use rtdb_wire::{fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES}, status::Status};
+use rtdb_wire::{fields::{Fault, Rules, Schemas, TEXT_BYTES}, status::Status};
 
 use super::retired_wire_step::{Check, admit_evidence, query_limit, request_memory, unread_effect_unknown};
 use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
@@ -25,35 +25,14 @@ include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 /// An answer carries a field that this build does not have. What it tells of may have happened.
 pub const UNREAD_ANSWER: Code = Code::new("rtdb.adapter/unread-answer", Kind::Incorrect(IncorrectKind::Invalid));
 
-type AdmitReply = Admit<Status>;
 type MessageSchema = rtdb_wire::fields::MessageSchema<Status>;
 
-macro_rules! reply_admission {
-    ($($message:ty),+ $(,)?) => {
-        BTreeMap::<String, AdmitReply>::from([
-            $((
-                format!(".{}", <$message as Name>::full_name()),
-                (|bytes| {
-                    let reply = <$message>::decode(bytes).map_err(malformed_reply)?;
-                    reply.admitted_edep().map(drop).map_err(crate::status::edep_refusal)
-                }) as AdmitReply,
-            )),+
-        ])
-    };
-}
-
 static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
-    let admission = reply_admission![
-        data::Refusal,
-        data::ReadPage,
-        data::RowChangePage,
-        data::WitnessInvalidated,
-    ];
     let descriptors: [(&[u8], &[(&str, usize)]); 2] = [
         (include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")), MESSAGE_SIZES),
         (rtdb_wire::DESCRIPTOR, rtdb_wire::MESSAGE_SIZES),
     ];
-    Schemas::of(&descriptors, &Rules { extensions: &rtdb_wire::fields::adapter_extensions, most: &most, admit: &|name| admission.get(name).copied() })
+    Schemas::of(&descriptors, &Rules { extensions: &rtdb_wire::fields::adapter_extensions, most: &most, admit: &|_| None })
 });
 
 /// A read names at most [`MAX_QUERIES`] queries.
@@ -86,7 +65,7 @@ fn malformed_reply(error: prost::DecodeError) -> Status {
 fn check(bytes: &[u8], schema: &'static MessageSchema, mode: Check) -> Result<Walked, Status> {
     SCHEMAS.walk(schema, bytes, admit_evidence(mode)).map_err(|fault| match fault {
         Fault::NoField { message, number } => unread(message, number, mode),
-        Fault::Extension => crate::status::edep_refusal(super::certificate::unsupported_extension()),
+        Fault::Extension => crate::status::extension_refusal(super::certificate::unsupported_extension()),
         Fault::Refused(status) => status,
         fault @ (Fault::Malformed(_) | Fault::TooDeep | Fault::TooLarge | Fault::Truncated | Fault::NoSchema) => {
             Status::invalid_argument(fault.to_string())
@@ -117,8 +96,7 @@ pub fn decode_refusal(bytes: &[u8]) -> Result<data::Refusal, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{evidence::certificate::UNSUPPORTED_CUT_EXTENSION, status};
-    use data::edep_evidence::Observation;
+    use crate::status;
     use prost::encoding::bytes::encode;
 
     #[test]
@@ -169,70 +147,6 @@ mod tests {
         let status = check_reply_fields::<Error>(&bytes).unwrap_err();
         let refusal = status::decode_refusal(&status).unwrap().unwrap();
         assert_eq!(refusal.effect(), data::refusal::Effect::MayHaveApplied);
-    }
-
-    fn assert_unsupported_cut(status: Status) {
-        assert_eq!(status.code(), rtdb_wire::status::Code::Unimplemented);
-        assert_eq!(
-            status::decode_refusal(&status).unwrap().unwrap().reason,
-            Some(Reason::Unsupported(data::refusal::Unsupported { feature: UNSUPPORTED_CUT_EXTENSION.name.to_owned() })),
-        );
-    }
-
-    #[test]
-    fn client_checks_dependency_evidence_before_yielding_pages_witnesses_or_refusals() {
-        let base = data::EdepEvidence { observation: Some(Observation::Base(0)) };
-        let replies = |edep_evidence: Option<data::EdepEvidence>| {
-            let cut = Some(data::Cut { database_id: vec![0; 16].into(), position: Some(0), ..Default::default() });
-            [
-                check_reply(data::ChangesReply {
-                    outcome: Some(data::changes_reply::Outcome::WitnessInvalidated(data::WitnessInvalidated {
-                        observed: cut, edep_evidence: edep_evidence.clone(), ..Default::default()
-                    })),
-                    ..Default::default()
-                }),
-                check_reply(data::ReadReply {
-                    outcome: Some(data::read_reply::Outcome::Refusal(data::Refusal {
-                        edep_evidence, ..Default::default()
-                    })),
-                    ..Default::default()
-                }),
-            ]
-        };
-        let none = data::EdepEvidence { observation: Some(Observation::NoneThrough(0)) };
-        for result in replies(Some(none)).into_iter().chain(replies(Some(base))) {
-            result.unwrap();
-        }
-        let [census, witness, refusal] = replies(None);
-        for page in [census, witness] {
-            page.unwrap_err();
-        }
-        refusal.unwrap();
-        let placed = [18, 2, 8, 0];
-        let field = |tag, bytes: &[u8]| {
-            let mut out = Vec::new();
-            encode(tag, &bytes.to_vec(), &mut out);
-            out
-        };
-        assert_unsupported_cut(check_request_fields::<data::WitnessInvalidated>(&field(5, &placed)).unwrap_err());
-        assert_unsupported_cut(check_request_fields::<data::Refusal>(&field(141, &placed)).unwrap_err());
-    }
-
-    #[test]
-    fn checked_replies_apply_custody_without_a_certificate() {
-        let cut = Some(data::Cut { database_id: vec![0; 16].into(), position: Some(2), ..Default::default() });
-        let evidence = |n| Some(data::EdepEvidence { observation: Some(Observation::NoneThrough(n)) });
-        let mut page = data::ReadPage {
-            cut: cut.clone(), edep_evidence: evidence(2), answers: vec![data::Answer {
-                summary_footprint: Some(data::ReadFootprint { edep_evidence: evidence(3), ..Default::default() }),
-                ..Default::default()
-            }], ..Default::default()
-        };
-        assert!(check_reply(page.clone()).is_err());
-        page.edep_evidence = evidence(3);
-        check_reply(page).unwrap();
-        let change = data::RowChangePage { through: cut, edep_evidence: evidence(1), ..Default::default() };
-        assert!(check_reply(change).is_err());
     }
 
     #[test]
@@ -407,7 +321,6 @@ mod placed_wire_tests {
     #[test]
     fn retired_placed_openings_refuse_before_prost_discards_them() {
         rejected::<data::CutCertificate>(17);
-        rejected::<data::EdepEvidence>(2);
         rejected::<data::ReadPage>(12);
         rejected::<data::ReadPage>(13);
         for tag in [3, 4, 5] { rejected::<data::owner_frame::Sealed>(tag); }

@@ -130,7 +130,6 @@ pub(crate) fn joined(
     id: DatabaseId, asked: &JoinRequest, evidence: Option<&HandleEvidence>, page: &proto::ReadPage,
 ) -> Result<JoinedPage, Anomaly> {
     if !step::is_whole(page.complete, page.answers.len(), 0) || !page.work.is_empty() { return Err(malformed()); }
-    page.admitted_edep().map_err(|_| malformed())?;
     let versions = observed_versions(asked.expect_versions.as_ref(), page.versions.as_ref())?;
     let cut = typed::read_admission::Page::admit(id, selector(asked.at), std::iter::empty(), false, true, page).map_err(unreadable)?.cut();
     if !step::fits(asked_at(asked.at), cut.basis.version().0) { return Err(malformed()); }
@@ -146,7 +145,6 @@ pub(crate) fn page(
     if page.join.is_some() || !step::is_whole(page.complete, page.answers.len(), asked.asks.len()) || !page.work.is_empty() || sent.queries.len() != asked.asks.len() {
         return Err(malformed());
     }
-    page.admitted_edep().map_err(|_| malformed())?;
     let versions = observed_versions(asked.expect_versions.as_ref(), page.versions.as_ref())?;
     let admitted = typed::read_admission::Page::admit(
         id, selector(asked.at), asked.asks.iter().map(|ask| &ask.query.predicate.table),

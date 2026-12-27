@@ -7,12 +7,12 @@ use rtdb_adapter_api::{
     status,
 };
 use rtdb_client_api::evidence::{
-    DatabaseEnd, FloorStatement, LineageEnvelope, PurgeReceipt, VerifiedDatabaseEnd, VerifiedFloorInventory, VerifiedLineage,
-    VerifiedPurgeReceipt,
+    DatabaseEnd, FloorStatement, LineageEnvelope, ErasureProof, VerifiedDatabaseEnd, VerifiedFloorInventory, VerifiedLineage,
+    ErasureCertificate,
 };
 use rtdb_domain::names::PoolName;
 use rtdb_frame_evidence::retained::PAGE_RESTORES;
-use rtdb_value::{error::{Anomaly, Kind, UnavailableKind, UnsupportedKind}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Kind, UnavailableKind, UnsupportedKind}};
 use rtdb_wire::grpc::pool::target;
 use prost::Message as _;
 use tonic::Request;
@@ -27,17 +27,6 @@ use crate::{
     answers::{self, malformed}, credentials,
     evidence::{CellTrustAnchors, EvidenceVerifier},
 };
-
-/// How far an erase is, as the signer of the database's pool states it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum EraseProgress {
-    /// The rows are hidden and their bytes are still owed.
-    Pending { erase_by: Timestamp },
-    /// It is carried out. `receipt` is what a caller keeps to show that.
-    Purged { proven: VerifiedPurgeReceipt, receipt: PurgeReceipt },
-    /// It was carried out as far as RTDB can tell, and no receipt can follow. Do not count it as purged.
-    Unproven,
-}
 
 /// A restore chain that was read from the server, before anything of it is verified.
 struct Walk {
@@ -67,7 +56,7 @@ impl HostedDatabase {
 
     /// How far the erase is that a submission named `erasure` in its answer. The call needs a capability, because the pool seals
     /// nothing for a caller without one.
-    pub async fn erase_progress(&self, erasure: [u8; 16]) -> Result<EraseProgress, Anomaly> {
+    pub async fn erase_progress(&self, erasure: [u8; 16]) -> Result<ErasureCertificate, Anomaly> {
         use proto::{erase_status_reply::Outcome, erase_status_request::Bound};
         self.anchors()?;
         let message = proto::EraseStatusRequest {
@@ -85,22 +74,7 @@ impl HostedDatabase {
             if let Some(Outcome::Refusal(refusal)) = &reply.outcome { return Err(status::refused(refusal)); }
             Ok(reply)
         })).await?;
-        let id = self.config.id;
-        match reply.outcome.as_ref().ok_or_else(malformed)? {
-            Outcome::Purged(_) | Outcome::Retired(_) => {
-                let proven = self.verifier()?.purged(id, erasure, &reply)?;
-                Ok(EraseProgress::Purged { proven, receipt: PurgeReceipt::from_bytes(reply.encode_to_vec()) })
-            }
-            Outcome::Pending(pending) => {
-                self.verifier()?.unfinished_erase(id, erasure, &reply)?;
-                Ok(EraseProgress::Pending { erase_by: Timestamp(pending.erase_by_micros) })
-            }
-            Outcome::Unproven(_) => {
-                self.verifier()?.unfinished_erase(id, erasure, &reply)?;
-                Ok(EraseProgress::Unproven)
-            }
-            Outcome::Refusal(refusal) => Err(status::refused(refusal)),
-        }
+        self.verifier()?.erasure_certificate(self.config.id, erasure, &ErasureProof::from_bytes(reply.encode_to_vec()))
     }
 
     /// What a restore can still reach, in this history and in those that a restore undid. The call needs a capability, because the

@@ -7716,7 +7716,7 @@ async fn an_erase_is_due_from_when_it_was_asked_for_even_where_that_has_passed()
     use rtdb_value::timestamp::Timestamp;
 
     let asked_for = |unit: &[u8], requested| adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: Some(requested),
+        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: Some(requested),
     });
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -8647,14 +8647,14 @@ async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_un
         assert!(refused.message.as_deref().is_some_and(|told| told.contains("failed with")), "{attempt}: {refused}");
         assert!(fork.erasure_reader.reading().unwrap().erasures().has_unresolved());
         assert_eq!(told(), attempt);
-        assert!(due.has(CHILD, &DueKey::HeldCopies), "{attempt}: the next attempt is owed");
+        assert!(due.has(CHILD, &DueKey::FinishErase), "{attempt}: the next attempt is owed");
     }
     let (_, parked) = fork.erasure().due_report(false, Disposition::Parked).await.unwrap();
-    assert!(!parked.by_key().contains_key(&DueKey::HeldCopies), "a parked database takes no write");
+    assert!(!parked.by_key().contains_key(&DueKey::FinishErase), "a parked database takes no write");
 
     fork.erasure_work().hold_family_closure().await.unwrap();
     assert_eq!(told(), 2);
-    assert!(!due.has(CHILD, &DueKey::HeldCopies), "the last name ends it");
+    assert!(!due.has(CHILD, &DueKey::FinishErase), "the last name ends it");
 }
 
 /// The resolution of a family erase met while a write is in flight takes no position, and that write still lands. The
@@ -8979,108 +8979,7 @@ async fn a_parked_member_resolves_the_family_erase_when_it_wakes() {
     assert!(!adapter_rows(&woken).await.iter().any(|(id, _)| id == b"own"));
 }
 
-#[tokio::test]
-async fn a_retention_hold_captures_a_parked_forks_own_version_before_masking_it() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let parked = child.seat_lifecycle().park_cold().await.unwrap();
-    child.seat_lifecycle().seal_parked(parked).await.unwrap();
-    drop(child);
-
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    let applied = submit(&mut root, epoch, erase.clone()).await;
-    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
-    let child = cell.writer_with_grant(CHILD, 2, crate::SeatGrant::default()).await;
-    assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
-    let replayed = submit(&mut root, epoch, erase).await;
-    assert!(replayed.replayed);
-    assert_eq!(applied.basis, replayed.basis);
-    assert_eq!(applied.adapter, replayed.adapter);
-
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_retention_hold_captures_an_awake_members_settled_prefix() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let lease = child.seat.phase.writer().unwrap().hold_gate.as_ref().unwrap().clone();
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    let end_idle = async {
-        tokio::time::sleep_until(tokio::time::Instant::from_std(lease.idle_deadline().await.unwrap().into_std())).await;
-        lease.end_idle().await.unwrap();
-    };
-    let (receipt, ()) = logkeeper_effects::join2(submit(&mut root, epoch, erase), end_idle).await;
-    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_retention_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_value::error::{BusyKind, Kind};
-    use rtdb_lineage::{lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let (mut lease, tag) = FenceLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
-    let head = child.state().head;
-    lease.state = FenceLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(head.0 + 1) };
-    let tag = lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
-
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
-    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
-    assert!(rtdb_erase_ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap().is_empty());
-    assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
-    lease.state = FenceLeaseState::Ended { last: rtdb_value::coord::Lsn(head.0) };
-    assert!(lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().is_some());
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
-}
-
-/// §2.10-H.19 G6 (unrun; GUESSED fixture: an `Open` lease of the child's own epoch stands for a crashed writer, and the
-/// test pool seats no successor): a stalled lease is never settled by age; past `HOLD_ARM_WAIT` the eraser asks the
-/// child's pool for a takeover, and past one takeover the erase is refused retryably, `TakeoverBlocked`.
-#[tokio::test(start_paused = true)]
-async fn a_stalled_descendant_lease_asks_for_a_takeover_and_never_settles_by_age() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_value::error::{BusyKind, Kind};
-    use rtdb_lineage::{lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let dues = std::sync::Arc::new(super::DueItems::default());
-    root.options.due_reporter = Some(dues.clone());
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let (mut lease, tag) = FenceLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
-    lease.state = FenceLeaseState::Open { fence_seen: 0, sent_through: rtdb_value::coord::Lsn(child.state().head.0 + 1) };
-    lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
-
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
-    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
-    assert!(refused.message.as_deref().unwrap_or_default().contains("TakeoverBlocked"));
-    assert!(dues.report_of(CHILD).is_some(), "the eraser asked the child's pool for a successor seat");
-    assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
-}
-
-async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Result<Vec<Receipt>>, Vec<Value>) {
+async fn append_after_root_unit_erase(written: &[u8]) -> Result<Vec<Receipt>> {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 
     let cell = Cell::new();
@@ -9098,10 +8997,9 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
         child.writes().decide_one(&put, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
     else { panic!("the child plans its append before the erase"); };
 
-    let mut erase = hold_unit_erase();
-    if let adapter::Mutation::Erase(erase) = &mut erase && !with_hold {
-        erase.hold = None;
-    }
+    let erase = adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [UNIT.to_vec()].into(), permit: [7; 32], requested_at: None,
+    });
     let erase = submission(&cell, &root, 2, vec![], vec![erase]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let writer = child.authority().unwrap();
@@ -9109,40 +9007,15 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
     if outcome.is_ok() {
         assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"late"));
     }
-    let sources = if with_hold { retention_hold_sources(&root).await } else { Vec::new() };
-    (outcome, sources)
-}
-
-#[tokio::test]
-async fn a_descendant_append_cannot_reuse_a_decision_from_before_a_completed_hold() {
-    let (outcome, sources) = append_after_root_unit_erase(UNIT, true).await;
-    assert_eq!(outcome.unwrap_err().code, rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION);
-    assert_eq!(sources, [Value::Binary(b"before".to_vec())]);
+    outcome
 }
 
 #[tokio::test]
 async fn a_descendant_append_checks_only_its_units_after_an_ordinary_root_erase() {
-    let (outcome, _) = append_after_root_unit_erase(UNIT, false).await;
+    let outcome = append_after_root_unit_erase(UNIT).await;
     assert_eq!(outcome.unwrap_err().code, rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION);
-    let (outcome, _) = append_after_root_unit_erase(b"unit/unrelated", false).await;
+    let outcome = append_after_root_unit_erase(b"unit/unrelated").await;
     assert!(matches!(outcome.unwrap().as_slice(), [Receipt { adapter: Some(Evidence::Applied { .. }), .. }]));
-}
-
-#[tokio::test]
-async fn a_retention_hold_captures_a_retained_version_after_its_table_is_dropped() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    assert!(!put_refused(&cell, &mut root, epoch, 1, b"old-generation", UNIT).await);
-    let drop = submission(&cell, &root, 2, vec![], vec![adapter::Mutation::DropTable {
-        table: adapter_table(), permit: [7; 32],
-    }]);
-    assert!(matches!(submit(&mut root, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
-    let erase = submission(&cell, &root, 3, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"old-generation".to_vec())]);
-    let position = newest_erase(&root, DATABASE).await;
-    assert_eq!(named_versions(&root, DATABASE, position).await.len(), 1, "the hold copies the version once, and the erase names it");
 }
 
 /// The stored versions that carry `unit` in the adapter table, its unit postings or the untyped docs table, read from every page of the files that
@@ -9557,12 +9430,12 @@ async fn a_purge_finds_the_row_of_an_earlier_table_that_no_erase_entry_names() {
         let (_, sealing) = root.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
         let ledger = root.erase_ledger();
         ledger.write(&sealing, OwedEntry {
-            erase_ordinals: owed.erase_ordinals.clone(), retained_copies: owed.retained_copies, position, t_e: owed.t_e, erase_by: owed.erase_by,
+            erase_ordinals: owed.erase_ordinals.clone(), position, t_e: owed.t_e, erase_by: owed.erase_by,
             requested_at: owed.requested_at, erased: &[], versions: &[], places: &BTreeSet::new(), units: &units, after: None, resolves: &[],
             rows_owed: false, part_of: None, scope: vec![DATABASE], inflight: owed.inflight().unwrap(),
         }).await.unwrap();
         ledger.publish_and_mark(position, None, Issued {
-            time: owed.t_e, requested_at: owed.requested_at, ordinals: &owed.erase_ordinals, retained_copies: owed.retained_copies, units: &units,
+            time: owed.t_e, requested_at: owed.requested_at, ordinals: &owed.erase_ordinals, units: &units,
             resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE,
         }).await.unwrap();
 
@@ -10021,258 +9894,6 @@ async fn the_audit_of_the_stored_rows_alone_finds_a_key_whose_row_holds_no_image
     assert_eq!(audit().await, EraseAudit { index_sections: 1, ..EraseAudit::default() });
 }
 
-#[tokio::test]
-async fn a_retention_hold_captures_an_undone_descendant_version() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let kept = submission(&cell, &child, 1, vec![], vec![put_value(b"kept", b"value")]);
-    let kept = submit(&mut child, child_epoch, kept).await;
-    assert!(!put_refused(&cell, &mut child, child_epoch, 2, b"undone", UNIT).await);
-    child.forks().restore_to(kept.system_time).await.unwrap();
-    assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"undone"));
-
-    end_idle_hold(&child).await;
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
-}
-
-/// §2.10-H.19 G10 (unrun; GUESSED fixture: the child's second restore after the hold's close reuses the first's cut): the
-/// held version a descendant's rewind undid before the fence is in the copies, and a later restore of the descendant
-/// takes nothing from them.
-#[tokio::test]
-async fn a_retention_hold_keeps_a_descendants_undone_version_through_a_later_restore() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let kept = submission(&cell, &child, 1, vec![], vec![put_value(b"kept", b"value")]);
-    let kept = submit(&mut child, child_epoch, kept).await;
-    assert!(!put_refused(&cell, &mut child, child_epoch, 2, b"undone", UNIT).await);
-    child.forks().restore_to(kept.system_time).await.unwrap();
-
-    end_idle_hold(&child).await;
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    child.forks().restore_to(kept.system_time).await.unwrap();
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
-}
-
-/// Unrun. The fold keeps only the newest restores whole, so nothing in the head names the root the oldest one went back over. A hold was
-/// refused until the floor passed that restore's marker. The root of the oldest restore the head keeps names it.
-#[tokio::test]
-async fn a_retention_hold_reads_what_every_restore_of_the_window_undid_whatever_their_number() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    cell.at(1_000_000);
-    let kept = submission(&cell, &root, 1, vec![], vec![put_value(b"kept", b"value")]);
-    let kept = submit(&mut root, epoch, kept).await;
-    assert!(!put_refused(&cell, &mut root, epoch, 2, b"undone", UNIT).await);
-    for step in 0..=2 * rtdb_fold_persisted::history::MAX_RESTORES as i64 {
-        cell.at(2_000_000 + step * 1_000_000);
-        root.forks().restore_to(kept.system_time).await.unwrap();
-    }
-    let head = root.head();
-    assert!(head.meta.restore_links().count() > 2 * head.meta.restores().len(), "the oldest restore is two pages back");
-
-    let erase = submission(&cell, &root, 3, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
-}
-
-/// Unrun. A restore to a cut before an erase under a hold undoes no erase, so the copy, which is all that is left of the
-/// source, stays readable after it, after a rewrite of its files and in the census. A hold released before a restore gives
-/// nothing back.
-#[tokio::test]
-async fn a_restore_keeps_a_held_copy_until_its_release_and_brings_none_back() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    cell.at(1_000_000);
-    let write = submission(&cell, &root, 1, vec![], vec![put_unit(b"source", b"value", UNIT)]);
-    let kept = submit(&mut root, epoch, write).await;
-    cell.at(2_000_000);
-    let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    let copy = [Value::Binary(b"source".to_vec())];
-    assert_eq!(retention_hold_sources(&root).await, copy);
-
-    cell.at(3_000_000);
-    root.forks().restore_to(kept.system_time).await.unwrap();
-    assert!(!adapter_rows(&root).await.iter().any(|(id, _)| id == b"source"), "the erase stays applied");
-    assert_eq!(retention_hold_sources(&root).await, copy);
-    let head = root.head();
-    let recounted = rtdb_fold_persisted::persisted::rebuild_census(
-        &head, &root.buffers, &root.options.memory, head.cut(),
-    ).await.unwrap();
-    assert_eq!(head.meta.census_aggregate(), recounted.aggregate(), "the marker's census counts the copy");
-    compact_all(&cell, DATABASE, &mut root).await;
-    assert_eq!(retention_hold_sources(&root).await, copy, "a rewrite takes its cap from the same function");
-
-    cell.at(4_000_000);
-    let release = submission(&cell, &root, 3, vec![], vec![erase_unit(&rtdb_domain::typed_tables::hold_unit(b"retention-hold"))]);
-    assert!(matches!(submit(&mut root, epoch, release).await.adapter, Some(Evidence::Applied { .. })));
-    let table = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
-    assert!(stored_table_rows_at(&root, table.clone(), root.head().cut()).await.is_empty());
-    cell.at(5_000_000);
-    root.forks().restore_to(kept.system_time).await.unwrap();
-    assert!(stored_table_rows_at(&root, table, root.head().cut()).await.is_empty(), "a release is final");
-}
-
-/// Unrun. A row of two people, one held and one not: a commit that erases both leaves no copy of it, in either order of its
-/// erases, and is never refused for the copy. An erase that names the second person's plain unit alone leaves the copy.
-#[tokio::test]
-async fn a_commit_that_erases_a_held_and_an_unheld_person_leaves_no_copy_of_their_row() {
-    use rtdb_value::key_id::held_unit;
-
-    const OTHER: &[u8] = b"unit/other";
-    let taking = || adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [OTHER.to_vec(), held_unit(OTHER)].into(), permit: [2; 32], hold: None,
-        requested_at: None,
-    });
-    for (erases, kept) in [
-        (vec![hold_unit_erase(), taking()], false),
-        (vec![taking(), hold_unit_erase()], false),
-        (vec![hold_unit_erase(), erase_unit(OTHER)], true),
-    ] {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let (mut root, epoch) = writer_with_history(&cell).await;
-        let mut shared = put_unit(b"shared", b"value", UNIT);
-        let adapter::Mutation::Put { row, .. } = &mut shared else { unreachable!("a put") };
-        row.units.insert(OTHER.to_vec());
-        let write = submission(&cell, &root, 1, vec![], vec![shared, put_unit(b"own", b"value", UNIT)]);
-        assert!(matches!(submit(&mut root, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
-        let erase = submission(&cell, &root, 2, vec![], erases);
-        let receipt = submit(&mut root, epoch, erase).await;
-        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
-        let entry = rtdb_erase_ledger::erase_ledger::entry(
-            root.store.as_ref(), &root.options.domain, DATABASE, receipt.basis.position(),
-        ).await.unwrap();
-        assert_eq!(entry.retained_copies, if kept { 2 } else { 1 });
-        let sources = retention_hold_sources(&root).await;
-        assert!(sources.contains(&Value::Binary(b"own".to_vec())), "the held person's own row keeps its copy");
-        assert_eq!(sources.contains(&Value::Binary(b"shared".to_vec())), kept);
-    }
-}
-
-async fn retention_hold_sources(root: &WriterCore) -> Vec<Value> {
-    use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
-    use rtdb_format::event::StoredOperation;
-
-    let table = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
-    let head = root.head();
-    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let read = read_with_limit(&head, &root.buffers, &[range].into_iter().collect(), head.cut(), 1 << 20).await.unwrap();
-    read.range(&table, &[], &[]).unwrap().iter().flat_map(|(_, events)| events).filter_map(|event| {
-        let StoredOperation::Put(cells) = &event.operation else { return None };
-        cells.get("source_id").cloned()
-    }).collect()
-}
-
-/// §2.10-H.19 G4, H.15.8 (unrun; GUESSED: no other instance of the family is added or removed during the erase): an N = 1 hold
-/// erase's instance becomes its mark's publication in one CAS after the local commit, so the family slot sees exactly three
-/// gating changes (the hold added, replaced by its publication, the publication removed), never a separate publication beside a
-/// hold removed after publishing.
-#[tokio::test(start_paused = true)]
-async fn an_n1_hold_erase_publishes_through_its_own_instance() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_lineage::lineage::fork_fence::SlotRecord;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    let parked = child.seat_lifecycle().park_cold().await.unwrap();
-    child.seat_lifecycle().seal_parked(parked).await.unwrap();
-    drop(child);
-    let before = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap().gating_gen;
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert!(slot.instances.is_empty());
-    assert_eq!(slot.gating_gen, before + 3, "hold added, replaced by its publication, publication removed (H.19 G4)");
-    assert_eq!(retention_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
-}
-
-/// Unrun. The writer dies after its hold became the publication of the committed erase and before the entry of that erase is
-/// stored. The publication gates the descendants and names the units of the hold. The next writer stores the entry, frees the
-/// slot, and keeps the copy that the hold took. From then on the entry refuses the unit.
-#[tokio::test(start_paused = true)]
-async fn a_writer_that_dies_between_the_publication_of_its_hold_and_the_ledger_entry_is_finished_by_the_next() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_lineage::lineage::fork_fence::{FencePhase, SlotRecord};
-    use rtdb_value::{error::BusyKind, key_id::KeyId};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    assert!(!put_refused(&cell, &mut root, epoch, 1, b"before", UNIT).await);
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let entries = async || rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
-
-    let (reached, stopped) = tokio::sync::oneshot::channel();
-    cell.faults.before_next_create("/erase-ledger/", async move {
-        let _ = reached.send(());
-        std::future::pending::<()>().await;
-    });
-    let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
-    {
-        let mut writes = root.writes();
-        tokio::select! {
-            answer = writes.adapter_submit(epoch, PRINCIPAL, erase, DecisionScope::unrestricted()) => panic!("nothing stopped it: {answer:?}"),
-            reached = stopped => reached.unwrap(),
-        }
-    }
-    drop(root);
-
-    assert!(entries().await.is_empty());
-    let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
-    let [instance] = slot.instances.as_slice() else { panic!("one instance stands: {:?}", slot.instances) };
-    let FencePhase::Publishing { mark } = instance.phase else { panic!("the hold became a publication: {instance:?}") };
-    assert!(instance.is_of_hold());
-    assert_eq!(instance.hold_units(), [KeyId::of(UNIT).0].into());
-    let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
-    let gated = child.writes().adapter_submit(child_epoch, PRINCIPAL, put, DecisionScope::unrestricted()).await;
-    assert_eq!(gated.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
-
-    let next = cell.writer(DATABASE, 2).await;
-    assert_eq!(entries().await, [mark]);
-    assert!(SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap().instances.is_empty());
-    assert_eq!(retention_hold_sources(&next).await, [Value::Binary(b"before".to_vec())]);
-    tokio::time::sleep(child.options().hold_lease).await;
-    assert!(put_refused(&cell, &mut child, child_epoch, 2, b"late", UNIT).await);
-}
-
-/// The erase is stored when its apply fails, so the answer may not name another refusal, and the family stays gated.
-#[tokio::test]
-async fn a_hold_erase_that_landed_and_could_not_be_applied_is_answered_as_unknown_and_keeps_its_instance() {
-    use rtdb_lineage::lineage::fork_fence::{FencePhase, SlotRecord};
-    use rtdb_value::error::{Anomaly, Code, FaultKind};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
-    root.apply_fault = Some(Anomaly::from_code(Code::new("test/apply", Kind::Fault(FaultKind::Internal)), "The entry does not apply"));
-
-    let unknown = root.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionScope::unrestricted()).await.unwrap_err();
-
-    assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
-    assert_eq!(unknown.effect(), OutcomeEffect::MayHaveApplied);
-    assert_eq!(unknown.context["cause"], "test/apply");
-    let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert_eq!(slot.instances.iter().map(|instance| instance.phase).collect::<Vec<_>>(), [FencePhase::Captured]);
-}
-
 /// §2.10-H.19 G2 (unrun; GUESSED: the fork's gate renews within one lease after the instance is added): a fork's own hold instance
 /// never gates the fork's own writes, while its descendant's write of a held unit is refused until the instance closes.
 #[tokio::test]
@@ -10300,399 +9921,8 @@ async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     fence.close(cell.store.as_ref()).await.unwrap();
 }
 
-fn hold_unit_erase() -> adapter::Mutation {
-    adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [UNIT.to_vec()].into(),
-        permit: [1; 32],
-        hold: Some(adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }),
-        requested_at: None,
-    })
-}
-
-/// What readers find in `rtdb.held`.
-async fn held_rows(database: &WriterCore) -> Vec<(Vec<u8>, StructFields<Value>)> {
-    stored_table_rows_at(database, rtdb_typed_model::model::retention_hold_definition().table.table_ref(), database.head().cut()).await
-}
-
 /// This many rows of one person have copies that one record does not carry.
 const HELD_ROWS: u8 = 9;
-
-async fn put_held_rows(cell: &Cell, writer: &mut WriterCore, epoch: u64) {
-    for i in 0..HELD_ROWS {
-        let put = submission(cell, writer, i + 1, vec![], vec![put_unit(&[i], &noise(i.into(), 1 << 19), UNIT)]);
-        assert!(matches!(submit(writer, epoch, put).await.adapter, Some(Evidence::Applied { .. })));
-    }
-}
-
-/// Commits one record of two copies for each of `parts`, as a writer does that stops before the record that closes the unit.
-/// Answers the digest of the unit that marks them.
-async fn write_unfinished_copies(writer: &mut WriterCore, preparation: [u8; 32], parts: std::ops::Range<u64>) -> [u8; 32] {
-    use rtdb_tx::request::{HeldCopies, HeldCopiesWork};
-    use rtdb_value::key_id::{KeyId, held_preparation};
-
-    let mark = held_preparation(&preparation);
-    let unit = KeyId::of(&mark).0;
-    let hold = adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() };
-    for part in parts {
-        let mut copies = Vec::new();
-        for copy in 0..2u8 {
-            let id = [b"copied-".to_vec(), vec![part as u8, copy]].concat();
-            let adapter::Mutation::Put { table, row: put } = put_unit(&id, b"value", UNIT) else { unreachable!("a put") };
-            let row = rtdb_typed_model::model::Row {
-                id: put.id, place: put.place, units: put.units, valid: rtdb_typed_model::model::ValidTime::ALWAYS, expires: None,
-                columns: put.columns.into_iter().map(|(name, term)| match term {
-                    adapter::Term::Value(value) => (name, value),
-                    other => unreachable!("a constant, not {other:?}"),
-                }).collect(),
-            };
-            let source = adapter::UnitVersion {
-                table, key: row.key(), version: adapter::VersionAt { system_from: Timestamp(1), version: 1, ordinal: 0 },
-                units: row.units.clone(), row: None, origin: 1,
-            };
-            let closing = std::collections::BTreeSet::from([UNIT.to_vec()]);
-            let mut copy = rtdb_typed_model::judge::held_copy(&hold, &source, &row, &closing, Some(rtdb_value::coord::DatabaseId::from_uuid(DATABASE)));
-            copy.units.insert(mark.clone());
-            copies.push(copy);
-        }
-        let record = HeldCopies { member: *DATABASE.as_bytes(), unit, part, work: HeldCopiesWork::Write { copies, custody_edep: None } };
-        let (_, left) = writer.writes().apply_held_copies(record).await.unwrap();
-        assert!(left.is_empty(), "one record carries two small copies");
-    }
-    unit
-}
-
-/// How many copies the database stores, those that no reader is shown included.
-async fn stored_copies(writer: &WriterCore) -> usize { copy_positions(writer).await.len() }
-
-/// The position of the record that wrote each stored copy.
-async fn copy_positions(writer: &WriterCore) -> Vec<u64> {
-    use rtdb_fold_persisted::persisted::{ReadKey, read_with_limit};
-    use rtdb_format::event::StoredOperation;
-
-    let table = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
-    let head = writer.durable_transactions().unwrap().head();
-    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let read = read_with_limit(head, &writer.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();
-    read.range(&table, &[], &[]).unwrap().iter()
-        .filter_map(|(_, events)| events.iter().find(|event| matches!(event.operation, StoredOperation::Put(_))))
-        .map(|event| u64::try_from(event.position.expect("a stored copy has its position").transaction.0).unwrap()).collect()
-}
-
-/// Unrun. The copies go in records of their own. The record that closes the unit is one decision and says how many stand.
-#[tokio::test]
-async fn a_held_erase_of_more_copies_than_one_record_carries_writes_them_ahead_and_closes_once() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    put_held_rows(&cell, &mut writer, epoch).await;
-    let before = writer.head().cut().basis;
-
-    let erase = submission(&cell, &writer, 20, vec![], vec![hold_unit_erase()]);
-    let receipt = submit(&mut writer, epoch, erase.clone()).await;
-    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
-    let position = receipt.basis.position();
-    assert!(position > before.position() + 2, "records of copies lie before the erase");
-    assert!(stored_rows(&writer).await.is_empty());
-    let held = held_rows(&writer).await;
-    let sources: std::collections::BTreeSet<_> = held.iter().map(|(_, cells)| format!("{:?}", cells.get("source_id"))).collect();
-    assert_eq!((held.len(), sources.len()), (HELD_ROWS.into(), HELD_ROWS.into()), "each row has one copy");
-    assert_eq!(writer.head().meta.open_held_copies(), None);
-    // The answer came with every copy. Their positions lie above each commit that was answered before the request.
-    let positions = copy_positions(&writer).await;
-    assert_eq!(positions.len(), usize::from(HELD_ROWS));
-    assert!(positions.iter().all(|at| (before.position() + 1..=position).contains(at)), "{positions:?}");
-    assert!(positions.iter().any(|at| *at < position), "a copy that went ahead does not have the position of the erase");
-
-    let entry = rtdb_erase_ledger::erase_ledger::entry(writer.store.as_ref(), &writer.options.domain, DATABASE, position).await.unwrap();
-    assert_eq!(entry.retained_copies, u64::from(HELD_ROWS), "each copy counts once, whichever record wrote it");
-
-    let head = writer.head().cut();
-    let again = submit(&mut writer, epoch, erase).await;
-    assert!(again.replayed && again.basis == receipt.basis);
-    assert_eq!(writer.head().cut(), head, "a retry of a committed erase copies nothing");
-
-    // A reader that stood between two parts was shown no copy, and no later record names those below it.
-    let shown_after = |position| writer.head().meta.held_copies_shown_after(rtdb_value::coord::Version(position)).map(|shown| shown.0);
-    assert_eq!(shown_after(before.position() + 1), Some(position));
-    assert_eq!(shown_after(before.position()), None, "every copy is a change after this one");
-    assert_eq!(shown_after(position), None);
-
-    // A read of an older position has the copies hidden there together, and is told nothing. No other position is touched.
-    let hidden = |position| {
-        let head = writer.head();
-        let seen = head.read_at(rtdb_value::coord::Version(position));
-        let closed = |head: &rtdb_fold_persisted::HeadState| head.snapshot().lineage_erasures().closed_units().count();
-        closed(&seen) - closed(&head)
-    };
-    for between in before.position() + 1..position { assert_eq!(hidden(between), 1, "one unit is on every copy"); }
-    for whole in [before.position(), position] { assert_eq!(hidden(whole), 0); }
-}
-
-/// Unrun. The ledger has room for the record of the erase and not for the removal of its copies as well. The erase is refused
-/// before the first copy, so no repeat adds a subject to a ledger that is short of room.
-#[tokio::test]
-async fn a_held_erase_without_room_to_remove_its_copies_writes_none_however_often_it_is_repeated() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    put_held_rows(&cell, &mut writer, epoch).await;
-    let default = writer.options.erase_ledger_bytes;
-    // GUESSED: a row of one version with one posting is five subjects, and so is the removal of its copy at the least.
-    writer.options.erase_ledger_bytes = 7 * u64::from(HELD_ROWS) * rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
-    let head = writer.head().cut();
-    let erase = submission(&cell, &writer, 20, vec![], vec![hold_unit_erase()]);
-    for _ in 0..2 {
-        let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), DecisionScope::unrestricted()).await.unwrap_err();
-        assert_eq!(refused.overload(), Some(rtdb_value::error::Overload::Erase), "{refused:?}");
-        assert_eq!(writer.head().cut(), head, "nothing was recorded");
-        assert_eq!(stored_copies(&writer).await, 0);
-    }
-    assert!(cell.incidents.count(crate::incidents::ERASE_LEDGER_FULL_TOTAL) > 0, "the operator is told");
-    writer.options.erase_ledger_bytes = default;
-    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })), "the same request, with room");
-}
-
-/// Unrun. The due that removes unfinished copies stands before the first of them. Where it cannot be armed, none is written.
-#[tokio::test]
-async fn a_held_erase_whose_due_cannot_be_armed_writes_no_copy() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    put_held_rows(&cell, &mut writer, epoch).await;
-    let due = Arc::new(DueItems::default());
-    due.failing.store(true, Ordering::SeqCst);
-    writer.options.due_reporter = Some(due);
-    let head = writer.head().cut();
-    let erase = submission(&cell, &writer, 20, vec![], vec![hold_unit_erase()]);
-    writer.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionScope::unrestricted()).await.unwrap_err();
-    assert_eq!(writer.head().cut(), head);
-    assert_eq!(stored_copies(&writer).await, 0);
-}
-
-/// Unrun. Copies that go ahead would change what a guard on the held table read. The erase carries them itself, and is
-/// refused whole where they do not fit.
-#[tokio::test]
-async fn a_held_erase_that_guards_the_held_table_sends_no_copy_ahead() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    put_held_rows(&cell, &mut writer, epoch).await;
-    let head = writer.head().cut();
-    let mut predicate = ids_between(b"", &[0xff]);
-    predicate.table = rtdb_typed_model::model::retention_hold_definition().table;
-    let guard = Guard::Unchanged { predicate, since: head.basis.position() };
-    let erase = submission(&cell, &writer, 20, vec![guard], vec![hold_unit_erase()]);
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, erase, DecisionScope::unrestricted()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_log::errors::RECORD_TOO_LARGE);
-    assert_eq!(writer.head().cut(), head);
-    assert_eq!(stored_copies(&writer).await, 0);
-}
-
-/// Unrun. A guard on the held table, taken where copies stood that no reader was shown, conflicts with the record that
-/// showed them. One taken after it holds.
-#[tokio::test]
-async fn a_guard_from_between_two_parts_of_copies_conflicts_with_the_record_that_shows_them() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    put_held_rows(&cell, &mut writer, epoch).await;
-    let between = writer.head().cut().basis.position() + 1;
-    let erase = submission(&cell, &writer, 20, vec![], vec![hold_unit_erase()]);
-    let shown = submit(&mut writer, epoch, erase).await.basis.position();
-    for (retry, since, holds) in [(21, between, false), (22, shown, true)] {
-        // No copy has an id below this one, so nothing but the record that showed them can conflict.
-        let mut predicate = ids_between(b"", &[0]);
-        predicate.table = rtdb_typed_model::model::retention_hold_definition().table;
-        let guarded = submission(&cell, &writer, retry, vec![Guard::Unchanged { predicate, since }], vec![put_unit(&[retry], b"row", OTHER_UNIT)]);
-        let receipt = submit(&mut writer, epoch, guarded).await;
-        assert_eq!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), holds, "{receipt:?}");
-    }
-}
-
-/// Unrun. The log holds copies and no closing record. No reader is shown one, and the next writer takes all of them away
-/// before it serves, also when the writer before it stopped in the middle of that. The erase then starts over and is whole.
-#[tokio::test]
-async fn the_next_writer_removes_the_copies_of_an_erase_that_never_closed_and_goes_on_after_a_crash() {
-    use rtdb_fold_persisted::history::held_copies_step::HeldCopies as Phase;
-    use rtdb_tx::request::{HeldCopies, HeldCopiesWork};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    put_held_rows(&cell, &mut writer, epoch).await;
-    let before = writer.head().cut().basis.position();
-    let unit = write_unfinished_copies(&mut writer, [7; 32], 0..3).await;
-    assert_eq!(stored_copies(&writer).await, 6);
-    assert!(held_rows(&writer).await.is_empty(), "no reader takes one as held");
-    assert_eq!(writer.head().meta.held_copies_settled(), before, "a feed waits below the first copy");
-    assert_eq!(writer.head().meta.open_held_copies().unwrap().state, Phase::Writing { copies: 6 });
-    let (_, due) = writer.erasure().due_report(false, rtdb_dues::Disposition::Parked).await.unwrap();
-    assert!(due.by_key().contains_key(&rtdb_attachment::due::DueKey::HeldCopies), "a parked database is woken for them");
-
-    // The smallest budget names one copy and leaves the others.
-    let remove = HeldCopies { member: *DATABASE.as_bytes(), unit, part: 0, work: HeldCopiesWork::Remove { budget: 1 } };
-    writer.writes().apply_held_copies(remove).await.unwrap();
-    assert_eq!(writer.head().meta.open_held_copies().unwrap().state, Phase::Removing { parts: 1 });
-    assert!(held_rows(&writer).await.is_empty());
-    drop(writer);
-
-    let mut writer = cell.writer(DATABASE, 2).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    writer.erasure_work().hold_family_closure().await.unwrap();
-    assert_eq!(writer.head().meta.open_held_copies(), None);
-    let (_, due) = writer.erasure().due_report(false, rtdb_dues::Disposition::Serving).await.unwrap();
-    assert!(!due.by_key().contains_key(&rtdb_attachment::due::DueKey::HeldCopies));
-    assert_eq!(stored_copies(&writer).await, 0);
-    assert_eq!(stored_rows(&writer).await.len(), usize::from(HELD_ROWS), "nothing of the person was erased");
-    let settled = writer.head().cut();
-    writer.erasure_work().hold_family_closure().await.unwrap();
-    assert_eq!(writer.head().cut(), settled, "it is done once");
-
-    let erase = submission(&cell, &writer, 20, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut writer, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    assert_eq!(held_rows(&writer).await.len(), usize::from(HELD_ROWS));
-}
-
-/// Unrun. The guards of the request are judged before the first copy too. One that fails there writes none.
-#[tokio::test]
-async fn a_held_erase_whose_guard_already_fails_writes_no_copy() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let since = writer.head().cut().basis.position();
-    put_held_rows(&cell, &mut writer, epoch).await;
-    let before = writer.head().cut().basis.position();
-    let changed = Guard::Unchanged { predicate: ids_between(&[0], &[0xff]), since };
-    let erase = submission(&cell, &writer, 20, vec![changed], vec![hold_unit_erase()]);
-    let refused = submit(&mut writer, epoch, erase).await;
-    assert!(!matches!(refused.adapter, Some(Evidence::Applied { .. })), "{refused:?}");
-    assert!(writer.head().cut().basis.position() <= before + 1, "nothing but the refusal itself is recorded");
-    assert_eq!(writer.head().meta.open_held_copies(), None);
-    assert_eq!(stored_copies(&writer).await, 0);
-    assert_eq!(stored_rows(&writer).await.len(), usize::from(HELD_ROWS));
-}
-
-/// Unrun. A fork cut between two parts of copies holds copies without a closing record, whatever its parent did next. Its
-/// first writer removes them, and the parent keeps its own.
-#[tokio::test]
-async fn a_fork_cut_between_two_parts_of_copies_starts_without_them() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    put_held_rows(&cell, &mut root, epoch).await;
-    let between = root.head().cut().basis.position() + 1;
-    let erase = submission(&cell, &root, 20, vec![], vec![hold_unit_erase()]);
-    assert!(submit(&mut root, epoch, erase).await.basis.position() > between + 1);
-
-    let (mut child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Position(between)).await;
-    child.erasure_work().hold_family_closure().await.unwrap();
-    assert_eq!(child.head().meta.open_held_copies(), None);
-    assert_eq!(stored_copies(&child).await, 0);
-    assert!(held_rows(&child).await.is_empty());
-    assert_eq!(held_rows(&root).await.len(), usize::from(HELD_ROWS));
-}
-
-/// Unrun. A restore in place leaves the copies of an erase that closed, and none of one that never did.
-#[tokio::test]
-async fn a_restore_keeps_the_copies_of_a_closed_erase_alone() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    cell.at(1_000_000);
-    put_held_rows(&cell, &mut root, epoch).await;
-    let kept = root.head().cut();
-    cell.at(2_000_000);
-    let erase = submission(&cell, &root, 20, vec![], vec![hold_unit_erase()]);
-    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
-    write_unfinished_copies(&mut root, [8; 32], 0..2).await;
-    cell.at(3_000_000);
-    root.forks().restore_to(kept.system_time).await.unwrap();
-    root.erasure_work().hold_family_closure().await.unwrap();
-    assert_eq!(root.head().meta.open_held_copies(), None);
-    assert_eq!((held_rows(&root).await.len(), stored_copies(&root).await), (HELD_ROWS.into(), HELD_ROWS.into()));
-}
-
-/// Unrun. The mark of a preparation says that the writer may take the row away, so no client writes or erases by it.
-#[tokio::test]
-async fn no_client_names_the_mark_of_a_preparation() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let mark = rtdb_value::key_id::held_preparation(&[7; 32]);
-    for (retry, op) in [(1, put_unit(b"marked", b"row", &mark)), (2, erase_unit(&mark))] {
-        let write = submission(&cell, &writer, retry, vec![], vec![op]);
-        let answer = writer.writes().adapter_submit(epoch, PRINCIPAL, write, DecisionScope::unrestricted()).await;
-        assert!(answer.map_or(true, |receipt| !matches!(receipt.adapter, Some(Evidence::Applied { .. }))));
-    }
-    assert!(stored_rows(&writer).await.is_empty());
-}
-
-/// Unrun. A writer that dies while its hold stands leaves a timer that wakes the issuer. Without the timer no hold is taken.
-#[tokio::test]
-async fn a_retention_hold_opens_its_fence_only_after_the_timer_that_ends_it_is_stored() {
-    use rtdb_attachment::due::{DueKey, HoldFenceClose, ScopeJobDue};
-    use rtdb_lineage::lineage::fork_fence::SlotRecord;
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, epoch) = writer_with_history(&cell).await;
-    let put = submission(&cell, &writer, 1, vec![], vec![put_unit(b"held", b"row", UNIT)]);
-    assert!(matches!(
-        submit(&mut writer, epoch, put).await.adapter,
-        Some(Evidence::Applied { .. }),
-    ));
-    let timers = Arc::new(DueItems::default());
-    writer.options.due_reporter = Some(timers.clone());
-    let family = writer.family_lineage();
-    let hold = adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [UNIT.to_vec()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(UNIT.to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }),
-    });
-    let hold = GuardedWrite::adapter(PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![hold]));
-
-    timers.failing.store(true, Ordering::SeqCst);
-    assert!(writer.prepare_family_hold(&hold).await.is_err());
-    assert!(SlotRecord::current(cell.store.as_ref(), family).await.unwrap().instances.is_empty());
-
-    timers.failing.store(false, Ordering::SeqCst);
-    assert!(writer.prepare_family_hold(&hold).await.unwrap().is_some());
-    assert_eq!(SlotRecord::current(cell.store.as_ref(), family).await.unwrap().instances.len(), 1);
-    assert!(timers.has(DATABASE, &DueKey::ScopeJob(ScopeJobDue::HoldFenceClose(HoldFenceClose(DATABASE)))));
-}
-
-/// §2.10-H.19 G7 (unrun): a standing hold instance gates a descendant's write of a held unit, and a birth during its
-/// capture is never refused; the post-create scan or the birth's own ancestry covers it.
-#[tokio::test]
-async fn an_open_retention_hold_instance_gates_descendant_writes_and_never_refuses_a_birth() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};
-    use rtdb_format::log_record::scope::{FreezeAttempt};
-    use rtdb_lineage::lineage::fork_fence::ForkFence;
-    use rtdb_value::{error::{BusyKind, Kind}, key_id::KeyId};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, epoch) = writer_with_history(&cell).await;
-    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let point = root.forks().fork_root(OTHER, ForkFrom::Head).await.unwrap();
-    let birth = root.forks().shared_birth(OTHER, &point, DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch, h: 0 };
-    let fence = ForkFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(b"retention-hold".to_vec(), [KeyId::of(UNIT).0].into())].into());
-    fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap();
-
-    let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
-    let write = child.writes().adapter_submit(child_epoch, PRINCIPAL, put.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await;
-    assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced));
-    let unheld = submission(&cell, &child, 2, vec![], vec![put_unit(b"other", b"row", b"unit/unrelated")]);
-    assert!(matches!(submit(&mut child, child_epoch, unheld).await.adapter, Some(Evidence::Applied { .. })));
-    put_birth_root(cell.store.as_ref(), OTHER, &birth, None).await.unwrap();
-    fence.seal_capture(cell.store.as_ref()).await.unwrap();
-
-    fence.close(cell.store.as_ref()).await.unwrap();
-    tokio::time::sleep(child.options().hold_lease).await;
-    assert!(matches!(submit(&mut child, child_epoch, put).await.adapter, Some(Evidence::Applied { .. })));
-}
 
 #[tokio::test]
 async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
@@ -10842,7 +10072,7 @@ impl ClosedBehind {
         let mut erases = [0; 2];
         for (erase, position) in erases.iter_mut().enumerate() {
             let units = (0..64).map(|number| Self::unit(erase, number)).collect();
-            let erased = adapter::Mutation::Erase(adapter::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+            let erased = adapter::Mutation::Erase(adapter::EraseUnits { units, permit: [7; 32], requested_at: None });
             let erased = submission(&cell, &root, 2 + u8::try_from(erase).unwrap(), vec![], vec![erased]);
             assert!(matches!(submit(&mut root, epoch, erased).await.adapter, Some(Evidence::Applied { .. })));
             *position = newest_erase(&root, DATABASE).await;
@@ -11006,7 +10236,7 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
     };
     let define = submission(&cell, &root, 1, vec![], vec![define]);
     assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
-    let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [7; 32], requested_at: None });
     let erase = submission(&cell, &root, 2, vec![], vec![erase]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 

@@ -38,13 +38,9 @@ mod group_counts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_steps;
-mod held_copies;
 mod hold_and_mask_fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod held_copies_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod history_step;
-pub use held_copies::HeldPreparation;
 mod lineage;
 pub mod lineage_mask;
 mod missing_key;
@@ -715,7 +711,6 @@ impl IndexHead {
                 self.custody_edep.trim_below(record.position);
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
-                self.erasure.held_copies.compact(record.position);
                 // The read floor can have settled the series above this position already.
                 if history_step::series_floor_needs_compact(record.position.0, self.instant_series.retained_floor().0) {
                     self.instant_series.compact_through(record.position)?;
@@ -756,8 +751,7 @@ impl IndexHead {
 
     fn fold_text_sample(&mut self, sample: TextSamplePublished) -> Result<()> {
         // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
-        let visibility = rtdb_domain::scope::ScopeTagColumn::builtin(&sample.key.table)
-            .or_else(|| self.table(&sample.key.table)?.visibility.as_ref()).map(|visibility| visibility.column.clone());
+        let visibility = self.table(&sample.key.table).and_then(|table| table.visibility.as_ref()).map(|visibility| visibility.column.clone());
         self.text_epochs.publish_sample(&sample, visibility.as_deref())
     }
 

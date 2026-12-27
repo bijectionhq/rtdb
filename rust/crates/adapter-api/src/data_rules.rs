@@ -9,33 +9,6 @@ impl Cut {
     }
 }
 
-/// What a message says of the custody of the keys that its rows are sealed under.
-pub mod custody {
-    use rtdb_domain::erase_observation::{Sent, agrees};
-    use super::{EdepEvidence, edep_evidence};
-
-    pub fn sent(evidence: Option<&EdepEvidence>) -> Sent {
-        match evidence.map(|evidence| evidence.observation.as_ref()) {
-            None => Sent::Nothing,
-            Some(None) => Sent::Unnamed,
-            Some(Some(edep_evidence::Observation::Base(version))) => Sent::Version(*version),
-            Some(Some(edep_evidence::Observation::NoneThrough(looked))) => Sent::NoneThrough(*looked),
-        }
-    }
-
-    /// Each footprint of a page states the page's own dependency. A relay keeps the page's alone, so a footprint that states
-    /// another one would lose it there.
-    pub fn check_footprints(page: &super::ReadPage) -> Result<(), &'static str> {
-        let observation = sent(page.edep_evidence.as_ref());
-        for footprint in page.answers.iter().flat_map(super::Answer::stated_footprints) {
-            if !agrees(observation, sent(footprint.edep_evidence.as_ref())) {
-                return Err("A footprint states another custody dependency than its page");
-            }
-        }
-        Ok(())
-    }
-}
-
 impl Answer {
     fn primary_footprint(&self) -> Option<&ReadFootprint> {
         use answer::{Answer as Wire, section_page::Fragment};

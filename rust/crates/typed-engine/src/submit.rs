@@ -8,7 +8,7 @@ pub mod global_changes;
 use rtdb_typed_model::{
     filter::Predicate, model::{Defined, Row, TableName},
     submit::{
-        ChangeError, FamilyHoldVersion, GlobalRef, Head, HeldDeadline, IndexedGuardError, IndexedGuardSelection, Key,
+        ChangeError, GlobalRef, Head, HeldDeadline, IndexedGuardError, IndexedGuardSelection, Key,
         Recorded, Refusal, RetainedReceipt, RowEnds, SubmitWorkReport, TableChanges, UniqueRead, UnitVersion, VersionAt,
         WitnessError,
     },
@@ -100,10 +100,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Whether an erase of more versions than one record names may close its units and leave versions to later records
     /// ([`crate::erase::parts`]). Only a store that writes those records by itself answers true.
     fn erases_in_parts(&self) -> bool;
-    /// Additional versions the selected erase must capture under a hold, from a complete family cut held through the decision.
-    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> Result<Vec<FamilyHoldVersion>, Refusal>;
-    /// A prefetched predecessor loads generated hold destinations before the judge reads their versions.
-    fn require_hold_destinations(&self, keys: BTreeSet<Vec<u8>>) -> Result<(), Refusal>;
     /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
     fn has_open_ancestor(&self) -> bool;
     /// Section coverage for a projection of the table's generation at the decision cut.
@@ -122,7 +118,7 @@ mod tests {
     use rtdb_typed_model::submit::{EraseUnits, Mutation};
     use super::*;
 
-    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }) }
+    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], requested_at: None }) }
 
     fn delete() -> Mutation {
         Mutation::Delete { table: TableName { schema: "public".into(), name: "notes".into() }, place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::new() }

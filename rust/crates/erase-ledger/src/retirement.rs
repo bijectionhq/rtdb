@@ -447,7 +447,7 @@ pub(crate) mod tests {
             number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(60), scope: vec![database.0], recovery_bucket: None,
             inflight_micros: 3_600_000_000, units: vec![[8; 32]], resolves: vec![], rows_owed: false, part_of: None,
             purged_generations: Default::default(), kept_totals: BTreeSet::new(),
-            custody_edep: None, page_set: 0, retained_copies: 0, requested_at: None,
+            custody_edep: None, page_set: 0, requested_at: None,
         };
         let erased = TimedCut { basis: Cut::new(database.0, position), system_time: entry.t_e };
         let receipt = ArchivedPurge {
@@ -463,7 +463,7 @@ pub(crate) mod tests {
                     }, deleted: 0, punctured: u64::from(surface == StoreSurface::Objects || surface == StoreSurface::Replica),
                     digest: [3; 32], settled: Some(Timestamp(20)),
                 } }).collect(),
-                key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
+                key_posture: [4; 32], databases: vec![database], audit: [5; 32],
                 kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), lost_regions: Vec::new(), erasure_assurance: None, retired: None,
                 durable_settlement: Some(DurableSettlement {
                     members: [(database, MemberDischarge::CoveredThrough(position))].into(),

@@ -107,7 +107,7 @@ mod tests {
 
     fn erase(n: u32) -> Mutation {
         Mutation::Erase(EraseUnits {
-            units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], hold: None, requested_at: None,
+            units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], requested_at: None,
         })
     }
 

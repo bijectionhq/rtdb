@@ -1135,7 +1135,7 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None, database_id: log.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
-        ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], hold: None, requested_at: None })],
+        ops: vec![Mutation::Erase(EraseUnits { units: raw_units.into(), permit: [7; 32], requested_at: None })],
         within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
@@ -1232,7 +1232,7 @@ async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_repl
     let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
         fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
         retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
-        ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], hold: None, requested_at: None })],
+        ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], requested_at: None })],
         within: None,
     }, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));

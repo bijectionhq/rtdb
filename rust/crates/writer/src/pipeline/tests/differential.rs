@@ -202,7 +202,7 @@ fn submission(ops: &[Typed], index: usize) -> rtdb_typed_model::submit::Submit {
             delta, min: Some(0), max: Some(100),
         }),
         Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },
-        Typed::Erase(unit) => Mutation::Erase(EraseUnits { units: [unit.as_bytes().to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
+        Typed::Erase(unit) => Mutation::Erase(EraseUnits { units: [unit.as_bytes().to_vec()].into(), permit: [7; 32], requested_at: None }),
         Typed::Global(key) => Mutation::SetGlobal { key: key.as_bytes().to_vec(), value_digest: [8; 32] },
     }).collect();
     Submit {

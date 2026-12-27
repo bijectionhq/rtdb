@@ -35,7 +35,7 @@ use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed_model::{
     filter::Predicate, interest::IndexedSelection,
-    model::{Defined, ID, Row, TableName, ValidTime, retention_hold_definition}, query::Query,
+    model::{Defined, ID, Row, TableName, ValidTime}, query::Query,
     read::{self, AdapterOrigin, AdapterRow, OwnerSectionSource, TypedAnswer},
     submit::columnar::arrow_value_at,
 };
@@ -64,8 +64,6 @@ pub struct AdapterRows {
     pub incarnation: u64,
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
-    /// The selected owner registers joined with the masks captured during admission.
-    pub custody_edep: Option<u64>,
     pub answers: Vec<TypedAnswer>,
     /// The answer of a read that asked for a join. Such a read has no other answer.
     pub join: Option<rtdb_typed_model::query::join_read::JoinAnswer>,
@@ -305,9 +303,6 @@ async fn read_typed_at_mode_inner(
     let storage = observation.as_ref().map_or(storage, |(files, _)| files);
     let mut admission = storage.read_budget()?;
     let current_incarnation = head.incarnation_at(head.cut().basis.position());
-    let version = cut.basis.version();
-    let evidence = head.owner_read_evidence();
-    work.observe_cover(evidence.edep_at(version)?)?;
     let mut redemption = match rtdb_typed_engine::count_contributors::redemption(queries, tokens.is_some())? {
         Some((query, request)) => {
             let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
@@ -317,7 +312,7 @@ async fn read_typed_at_mode_inner(
         }
         None => None,
     };
-    let names = batch_tables(head, queries, redemption.as_ref(), version, work)?;
+    let names = read::TypedPages::plan(read_policy::batch_queries(queries, redemption.as_ref().map(Redemption::queries))).selected_tables();
     let (mut source, definitions) = open_typed_sections(head, storage, scope, &names, &mut admission).await?;
     configure_read(&mut source, observation.is_some(), stats_out.is_some(), index_stats_out.is_some(),
         queries.len(), redemption.is_some(), record_answers);
@@ -339,7 +334,7 @@ async fn read_typed_at_mode_inner(
         custody: None,
         witnessed_lo: head.witnessed_lo(),
         order_time: head.order_time(cut),
-        cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
+        cut, incarnation, local_sections: true,
         answers: result.answers, join: None, columnar_answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, birth: None, frame: None, work: result.work,
         read_bindings: Vec::new(), scan: None,
         memory: Arc::new(admission),
@@ -357,17 +352,6 @@ fn observe_physical_read(
             let (pool, io) = storage.engine_files().observe_io();
             (DatabaseFiles::from(pool), io)
         })
-}
-
-fn batch_tables(
-    head: &CapturedHead, queries: &[Query], redemption: Option<&Redemption<'_>>,
-    version: rtdb_value::coord::Version, work: &read::ReadReport,
-) -> Result<BTreeSet<TableName>> {
-    let names = read::TypedPages::plan(read_policy::batch_queries(queries, redemption.map(Redemption::queries))).selected_tables();
-    let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
-        .then(|| head.fold().meta.index().edep_at(version)).flatten();
-    work.observe_cover(home)?;
-    Ok(names)
 }
 
 fn configure_read(
@@ -1373,11 +1357,11 @@ fn timeline_edit(header: EventHeader, shows: bool) -> Edit {
     Edit { lo: header.valid_time.lower().0, hi: header.valid_time.upper().0, shows, erases: header.op == EventOp::Erase }
 }
 
-/// The typed tables defined at the captured cut, with the built-in `rtdb.held`.
+/// The typed tables defined at the captured cut.
 async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) -> Result<BTreeMap<TableName, Defined>> {
     let registry = cells::definitions();
     let all = whole()?;
-    let mut definitions = BTreeMap::from([(retention_hold_definition().table, Defined::fresh(retention_hold_definition()))]);
+    let mut definitions = BTreeMap::new();
     let seek = captured.seek(&registry, &[OrderedSeek { range: &all, reverse: false, wanted: None }], admission).await?;
     for (_, events) in seek.into_iter().next().unwrap_or_default() {
         let Some(version) = captured.visible(&registry, &events) else { continue };
@@ -3278,7 +3262,7 @@ async fn count_erasure(
     let meta = &source.head.fold().meta;
     let ancestry = adapter_read_w31_step::has_ancestry(meta.ancestors().is_empty(), meta.fork_caps().is_empty());
     if !adapter_read_w29_step::obliges_entries(
-        can_record, planned.indexed_visibility_column.is_some(), defined.def.table.is_retention_hold(), ancestry,
+        can_record, planned.indexed_visibility_column.is_some(), ancestry,
     ) || table_has_any_units(source.head, &defined.def.table)
     {
         return Ok(None);

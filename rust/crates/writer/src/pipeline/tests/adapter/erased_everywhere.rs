@@ -60,8 +60,8 @@ const STAYS: [&str; 2] = ["unit address", "claim.unit address"];
 /// The records that hold the address digest of a unit where no key protects it, each with a part of the place where it lies.
 /// Whoever reads the storage can test a guess of the unit's name there (`Open` under `LogicalErasure`). A record that is
 /// repaired leaves this list and that line.
-const GUESSED: [(&str, &str); 3] = [
-    ("the register of a retention hold", "/fork-fence"), ("the custody of a staged payload", "collection/staged-payload/"),
+const GUESSED: [(&str, &str); 2] = [
+    ("the custody of a staged payload", "collection/staged-payload/"),
     ("a root that owes an erase", OWING_ROOT),
 ];
 const OWING_ROOT: &str = "encoded root that owes an erase";
@@ -564,7 +564,7 @@ impl Written {
     /// Erases the unit and parks every database. Answers the position of the erase.
     async fn erase(&mut self) -> u64 {
         if let Some(fork) = &self.fork { end_idle_hold(fork).await; }
-        let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: self.erased.clone(), permit: [7; 32], hold: None, requested_at: None });
+        let erase = adapter::Mutation::Erase(adapter::EraseUnits { units: self.erased.clone(), permit: [7; 32], requested_at: None });
         applied(&self.world, &mut self.root, self.epoch, 9, vec![erase]).await;
         newest_erase(&self.root, DATABASE).await
     }
@@ -795,9 +795,6 @@ async fn an_index_section_that_was_not_repaired_is_found() {
     }
 }
 
-/// The name of this unit is one that a stranger can guess. Each record that lets them test the guess stands at once: a retention hold
-/// that is taken, a part that is staged and a root that a replacement in another region starts from. None is left once the
-/// unit is purged.
 #[tokio::test(start_paused = true)]
 async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
     use crate::publication::PublicationAdmission;
@@ -825,13 +822,6 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
         PublicationAdmission { writer: binding, grant: None, request: None }, &id,
         PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, part, 8192,
     ).await.unwrap();
-    let hold = adapter::Mutation::Erase(adapter::EraseUnits {
-        units: [NAME.to_vec()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(adapter::Hold { id: b"retention-hold".to_vec(), at: adapter::HoldAt::Source, on: [(NAME.to_vec(), adapter::HeldUnit::Stands)].into(), rows: [].into() }),
-    });
-    let hold = GuardedWrite::adapter(PRINCIPAL, submission(&world.cell, &root, 2, vec![], vec![hold]));
-    let (fence, _request, _capture) = root.prepare_family_hold(&hold).await.unwrap().unwrap();
-    // No image is imported here. The root owes what an import would let it owe, and production encodes it.
     let mut owing = newest_root(world.cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     owing.owed.push(AppliedClosure {
         issuer: OTHER, position: 3,
@@ -848,7 +838,6 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
         .map(|(record, _)| record).collect();
     assert!(repaired.is_empty(), "no guess can be tested in {repaired:?}: take it out of the list and out of spec/rtdb.allium");
 
-    root.close_family_hold(&fence).await.unwrap();
     applied(&world, &mut root, epoch, 3, vec![erase_unit(NAME)]).await;
     let position = newest_erase(&root, DATABASE).await;
     world.park(root).await;

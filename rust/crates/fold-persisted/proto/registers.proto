@@ -211,25 +211,10 @@ message ErasureSnapshot {
     optional sint64 time = 3;
   }
   repeated SettledCorrection settled_corrections = 6;
-  // The held copies that records of their own wrote ahead of the erase that keeps them, by the position of the first one.
-  message HeldCopies {
-    // The digest of the unit that every copy of it carries.
-    optional bytes unit = 1;
-    optional uint64 first = 2;
-    // The record that ended it. Left out while it is open.
-    optional uint64 ended = 3;
-    oneof state {
-      uint64 writing = 4;
-      uint64 removing = 5;
-      uint64 finished = 6;
-      bool removed = 7;
-    }
-  }
-  repeated HeldCopies held_copies = 7;
+  reserved 7, 9;
   // How many entries each of these lists has. A list that got lost reads as an empty one, so one without its count, or with
   // another number of entries, is refused.
   optional uint64 deadlines_count = 8;
-  optional uint64 held_copies_count = 9;
 }
 
 // The catalog register's pending flush and last root, and the erase punctures it has folded.

@@ -40,8 +40,8 @@ pub open spec fn describe_ready_rule(index: usize, legs: usize, preceding_done: 
     index < legs && preceding_done
 }
 
-pub open spec fn predicate_allowed_rule(all_times: bool, membership: bool, retention_hold: bool) -> bool {
-    all_times && !membership && !retention_hold
+pub open spec fn predicate_allowed_rule(all_times: bool, membership: bool) -> bool {
+    all_times && !membership
 }
 }
 
@@ -125,8 +125,8 @@ pub(crate) fn describe_ready(index: usize, legs: usize, preceding_done: bool) ->
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> predicate_allowed_rule(all_times, membership, retention_hold),
 ))]
-pub(crate) fn predicate_allowed(all_times: bool, membership: bool, retention_hold: bool) -> bool {
-    all_times && !membership && !retention_hold
+pub(crate) fn predicate_allowed(all_times: bool, membership: bool) -> bool {
+    all_times && !membership
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -1,6 +1,6 @@
 use rtdb_value::error::{Anomaly, BusyKind, Kind};
 use rtdb_wire::{error::v1::Error, error_codec::decode_error_bytes, fields};
-use rtdb_adapter_api::{data::v1::{self as wire, custody::sent, refusal::{LimitKind, Reason}}, evidence::limit::Bound};
+use rtdb_adapter_api::{data::v1::{self as wire, refusal::{LimitKind, Reason}}, evidence::limit::Bound};
 
 pub use rtdb_wire::error_codec::ERROR_HEADER;
 
@@ -86,9 +86,6 @@ impl From<wire::Refusal> for ReadError {
             return Self::Protocol("invalid Data.Read refusal envelope");
         }
         // A refusal may precede the read.
-        if !refusal_step::read_dependency(sent(refusal.edep_evidence.as_ref())) {
-            return Self::Protocol("invalid custody evidence on a refusal");
-        }
         let Some(reason) = refusal.reason else { return Self::Protocol("missing Data.Read refusal reason") };
         let cause = selection_cause(reason);
         refusal_step::diagnose(cause, ERASED_SINCE_BASIS.as_bytes())

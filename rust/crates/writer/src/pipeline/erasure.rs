@@ -22,11 +22,10 @@ pub(super) use erasure_step::unreflected_erase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod finish_run;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
-mod held_copies;
 mod hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod owed_run;
-pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, capture_blocked, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
+pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, descendant_hold_gate, hold_arm_wait, hold_takeover_wait, settle_stream};
 
 /// The maximum lease of a framed Xact (§2.4-X X8).
 pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -347,18 +346,9 @@ impl ErasureWork<'_> {
     /// closures from its own log's markers and reads nothing here, unless it still owes a family erase it was born owing
     /// (a regional replacement's, RG-833), which it resolves here like one an ancestor issued.
     ///
-    /// It first removes the held copies that no closing record keeps. The log alone says so ([`Self::remove_unfinished_copies`]),
-    /// and while they cannot be removed nothing is decided here and no writer opens.
-    ///
     /// Nothing is decided either while the masks lack an erase of this database's own log ([`Self::mask_own_erase`]).
-    pub(crate) async fn hold_family_closure(&mut self) -> Result<()> { self.hold_family_closure_keeping(None).await }
-
-    /// [`Self::hold_family_closure`] for the erase that closes the preparation of held copies whose unit has the digest `kept`.
-    pub(super) async fn hold_family_closure_keeping(&mut self, kept: Option<[u8; 32]>) -> Result<()> {
+    pub(crate) async fn hold_family_closure(&mut self) -> Result<()> {
         self.mask_own_erase().await?;
-        if self.database.durable_transactions()?.head().meta.open_held_copies().is_some_and(|open| Some(open.unit) != kept) {
-            Box::pin(self.remove_unfinished_copies()).await?;
-        }
         let own = *self.database.options.database.as_bytes();
         let reading = self.database.erasure_reader.reading();
         let all_own = reading.as_ref().is_some_and(|read| read.mark().0.iter().all(|(database, _)| *database == own));
@@ -474,7 +464,7 @@ impl ErasureWork<'_> {
             self.database.options.incidents.record(rtdb_observe::Incident::new(
                 crate::incidents::ERASE_PARTS_STALLED_TOTAL, crate::errors::FAMILY_ERASE_UNRESOLVED.name,
                 format!("The erase at {} of {} has {named}: {error}. The database takes no write until an attempt succeeds. The due \
-                    held_copies tries again", erase.position, Uuid::from_bytes(erase.issuer)),
+                    finish_erase tries again", erase.position, Uuid::from_bytes(erase.issuer)),
             ).with_database(database.to_string()));
         }
     }
@@ -626,11 +616,9 @@ impl ErasureWork<'_> {
         }
     }
 
-    /// Whether the ledgers were read, and this database owes no erase its entry or the names of its rows, and holds no copies
-    /// without their erase.
+    /// Whether this database owes no ledger entry or unresolved family erase.
     fn no_erase_is_left(&self) -> Result<bool> {
         Ok(self.database.unmasked_erase().is_none()
-            && self.database.durable_transactions()?.head().meta.open_held_copies().is_none()
             && self.database.erasure_reader.reading().is_some_and(|read| !read.erasures().has_unresolved()))
     }
 
@@ -1065,7 +1053,7 @@ impl ErasureView<'_> {
         let owed = self.owed_at(position)?;
         let after = self.entered_after(owed);
         let issued = rtdb_erase_ledger::erase_ledger::Issued {
-            time: owed.t_e(), requested_at: owed.requested_at(), ordinals: owed.erase_ordinals(), retained_copies: owed.retained_copies(), units: owed.units(), resolves: owed.resolves(),
+            time: owed.t_e(), requested_at: owed.requested_at(), ordinals: owed.erase_ordinals(), units: owed.units(), resolves: owed.resolves(),
             rows_owed: owed.rows_owed(), part_of: owed.part_of(),
             rows: rtdb_erase_ledger::erase_ledger::Rows { erased: owed.erased(), versions: owed.versions(), places: owed.places() },
         };
@@ -1119,7 +1107,7 @@ impl ErasureView<'_> {
         };
         // The deadline is the receipt's own: the head's list drops one that passed, and an erase can be late when it commits.
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_erase_ledger::erase_ledger::OwedEntry {
-            after: self.entered_after(owed), erase_ordinals: owed.erase_ordinals().clone(), retained_copies: owed.retained_copies(),
+            after: self.entered_after(owed), erase_ordinals: owed.erase_ordinals().clone(), 
             position, t_e: owed.t_e(), erase_by: owed.erase_by(), requested_at: owed.requested_at(), erased: owed.erased(), versions: owed.versions(), places: owed.places(), units: owed.units(),
             resolves: owed.resolves(), rows_owed: owed.rows_owed(), part_of: owed.part_of(), scope,
             inflight: self.database.options.erase_inflight,
@@ -1376,8 +1364,7 @@ impl ErasureView<'_> {
             earliest_pin_expiry_micros: meta.live_pins(None).map(|(_, pin)| pin.expires.0).min(),
             row_expiry_micros: self.database.row_expiry_due(),
             earliest_receipt_reclamation_micros,
-            has_unfinished_erase: meta.open_held_copies().is_some()
-                || disposition == rtdb_dues::Disposition::Serving
+            has_unfinished_erase: disposition == rtdb_dues::Disposition::Serving
                     && self.database.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()),
             ..rtdb_dues::DeriveInput::default()
         };
@@ -1425,7 +1412,7 @@ impl ErasureView<'_> {
     /// Its act is [`ErasureWork::finish_erases`]. A process without a control plane has no dues, and its next opening finishes the erase.
     pub(super) async fn arm_unfinished_erase(&self) -> Result<()> {
         match &self.database.options.due_reporter {
-            Some(reporter) => reporter.arm_held_copies(self.database.options.database).await,
+            Some(reporter) => reporter.arm_finish_erase(self.database.options.database).await,
             None => Ok(()),
         }
     }

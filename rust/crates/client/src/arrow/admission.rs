@@ -1,6 +1,6 @@
 //! Admits one reply to a page of a scan before its Arrow bytes are read.
 use bytes::Bytes;
-use rtdb_adapter_api::{data::v1::{self as wire, custody::{check_footprints, sent}}, evidence::retired_wire::Walked, typed::table_versions::cut_from_wire};
+use rtdb_adapter_api::{data::v1 as wire, evidence::retired_wire::Walked, typed::table_versions::cut_from_wire};
 use rtdb_typed_model::{filter::Keyset, model::{F64, Value}};
 use rtdb_value::coord::{DatabaseId, TimedCut, Version};
 
@@ -8,7 +8,7 @@ use super::{refusal::ReadError::{self, Protocol}, request_step::{self, CursorTer
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_step;
-use reply_step::{Answer, Envelope, Evidence, Selection};
+use reply_step::{Answer, Envelope, Selection};
 
 /// Bounds both the frame and the amplification by repeated nested messages before the reply is allocated.
 pub(super) fn affordable(frame: usize, walked: &Walked) -> bool {
@@ -27,9 +27,6 @@ pub(super) struct Admitted {
     pub(super) cut: TimedCut,
     pub(super) arrow_ipc: Bytes,
     pub(super) resume: Option<Keyset>,
-    /// The newest custody version that RTDB observed. `None` is its word that it looked up to the cut and observed none.
-    /// A page that does not say is refused.
-    pub(super) custody: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,19 +61,14 @@ impl Asked<'_> {
             Envelope::Addressed(Outcome::Page(page)) => page,
             Envelope::Addressed(Outcome::Refusal(refusal)) => return Ok(Reply::Refused(refusal)),
         };
-        let position = self.page_position(&page)?;
+        self.page_position(&page)?;
         let certificate = page.evidence.as_ref().and_then(|e| e.certificate.as_ref());
         let opening = certificate.map(|c| matches!(&c.opening, Some(wire::cut_certificate::Opening::SingleLog(_))));
-        let custody = match reply_step::page_evidence(opening, position, sent(page.edep_evidence.as_ref())) {
-            Evidence::UnknownOpening => return Err(Protocol("unknown custody opening")),
-            Evidence::Insufficient => return Err(Protocol("missing or insufficient custody observation")),
-            Evidence::Observed(version) => version,
-        };
-        check_footprints(&page).map_err(Protocol)?;
-        self.admit_page(page, custody)
+        if !reply_step::known_opening(opening) { return Err(Protocol("unknown cut opening")); }
+        self.admit_page(page)
     }
 
-    fn admit_page(&self, page: wire::ReadPage, custody: Option<u64>) -> Result<Reply, ReadError> {
+    fn admit_page(&self, page: wire::ReadPage) -> Result<Reply, ReadError> {
         let named = page.cut.as_ref().ok_or(Protocol("missing cut"))?;
         let answer = page.answers.into_iter().next().ok_or(Protocol("missing PrimaryRows answer"))?;
         let witnessed = answer.agrees_on_witness(false);
@@ -100,7 +92,7 @@ impl Asked<'_> {
             strictly_advances(self.after, next)?;
         }
         let cut = cut_from_wire(named).map_err(|_| Protocol("a commit without its time"))?;
-        Ok(Reply::Page(Admitted { cut, arrow_ipc, resume, custody }))
+        Ok(Reply::Page(Admitted { cut, arrow_ipc, resume }))
     }
 }
 

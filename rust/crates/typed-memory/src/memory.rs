@@ -24,9 +24,9 @@ use rtdb_typed_model::{
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
     index_projection::{index_targets, maintained_keys, staged_projections, Image},
     interest::{IndexedSelection, Selection}, judge::{judge_step::{retry_route, RetryRoute}, BatchOutcome},
-    model::{retention_hold_definition, Defined, Row, TableName, ValidTime}, query::{Query, Shape},
+    model::{Defined, Row, TableName, ValidTime}, query::{Query, Shape},
     read::AdapterOrigin, recorded_answer::{AnswerErasure, AnswerObservation}, reservation::{self, AfterConflict},
-    submit::{interest::{require_read_scope, InterestRegistry}, ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
+    submit::{interest::{require_read_scope, InterestRegistry}, ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError, IndexedGuardSelection, Mutation, Recorded, Refusal, RetainedReceipt, SWEEP_PAGE_SIZE, Submit, TableChanges, UnitVersion, Write},
 };
 use rtdb_typed_model::read::{self};
 use rtdb_typed_engine::{
@@ -149,7 +149,6 @@ type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 #[derive(Debug)]
 pub struct MemoryJoinOrder {
     pub choice: rtdb_typed_engine::planning::PlanChoice<Vec<usize>>,
-    pub custody_edep: Option<u64>,
 }
 
 /// Page materialization and observation policy for an embedded read.
@@ -169,8 +168,6 @@ pub struct MemoryRead {
     pub witnesses: Vec<Option<Vec<u8>>>,
     pub recorded_answers: Vec<Option<AnswerObservation>>,
     pub fuse_records: BTreeMap<usize, Vec<Option<AnswerObservation>>>,
-    /// Erasure-family dependency of this retained cut and its applied masks.
-    pub custody_edep: Option<u64>,
     /// The read's cut evidence, which a client judges with the one verifier (`rtdb_frame_evidence::certificate::judge`, R79 §3.3):
     /// always [`CutEvidence::Embedded`]. Use [`MemoryDatabase::admit_read`] to check local issuance.
     pub evidence: CutEvidence,
@@ -1299,7 +1296,6 @@ struct Effects {
     feed: Vec<StoredChange>,
     named_globals: BTreeSet<Vec<u8>>,
     closed: BTreeSet<KeyId>,
-    held: u64,
     kept_totals: BTreeSet<KeptTotalIdentity>,
 }
 
@@ -1354,13 +1350,7 @@ fn erasure_fingerprint(erased: &BTreeSet<KeyId>) -> Digest {
 
 impl MemoryDatabase {
     pub fn create(id: [u8; 16], token_key: [u8; 32]) -> Self {
-        let held = retention_hold_definition();
-        let name = held.table.clone();
-        let held_ref = name.table_ref();
         let mut state = State::default();
-        state.insert_table(name, Table::new(
-            Defined::fresh(held), Version(0), ScopeTagColumn::builtin(&held_ref).cloned(), 0,
-        ));
         // The escrowed bounds' rows (SHARD-v2 R59): the commit judge writes them, readable by no label.
         for def in rtdb_typed_model::bound::ledger_tables() {
             state.insert_table(def.table.clone(), Table::new(

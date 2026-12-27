@@ -168,10 +168,8 @@ pub enum DuePurpose {
     RowExpiry { at_micros: i64 },
     /// Earliest bounded retry horizon in `rtdb$receipts` whose reclamation wakes a quiet database.
     ReceiptReclamation { at_micros: i64 },
-    /// An erase is about to be recorded, held copies stand without the record of their erase, or an erase still owes the names
-    /// of its rows and stops the writes of a database that serves. The database's writer finishes the erase, removes the copies
-    /// or names the rows, now.
-    HeldCopies,
+    /// An erase needs its writer to finish publication or name the remaining rows.
+    FinishErase,
     /// Row deadline slot in Store microseconds (binding Amendment 7).
     RowDeadline(EventTimer),
     /// Single application-contributed due entry.
@@ -205,7 +203,7 @@ impl DuePurpose {
     pub(super) open spec fn instant(self) -> Option<i64> {
         match self {
             Self::Erase { due_at_micros } | Self::Collect { due_at_micros } => due_at_micros,
-            Self::HeldCopies | Self::AfterErase(_) => None,
+            Self::FinishErase | Self::AfterErase(_) => None,
             Self::RowDeadline(timer) => Some(timer.at_micros),
             Self::App(app) => Some(app.at_micros),
             Self::PinExpiry { at_micros } | Self::RowExpiry { at_micros } | Self::ReceiptReclamation { at_micros }
@@ -255,7 +253,7 @@ impl DuePurpose {
             Self::PinExpiry { .. } => out is PinExpiry,
             Self::RowExpiry { .. } => out is RowExpiry,
             Self::ReceiptReclamation { .. } => out is ReceiptReclamation,
-            Self::HeldCopies => out is HeldCopies,
+            Self::FinishErase => out is FinishErase,
             Self::RowDeadline(timer) => out == DueKey::RowDeadline(timer.id),
             Self::App(_) => out is App,
             Self::Unbound { .. } => out is Unbound,
@@ -285,7 +283,7 @@ impl DuePurpose {
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::RowExpiry { .. } => DueKey::RowExpiry,
             Self::ReceiptReclamation { .. } => DueKey::ReceiptReclamation,
-            Self::HeldCopies => DueKey::HeldCopies,
+            Self::FinishErase => DueKey::FinishErase,
             Self::RowDeadline(timer) => DueKey::RowDeadline(timer.id),
             Self::App(_) => DueKey::App,
             Self::Unbound { .. } => DueKey::Unbound,
@@ -321,7 +319,7 @@ impl DuePurpose {
             | Self::Awake { at_micros } | Self::ScopeJob { at_micros, .. } => Deadline::Scheduled(*at_micros),
             Self::RowDeadline(timer) => Deadline::Scheduled(timer.at_micros),
             Self::App(app) => Deadline::Scheduled(app.at_micros),
-            Self::AfterErase(_) | Self::HeldCopies => Deadline::Immediate,
+            Self::AfterErase(_) | Self::FinishErase => Deadline::Immediate,
         })
     }
 
@@ -354,7 +352,7 @@ pub enum DueKey {
     Awake,
     RowExpiry,
     ReceiptReclamation,
-    HeldCopies,
+    FinishErase,
     AfterErase(AfterErase),
     ScopeJob(ScopeJobDue),
 }

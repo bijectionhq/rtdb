@@ -78,7 +78,7 @@ impl ArchivedPurge {
             && self.erase_by == entry.erase_by;
         let same_metadata = self.requested_at == entry.requested_at
             && self.evidence.kept_totals == entry.kept_totals
-            && self.evidence.held == entry.retained_copies && self.recovery_bucket == entry.recovery_bucket;
+            && self.recovery_bucket == entry.recovery_bucket;
         let discharged = self.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
             entry.discharged_by(self.erased.basis.database_id(), settlement)
         });
@@ -306,7 +306,7 @@ pub(crate) mod tests {
             number: 1, erase_ordinals: [2, 7].into(), tables: vec![], t_e: Timestamp(10), erase_by: Timestamp(200),
             scope: vec![issuer.into_bytes()], recovery_bucket: None, inflight_micros: 3_600_000_000,
             units: vec![], resolves: vec![], rows_owed: false, part_of: None, purged_generations: Default::default(), kept_totals: Default::default(),
-            custody_edep: None, page_set: 0, retained_copies: 0, requested_at: None,
+            custody_edep: None, page_set: 0, requested_at: None,
         }
     }
 
@@ -326,7 +326,7 @@ pub(crate) mod tests {
                     }, deleted: 0, punctured: u64::from(surface == StoreSurface::Objects || surface == StoreSurface::Replica),
                     digest: [3; 32], settled: Some(Timestamp(80)),
                 } }).collect(),
-                key_posture: [4; 32], databases: vec![database], held: 0, audit: [5; 32],
+                key_posture: [4; 32], databases: vec![database], audit: [5; 32],
                 kept_totals: Default::default(), family_mask_digest: Some([6; 32]), log_holds: Vec::new(), lost_regions: Vec::new(), erasure_assurance: None, retired: None,
                 durable_settlement: Some(DurableSettlement {
                     members: [(database, MemberDischarge::CoveredThrough(position))].into(),

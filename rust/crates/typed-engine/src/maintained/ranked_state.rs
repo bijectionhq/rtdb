@@ -3448,7 +3448,7 @@ fn validate_ranked_projection(projection: &RankedProjection) -> Result<(), Refil
 }
 
 fn validate_predicate(predicate: &Predicate) -> Result<(), RefillReason> {
-    if !ranked_seed_step::predicate_allowed(predicate.valid == ValidSelect::All, predicate.has_membership(), predicate.table.is_retention_hold()) {
+    if !ranked_seed_step::predicate_allowed(predicate.valid == ValidSelect::All, predicate.has_membership()) {
         return Err(RefillReason::InvalidSeed);
     }
     Ok(())

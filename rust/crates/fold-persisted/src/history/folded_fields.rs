@@ -14,7 +14,7 @@ use vstd::prelude::*;
 use crate::contract as rtdb_tx_contract;
 use rtdb_tx_contract::fold::{fence_floors::Issuer, instant_series_edit::{span, Span}};
 use crate::proto::{
-    erasure_snapshot::{HeldCopies, SettledEvent},
+    erasure_snapshot::SettledEvent,
     grouped_expiry_carries::Admission,
     BasisEntry, CountRangeEntry, ForkCapEntry, ForkEdgeEntry, HistoryPin, PublicationAddressEntry, RestoreEntry, RestoreMarkEntry, ScopedHoldEntry,
 };
@@ -26,13 +26,6 @@ use crate::said_limits::{bound_says, time_says};
 pub(super) struct IssuerNumbers {
     pub(super) generation: Option<u64>,
     pub(super) store_epoch: Option<u64>,
-}
-
-/// The first record of held copies and the one that ended them.
-#[derive(Clone, Copy)]
-pub(super) struct CopiesSpan {
-    pub(super) first: Option<u64>,
-    pub(super) ended: Option<u64>,
 }
 
 /// The samples that a stored edit removes from a series, from `from` on and until `to`.
@@ -76,12 +69,6 @@ pub(super) open spec fn range_known(lower: bool, upper: bool, time: bool) -> boo
 pub(super) fn issuer_numbers(wire: &Issuer) -> IssuerNumbers {
     let Issuer { generation, lineage: _, store_epoch } = wire;
     IssuerNumbers { generation: *generation, store_epoch: *store_epoch }
-}
-
-#[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures out.first == wire.first, out.ended == wire.ended))]
-pub(super) fn copies_span(wire: &HeldCopies) -> CopiesSpan {
-    let HeldCopies { unit: _, first, ended, state: _ } = wire;
-    CopiesSpan { first: *first, ended: *ended }
 }
 
 #[cfg_attr(all(verus_keep_ghost, told_messages), verus_spec(out => ensures

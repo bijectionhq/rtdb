@@ -4,8 +4,8 @@ use rtdb_typed_model::{
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
     read::{primary_position, ReadSections, TypedAnswer},
     recorded_answer::{
-        holds, recordable::{recordable, Asked}, recordable_page, recorded_answer_step, witness_reads_held_images,
-        AGGREGATE_PAGE_ENCODING, AnswerErasure, HELD_ENCODING, HELD_ERASURE_PREMISE, LIVE_AGGREGATE_ENCODING,
+        holds, recordable::{recordable, Asked}, recordable_page, recorded_answer_step,
+        AGGREGATE_PAGE_ENCODING, AnswerErasure, HELD_ENCODING, LIVE_AGGREGATE_ENCODING,
         RecordedBody, RecordedKind, RowEvidence,
     },
     summary_witness::SummaryWitness, total_rule::Carry, workspace::Workspace,
@@ -242,7 +242,6 @@ impl RecordedAnswer {
         let reuse = recorded_answer_step::can_reuse_count_erasure(
             matches!(query.shape, Shape::Count | Shape::CompleteCount),
             query.predicate.closed_places().is_some(),
-            query.predicate.table.is_retention_hold(),
             query.staged.is_empty(),
             query.section_after.is_none(),
             answer.row_erasure.is_some(),
@@ -435,8 +434,7 @@ impl RecordedAnswer {
     }
 
     /// The rows whose erase ends this answer, without their columns: an answer stays as large as what it returns, however
-    /// large the rows of its places are. A held copy belongs to the unit in its columns, so its read
-    /// takes whole rows.
+    /// large the rows of its places are.
     async fn data_row_units<S: SectionSource>(
         &self, source: &S, defined: &Defined, budget: &mut S::Budget,
     ) -> Result<Vec<RowUnits>> {
@@ -445,10 +443,6 @@ impl RecordedAnswer {
             let places = self.selected_places(source, budget).await?;
             return source.row_units(defined, places.iter().map(|place| seek::place_rows(place)).collect(), budget).await;
         };
-        if predicate.table.is_retention_hold() {
-            return Ok(self.admitted_data_rows(source, defined, budget).await?.into_iter()
-                .map(|(version, (row, _))| RowUnits { version, valid: row.valid, units: row.units }).collect());
-        }
         let destinations = self.witness.footprint().membership_destinations();
         let mut rows = crate::read::unit_row_units(source, defined, predicate, &posting, destinations.as_ref(), budget).await?;
         rows.retain(|row| row.units.contains(&posting.0));
@@ -817,9 +811,6 @@ impl RecordedAnswer {
             witness: &self.witness, recipe: recipe_digest(&recipe), digest: self.digest, spans_places: self.spans_places, erasure: &self.erasure,
         };
         let mut bytes = Vec::with_capacity(512);
-        if witness_reads_held_images(&self.witness) {
-            bytes.extend_from_slice(HELD_ERASURE_PREMISE);
-        }
         bytes.extend_from_slice(match recorded_answer_step::recorded_body_tag_kind(
             self.aggregate_page, self.live_summary.is_some(),
         ) {

@@ -20,8 +20,6 @@ pub(crate) struct Cursor<M> {
     pub(crate) floor: u64,
     /// The last version whose erases name no row any more.
     pub(crate) named: Option<u64>,
-    /// The record after the cursor that showed copies which no change names.
-    pub(crate) shown: Option<u64>,
     /// The restore that undid the cursor, or went back to it, with the version that it went back to.
     pub(crate) restore: Option<(u64, M)>,
 }
@@ -30,8 +28,6 @@ pub(crate) struct Cursor<M> {
 pub(crate) enum Opening<M> {
     /// The history has lost a version after the cursor.
     Unread,
-    /// No change tells of the copies that the record at this version showed.
-    Untold(u64),
     Restored(M),
     /// The cursor lies after the last version.
     Ahead,
@@ -60,19 +56,17 @@ impl<M> Cursor<M> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<M> Cursor<M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Open <==> !self.is_unread() && self.shown is None && !self.is_undone()
+        out is Open <==> !self.is_unread() && !self.is_undone()
             && self.start.after <= self.seen,
         out matches Opening::Open { ends_here } ==> ends_here == (self.restore is Some),
         out is Unread <==> self.is_unread(),
-        out matches Opening::Untold(shown) ==> self.shown == Some(shown) && !self.is_unread(),
-        out matches Opening::Restored(mark) ==> self.is_undone() && self.restore->Some_0.1 == mark && !self.is_unread() && self.shown is None,
+        out matches Opening::Restored(mark) ==> self.is_undone() && self.restore->Some_0.1 == mark && !self.is_unread(),
         out is Ahead ==> self.start.after > self.seen && !self.is_undone(),
     ))]
     pub(super) fn opening(self) -> Opening<M> {
         let after = self.start.after;
         let unnamed = match self.named { Some(named) => self.start.inside && named == after, None => false };
         if after < self.floor || unnamed { return Opening::Unread; }
-        if let Some(shown) = self.shown { return Opening::Untold(shown); }
         let ends_here = match self.restore {
             Some((cap, mark)) => {
                 if !self.start.finishes(Some(cap)) { return Opening::Restored(mark); }
@@ -132,17 +126,16 @@ mod tests {
     use super::*;
 
     fn at(after: u64, inside: bool) -> Cursor<char> {
-        Cursor { start: PageStart { after, inside }, seen: 9, floor: 0, named: None, shown: None, restore: None }
+        Cursor { start: PageStart { after, inside }, seen: 9, floor: 0, named: None, restore: None }
     }
 
     /// Unrun.
     #[test]
     fn a_page_opens_only_where_nothing_after_its_cursor_is_lost() {
         assert!(matches!(at(5, false).opening(), Opening::Open { ends_here: false }));
-        assert!(matches!(Cursor { floor: 6, shown: Some(7), ..at(5, false) }.opening(), Opening::Unread));
+        assert!(matches!(Cursor { floor: 6, ..at(5, false) }.opening(), Opening::Unread));
         assert!(matches!(Cursor { floor: 5, named: Some(5), ..at(5, true) }.opening(), Opening::Unread));
         assert!(matches!(Cursor { floor: 5, named: Some(5), ..at(5, false) }.opening(), Opening::Open { .. }));
-        assert!(matches!(Cursor { shown: Some(7), restore: Some((4, 'r')), ..at(5, false) }.opening(), Opening::Untold(7)));
         assert!(matches!(Cursor { restore: Some((4, 'r')), ..at(12, false) }.opening(), Opening::Restored('r')));
         assert!(matches!(Cursor { restore: Some((5, 'r')), ..at(5, false) }.opening(), Opening::Restored('r')));
         assert!(matches!(Cursor { restore: Some((5, 'r')), ..at(5, true) }.opening(), Opening::Open { ends_here: true }));

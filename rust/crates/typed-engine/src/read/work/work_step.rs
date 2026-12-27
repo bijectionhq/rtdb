@@ -1,4 +1,4 @@
-//! How the work and the erasure evidence of the parts of a read are joined.
+//! How work across the parts of a read is joined.
 //!
 //! `verification/verus/w18_c06_steps` mounts this file.
 
@@ -12,25 +12,6 @@ use vstd::prelude::*;
 verus! {
 /// A total that stays at the last number instead of wrapping.
 pub(super) open spec fn at_most_all(total: int) -> int { if total <= u64::MAX { total } else { u64::MAX as int } }
-
-/// The later of two stamps. Any stamp is later than none.
-pub(super) open spec fn later_stamp(one: Option<u64>, other: Option<u64>) -> Option<u64> {
-    match (one, other) {
-        (Some(a), Some(b)) => if a >= b { Some(a) } else { Some(b) },
-        (Some(a), None) => Some(a),
-        (None, held) => held,
-    }
-}
-}
-
-/// The cover after one more stamp, which never falls.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == later_stamp(cover, stamp)))]
-pub(super) fn raised(cover: Option<u64>, stamp: Option<u64>) -> Option<u64> {
-    match (cover, stamp) {
-        (Some(held), Some(new)) => if held >= new { Some(held) } else { Some(new) },
-        (Some(held), None) => Some(held),
-        (None, new) => new,
-    }
 }
 
 /// A counter with `more` added.

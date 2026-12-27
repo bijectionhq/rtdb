@@ -11843,3 +11843,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Run `cargo test --locked -p rtdb-adapter-feeds adapter_read` and `cargo test --locked -p rtdb-host --test typed_engine_equivalence`.
 - refactor(ffi,embedded): the C library reaches the typed store through the embedded database alone (unverified)
   Run `cargo test --locked -p rtdb-ffi -p rtdb-embedded` and compare the exported symbols of the C library.
+- refactor(erasure): retire copy-on-erase and attest key destruction (unverified)
+  Checks: from `rust/` run `cargo test --locked -p rtdb-adapter-api erasure_binds_scope_issuer_id_time_and_status`, `cargo test --locked -p rtdb-typed-model destruction_requires_attested_custody_and_a_complete_durable_report`, `cargo test --locked -p rtdb-tx an_erase_by_unit_erases_exactly_the_versions_carrying_it`, `cargo test --locked -p rtdb-adapter-services a_receipt_of_an_ancestor_is_taken_only_with_the_signed_birth_that_leads_there`, `cargo test --locked -p rtdb-adapter-feeds a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row` and `cargo test --locked -p rtdb-embedded --test database erase`.
+  Regenerate the data bindings and review persisted formats, signing vectors, client and FFI consumers, route conformance and schema inventories.
+  Exercise family erases, ledger replay, forks, restoration, snapshot and feed visibility after removing copies and page watermarks.
+  Confirm the certificate rejects altered identities, times, states and ancestry, refuses absent signers and stays pending for local, incomplete or unproven destruction.
+  Reconcile the retired hold, custody page and physical receipt proofs, links and mutation controls, then from the root run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
+  Implementation only for Wave 24 cut 62a. All executable verification is deferred.

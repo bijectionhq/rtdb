@@ -264,11 +264,11 @@ pub enum HeldVersionMode {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is PostingId <==> is_units_index && !is_held_units,
-        out is UnitColumns <==> !is_units_index || is_held_units,
+        out is PostingId <==> is_units_index,
+        out is UnitColumns <==> !is_units_index,
 ))]
-pub fn held_version_mode(is_units_index: bool, is_held_units: bool) -> HeldVersionMode {
-    if is_units_index && !is_held_units {
+pub fn held_version_mode(is_units_index: bool) -> HeldVersionMode {
+    if is_units_index {
         HeldVersionMode::PostingId
     } else {
         HeldVersionMode::UnitColumns

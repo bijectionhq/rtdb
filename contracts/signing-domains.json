@@ -40,10 +40,6 @@
       "note": "SigningDomain::MemberRead, in a COSE Sig_structure."
     },
     {
-      "context": "rtdb.data.v1/purge-receipt/v1",
-      "note": "SigningDomain::PurgeReceipt, in a COSE Sig_structure."
-    },
-    {
       "context": "rtdb.data.v1/raised-floor/v1",
       "note": "SigningDomain::RaisedFloor, in a COSE Sig_structure."
     },

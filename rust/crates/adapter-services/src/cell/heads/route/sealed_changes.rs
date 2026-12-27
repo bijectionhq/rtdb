@@ -1,4 +1,3 @@
-use rtdb_adapter_api::evidence::edep;
 use rtdb_domain::scope::ScopeFilter;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
 use rtdb_adapter_feeds::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, applied_position, end_below_floor, read_adapter_changes_from_floor, read_adapter_owner_changes,
@@ -80,7 +79,7 @@ impl BoundHeads {
         let (mut interests, indexed) = decoded.interests.admit(scope.clone());
         let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         if let Some(owner) = decoded.owner_scope {
-            let page = self.sealed_owner_changes(reader, request, (admitted, &pool), &scope, &interests, owner, &decoded.work).await?;
+            let page = self.sealed_owner_changes(reader, request, (admitted, &pool), &scope, &interests, owner).await?;
             return Ok((page, interests));
         }
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
@@ -111,10 +110,6 @@ impl BoundHeads {
                 let rows = if interests.is_empty() {
                     RowChangeResponse::Page(proto::RowChangePage {
                         after: request.after, through: Some(wire_cut(window.through)),
-                        edep_evidence: edep::encode(
-                            sealed.head().owner_read_evidence().edep_at(window.through.basis.version()).map_err(|error| refusal(&error))?,
-                            edep::Opening::from_placed(sealed.head().state().meta.placed()), window.through.basis.position(),
-                        ).map_err(|error| refusal(&error))?,
                         left_out: Some(rtdb_adapter_api::typed::changes::left_out_to_wire(rtdb_typed_model::changes::LeftOut::Nothing)),
                         ..Default::default()
                     })
@@ -179,7 +174,7 @@ impl BoundHeads {
             }
             restored @ RowChangeResponse::Restored { .. } => SealedChangeResponse::Rows(restored),
         };
-        let response = sealed.clear_family(&decoded.work, response).await.map_err(|error| refusal(&error))?;
+        let response = sealed.clear_family(response).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
         self.confirm_reader(id, admitted, &pool, &scope).await?;
         self.sealed_read_release(id).await?;
@@ -189,7 +184,6 @@ impl BoundHeads {
     async fn sealed_owner_changes(
         &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, (admitted, pool): (AdmittedDatabase, &str),
         scope: &ScopeFilter, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
-        report: &rtdb_typed_engine::read::ReadReport,
     ) -> Reply<Cleared<SealedChangeResponse>> {
         if !range_step::reads_owner(stands_without_epoch(self.writer_epoch), interests.tables().eq(std::iter::once(&owner.table))) {
             return Err(Reason::InvalidRequest(Default::default()));
@@ -217,7 +211,7 @@ impl BoundHeads {
             interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
         }, None).await?;
-        let response = archive.clear_family(report, SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;
+        let response = archive.clear_family(SealedChangeResponse::Rows(response)).await.map_err(|error| refusal(&error))?;
         if archive.terminal() {
             self.heads.access.confirm_sealed_hold(reader, pool, admitted).await.map_err(sealed_error())?;
         }
@@ -251,7 +245,6 @@ pub(super) async fn render_owner_page<A: Sync>(
     let owner_id = verified.owner;
             let version = certificate.version();
             let head = page_head(archive, &certificate, owner_id, live).await?;
-            let dependency = head.owner_read_evidence().edep_at(Version(version)).map_err(archive_refusal)?;
             let catalog = if live.is_some() { &head } else { archive.home() };
             let cells = (owner.cells != CellRange::ALL).then_some(owner.cells);
             let source = OwnerChanges { archive, head: &head, catalog, cells, certificate: &certificate };
@@ -274,7 +267,6 @@ pub(super) async fn render_owner_page<A: Sync>(
                         time_micros: verified.time.map(|time| time.0),
                         certificate: Some(proof.map_err(archive_refusal)?),
                         time_witness: time_witness.map_err(archive_refusal)?,
-                        edep_evidence: edep::encode(dependency, edep::Opening::SingleLog, version).map_err(archive_refusal)?,
                     });
                     RowChangeResponse::Page(page)
                 }

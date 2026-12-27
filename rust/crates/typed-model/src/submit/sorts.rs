@@ -17,8 +17,7 @@ pub(crate) enum Sort {
     Series,
     /// A row whose units are bound at the commit.
     Bound,
-    /// An erase. `held` says that it copies what it ends under a hold.
-    Erase { held: bool },
+    Erase,
     AddCounter,
     SettleCounter,
     /// `issued` says that an issuer stands behind it.
@@ -43,7 +42,6 @@ pub enum Ask {
     /// Must a record hold it, even where it changes no row?
     Append,
     Erase,
-    EraseUnderHold,
     Fence,
     IssuedFence,
     Interest,
@@ -65,7 +63,6 @@ pub(crate) open spec fn answered(sort: Sort, ask: Ask) -> bool {
         Ask::Round => sort is Bound || sort is Erase || sort is SettleCounter,
         Ask::Append => sort is Series || sort is AddCounter || sort is SettleCounter || sort is Fence || sort is Global || sort is Interest,
         Ask::Erase => sort is Erase,
-        Ask::EraseUnderHold => sort == (Sort::Erase { held: true }),
         Ask::Fence => sort is Fence,
         Ask::IssuedFence => sort == (Sort::Fence { issued: true }),
         Ask::Interest => sort is Interest,
@@ -88,7 +85,6 @@ pub(crate) open spec fn is_upkeep(sort: Sort) -> bool {
 /// upkeep asks for none of these.
 pub(crate) proof fn sorts_agree(sort: Sort)
     ensures
-        answered(sort, Ask::EraseUnderHold) ==> answered(sort, Ask::Erase),
         answered(sort, Ask::Erase) ==> answered(sort, Ask::Round),
         answered(sort, Ask::IssuedFence) ==> answered(sort, Ask::Fence),
         answered(sort, Ask::Global) ==> answered(sort, Ask::Unlabelled),
@@ -102,12 +98,11 @@ pub(crate) proof fn sorts_agree(sort: Sort)
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == answered(sort, ask)))]
 pub(crate) fn answers(sort: Sort, ask: Ask) -> bool {
     match ask {
-        Ask::Round => matches!(sort, Sort::Bound | Sort::Erase { .. } | Sort::SettleCounter),
+        Ask::Round => matches!(sort, Sort::Bound | Sort::Erase | Sort::SettleCounter),
         Ask::Append => matches!(
             sort, Sort::Series | Sort::AddCounter | Sort::SettleCounter | Sort::Fence { .. } | Sort::Global | Sort::Interest
         ),
-        Ask::Erase => matches!(sort, Sort::Erase { .. }),
-        Ask::EraseUnderHold => matches!(sort, Sort::Erase { held: true }),
+        Ask::Erase => matches!(sort, Sort::Erase),
         Ask::Fence => matches!(sort, Sort::Fence { .. }),
         Ask::IssuedFence => matches!(sort, Sort::Fence { issued: true }),
         Ask::Interest => matches!(sort, Sort::Interest),
@@ -127,11 +122,10 @@ mod tests {
 
     /// Unrun.
     #[test]
-    fn an_erase_waits_for_a_round_and_only_a_held_one_copies() {
+    fn an_erase_waits_for_a_round() {
         for held in [false, true] {
-            let erase = Sort::Erase { held };
+            let erase = Sort::Erase;
             assert!(answers(erase, Ask::Erase) && answers(erase, Ask::Round) && !answers(erase, Ask::Append));
-            assert_eq!(answers(erase, Ask::EraseUnderHold), held);
             assert_eq!(answers(Sort::Fence { issued: held }, Ask::IssuedFence), held);
         }
         assert!(answers(Sort::SettleCounter, Ask::Unlabelled) && !answers(Sort::AddCounter, Ask::Unlabelled));

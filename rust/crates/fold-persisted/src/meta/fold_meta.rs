@@ -924,19 +924,17 @@ impl DbHead {
     }
 
     pub fn visibility(&self, table: &TableRef) -> Option<&ScopeTagColumn> {
-        ScopeTagColumn::builtin(table).or_else(|| self.table(table)?.visibility.as_ref())
+        self.table(table)?.visibility.as_ref()
     }
 
     pub fn scope_column_at(&self, table: &TableRef, time: Timestamp) -> Option<&ScopeTagColumn> {
-        ScopeTagColumn::builtin(table).or_else(|| self.definition_at(table, time)?.visibility.as_ref())
+        self.definition_at(table, time)?.visibility.as_ref()
     }
 
     /// A predecessor or repair may be read under any retained definition, including an inherited one.
     pub fn visibility_columns(&self, table: &TableRef) -> impl Iterator<Item = &str> {
-        ScopeTagColumn::builtin(table).into_iter().chain(
             self.index.definitions.tables.get(table).into_iter().flat_map(|history| history.iter())
-                .filter_map(|defined| defined.definition.visibility.as_ref()),
-        ).map(|visibility| visibility.column.as_str())
+            .filter_map(|defined| defined.definition.visibility.as_ref()).map(|visibility| visibility.column.as_str())
     }
 
     pub fn has_visibility_history(&self) -> bool { self.index.has_visibility_history() }

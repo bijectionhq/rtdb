@@ -178,15 +178,11 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         }
         tx::Refusal::IncarnationChanged => Reason::IncarnationChanged(Empty {}),
         tx::Refusal::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
-        tx::Refusal::HoldUnfound { mutation, ref places } => Reason::Conflict(refusal::Conflict {
-            mutation_index: index(mutation), places: places.clone(), standing: Some(Standing::Nothing(Empty {})),
-        }),
         tx::Refusal::InvalidKey => unresolved(Gap::InvalidKey),
         // No request on the wire has a fence, so this is no answer to one.
         tx::Refusal::Fence(_) | tx::Refusal::EvidenceUnavailable => unresolved(Gap::MissingEvidence),
         tx::Refusal::BoundUnread { .. } => unresolved(Gap::Bound),
         tx::Refusal::UniqueUnread(_) => unresolved(Gap::Unique),
-        tx::Refusal::HoldDestinationsUnread(_) => unresolved(Gap::HoldDestinations),
         tx::Refusal::BindingUnread { .. } => unresolved(Gap::Binding),
         tx::Refusal::BindingParked => unresolved(Gap::ParkedBinding),
         tx::Refusal::HistoryRegressed { head } => {
@@ -474,15 +470,6 @@ mod tests {
             let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &expired);
             assert_eq!(reason, Reason::Expired(refusal::Expired { mutation_index }));
         }
-    }
-
-    #[test]
-    fn a_hold_that_names_nothing_standing_is_a_conflict_at_its_places() {
-        let reason = submit_refusal_to_wire(DatabaseId([1; 16]), &tx::Refusal::HoldUnfound { mutation: 0, places: vec![0, 2] });
-        assert_eq!(reason, Reason::Conflict(refusal::Conflict {
-            mutation_index: Some(0), places: vec![0, 2], standing: Some(Standing::Nothing(Empty {})),
-        }));
-        assert_eq!(submit_refusal_from_wire(&reason).unwrap(), None);
     }
 
     #[test]

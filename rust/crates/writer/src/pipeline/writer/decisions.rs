@@ -5,7 +5,6 @@
 //! (`submission.rs`) without owning WAL framing, claims, or quorum durability.
 
 use super::*;
-use rtdb_lineage::{lineage::fork_fence::FencePhase, lineage::fork_fence::ForkFence};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_step;
@@ -501,75 +500,6 @@ impl Writes<'_> {
         Box::pin(self.apply_own_order(Request::Resolve(resolution.clone()), resolution.retry().0)).await
     }
 
-    fn shrink_held_copies_work(work: &mut HeldCopiesWork, left: &mut Vec<rtdb_typed_model::model::Row>) -> bool {
-        match work {
-            HeldCopiesWork::Write { copies, .. } => {
-                let Some(kept) = fewer_rows(copies.len()) else { return false };
-                let mut rest = copies.split_off(kept);
-                rest.append(left);
-                *left = rest;
-                true
-            }
-            HeldCopiesWork::Remove { budget } => match smaller_part(*budget, LEAST_PART_BYTES) {
-                Some(smaller) => { *budget = smaller; true }
-                None => false,
-            },
-        }
-    }
-
-    async fn handle_held_copies_refusal(
-        &mut self,
-        record: &mut HeldCopies,
-        left: &mut Vec<rtdb_typed_model::model::Row>,
-        refused: Anomaly,
-        started: logkeeper_effects::Tick,
-    ) -> Result<()> {
-        let too_large = resolution_step::oversized_copies(
-            refused.code == rtdb_log::errors::RECORD_TOO_LARGE, refused.code == rtdb_budget::errors::ERASE_READS_TOO_LONG,
-        );
-        let reserve_lent = refused.code == rtdb_budget::errors::ERASE_RESERVE_LENT;
-        let waited = if resolution_step::wait_for_copies(too_large, reserve_lent) { self.database.waits_for_reserve(started).await } else { false };
-        match decision_step::held_copies_retry_action(too_large, reserve_lent, waited) {
-            decision_step::HeldCopiesRetryAction::WaitAndRetry => Ok(()),
-            decision_step::HeldCopiesRetryAction::ShrinkBatch => {
-                if Self::shrink_held_copies_work(&mut record.work, left) { Ok(()) } else { Err(refused) }
-            }
-            decision_step::HeldCopiesRetryAction::Stop => Err(refused),
-        }
-    }
-
-    async fn apply_held_copies_loop(
-        &mut self,
-        record: &mut HeldCopies,
-        left: &mut Vec<rtdb_typed_model::model::Row>,
-        started: logkeeper_effects::Tick,
-    ) -> Result<Receipt> {
-        loop {
-            match Box::pin(self.apply_own_order(Request::HeldCopies(record.clone()), record.retry().0)).await {
-                Ok(receipt) => return Ok(receipt),
-                Err(refused) => self.handle_held_copies_refusal(record, left, refused, started).await?,
-            }
-        }
-    }
-
-    /// Decides and commits one record of held copies ahead of their erase, or of their removal. A record that would be too large
-    /// takes fewer: a write answers the copies it left, and the caller goes on with those. Like a resolution it holds no
-    /// family closure first, because holding the closure is what removes unfinished copies.
-    pub(in crate::pipeline) async fn apply_held_copies(&mut self, mut record: HeldCopies) -> Result<(Receipt, Vec<rtdb_typed_model::model::Row>)> {
-        let read = self.database.missed_prefix();
-        let mut left = Vec::new();
-        let started = self.database.monotonic().now();
-        let applied = self.apply_held_copies_loop(&mut record, &mut left, started).await;
-        let result = match applied {
-            Err(refused) => Err(self.database.refused_after_miss(read, refused).await),
-            applied => applied,
-        };
-        if result.is_err() {
-            Box::pin(self.recover_after_failure()).await;
-        }
-        result.map(|receipt| (receipt, left))
-    }
-
     /// Decides and commits one order of the writer's own, `kernel`, whose receipt lies at `key`.
     async fn apply_own_order(&mut self, kernel: Request, key: TxKey) -> Result<Receipt> {
         let admission = self.database.write_view().admit_resolution()?;
@@ -585,11 +515,8 @@ impl Writes<'_> {
         let writer = self.database.seat.phase.writer_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
-        // An order that takes rows away finds them behind the masks that hide them. One that puts copies is judged by those masks.
-        let head = if matches!(&kernel, Request::HeldCopies(record) if !record.removes()) { head } else {
-            let masks = head.snapshot().lineage_erasures().for_family_resolution_reads(rtdb_domain::typed_tables::is_units);
-            head.with_lineage_erasures(Arc::new(masks))
-        };
+        let masks = head.snapshot().lineage_erasures().for_family_resolution_reads(rtdb_domain::typed_tables::is_units);
+        let head = head.with_lineage_erasures(Arc::new(masks));
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()))
             .with_witnessed_upper(witnessed.upper());
         let claims = VerifiedClaims::default();
@@ -611,7 +538,6 @@ impl Writes<'_> {
                 let receipts = self.commit_one(authority, write).await?;
                 submission::applied_receipt(&key.key, position, receipts).map(Answer::into_receipt)
             }
-            Planned::Rehearsed(_) => Err(order_error("The writer's own order was only rehearsed")),
         }
     }
 
@@ -647,8 +573,7 @@ impl Writes<'_> {
             self.database.erasure_work().mask_own_erase().await?;
             Box::pin(self.database.erasure_work().finish_owed_erasure()).await?;
         }
-        // The copies this request keeps are not final yet, and it is the one decision that may find them.
-        let closure = self.database.erasure_work().hold_family_closure_keeping(request.held_copies()).await;
+        let closure = self.database.erasure_work().hold_family_closure().await;
         self.database.require_fresh_premises(premises)?;
         closure?;
         let mut admission = self.database.write_view().admit(request)?;
@@ -742,13 +667,6 @@ impl Writes<'_> {
             None,
             Preparation::Pinned,
         ).await?.pinned()?;
-        // The copies that this judgement counts are not written, so its record must never reach the log. The candidate is dropped
-        // and leaves the speculative head as it was.
-        if request.plans_held_copies() && let SpeculationDecision::Append(candidate) = &decision {
-            let tx = candidate.transaction();
-            let closes = matches!(tx.receipt().outcome, rtdb_tx_contract::transaction_api::settlement::Outcome::Then);
-            return Ok(Planned::Rehearsed(closes.then(|| tx.ledger_subjects())));
-        }
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
             write.interest_edits = interest_edits;
@@ -1728,82 +1646,7 @@ impl WriterCore {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         require_write_basis(request, premises)?;
-        if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
-            let prepared = Box::pin(self.write_held_copies(request, order, premises)).await;
-            let result = match prepared {
-                Ok(request) => Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence))).await,
-                Err(refused) => Err(refused),
-            };
-            // An erase that landed and could not be applied leaves no prefix and no writer. Its own failure is the answer.
-            // The instance stays, because the erase may stand without its mark, and the stored timer settles both.
-            if result.is_err() && !self.recover_failed_hold(&fence).await? { return result; }
-            // Removes the hold instance where it did not become its publication; a no-op where it did.
-            self.close_family_hold(&fence).await.map_err(interrupted)?;
-            // An erase that did not commit leaves its copies unfinished. They go now, or before the next decision where that fails.
-            if let Err(error) = self.erasure_work().remove_unfinished_copies().await {
-                tracing::warn!(code = %error.code, database = %self.options.database, "Unfinished held copies wait for the next decision");
-            }
-            return result;
-        }
-        self.resolve_admitted_serial_transaction(request, order, premises, None).await
-    }
-
-    /// Recovers the writer behind a hold erase that failed, and publishes what of it landed. False where no prefix is left.
-    async fn recover_failed_hold(&mut self, fence: &ForkFence) -> Result<bool> {
-        self.writes().recover_writer().await.map_err(interrupted)?;
-        let Some(prefix) = self.seat.phase.prefix() else { return Ok(false) };
-        // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
-        // mark before anything publishes it. The caller removes one that did not land.
-        if let Some(position) = prefix.transactions.owed_notice().map(|owed| owed.at().0) {
-            fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, position).await
-                .map_err(interrupted)?;
-        }
-        self.erasure_work().finish_owed_erasure().await.map_err(interrupted)?;
-        Ok(true)
-    }
-
-    /// Writes the held copies of `request` ahead of it where one record does not carry them, and answers the request that
-    /// closes them. Its guards and holds, the size of its record, and room in the ledger for the record and for the removal of
-    /// every copy are asked before the first copy. So an erase that is refused for want of room writes nothing, however often
-    /// it is repeated.
-    ///
-    /// The closing record can still be refused for what that judgement does not see: staging that is settled with the commit,
-    /// which adds to the record, and a time limit that ends while the copies are written. Both are safe. Nothing is erased
-    /// then, and the copies are removed.
-    async fn write_held_copies(
-        &mut self, request: GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
-    ) -> Result<GuardedWrite> {
-        let Some(plan) = self.erasure_work().held_copies_plan(&request)? else { return Ok(request) };
-        let closing = request.clone().with_held_copies(rtdb_tx::transact::HeldCopiesAhead::Planned, plan.copied());
-        // One that would be refused is decided as it came, and that decision records and answers why.
-        let Some(closing) = Box::pin(self.rehearse(&closing, order, premises)).await? else { return Ok(request) };
-        self.erasure().require_room_for(resolution_step::erase_room(closing, plan.removal_subjects()))?;
-        // A writer that stops after the first copy may be the last that anybody asks for. So the due that finishes or removes
-        // the copies stands before them. The erase's own record arms it again, because it can fire in between.
-        self.erasure().arm_unfinished_erase().await?;
-        Box::pin(self.erasure_work().write_held_copies(request, plan)).await
-    }
-
-    /// What the record of `request` would add to the ledger, judged as if its copies stood. `None` where it would close nothing.
-    async fn rehearse(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
-    ) -> Result<Option<usize>> {
-        let labels = order.authority().and_then(|authority| authority.labels);
-        let claims = verify_claims_in(self.options.database, self.tokens.as_ref(), request.claims(), labels).await;
-        let judged = match self.writes().decide_fresh(request, order, &claims, None, premises).await {
-            Err(error) if lags_an_erase(&error) => {
-                self.erasure_work().follow_successors().await?;
-                self.erasure_work().refresh_ledgers_now().await?;
-                self.writes().decide_fresh(request, order, &claims, None, premises).await
-            }
-            judged => judged,
-        };
-        match judged? {
-            Planned::Rehearsed(closing) => Ok(closing),
-            Planned::Answer(_) => Ok(None),
-            Planned::Append(_) => Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(
-                order_error("The rehearsal of a held erase was staged")))),
-        }
+        self.resolve_admitted_serial_transaction(request, order, premises).await
     }
 
     async fn resolve_admitted_serial_transaction(
@@ -1811,7 +1654,6 @@ impl WriterCore {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         premises: rtdb_tx_contract::premises::FreshPremises<'_>,
-        hold: Option<&ForkFence>,
     ) -> Result<SerialReceipt> {
         let planned = self.plan_serial_transaction(request, order, premises).await?;
         let planned = match planned {
@@ -1824,14 +1666,13 @@ impl WriterCore {
         };
         if let Err(error) = self.require_fresh_transaction_order(request, order).await {
             return Err(match planned {
-                Planned::Answer(_) | Planned::Rehearsed(_) => error,
+                Planned::Answer(_) => error,
                 Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
             });
         }
         match planned {
             Planned::Answer(unsent) => self.settle_serial_answer(request, unsent).await,
-            Planned::Append(write) => self.commit_serial_write(request, order, write, hold).await,
-            Planned::Rehearsed(_) => Err(order_error("A decision whose copies stand was only rehearsed")),
+            Planned::Append(write) => self.commit_serial_write(request, order, write).await,
         }
     }
 
@@ -1904,7 +1745,7 @@ impl WriterCore {
     }
 
     async fn commit_serial_write(
-        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, write: Append, hold: Option<&ForkFence>,
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, write: Append,
     ) -> Result<SerialReceipt> {
         let writer_epoch = self.authority()?;
         let namespace = order.authority().map(|authority| authority.receipt_namespace);
@@ -1920,22 +1761,13 @@ impl WriterCore {
         let receipts = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = submission::applied_receipt(&request.key, original, receipts).map_err(Anomaly::with_prior_use_unknown)?;
         if erases {
-            self.acknowledge_serial_erase(&receipt, hold).await?;
+            self.acknowledge_serial_erase(&receipt).await?;
         }
         Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
     }
 
     /// The erase is durable, so any failure to acknowledge it leaves the outcome to a retry.
-    async fn acknowledge_serial_erase(&mut self, receipt: &Answer, hold: Option<&ForkFence>) -> AfterApply<()> {
-        // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
-        // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
-        if let Some(fence) = hold
-            && decision_step::hold_publication_due(
-                self.require_prefix()?.transactions.owed_notice().map(|owed| owed.at().0), receipt.basis.position(),
-            )
-        {
-            fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
-        }
+    async fn acknowledge_serial_erase(&mut self, receipt: &Answer) -> AfterApply<()> {
         self.retire_staged_payload_keys().await?;
         self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
         // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before

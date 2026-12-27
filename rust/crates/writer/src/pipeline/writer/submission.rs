@@ -1602,10 +1602,6 @@ fn stage_sync(
             let Work { origin, timing, .. } = work;
             Some(Held { origin, timing, unsent })
         }
-        Ok(Planned::Rehearsed(_)) => {
-            fail_staged_work(joined, work, order_error("A member of a group was only rehearsed"));
-            None
-        }
         Err(error) => {
             fail_staged_work(joined, work, error);
             None

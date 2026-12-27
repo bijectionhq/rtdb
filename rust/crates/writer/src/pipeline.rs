@@ -657,11 +657,11 @@ impl WriterCore {
     /// because the record that removes them takes them out of the count.
     fn counted_head(&self) -> Result<HeadState> { self.erasure().masked(self.durable_transactions()?.head()) }
 
-    /// `head` under the erasures as last read, for a reader: held copies that no closing record keeps yet are hidden.
+    /// The head under the erasures as last read.
     fn read_head(&self, head: &HeadState) -> Result<HeadState> {
         let masked = self.erasure().masked(head)?;
         let masks = Arc::clone(masked.snapshot().lineage_erasures());
-        Ok(masked.for_readers(masks))
+        Ok(masked.with_lineage_erasures(masks))
     }
 
     /// Reads the chain's erase ledgers where no reading stands yet, as after a root was installed without a seat.

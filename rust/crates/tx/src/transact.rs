@@ -17,7 +17,7 @@ use {
 use rtdb_schema_vocab::SystemColumn;
 
 pub use crate::model::{AnswerFloor, AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
-    Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardedWrite, HeldCopiesAhead,
+    Effects, FenceAdmission, FenceEnrollment, FenceGate, Frame, GrantedTime, Guard, GuardedWrite,
     PlacedEntity, Row, RowEffect, SideIndexDeclaration, Version, When, Window, recorded_admission};
 use rtdb_tx_contract::{premises::FencePremises, receipt::Receipt};
 pub(crate) use crate::model::{AssignedTime, Ungranted};
@@ -38,7 +38,6 @@ mod ended_labels;
 pub mod left_counts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erasure_ids;
-pub use adapter_resolve::erasure::retained_hold_versions;
 pub mod answer_replay;
 pub use adapter_resolve::{
     ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention, live_witness,
@@ -304,7 +303,7 @@ impl GuardedWrite {
                 publication_live_until: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(),
-                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, looked_up: None, held_copies: None,
+                turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, looked_up: None,
             }),
             request_digest: None,
             request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
@@ -384,9 +383,6 @@ pub struct ResolvedTransact {
     /// The labels of the stored rows it ends, replaces or erases ([`ended_labels`]), each by its digest under the lineage
     /// secret. Its record carries them, since an erase leaves no row that a replay could read them from.
     ended_labels: BTreeSet<Vec<u8>>,
-    /// How many copies its erases made in `rtdb.held`. Its record carries it for the ledger entry, and neither its receipt nor
-    /// its submit frame names it.
-    retained_copies: u64,
     /// The Control-signed authority used at the original issuer decision.
     write_admission: Option<rtdb_schema_vocab::event::EventAdmission>,
     receipt_namespace: Option<[u8; 32]>,
@@ -593,7 +589,7 @@ impl ResolvedTransact {
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
-            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::FoldExpired { .. }
+            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::FoldExpired { .. }
             | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
         }).collect()
     }

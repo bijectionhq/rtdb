@@ -79,8 +79,7 @@ impl State {
         }).collect();
     }
 
-    /// Takes from `head` each table that survives a restore ([`survives_restore`]), as the restore finds it: the held copies,
-    /// with every release that has reached them. The receipts lie outside the state.
+    /// Takes each table that survives a restore from the head. Receipts lie outside the state.
     pub(super) fn keep_surviving(&mut self, head: &State) {
         use rtdb_value::id::survives_restore;
 
@@ -168,7 +167,7 @@ impl State {
     pub(super) fn apply(
         &mut self, database: [u8; 16], decided: &DecidedSubmit, erased: &BTreeSet<KeyId>, effects: &mut Effects,
     ) -> Result<(), Refusal> {
-        let Effects { delta, expiry_transfers, changes, erased: erasures, feed, named_globals, closed, held, kept_totals } = effects;
+        let Effects { delta, expiry_transfers, changes, erased: erasures, feed, named_globals, closed, kept_totals } = effects;
         let head = decided.head();
         let position = head.cut.through;
         let at = position.0;
@@ -262,7 +261,6 @@ impl State {
                     StoredChange::end_rows(feed, table);
                 }
                 Write::Put { table, row } => {
-                    if table.is_retention_hold() { *held += 1; }
                     let key = row.key();
                     if let Some(expires) = row.expires {
                         self.expiries.insert((expires, table.clone(), key.clone()));

@@ -2,8 +2,8 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_adapter_api::{
-    data::v1::{PurgeReceipt, RaisedFloor, RestorableFloors, RetainedFloor},
-    evidence::{floors, purge},
+    data::v1::{RaisedFloor, RestorableFloors, RetainedFloor},
+    evidence::floors,
 };
 use rtdb_trust::capability::PoolSigner;
 use serde_json::Value;
@@ -21,7 +21,7 @@ fn receipt<T: Default + Message>(vector: &Value) -> (T, Bytes, [u8; 32]) {
 }
 
 #[test]
-fn floor_and_purge_receipts_match_the_published_vectors() {
+fn floor_receipts_match_the_published_vectors() {
     let vectors: Value =
         serde_json::from_str(include_str!("../testdata/receipts-v1.json")).unwrap();
     let cell = vectors["cell"].as_str().unwrap();
@@ -82,20 +82,4 @@ fn floor_and_purge_receipts_match_the_published_vectors() {
         expected_scope
     );
 
-    for name in ["purge_receipt", "purge_receipt_kept_total"] {
-        let (mut purge_receipt, seal, digest) = receipt::<PurgeReceipt>(&vectors[name]);
-        purge::seal(&mut purge_receipt, cell, pool, &signer).unwrap();
-        assert_eq!(purge_receipt.seal, seal, "{name}");
-        assert!(purge::verify(&purge_receipt, &slot).is_err(), "{name} states no erasure assurance");
-        let verified = purge::verify_accepting(&purge_receipt, &slot, purge::AcceptedAssurance::Any).unwrap();
-        assert_eq!(verified.receipt, digest, "{name}");
-        assert_eq!(
-            (
-                verified.activation,
-                verified.cell.as_str(),
-                verified.pool.as_str()
-            ),
-            expected_scope
-        );
-    }
 }

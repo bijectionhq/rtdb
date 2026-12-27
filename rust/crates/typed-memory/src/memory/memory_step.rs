@@ -11,10 +11,10 @@ use vstd::prelude::*;
 verus! {
 
 // lean-link: memory_epoch = RTDB.Read.EpochSlice.gatesErasure
-pub open spec fn epoch_gates_erasure_spec(retention_hold: bool, live_binding: Option<bool>) -> bool {
+pub open spec fn epoch_gates_erasure_spec(live_binding: Option<bool>) -> bool {
     match live_binding {
-        Some(live) => retention_hold || !live,
-        None => retention_hold,
+        Some(live) => !live,
+        None => false,
     }
 }
 
@@ -22,11 +22,11 @@ pub open spec fn epoch_gates_erasure_spec(retention_hold: bool, live_binding: Op
 
 /// Only binding tables supply a flag. Creating a live binding leaves erasure unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (retention_hold || live_binding == Some(false)),
-        out == epoch_gates_erasure_spec(retention_hold, live_binding),
+    ensures out == (live_binding == Some(false)),
+        out == epoch_gates_erasure_spec(live_binding),
 ))]
-pub fn epoch_gates_erasure(retention_hold: bool, live_binding: Option<bool>) -> bool {
-    retention_hold || matches!(live_binding, Some(false))
+pub fn epoch_gates_erasure(live_binding: Option<bool>) -> bool {
+    matches!(live_binding, Some(false))
 }
 
 /// The high half of the hash range is opened one bucket at a time.

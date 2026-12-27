@@ -451,7 +451,7 @@ pub(in crate::lifecycle) mod tests {
         source.create(SOURCE).await;
         source.writer(SOURCE, 1).await.retained_root(None).await.unwrap();
         let erase = |position| CarriedErase {
-            position, t_e: Timestamp(20), requested_at: None, erase_by: Timestamp(30), erase_ordinals: [0].into(), retained_copies: 0,
+            position, t_e: Timestamp(20), requested_at: None, erase_by: Timestamp(30), erase_ordinals: [0].into(), 
         };
         let open = |position| ImagedErase { erase: erase(position), removal_due: Timestamp(40), units: units_digest(&[[6; 32]].into()) };
         let image = async |positions: &[u64]| {

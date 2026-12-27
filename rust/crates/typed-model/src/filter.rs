@@ -613,13 +613,7 @@ pub struct Predicate {
 
 impl Predicate {
     pub fn matches(&self, row: &Row) -> bool {
-        let units = std::cell::OnceCell::new();
-        self.matches_columns(&row.place, &row.valid, &|column| match column {
-            Column::Units if self.table.is_retention_hold() => Cow::Borrowed(units.get_or_init(|| {
-                Value::List(crate::erase::row_units(&self.table, row).iter().cloned().map(Value::Binary).collect())
-            })),
-            _ => column.read(row),
-        })
+        self.matches_columns(&row.place, &row.valid, &|column| column.read(row))
     }
 
     /// The caller exposes logical units and has already resolved visibility.

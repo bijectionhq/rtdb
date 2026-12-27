@@ -563,7 +563,7 @@ mod tests {
         use {rtdb_value::coord::{DatabaseId, LogId}, rtdb_domain::retry_identity::RetryIdentity};
         let database = DatabaseId([6; 16]);
         let erase = |n: u32| Mutation::Erase(EraseUnits {
-            units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], hold: None, requested_at: None,
+            units: [u64::from(n).to_be_bytes().to_vec()].into(), permit: [9; 32], requested_at: None,
         });
         let mut submit = Submit {
             database_id: LogId::of(database).bytes(),

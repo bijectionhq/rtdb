@@ -286,7 +286,7 @@ enum ValidMode {
   VALID_MODE_INSTANT = 2;
 }
 
-// A submit defines tables in any schema that RTDB does not reserve; rtdb.held is built in.
+// A submit defines tables in any schema that RTDB does not reserve.
 message TableDef {
   message Visibility { string column = 1; }
   // Places each row of the table, and of its index tables, across owners by the `_place` component of the
@@ -632,7 +632,7 @@ message TableVersion {
 
 // One table that a read or a fresh write decision depends on.
 message TableVersionExpectation {
-  // Not a table that only the database writes: those of the schema `rtdb` but `rtdb.held`, and the index tables. None of them
+  // Not a table that only the database writes: those of the schema `rtdb`, and the index tables. None of them
   // has a version, so an expectation that names one is refused InvalidRequest.
   Table table = 1;
   // Absent: observe the version without checking it. 0 holds for a table that no commit wrote.

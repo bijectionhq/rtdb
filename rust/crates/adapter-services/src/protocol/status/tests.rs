@@ -527,7 +527,6 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         recorded_cut: None,
         effect: Effect::Unspecified.into(),
         work: Vec::new(),
-        edep_evidence: None,
         appended_nothing: false,
     };
     let bad_effect = Status::with_details_and_metadata(
@@ -544,7 +543,6 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         recorded_cut: None,
         effect: Effect::NotApplied.into(),
         work: Vec::new(),
-        edep_evidence: None,
         appended_nothing: false,
     };
     let no_reason = Status::with_details_and_metadata(
@@ -837,38 +835,6 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     );
 }
 
-#[test]
-fn read_status_preserves_and_joins_refusal_evidence() {
-    use rtdb_adapter_api::evidence::edep;
-    let status = status_from_refusal(Refusal::new(Reason::Withheld(Empty {}), RefusalEffect::NotApplied), "withheld");
-    let refused = |status| decode_status_refusal(&status).unwrap();
-    assert_eq!(refused(read_status(status.clone(), &ReadReport::default())).edep_evidence, None);
-    let remote = ReadReport::default();
-    remote.observe_cover(Some(0)).unwrap();
-    remote.observe_registry_cover(2, None).unwrap();
-    let peer = read_status(status.clone(), &remote);
-    assert_eq!(refused(peer.clone()).edep_evidence, edep::encode_refused(Some(0), edep::Opening::SingleLog).unwrap());
-    let local = ReadReport::default();
-    local.observe_cover(Some(41)).unwrap();
-    local.observe_registry_cover(3, None).unwrap();
-    let reply = refused(read_status(peer, &local));
-    assert_eq!(reply.reason, Some(Reason::Withheld(Empty {})));
-    assert_eq!(reply.edep_evidence, edep::encode_refused(Some(41), edep::Opening::SingleLog).unwrap());
-
-    let placed = ReadReport::default();
-    placed.observe_registry_cover(2, Some(0)).unwrap();
-    let reply = refused(read_status(status, &placed));
-    let Some(Reason::Unsupported(unsupported)) = reply.reason else { panic!("expected unsupported cut evidence") };
-    assert_eq!(unsupported.feature, rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION.name);
-}
-
-#[test]
-    fn a_lapsed_reservation_is_expired_without_a_mutation_index() {
-        let error = rtdb_tx_contract::reservation::reservation_refused(rtdb_typed_model::reservation::Refusal::Expired);
-        assert_eq!(rtdb_adapter_api::status::anomaly_refusal(&error), Some(Reason::Expired(proto::refusal::Expired { mutation_index: None })));
-    }
-
-/// The writer refused its own record before the append. The client reads a fault of the server, and that nothing was applied.
 #[test]
 fn a_decision_that_the_writer_cannot_append_is_a_fault_that_applied_nothing() {
     use rtdb_value::outcome::Fate;

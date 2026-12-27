@@ -15,7 +15,7 @@ use vstd::prelude::*;
 pub(crate) enum Asked {
     Pass,
     ExpireIndex,
-    HeldCopies,
+    FinishErase,
     DamagedRoot,
     PruneHistory,
     HoldLease,
@@ -29,7 +29,7 @@ pub(crate) enum Asked {
 pub(crate) enum Slot {
     /// The passes that run catalog jobs. They share one cancellation of the seat.
     Jobs,
-    HeldCopies,
+    FinishErase,
     DamagedRoot,
     PruneHistory,
     HoldLease,
@@ -43,7 +43,7 @@ pub(crate) enum Slot {
 pub(crate) enum AskedBy {
     Maintenance,
     IndexExpiry,
-    HeldCopies,
+    FinishErase,
     Collect,
     Awake,
     RowExpiry,
@@ -58,7 +58,7 @@ pub(crate) open spec fn runs_jobs(asked: Asked) -> bool { asked is Pass || asked
 pub(crate) open spec fn slot(asked: Asked) -> Slot {
     match asked {
         Asked::Pass | Asked::ExpireIndex => Slot::Jobs,
-        Asked::HeldCopies => Slot::HeldCopies,
+        Asked::FinishErase => Slot::FinishErase,
         Asked::DamagedRoot => Slot::DamagedRoot,
         Asked::PruneHistory => Slot::PruneHistory,
         Asked::HoldLease => Slot::HoldLease,
@@ -70,7 +70,7 @@ pub(crate) open spec fn asker(asked: Asked) -> AskedBy {
     match asked {
         Asked::Pass => AskedBy::Maintenance,
         Asked::ExpireIndex => AskedBy::IndexExpiry,
-        Asked::HeldCopies => AskedBy::HeldCopies,
+        Asked::FinishErase => AskedBy::FinishErase,
         Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,
         Asked::HoldLease => AskedBy::Awake,
         Asked::RowExpiry => AskedBy::RowExpiry,
@@ -90,7 +90,7 @@ pub open spec fn kept(age: Option<u128>, limit: u128) -> bool {
 pub(crate) fn slot_of(asked: Asked) -> Slot {
     match asked {
         Asked::Pass | Asked::ExpireIndex => Slot::Jobs,
-        Asked::HeldCopies => Slot::HeldCopies,
+        Asked::FinishErase => Slot::FinishErase,
         Asked::DamagedRoot => Slot::DamagedRoot,
         Asked::PruneHistory => Slot::PruneHistory,
         Asked::HoldLease => Slot::HoldLease,
@@ -103,7 +103,7 @@ pub(crate) fn asker_of(asked: Asked) -> AskedBy {
     match asked {
         Asked::Pass => AskedBy::Maintenance,
         Asked::ExpireIndex => AskedBy::IndexExpiry,
-        Asked::HeldCopies => AskedBy::HeldCopies,
+        Asked::FinishErase => AskedBy::FinishErase,
         Asked::DamagedRoot | Asked::PruneHistory => AskedBy::Collect,
         Asked::HoldLease => AskedBy::Awake,
         Asked::RowExpiry => AskedBy::RowExpiry,

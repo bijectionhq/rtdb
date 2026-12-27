@@ -15,7 +15,6 @@ use rtdb_typed_model::read::TypedAnswer;
 use rtdb_typed_engine::recorded_answer::RecordedAnswer;
 
 use bytes::Bytes;
-use rtdb_adapter_api::evidence::edep;
 use rtdb_typed_model::filter::WitnessSelection;
 use rtdb_typed_model::interest::IndexedSelection;
 use rtdb_typed_engine::interest::WitnessInterest;
@@ -40,7 +39,7 @@ use super::writer_step::{Grant, WriterVerb, needs, verb_of};
 pub use super::writer_step::WriterPurpose;
 use crate::verbs;
 use crate::protocol::{
-    ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriteOutcome, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
@@ -1055,11 +1054,7 @@ impl ReadCall {
                     RowChangeResponse::Restored { cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0) },
                 AdapterChanges::Expired { end, time, restores } =>
                     return Err(crate::protocol::pages::cursor_expired(to_wire(database), end, time, restores)),
-                AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
-                    edep_evidence: edep::encode(
-                        owner_evidence.edep_at(Version(through)).map_err(|error| refusal_of(&error))?,
-                        edep::Opening::SingleLog, through,
-                    ).map_err(|error| refusal_of(&error))?,
+                AdapterChanges::Touches { through, times, .. } => RowChangeResponse::Page(proto::RowChangePage {
                     certificate: None, frame: None, owner_complete_through: None, inherited: None,
                     after: request.after,
                     through: Some(proto::Cut {
@@ -1354,71 +1349,6 @@ impl WriteCall {
         Ok(evidence)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn erase_pending_to_wire(
-        &self,
-        database: DatabaseId,
-        erasure: [u8; 16],
-        read_at: rtdb_value::coord::TimedCut,
-        erased: proto::Cut,
-        requested_at: Option<Timestamp>,
-        target: Timestamp,
-        erase_by: Timestamp,
-        family_masked: bool,
-        replica_unavailable_regions: std::collections::BTreeMap<String, Timestamp>,
-    ) -> Outcome<EraseStatus> {
-        let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
-            regions: replica_unavailable_regions.into_iter().map(|(region, since)| proto::erase_pending::UnavailableRegion {
-                region, since_micros: Some(since.0),
-            }).collect(),
-        });
-        let mut pending = proto::ErasePending {
-            erased: Some(erased), target_micros: target.0, erase_by_micros: erase_by.0, family_masked, replica_unavailable,
-            requested_micros: requested_at.map(|at| at.0),
-            evidence: Some(self.answer_evidence(read_at).await?),
-        };
-        pool_statement(&self.principal, |origin, signer| {
-            rtdb_adapter_api::evidence::answer::seal_pending(&mut pending, &database.0, &erasure, origin, signer)
-        })?;
-        Ok(EraseStatus::Pending(pending))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn erase_unproven_to_wire(
-        &self,
-        database: DatabaseId,
-        erasure: [u8; 16],
-        read_at: rtdb_value::coord::TimedCut,
-        erased: proto::Cut,
-        requested_at: Option<Timestamp>,
-        target: Timestamp,
-        erase_by: Timestamp,
-        held: u64,
-        missing: std::collections::BTreeSet<rtdb_typed_model::purge::MissingLine>,
-        may_remain: std::collections::BTreeMap<DatabaseId, Timestamp>,
-    ) -> Outcome<EraseStatus> {
-        let mut unproven = proto::EraseUnproven {
-            erased: Some(erased), target_micros: target.0, erase_by_micros: erase_by.0,
-            missing: missing.into_iter().map(missing_line_to_wire).collect(), held: Some(held),
-            may_remain: may_remain.into_iter().map(|(database, since)| proto::erase_unproven::MayRemain {
-                database_id: to_wire(database), since_micros: since.0,
-            }).collect(),
-            requested_micros: requested_at.map(|at| at.0),
-            evidence: Some(self.answer_evidence(read_at).await?),
-            listed: None,
-        }.counted();
-        pool_statement(&self.principal, |origin, signer| {
-            rtdb_adapter_api::evidence::answer::seal_unproven(&mut unproven, &database.0, &erasure, origin, signer)
-        })?;
-        Ok(EraseStatus::Unproven(unproven))
-    }
-
-    fn seal_purged_outcome(&self, outcome: rtdb_typed_model::purge::PurgeOutcome) -> Outcome<EraseStatus> {
-        let mut receipt = typed_wire::purge::to_wire(&outcome);
-        self.seal_receipt(&mut receipt)?;
-        if receipt.retired.is_some() { Ok(EraseStatus::Retired(receipt)) } else { Ok(EraseStatus::Purged(receipt)) }
-    }
-
     /// The erasure id names the batch that recorded the erase, and the lifecycle port reads whether its erase job
     /// covered it.
     async fn erase_status_bound(&self, request: DecodedEraseStatus) -> Outcome<EraseAnswer> {
@@ -1430,7 +1360,7 @@ impl WriteCall {
                 if error.code == rtdb_database::errors::UNKNOWN_ERASURE { Reason::NoDecision(proto::Empty {}) } else { refusal_of(&error) }
             })?;
         use rtdb_database::serving::{EraseStatusAnswer, EraseStatusRead};
-        let EraseStatusRead { state, read_at, births } = match answered {
+        let EraseStatusRead { state, births, .. } = match answered {
             EraseStatusAnswer::Recorded(read) => read,
             EraseStatusAnswer::IssuedByAncestor(issuer) => return Err(Reason::ErasureIssuedByAncestor(proto::refusal::ErasureIssuedByAncestor {
                 issuer_database_id: issuer.map(to_wire),
@@ -1438,31 +1368,29 @@ impl WriteCall {
         };
         let issuer_lineage = births.iter().map(crate::protocol::pages::birth_cut_evidence).collect::<Result<Vec<_>, _>>()
             .map_err(|error| refusal_of(&error))?;
-        let cut_wire = |erased: rtdb_value::coord::TimedCut| proto::Cut {
-            database_id: to_wire(rtdb_value::coord::DatabaseId(erased.basis.database_id())),
-            position: Some(erased.basis.position()), time_micros: Some(erased.system_time.0),
+        use proto::erasure_certificate::Status;
+        use rtdb_typed_model::purge::ErasureState;
+        let (erased, status) = match state {
+            ErasureState::Pending { erased, .. } | ErasureState::Unproven { erased, .. } => (erased, Status::Pending),
+            ErasureState::Purged { erased, requested_at, observed, evidence, .. } => {
+                let destroyed = evidence.attests_destruction(erased, requested_at, observed);
+                (erased, if destroyed { Status::Destroyed } else { Status::Pending })
+            }
         };
-        let erasure = rtdb_typed_model::submit::erasure_id(position, ordinal);
-        let status = match state {
-            rtdb_typed_model::purge::ErasureState::Pending { erased, requested_at, target, erase_by, family_masked, replica_unavailable_regions } =>
-                self.erase_pending_to_wire(request.database, erasure, read_at, cut_wire(erased), requested_at, target, erase_by, family_masked, replica_unavailable_regions).await?,
-            rtdb_typed_model::purge::ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing, may_remain } =>
-                self.erase_unproven_to_wire(request.database, erasure, read_at, cut_wire(erased), requested_at, target, erase_by, held, missing, may_remain).await?,
-            rtdb_typed_model::purge::ErasureState::Purged { erased, requested_at, observed, target, erase_by, evidence } =>
-                self.seal_purged_outcome(rtdb_typed_model::purge::PurgeOutcome {
-                    erasure: rtdb_typed_model::submit::erasure_id(position, ordinal), erased, requested_at, observed, target, erase_by, evidence,
-                })?,
+        if erased.basis.position() != position.0 { return Err(Reason::Unavailable(proto::Empty {})); }
+        let capability = self.principal.capability().ok_or(Reason::Unavailable(proto::Empty {}))?;
+        let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
+        let origin = rtdb_adapter_api::evidence::answer::Origin {
+            cell: capability.cell().as_str(), pool: capability.pool().as_str(),
         };
-        Ok(EraseAnswer { status, issuer_lineage })
-    }
-
-    /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
-    /// the answer was read, so its absence means only that this node could not obtain that signature.
-    async fn answer_evidence(&self, cut: rtdb_value::coord::TimedCut) -> Outcome<proto::AnswerEvidence> {
-        let at = cut.basis.position();
-        let cut = crate::protocol::pages::timed_cut_to_wire(self.database_id(), cut)?;
-        let signed_cut = signed_cut(self.attachment(), at, &self.cancellation).await;
-        Ok(proto::AnswerEvidence { cut: Some(cut), signed_cut, seal: bytes::Bytes::new() })
+        let mut certificate = proto::ErasureCertificate {
+            erasure_id: Bytes::copy_from_slice(&rtdb_typed_model::submit::erasure_id(position, ordinal)),
+            erased_at_micros: Some(erased.system_time.0), status: Some(status as i32), proof: Bytes::new(),
+        };
+        rtdb_adapter_api::evidence::answer::seal_erasure(
+            &mut certificate, &request.database.0, &erased.basis.database_id(), origin, &signer,
+        ).map_err(|error| refusal_of(&error))?;
+        Ok(EraseAnswer { certificate, issuer_lineage })
     }
 
     /// Whether the caller may learn the names of what others hold here: the census and pins. They belong to whoever
@@ -1501,15 +1429,6 @@ impl WriteCall {
         Ok(raised)
     }
 
-    /// Seals `receipt` with the pool signer of the capability the call was admitted under, as row-due tickets are
-    /// attested. A call under a configured principal, whose deployment has no pool signer, is answered unsealed; a
-    /// capability call whose pool signer is not open here is refused Unavailable, to retry.
-    fn seal_receipt(&self, receipt: &mut proto::PurgeReceipt) -> Outcome<()> {
-        let Some(capability) = self.principal.capability() else { return Ok(()) };
-        let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
-        rtdb_adapter_api::evidence::purge::seal(receipt, capability.cell().as_str(), capability.pool().as_str(), &signer)
-            .map_err(|error| refusal_of(&error))
-    }
 }
 
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
@@ -1671,38 +1590,6 @@ fn floor_holder_to_wire(holder: rtdb_history::history_pin::FloorHolder) -> proto
         FloorHolder::PinnedCut => proto::FloorHolder::PinnedCut,
         FloorHolder::ForkBirth => proto::FloorHolder::ForkBirth,
         FloorHolder::TieGroup => proto::FloorHolder::TieGroup,
-    }
-}
-
-fn missing_db_line(line: &rtdb_typed_model::purge::MissingLine) -> Option<(proto::erase_unproven::line::Kind, DatabaseId)> {
-    use proto::erase_unproven::line::Kind;
-    use rtdb_typed_model::purge::MissingLine;
-    match *line {
-        MissingLine::Files { database } => Some((Kind::Files, database)),
-        MissingLine::Root { database } => Some((Kind::Root, database)),
-        MissingLine::Search { database } => Some((Kind::Search, database)),
-        MissingLine::Rewrite { database } => Some((Kind::Rewrite, database)),
-        MissingLine::Disposal { database } => Some((Kind::Disposal, database)),
-        MissingLine::Log { database } => Some((Kind::Log, database)),
-        MissingLine::Images { database } => Some((Kind::Images, database)),
-        _ => None,
-    }
-}
-
-fn missing_line_to_wire(line: rtdb_typed_model::purge::MissingLine) -> proto::erase_unproven::Line {
-    use proto::erase_unproven::{Line, line::Kind};
-    use rtdb_typed_model::purge::MissingLine;
-    if let Some((kind, database)) = missing_db_line(&line) {
-        return Line { kind: kind as i32, database_id: Some(to_wire(database)), region: None };
-    }
-    let whole = |kind: Kind| Line { kind: kind as i32, database_id: None, region: None };
-    match line {
-        MissingLine::Audit => whole(Kind::Audit),
-        MissingLine::Routers => whole(Kind::Routers),
-        MissingLine::Recovery => whole(Kind::Recovery),
-        MissingLine::Resolutions => whole(Kind::Resolutions),
-        MissingLine::LostRegion { region } => Line { kind: Kind::LostRegion as i32, database_id: None, region: Some(region) },
-        _ => whole(Kind::Undated),
     }
 }
 
@@ -2459,7 +2346,7 @@ mod tests {
             let current_recipe = &current.answers[1].answer_recipe;
             let guard = || typed::Guard::Answer { sealed: current_handle.to_vec(), recipe: current_recipe.to_vec() };
             let erase = |unit| typed::Mutation::Erase(typed::EraseUnits {
-                units: [unit_id(unit)].into(), permit: [7; 32], hold: None,
+                units: [unit_id(unit)].into(), permit: [7; 32],
                 requested_at: None,
             });
             cell.pass_writes();
@@ -2584,7 +2471,6 @@ mod tests {
             assert!(progress.groups.is_empty());
             assert_eq!(advances.invalidated, [proto::WitnessInvalidated {
                 drains_rows: None,
-                edep_evidence: edep::encode(None, edep::Opening::SingleLog, progress.through.as_ref().unwrap().position.unwrap()).unwrap(),
                 id: 10, observed: progress.through,
             }]);
             let stale = decide(5, None, guard()).await;
@@ -2722,7 +2608,7 @@ mod tests {
             decide(8, put("other")).await;
             cell.pass_writes();
             let erased = decide(9, typed::Mutation::Erase(typed::EraseUnits {
-                units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+                units: [b"unit/subject".to_vec()].into(), permit: [7; 32], requested_at: None,
             })).await;
             assert!(matches!(erased.adapter, Some(typed::Evidence::Applied { .. })));
             let erased = erased.basis.position();

@@ -143,7 +143,7 @@ pub async fn check_hold(
 fn declared_rule<'a>(head: &'a CapturedHead, table: &TableRef, at: Basis) -> RowRule<&'a ScopeTagColumn> {
     let definition = head.fold().meta.definition_at_version(table, at.version());
     scope_filter_step::row_rule(
-        ScopeTagColumn::builtin(table), definition.map(|definition| (definition.dropped, definition.visibility.as_ref())),
+        definition.map(|definition| (definition.dropped, definition.visibility.as_ref())),
     )
 }
 
@@ -156,9 +156,7 @@ pub fn scope_column_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timesta
 }
 
 pub fn scope_column_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, basis: Basis) -> Option<&'a ScopeTagColumn> {
-    scope_filter_step::cut_column(ScopeTagColumn::builtin(table), || {
-        head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref()
-    })
+    head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref()
 }
 
 pub fn project_event_at_cut(head: &CapturedHead, table: &TableRef, at: Basis, event: &mut StoredEvent, scope: &ScopeFilter) {
@@ -215,9 +213,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_builtin_column_preempts_lookup_and_a_projected_floor_includes_equality() {
-        assert_eq!(scope_filter_step::cut_column(Some(7), || unreachable!()), Some(7));
-        assert_eq!(scope_filter_step::cut_column(None, || Some(8)), Some(8));
+    fn a_projected_floor_includes_equality() {
         assert_eq!(scope_filter_step::missed_floor(6, Some((7, 42))), Some(42));
         assert_eq!(scope_filter_step::missed_floor(7, Some((7, 42))), None);
         assert_eq!(scope_filter_step::sought_publication(Some(1), None::<u8>), None);
@@ -225,21 +221,11 @@ mod tests {
     }
 
     #[test]
-    fn the_builtin_held_table_is_governed_by_its_hold_at_an_empty_cut() {
-        let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("rtdb", "held");
-        let visibility = scope_column_at(&head, &table, Timestamp::MIN).unwrap();
-        assert_eq!(visibility.column, "hold");
-        let scope = rtdb_domain::scope::ScopeFilter::PublicOnly;
-        assert_eq!(scope.for_table(scope_column_at(&head, &table, Timestamp::MIN).is_some()), rtdb_domain::scope::RowAccess::Hidden);
-    }
-
-    #[test]
     fn row_images_require_a_declared_put_and_scoped_images_require_a_label_column() {
         let head = CapturedHead::empty_in_memory([1; 16]);
-        let held = TableRef::new("rtdb", "held");
+        let missing = TableRef::new("app", "missing");
         let scoped = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![1]]), ..Default::default() });
-        let cells = StructFields::from([("hold".into(), Value::Binary(vec![1]))]);
+        let cells = StructFields::from([("label".into(), Value::Binary(vec![1]))]);
         assert!(!readable_cells(&cells, &scoped, None));
         assert!(readable_cells(&cells, &ScopeFilter::Unrestricted, None));
         let mut event = StoredEvent {
@@ -248,12 +234,12 @@ mod tests {
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(cells),
         };
-        assert!(readable_row_image(&head, &held, &event, &scoped));
-        assert!(!readable_row_image(&head, &held, &event, &ScopeFilter::PublicOnly));
-        assert!(!readable_row_image(&head, &TableRef::new("public", "missing"), &event, &ScopeFilter::Unrestricted));
+        for scope in [scoped, ScopeFilter::PublicOnly, ScopeFilter::Unrestricted] {
+            assert!(!readable_row_image(&head, &missing, &event, &scope));
+        }
         for operation in [StoredOperation::Erase, StoredOperation::Redacted] {
             event.operation = operation;
-            assert!(!readable_row_image(&head, &held, &event, &ScopeFilter::Unrestricted));
+            assert!(!readable_row_image(&head, &missing, &event, &ScopeFilter::Unrestricted));
         }
     }
 

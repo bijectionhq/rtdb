@@ -94,7 +94,7 @@ impl Family {
 
     async fn erase(&self, id: &[u8]) {
         self.cell.pass_writes();
-        self.submit(2, vec![Mutation::Erase(EraseUnits { units: [unit(id)].into(), permit: [7; 32], hold: None, requested_at: None })]).await;
+        self.submit(2, vec![Mutation::Erase(EraseUnits { units: [unit(id)].into(), permit: [7; 32], requested_at: None })]).await;
     }
 
     async fn fork(&self, child: Uuid) {

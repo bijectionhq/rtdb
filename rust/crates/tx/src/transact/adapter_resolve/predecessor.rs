@@ -1,6 +1,6 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
-use super::{*, predecessor_step::{Copied, GuardSeek, closed_unit, copied, marker_told, seek_of, unless_it_waits}, read_pieces};
+use super::{*, predecessor_step::{GuardSeek, closed_unit, marker_told, seek_of, unless_it_waits}, read_pieces};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -229,9 +229,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     unnamed_versions: BTreeMap<(TableName, Vec<u8>), usize>,
     /// The ends of the rows of `unit_versions`.
     row_ends: BTreeMap<(TableName, Vec<u8>), rtdb_typed_model::submit::RowEnds>,
-    hold_family: Option<std::sync::Arc<[adapter::FamilyHoldVersion]>>,
-    /// The versions of `hold_family` and of `unit_versions` that one erase reads. A batch can hold many erases.
-    family_lookup: std::sync::OnceLock<FamilyLookup>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
     /// The units that only a page of the closed units knows. The page is being fetched. The caller hears of it only where the judge
@@ -276,26 +273,6 @@ fn if_known<T>(read: Result<T>) -> Result<Option<T>> {
     unless_it_waits(read, |error: &Anomaly| error.code.is(&rtdb_erase_ledger::errors::ERASES_NOT_KNOWN))
 }
 
-/// Where the versions stand that the erases of a batch copy into their holds.
-struct FamilyLookup {
-    /// The position in the family of each version that carries a unit.
-    family: BTreeMap<Vec<u8>, Vec<usize>>,
-    /// The position of each version of this database that has its image.
-    local: BTreeMap<(TableName, Vec<u8>, VersionAt), usize>,
-}
-
-impl FamilyLookup {
-    fn of(own: &[UnitVersion], family: &[adapter::FamilyHoldVersion]) -> Self {
-        let mut by_unit = BTreeMap::<_, Vec<_>>::new();
-        for (at, version) in family.iter().enumerate() {
-            for unit in &version.source.units { by_unit.entry(unit.clone()).or_default().push(at); }
-        }
-        let local = own.iter().enumerate().filter(|(_, version)| version.row.is_some())
-            .map(|(at, version)| ((version.table.clone(), version.key.clone(), version.version), at)).collect();
-        Self { family: by_unit, local }
-    }
-}
-
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     fn empty(
         view: &'view View<'reads>, key: RetryIdentity, request: &super::super::AdapterSubmission,
@@ -318,7 +295,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), unnamed_versions: BTreeMap::new(), erased: BTreeMap::new(), not_known: BTreeSet::new(),
-            hold_family: request.hold_family.clone(), family_lookup: Default::default(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(), asked: BTreeMap::new(), row_ends: Default::default(),
             has_open_ancestor: view_step::open_ancestor_flag(view.meta().ancestors().is_empty(), request.closed_ancestors),
             lacking: Default::default(), awaited: Default::default(),
@@ -378,13 +354,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
     fn read_closed_units(predecessor: &mut Self, submit: &adapter::Submit) -> Result<()> {
         let view = predecessor.view;
         let read_units = predecessor.rows.values().flatten().flat_map(|row| row.units.iter().cloned());
-        // What a copy of each version would carry beside the unit of its hold. A version without an image gets no copy.
-        let held_attachments = predecessor.unit_versions.iter()
-            .chain(predecessor.hold_family.iter().flat_map(|versions| versions.iter().map(|version| &version.source)))
-            .filter(|version| !version.table.is_retention_hold())
-            .filter_map(|version| version.row.as_ref())
-            .flat_map(rtdb_typed_model::erase::source_attachments);
-        let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units).chain(held_attachments)
+        let unique_units: BTreeSet<Vec<u8>> = submit.put_units().into_iter().chain(read_units)
             .filter(|unit| !predecessor.erased.contains_key(unit)).collect();
         let closed_units = all_read(unique_units.into_iter().map(|unit| {
             let closed = if_known(erased_unit(view, &unit))?;
@@ -797,16 +767,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         read_bound_rows(view, &self.definitions, keys, &mut self.rows)
     }
 
-    pub(super) fn read_hold_destinations(&mut self, keys: BTreeSet<Vec<u8>>) -> Result<()> {
-        let table = typed::retention_hold_definition().table;
-        let defined = self.definitions.get(&table).ok_or_else(invalid_record)?;
-        let rows = all_read(keys.into_iter().map(|key| {
-            let rows = entity_rows(self.view, defined, &key)?;
-            Ok(((table.clone(), key), rows))
-        }))?;
-        self.rows.extend(rows);
-        Ok(())
-    }
 }
 
 impl rtdb_typed_engine::erase::ErasedUnits for ViewPredecessor<'_, '_> {
@@ -855,32 +815,6 @@ impl ViewPredecessor<'_, '_> {
         self.awaited.get_or_init(rtdb_erase_ledger::erase_ledger::unit_not_known).clone()
     }
 
-    fn select_family_hold_version<'a>(
-        &self,
-        issuer: [u8; 16],
-        lookup: &FamilyLookup,
-        version: &'a adapter::FamilyHoldVersion,
-        seen: &mut BTreeMap<([u8; 16], (TableName, Vec<u8>, rtdb_typed_model::submit::VersionAt)), (&'a Option<typed::Row>, Option<&'a str>)>,
-        selected: &mut Vec<adapter::FamilyHoldVersion>,
-    ) -> std::result::Result<(), Refusal> {
-        let key = (version.source.table.clone(), version.source.key.clone(), version.source.version);
-        let image = (&version.source.row, version.label_column.as_deref());
-        let own = (version.database.0 == issuer).then(|| lookup.local.get(&key).and_then(|at| self.unit_versions.get(*at))).flatten()
-            .map(|local| (&local.row, self.label_column(&version.source.table)) == image);
-        let slot = (version.database.0, key);
-        let prior = seen.get(&slot).map(|prior| *prior == image);
-        match copied(own, prior, version.presence == adapter::CopyPresence::Absent) {
-            Copied::Contradicted => return Err(Refusal::EvidenceUnavailable),
-            Copied::Held => {}
-            Copied::Taken { local } => {
-                seen.insert(slot, image);
-                // §2.10-H.15.7: a pre-copied version that is also the issuer's own is judged here once, and copied by neither path.
-                let presence = if local { adapter::CopyPresence::PresentLocal } else { version.presence };
-                selected.push(adapter::FamilyHoldVersion { presence, ..version.clone() });
-            }
-        }
-        Ok(())
-    }
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
@@ -1011,26 +945,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn erases_in_parts(&self) -> bool { true }
 
-    fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
-        let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;
-        let issuer = self.view.cut.basis.database_id();
-        // A version without an image here, of a dropped table or an earlier generation, is copied from the captured evidence.
-        let lookup = self.family_lookup.get_or_init(|| FamilyLookup::of(&self.unit_versions, versions));
-        let named: BTreeSet<usize> = units.iter().filter_map(|unit| lookup.family.get(unit)).flatten().copied().collect();
-        let (mut seen, mut selected) = (BTreeMap::new(), Vec::new());
-        for version in named.into_iter().filter_map(|at| versions.get(at)) {
-            self.select_family_hold_version(issuer, lookup, version, &mut seen, &mut selected)?;
-        }
-        Ok(selected)
-    }
-
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
-
-    fn require_hold_destinations(&self, keys: BTreeSet<Vec<u8>>) -> std::result::Result<(), Refusal> {
-        let table = typed::retention_hold_definition().table;
-        let asked = keys.into_iter().map(|key| (key.clone(), (table.clone(), key))).collect::<Vec<_>>();
-        read_pieces::all_read(asked, &self.rows).map_err(Refusal::HoldDestinationsUnread)
-    }
 
     fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<SectionCoverage, Refusal> {
         read_pieces::piece(&self.coverage, &(table.clone(), *identity), || self.lacks(Piece::Coverage, table)).copied()
@@ -1116,7 +1031,7 @@ fn definition_coverage(
     Ok(answers.into_iter().collect())
 }
 
-/// Every typed table's definition at the head, `rtdb.held` and the escrowed bounds' tables (SHARD-v2 R59) included.
+/// Every typed table's definition at the head, the escrowed bounds' tables (SHARD-v2 R59) included.
 pub(in crate::transact) fn definitions(view: &View<'_>) -> Result<BTreeMap<TableName, Defined>> {
     definitions_arc(view).map(|defs| (*defs).clone())
 }
@@ -1158,8 +1073,8 @@ fn decode_definitions_from_rows(
     registry: &TableRef,
     rows: &[(Vec<u8>, Vec<StoredEvent>)],
 ) -> Result<BTreeMap<TableName, Defined>> {
-    let mut definitions: BTreeMap<TableName, Defined> = std::iter::once(typed::retention_hold_definition())
-        .chain(rtdb_typed_model::bound::ledger_tables()).map(|def| (def.table.clone(), Defined::fresh(def))).collect();
+    let mut definitions: BTreeMap<TableName, Defined> = rtdb_typed_model::bound::ledger_tables().into_iter()
+        .map(|def| (def.table.clone(), Defined::fresh(def))).collect();
     for (_, events) in rows {
         let history = unmasked(view, registry, events);
         let Some(StoredOperation::Put(stored)) = history.iter()

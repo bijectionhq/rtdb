@@ -76,7 +76,7 @@ pub fn put_of(id: u8, text: &str, unit: &[u8]) -> Mutation {
 }
 
 pub fn erase(unit: &[u8]) -> Mutation {
-    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], hold: None, requested_at: None })
+    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [1; 32], requested_at: None })
 }
 
 pub fn request(tag: u8, ops: Vec<Mutation>) -> Submit {

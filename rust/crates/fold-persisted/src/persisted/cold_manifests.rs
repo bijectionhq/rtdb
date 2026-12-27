@@ -143,7 +143,6 @@ pub async fn cold_run_trie(snapshot: &Snapshot, table: &TableRef, entry: &ColdRu
     let original = Arc::new(source.file()?);
     let rtdb_catalog::FollowedFile { file: followed, patched_by } = snapshot.cold_successors.follow(&original).await?;
     let file = source.read_through(followed)?;
-    file.require_held_unit_evidence(table)?;
     let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap).with_patched_by(patched_by);
     snapshot.check_patches_held(table, &trie)?;
     if !step::is_sealed(trie.metadata_object().is_some(), trie.metadata_file_size.is_some()) {

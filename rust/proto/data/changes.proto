@@ -460,7 +460,7 @@ message RowChangePage {
   reserved "edep_max";
   reserved 15;
   reserved "edep_cover";
-  EdepEvidence edep_evidence = 17;
+  reserved 17;
   // Concatenate streams for the same table in encounter order to resolve
   // zero-based before and put indexes. Share only within an identical projection.
   repeated ChangeImages rows = 16;
@@ -515,7 +515,7 @@ message OwnerCompleteThrough {
   reserved "edep";
   reserved 9;
   reserved "edep_cover";
-  EdepEvidence edep_evidence = 10;
+  reserved 10;
 }
 
 message TimeWitness {
@@ -581,7 +581,7 @@ message WitnessInvalidated {
   reserved "edep_max";
   reserved 4;
   reserved "edep_cover";
-  EdepEvidence edep_evidence = 5;
+  reserved 5;
   // Required on delivery. The registration captured a positioned row source,
   // so its entire invalidating commit must have been delivered first. An
   // empty destination set owes no rows. This travels under the same release

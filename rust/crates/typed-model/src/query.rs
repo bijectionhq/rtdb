@@ -480,7 +480,6 @@ impl Query {
             allowed_expiry_order: expiry_range
                 || matches!(&self.shape, Shape::Rows { order, .. } if crate::read::primary_order(predicate, order)),
             moving: matches!(self.shape, Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time),
-            retention_hold: predicate.table.is_retention_hold(),
             expires: def.expires,
             series: def.instant_series(),
         }

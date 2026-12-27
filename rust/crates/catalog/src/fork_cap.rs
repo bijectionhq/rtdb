@@ -252,8 +252,7 @@ impl ForkCap {
 
     /// What the births `caps` leave of a file admitted at `capped_at` of a table that survives a restore: each row recorded
     /// at or below their cuts, whole. A valid-time cap bounds the rows of applications. A receipt cut at one would stop
-    /// answering for its key once that time passed, and the child would decide the key again. A held copy cut at one would
-    /// stop being read while its hold stands.
+    /// answering for its key once that time passed, and the child would decide the key again.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some(cap) ==> cap.valid_time is None,
         out is None <==> applied(caps@, caps@.len() as int, capped_at),

@@ -48,7 +48,7 @@ pub enum Owed {
     /// The retirement of a router model that an erased row trained.
     RouterRetirements,
     /// Copies under a retention hold whose erase is not closed.
-    HeldCopies,
+    FinishErase,
     /// The bounds that a retention authority put on the commits above the cut.
     LogHolds,
     /// A place in the family's one hold-fence slot.
@@ -161,7 +161,7 @@ pub open spec fn pays(timer: Timer, owed: Owed) -> bool {
         Owed::RowExpiry => timer is FirstExpiry,
         Owed::IndexStages => timer is IndexStages,
         Owed::CondemnedRewrites => timer is FollowUp || timer is Stands,
-        Owed::HeldCopies | Owed::HistoryPins | Owed::ReceiptReclamation | Owed::Collection => timer is Report || timer is Stands,
+        Owed::FinishErase | Owed::HistoryPins | Owed::ReceiptReclamation | Owed::Collection => timer is Report || timer is Stands,
         _ => timer is Unneeded || timer is Stands,
     }
 }
@@ -173,7 +173,7 @@ pub open spec fn stands_in_rows(owed: Owed) -> bool { owed is RowExpiry || owed 
 pub open spec fn leads_outside(owed: Owed) -> bool { owed is RowDeadlines || owed is OwnerCounters }
 
 /// No restore and no birth may take it back.
-pub open spec fn is_final(owed: Owed) -> bool { owed is FamilyErases || owed is FenceFloors || owed is HeldCopies }
+pub open spec fn is_final(owed: Owed) -> bool { owed is FamilyErases || owed is FenceFloors || owed is FinishErase }
 
 /// Somebody holds its name and asks for it again.
 pub open spec fn asked_by_name(owed: Owed) -> bool {
@@ -243,7 +243,7 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
             Loss | Region => Ended(Masked),
             Restore => TakenOver { form: Form::AtHead, timer: Timer::Stands },
         },
-        Owed::HeldCopies => match succession {
+        Owed::FinishErase => match succession {
             Branch | Continue | Loss | Region => TakenOver { form: Form::AtHead, timer: Timer::Report },
             Restore => TakenOver { form: Form::AtHead, timer: Timer::Stands },
         },
@@ -410,7 +410,7 @@ pub fn timers(succession: Succession) -> Timers {
         .with(inherit(succession, Owed::EraseReceipts))
         .with(inherit(succession, Owed::CondemnedRewrites))
         .with(inherit(succession, Owed::RouterRetirements))
-        .with(inherit(succession, Owed::HeldCopies))
+        .with(inherit(succession, Owed::FinishErase))
         .with(inherit(succession, Owed::LogHolds))
         .with(inherit(succession, Owed::FamilySlot))
         .with(inherit(succession, Owed::HistoryPins))

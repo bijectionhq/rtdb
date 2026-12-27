@@ -569,7 +569,6 @@ impl BoundedCatalog {
             let original = Arc::new(source.file()?);
             let rtdb_catalog::FollowedFile { file: followed, patched_by } = self.successors.follow(&original).await?;
             let descriptor = source.read_through(followed)?;
-            descriptor.require_held_unit_evidence(table)?;
             let admitted = Version(tables_step::cold_admitted_version(
                 source.producer == self.root.database_id,
                 source.admitted.0,

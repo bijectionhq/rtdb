@@ -163,7 +163,7 @@ impl HostedDatabase {
             let (admission, captured) = self.admit_cut(TypedCut::Head).await?;
             let admission = &admission;
             let (value, delivery) = self.handle.protected_answer(admission,
-                captured, None, Some(report), |head, read_ctx| async move {
+                captured, None, |head, read_ctx| async move {
                     let files = self.storage.with_read_context(&read_ctx);
                     let frontier = Frontier {
                         database: self.database_id(), writer, incarnation: Some(incarnation),

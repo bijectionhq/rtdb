@@ -163,7 +163,6 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_typed_model::model::UNITS;
     use rtdb_value::{id::Iid, ordered::StructFields, time::Interval, timestamp::Timestamp, key_id::KeyId, value::Value};
-    use rtdb_domain::typed_tables::{HELD_IMAGE, HOLD_ID, hold_unit};
 
     #[test]
     fn a_captured_closed_unit_masks_a_typed_put_without_a_members_exact_resolution() {
@@ -263,43 +262,4 @@ mod tests {
         assert_eq!((page[0].op, page[0].delete_units(), page[0].admission_bytes()), (EventOp::Delete, None, None));
     }
 
-    #[test]
-    fn a_held_image_is_masked_by_its_stored_attachments_without_an_exact_resolution() {
-        let table = TableRef::new("rtdb", "held");
-        let old = rtdb_value::key_id::GenerationUnit { protection: [8; 32], generation: 1 };
-        let next = rtdb_value::key_id::GenerationUnit { protection: [7; 32], generation: 2 };
-        let image = Value::Binary(serde_json::to_vec(&serde_json::json!({"units":[b"u".to_vec(), old.to_unit(), next.to_unit()]})).unwrap());
-        let hold = Value::Binary(b"standing".to_vec());
-        let attachments = Value::list(vec![Value::Binary(hold_unit(b"standing")), Value::Binary(next.to_unit())]);
-        let event = StoredEvent {
-            admission: None,
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(10),
-            commit_position: 3, valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([
-                (HELD_IMAGE.into(), image.clone()),
-                (HOLD_ID.into(), hold.clone()),
-                (UNITS.into(), attachments.clone()),
-            ])),
-        };
-        let fields = StructFields::from([(HELD_IMAGE.into(), image.logical_type()), (HOLD_ID.into(), hold.logical_type()), (UNITS.into(), attachments.logical_type())]);
-        let rows = rtdb_format::batch::build_event_batch(std::slice::from_ref(&event), Some(fields), None).unwrap();
-        let rows = rtdb_format::batch::EventBatch::new(rows).unwrap();
-        let borrowed = rows.borrow_event(0).unwrap();
-        let memory = MemoryBudget::new(1 << 20);
-        let mut masks = LineageErasures::default();
-        masks.close_units([KeyId::of(b"u").0, KeyId::of(&old.to_unit()).0], Timestamp(40));
-        let columns = unit_mask_columns(&masks, &table);
-        assert_eq!(columns, [UNITS]);
-        assert!(!hides_stored_event(&masks, &table, &event));
-        let masked_op = |masks: &LineageErasures| masked_event_op(masks, &table, event.header(), || {
-            rtdb_catalog::erasure_units_of(&table, &borrowed, &memory)
-        }).unwrap();
-        assert_eq!(masked_op(&masks), Some(EventOp::Put));
-        for unit in [hold_unit(b"standing"), next.to_unit()] {
-            let mut closed = masks.clone();
-            closed.close_units([KeyId::of(&unit).0], Timestamp(50));
-            assert!(hides_stored_event(&closed, &table, &event));
-            assert_eq!(masked_op(&closed), Some(EventOp::Redacted));
-        }
-    }
 }

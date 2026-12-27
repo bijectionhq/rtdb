@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::{
-    history::{CountedGroup, GroupCount, VersionMask, held_copies_step::HeldCopiesStep},
+    history::{CountedGroup, GroupCount, VersionMask},
     meta::BranchTable,
     persisted::ReadKey,
 };
@@ -97,9 +97,6 @@ pub enum Effect {
     /// The record closes its units and leaves versions that carry them to later [`Self::FamilyErase`] records of the same
     /// database. It names only those of rows that its batch changes in another way too. The later ones add at most `subjects` to what the readers of its ledger hold.
     RowsOwed { subjects: u64 },
-    /// One step of the preparation of held copies whose rows carry the unit with digest `unit`: the record writes copies
-    /// ahead of an erase, is the erase that keeps them, or takes away those that no erase kept.
-    HeldCopies { unit: [u8; 32], step: HeldCopiesStep },
     FoldExpired {
         table: rtdb_typed_model::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed_model::submit::ExpiredEvent>,
@@ -123,7 +120,7 @@ impl Effect {
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
-            | Self::HeldCopies { .. } | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 
@@ -145,7 +142,7 @@ impl Effect {
                 _ => None,
             },
             Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. }
-            | Self::HeldCopies { .. } | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 
@@ -164,7 +161,6 @@ impl Effect {
             Self::CensusIndex { .. } => EffectKind::CensusIndex,
             Self::FoldExpired { .. } => EffectKind::FoldExpired,
             Self::Place { .. } => EffectKind::Place,
-            Self::HeldCopies { .. } => EffectKind::HeldCopies,
             Self::BindingPremise { .. } => EffectKind::BindingPremise,
             Self::LineageAttach(_) => EffectKind::LineageAttach,
         }
@@ -206,7 +202,7 @@ impl Effect {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
             Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::RowsOwed { .. } | Self::FoldExpired { .. }
-            | Self::HeldCopies { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 
@@ -216,7 +212,7 @@ impl Effect {
 }
 
 /// The versions a committed record advances (spec/writer.allium `TableVersions`), derived from what it actually writes: the
-/// catalog when it defines or drops a table or fixes a placement class, erasure when it erases, writes retention hold storage,
+/// catalog when it defines or drops a table or fixes a placement class, erasure when it erases,
 /// or deletes, erases or writes a non-live row of the unit binding or lineage attachment tables (creating a live binding or
 /// lineage attachment row advances no erasure version), and the version of each table that it defines or drops, or a row of
 /// which it puts, deletes or erases. A table that only the database writes has no version
@@ -232,19 +228,12 @@ pub fn version_change(defines: &[(TableRef, BranchTable)], effects: &[Effect], i
     for edit in instant_edits {
         record(Entry::Row, false, Some(&edit.table.table_ref()));
     }
-    // Copies ahead of their erase show nothing until it closes. The erase then advances the version, or their removal does.
-    let ahead = effects.iter().any(writes_held_copies);
     for effect in effects {
         let (entry, table) = version_entry(effect);
-        let gates = table.is_some_and(|table| effect_step::shows(ahead, gates_erasure(table, effect)));
+        let gates = table.is_some_and(|table| gates_erasure(table, effect));
         record(entry, gates, table);
     }
     mask
-}
-
-/// Whether the effect writes copies for a hold ahead of the erase that keeps them.
-fn writes_held_copies(effect: &Effect) -> bool {
-    matches!(effect, Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. })
 }
 
 /// What `effect` is to the versions, with the table of the row that it names ([`EffectKind::version_entry`]). The marker of a
@@ -257,27 +246,21 @@ fn version_entry(effect: &Effect) -> (Entry, Option<&TableRef>) {
         Effect::Delete { table, .. } | Effect::DeletePlaced { table, .. } | Effect::Erase { table, .. }
         | Effect::EraseIid { table, .. } | Effect::EraseVersions { table, .. } => Some((table, true)),
         Effect::Place { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. }
-        | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. } | Effect::HeldCopies { .. }
+        | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } | Effect::BindingPremise { .. }
         | Effect::LineageAttach(_) => None,
     };
     let keyed = effect_step::is_keyed(row.map(|(_, keyed)| keyed));
     (effect.kind().version_entry(marks, keyed), row.map(|(table, _)| table))
 }
 
-/// The tables that a put of a held copy writes: `rtdb.held` and its index tables.
-pub(crate) fn held_tables() -> BTreeSet<TableRef> {
-    let held = rtdb_typed_model::model::retention_hold_definition().table;
-    rtdb_typed_model::seek::Index::ALL.map(|kind| kind.of(&held)).into_iter().chain([held.table_ref()]).collect()
-}
-
-/// Whether `effect` on `table` writes retention hold storage or changes non-live state of the unit binding or lineage
+/// Whether `effect` on `table` changes non-live state of the unit binding or lineage
 /// attachment tables. Creating a live binding or lineage attachment row (`BindingRef::live_row` / `attachment_row`)
 /// does not advance the erasure version.
 fn gates_erasure(table: &TableRef, effect: &Effect) -> bool {
     let live_put = rtdb_typed_model::model::TableName::new(&table.schema, &table.table)
         .filter(rtdb_typed_model::erase::binding::is_system_table)
         .map(|name| is_live_binding_put(&name, effect));
-    effect_step::gates(table.stores_retention_holds(), live_put)
+    live_put == Some(false)
 }
 
 fn is_live_binding_put(name: &rtdb_typed_model::model::TableName, effect: &Effect) -> bool {
@@ -406,9 +389,6 @@ mod tests {
             let own = TableRef::new(schema, name);
             assert!(written(&[put(&own, &row(b"k"))]).is_empty(), "{own}: only the database writes it");
         }
-        let hold = rtdb_typed_model::model::retention_hold_definition().table.table_ref();
-        assert_eq!(written(&[delete(&hold, b"h")]), advanced(&[&hold]).union(&VersionMask::ERASURE_ONLY),
-            "a retention hold changes what an erase reaches");
         let binding = rtdb_typed_model::erase::binding::table().table_ref();
         assert_eq!(written(&[delete(&binding, b"h")]), VersionMask::ERASURE_ONLY, "a unit binding changes what an erase reaches");
         // A put that names no readable row still changes its table.
@@ -476,13 +456,6 @@ mod tests {
             VersionMask::ERASURE_ONLY,
             "a non-ALWAYS unit binding put still fails closed to ERASURE_ONLY"
         );
-
-        let hold_put = Effect::Put {
-            table: rtdb_typed_model::model::retention_hold_definition().table.table_ref(),
-            valid: Interval::ALL,
-            cells: StructFields::from([("_id".to_owned(), Value::Binary(b"h1".to_vec()))]),
-        };
-        assert_eq!(version_change(&[], &[hold_put], &[]), VersionMask::ERASURE_ONLY);
 
         let delete_binding = Effect::Delete {
             table: binding_table.clone(),

@@ -8,7 +8,7 @@ use rtdb_embedded::{
     Decided, EmbeddedConfig, EmbeddedDatabase, Lifetime, OpenError, SubmitError, WhenAbsent, replica::{InstallError, Page, Position},
 };
 use rtdb_frame_evidence::certificate::single_log;
-use rtdb_typed_model::{model::TableName, purge::ErasureState, submit::{Evidence, Mutation, Submit}};
+use rtdb_typed_model::{model::TableName, submit::{Evidence, Mutation, Submit}};
 use rtdb_typed_memory::durable::MAX_IMAGE_LIMIT;
 use {rtdb_value::{coord::Version, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
 
@@ -192,14 +192,14 @@ fn an_erase_reports_purged_and_retires_its_old_images() {
         panic!("applied");
     };
     assert_eq!(texts(&database), ["kept"]);
-    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+    assert!(!database.is_erase_pending(&erasures[0]).unwrap().unwrap());
     assert!(contents(&images).is_disjoint(&before));
     drop(database);
 
     let database = EmbeddedDatabase::open_local(&path, existing(config())).unwrap();
     assert!(contents(&images).is_disjoint(&before));
     assert_eq!(texts(&database), ["kept"]);
-    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+    assert!(!database.is_erase_pending(&erasures[0]).unwrap().unwrap());
 }
 
 #[test]
@@ -211,10 +211,10 @@ fn an_erase_waits_for_an_answer_that_is_still_being_delivered_and_then_ends() {
     let decided = database.submit(&request(2, vec![erase(b"unit/ada")]), PRINCIPAL, &DecisionScope::unrestricted()).unwrap();
     assert_eq!(decided.interrupted.map(|error| error.kind()), Some(std::io::ErrorKind::ResourceBusy));
     let Ok(Evidence::Applied { erasures, .. }) = decided.outcome else { panic!("applied") };
-    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Pending { .. }));
+    assert!(database.is_erase_pending(&erasures[0]).unwrap().unwrap());
     drop(guard);
     decide(&mut database, &request(3, vec![put(2, "next")]));
-    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+    assert!(!database.is_erase_pending(&erasures[0]).unwrap().unwrap());
 }
 
 #[test]
@@ -237,7 +237,7 @@ fn a_clock_that_jumps_by_more_than_a_day_ends_no_lifetime_until_it_is_confirmed(
     let Ok(Evidence::Applied { erasures, .. }) = decide(&mut database, &request(3, vec![erase(b"unit/ada")])).outcome else {
         panic!("applied");
     };
-    assert!(matches!(database.erase_status(&erasures[0]).unwrap().unwrap(), ErasureState::Purged { .. }));
+    assert!(!database.is_erase_pending(&erasures[0]).unwrap().unwrap());
     assert_eq!(texts(&database), ["short", "meanwhile"]);
 
     assert!(!database.confirm_clock(Timestamp(START + 2 * DAY + HOUR)).unwrap());

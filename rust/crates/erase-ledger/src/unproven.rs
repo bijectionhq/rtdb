@@ -29,8 +29,6 @@ pub struct UnprovenErase {
     pub target: Timestamp,
     pub erase_by: Timestamp,
     pub erase_ordinals: BTreeSet<u32>,
-    /// How many copies the erase made in `rtdb.held`.
-    pub retained_copies: u64,
     /// Never empty.
     pub missing: BTreeSet<MissingLine>,
 }

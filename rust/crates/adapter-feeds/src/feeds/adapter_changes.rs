@@ -500,7 +500,6 @@ pub enum AdapterChanges {
     /// end at. `seen` is the applied head.
     Touches {
         seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget>,
-        owner_evidence: crate::read_capture::OwnerReadEvidence,
         /// Internal completeness bound in the final commit, absent when that commit is complete.
         through_event: Option<[u8; 32]>,
         /// Signed positions whose row histories no longer contain an event.
@@ -524,7 +523,6 @@ pub(crate) struct TouchPage {
     touches: Vec<AdapterTouch>,
     times: BTreeMap<u64, Timestamp>,
     budget: ReadBudget,
-    owner_evidence: crate::read_capture::OwnerReadEvidence,
     through_event: Option<[u8; 32]>,
     markers: Vec<Marker>,
     named_by: Option<NamedLine>,
@@ -542,8 +540,8 @@ impl From<EndedFeed> for AdapterChanges {
 
 impl From<TouchPage> for AdapterChanges {
     fn from(page: TouchPage) -> Self {
-        let TouchPage { seen, through, touches, times, budget, owner_evidence, through_event, markers, named_by } = page;
-        Self::Touches { seen, through, touches, times, memory: Arc::new(budget), owner_evidence, through_event, markers, named_by }
+        let TouchPage { seen, through, touches, times, budget, through_event, markers, named_by } = page;
+        Self::Touches { seen, through, touches, times, memory: Arc::new(budget), through_event, markers, named_by }
     }
 }
 
@@ -646,7 +644,7 @@ impl HostedFeed<'_> {
         let times = page_times(&touches, &markers, through, through_time, &time).await?;
         Ok(TouchPage {
             seen, through, touches, markers, times, budget,
-            owner_evidence: head.owner_read_evidence(), named_by: None,
+            named_by: None,
             through_event: frontier.map(|position| position.key),
         })
     }
@@ -677,7 +675,7 @@ impl HostedFeed<'_> {
         let times = page_times(&page.touches, &page.markers, at, through_time, &time).await?;
         Ok(TouchPage {
             seen: current.basis.position(), through: at, touches: page.touches, markers: page.markers, times, budget,
-            owner_evidence: head.owner_read_evidence(), through_event: page.through.receipt(), named_by: Some(line),
+            through_event: page.through.receipt(), named_by: Some(line),
         })
     }
 
@@ -704,7 +702,7 @@ impl HostedFeed<'_> {
         let times = page_times(&unique, &markers, through, through_time, &time).await?;
         Ok(TouchPage {
             seen: complete, through, touches: unique, markers, times, budget,
-            owner_evidence: owner.owner_read_evidence(), named_by: None,
+            named_by: None,
             through_event: frontier.map(|position| position.key),
         })
     }
@@ -1369,7 +1367,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         }
     }
     let of_page = if change_policy::named_histories(
-        nomination.rows.is_some(), rtdb_typed_model::model::typed_table(&table.schema, &table.table), table.is_retention_hold(),
+        nomination.rows.is_some(), rtdb_typed_model::model::typed_table(&table.schema, &table.table),
     ) {
         let selects = |key: &[u8]| request.selects(key);
         let rows = PageRows { signed: nomination.rows.as_ref(), asked: &nomination.asked, selects: &selects, erased: &erased };
@@ -1781,8 +1779,7 @@ fn row_visibility(row: RowHistory<'_>, basis: Basis, event: &StoredEvent, versio
     let RowHistory { head, request, key, events, .. } = row;
     let (table, scope) = (&request.table, &request.scope);
     let at = basis.position();
-    let governed = rtdb_domain::scope::ScopeTagColumn::builtin(table).is_some()
-        || head.fold().meta.definition(table, basis).is_some_and(|definition| definition.visibility.is_some());
+    let governed = head.fold().meta.definition(table, basis).is_some_and(|definition| definition.visibility.is_some());
     let admits_marker = admits_reader(scope, &Access { governed });
     let visible = match version.told() {
         Told::Put => readable_at(head, table, event, event.system_from, Some(at), scope),
@@ -1994,13 +1991,6 @@ impl Follows<'_> {
         }
     }
 
-    fn shown_after(self, home: &CapturedHead, at: u64) -> Option<u64> {
-        match self {
-            Follows::Rows(request) => copies_shown_after(home, &request.table, at),
-            Follows::Every(_) => None,
-        }
-    }
-
     /// Whether the feed can have to tell of an erased row of `table`.
     fn follows(self, table: &TableRef) -> bool {
         match self {
@@ -2155,13 +2145,6 @@ async fn interval_erases(
     Ok(IntervalErases::whole(cap, mark.at, erases))
 }
 
-/// The record that showed held copies stored at or below `after`, where a reader of `table` that stood there was not shown
-/// them. No later change names such a copy, so that reader reads the table again.
-fn copies_shown_after(head: &CapturedHead, table: &TableRef, after: u64) -> Option<u64> {
-    if !rtdb_value::id::matches_retention_hold_table(&table.schema, &table.table) { return None; }
-    head.fold().meta.held_copies_shown_after(Version(after)).map(|shown| shown.0)
-}
-
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, start: PageStart, through: Option<u64>, min_floor: u64, follows: Follows<'_>,
 ) -> Result<Opened<ChangeWindow>> {
@@ -2186,9 +2169,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     time: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<Opened<ReadWindow>> {
     let after = start.after;
-    // Copies that no closing record keeps yet are hidden here, and a page past them would never show them.
-    let settled = home.fold().meta.held_copies_settled();
-    let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
+    let upper = start.reach(through, seen, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
     let ending = FeedEnding::of(home, follows, start);
     let settled_series = follows.series_floor(home);
@@ -2199,16 +2180,14 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
     let named = named.map(|at| at.0);
     let min_floor = floor_of(min_floor, settled_series, owner.floor_version().0, home.floor_version().0, named);
     let floor_time = owner.history_floor().max(home.history_floor());
-    let shown_after = |at| follows.shown_after(home, at);
     let floor = |least| readable_floor(home, storage, start, seen, min_floor, floor_time, follows, least);
     let cursor = Cursor {
-        start, seen, floor: min_floor, named, shown: shown_after(after),
+        start, seen, floor: min_floor, named,
         restore: history.restore(after).map(|mark| (mark.position, mark)),
     };
     let ends_here = match cursor.opening() {
         Opening::Open { ends_here } => ends_here,
         Opening::Unread => return ending.end(WhyEnded::Unread { readable: floor(after).await? }, time).await.map(FeedSpan::Expired),
-        Opening::Untold(shown) => return ending.end(WhyEnded::Untold { from: floor(shown).await? }, time).await.map(FeedSpan::Expired),
         Opening::Restored(mark) => {
             return restored_window(owner, home, storage, start, mark, follows, cells, &ending, time).await;
         }
@@ -2236,7 +2215,6 @@ async fn retained_clock<Fut: Future<Output = Result<Timestamp>> + Send>(
     Ok(Some(after_time))
 }
 
-/// Advance past every copy whose closing record would not be shown by the page.
 #[allow(clippy::too_many_arguments)]
 async fn readable_floor(
     home: &CapturedHead, storage: &DatabaseFiles, start: PageStart, seen: u64,
@@ -2249,8 +2227,7 @@ async fn readable_floor(
         let survivor = storage.first_surviving_version_at_or_after(home, floor_time).await?;
         erase_step::surviving_floor(survivor, home.cut().basis.position(), seen, min_floor)
     };
-    let mut at = rtdb_typed_model::changes::floor_after(start.after, start.inside, kept.max(least));
-    while let Some(shown) = follows.shown_after(home, at) { at = shown; }
+    let at = rtdb_typed_model::changes::floor_after(start.after, start.inside, kept.max(least));
     Ok(at)
 }
 
@@ -2281,7 +2258,6 @@ pub async fn read_adapter_progress(
         FeedSpan::Expired(ended) => Ok(ended.into()),
         FeedSpan::Covered(ChangeWindow { window: ReadWindow { through, .. }, through_time }) => Ok(AdapterChanges::Touches {
             seen: applied_position(head),
-            owner_evidence: head.owner_read_evidence(),
             through,
             through_event: None,
             touches: Vec::new(),
@@ -3150,13 +3126,24 @@ mod tests {
         }
     }
 
+    fn labelled_head(database: [u8; 16]) -> CapturedHead {
+        let base = CapturedHead::empty_in_memory(database);
+        let cut = rtdb_value::coord::TimedCut { basis: Basis::new(database, 1), system_time: Timestamp(1) };
+        let definition = rtdb_fold_persisted::meta::BranchTable {
+            visibility: Some(rtdb_domain::scope::ScopeTagColumn { column: "label".into() }),
+            ..Default::default()
+        };
+        let meta = base.fold().meta.advance(cut).unwrap().define(TableRef::new("app", "jobs"), definition, Timestamp::MIN).unwrap();
+        CapturedHead::from(base.fold().clone().with_meta(Arc::new(meta)))
+    }
+
     #[tokio::test]
     async fn a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row() {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
 
-        let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("rtdb", "held");
+        let head = labelled_head([1; 16]);
+        let table = TableRef::new("app", "jobs");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3166,7 +3153,7 @@ mod tests {
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
-        let put = |label| StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![label]))]));
+        let put = |label| StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))]));
         let mut delete = row(3, StoredOperation::DELETE);
         delete.admission = Some(rtdb_schema_vocab::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap());
         let receipt = writer_change_key(&table, delete.header());
@@ -3214,7 +3201,7 @@ mod tests {
                 // The image alone tells of it, so the change itself is visible to a reader of the whole table only.
                 assert_eq!(redacted.visible, request.scope == ScopeFilter::Unrestricted);
                 assert!(redacted.admission.is_none() && redacted.transition_cut.is_none());
-                let ended = redacted.before.iter().map(|(_, cells)| cells.get("hold").cloned()).collect::<Vec<_>>();
+                let ended = redacted.before.iter().map(|(_, cells)| cells.get("label").cloned()).collect::<Vec<_>>();
                 assert_eq!(ended, if request.scope == scoped { vec![Some(Value::Binary(vec![7]))] } else { Vec::new() });
             }
             let touch = touches.last().expect("the delete receipt");
@@ -3225,7 +3212,7 @@ mod tests {
             assert_eq!(touch.admission.is_some(), carries_admission);
             assert_eq!(touch.before.len(), usize::from(expected.2.is_some()));
             if let Some(label) = expected.2 {
-                assert_eq!(touch.before[0].1.get("hold"), Some(&Value::Binary(vec![label])));
+                assert_eq!(touch.before[0].1.get("label"), Some(&Value::Binary(vec![label])));
             }
         }
     }
@@ -3235,8 +3222,8 @@ mod tests {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
 
-        let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("rtdb", "held");
+        let head = labelled_head([1; 16]);
+        let table = TableRef::new("app", "jobs");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3246,7 +3233,7 @@ mod tests {
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
-        let put = StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))]));
+        let put = StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))]));
         let events = [row(2, StoredOperation::DELETE), row(1, put)];
         let key = row_key(b"queue", b"job");
         let scoped = |label| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), ..ScopeGrant::default() });
@@ -3289,8 +3276,8 @@ mod tests {
         use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
 
         let database = [1; 16];
-        let head = CapturedHead::empty_in_memory(database);
-        let table = TableRef::new("rtdb", "held");
+        let head = labelled_head(database);
+        let table = TableRef::new("app", "jobs");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3301,7 +3288,7 @@ mod tests {
             origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(version * 10), valid_time, recency: None, operation,
         };
-        let put = |label| StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![label]))]));
+        let put = |label| StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))]));
         let key = row_key(b"queue", b"job");
         for (erase, removal, masked) in [(3u64, AdapterChange::Delete, false), (5, AdapterChange::ErasedRemoval, true)] {
             let mark = EraseMark { time: Timestamp(20), version: 2, ordinal: 1 };
@@ -3351,7 +3338,7 @@ mod tests {
         use rtdb_value::{position::TxId, time::EventPosition as RowPosition};
 
         let database = [1; 16];
-        let table = TableRef::new("rtdb", "held");
+        let table = TableRef::new("app", "jobs");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3361,7 +3348,7 @@ mod tests {
             admission: None, position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(version * 10), valid_time, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))])),
+            operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))])),
         };
         let mark = EraseMark { time: Timestamp(20), version: 2, ordinal: 1 };
         let key = row_key(b"queue", b"job");
@@ -3377,7 +3364,7 @@ mod tests {
                     versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([mark]))]))]),
                 });
             }
-            let head = CapturedHead::from(CapturedHead::empty_in_memory(database).fold().with_lineage_erasures(Arc::new(masks)));
+            let head = CapturedHead::from(labelled_head(database).fold().with_lineage_erasures(Arc::new(masks)));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
                 pinned_rows: Default::default(), scan_events: None, through: Some(4), scope: ScopeFilter::Unrestricted,
@@ -3408,7 +3395,7 @@ mod tests {
         use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::{TransactionKey, TxId}, time::EventPosition as RowPosition}};
 
         let database = [1; 16];
-        let table = TableRef::new("rtdb", "held");
+        let table = TableRef::new("app", "jobs");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3418,7 +3405,7 @@ mod tests {
             origin: None, commit_position: 0, entity_key: None, iid,
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
-        let put = |label| StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![label]))]));
+        let put = |label| StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))]));
         let key = row_key(b"queue", b"job");
         let scoped = |label| ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![label]]), ..ScopeGrant::default() });
         let mark = EraseMark { time: Timestamp(50), version: 2, ordinal: 1 };
@@ -3431,7 +3418,7 @@ mod tests {
         let masks = Arc::new(masks);
         // The head after four batches, the last of which names `labels`, or one that holds no batch row.
         let head = |labels: Option<&[&[u8]]>| {
-            let base = CapturedHead::empty_in_memory(database);
+            let base = labelled_head(database);
             let Some(labels) = labels else { return CapturedHead::from(base.fold().with_lineage_erasures(Arc::clone(&masks))) };
             let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
             for version in 1..=4 {
@@ -3489,8 +3476,8 @@ mod tests {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use {rtdb_domain::scope::ScopeGrant, rtdb_value::{position::TxId, time::EventPosition as RowPosition}};
 
-        let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("rtdb", "held");
+        let head = labelled_head([1; 16]);
+        let table = TableRef::new("app", "jobs");
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3500,7 +3487,7 @@ mod tests {
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(50), valid_time, recency: None, operation,
         };
-        let put = || StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))]));
+        let put = || StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))]));
         let slice = |from, to| Interval::from_micros(from, to).unwrap();
         let events = [
             row(3, Interval::ALL, StoredOperation::DELETE), row(2, slice(20, 40), put()), row(1, slice(1, 20), put()),
@@ -3905,8 +3892,8 @@ mod tests {
         let start = PageStart { after: 1, inside: false };
         let current = applied_cut(&head, &storage).await.unwrap();
         let time = |position: u64| batch_time_at(&head, &storage, current, position);
-        let causes = [WhyEnded::Unread { readable: 4 }, WhyEnded::Erased, WhyEnded::Untold { from: 5 }];
-        for (why, told) in causes.into_iter().zip([FeedEnd::Retired { floor: 4 }, FeedEnd::Cut { head: 5 }, FeedEnd::Reread { from: 5 }]) {
+        let causes = [WhyEnded::Unread { readable: 4 }, WhyEnded::Erased];
+        for (why, told) in causes.into_iter().zip([FeedEnd::Retired { floor: 4 }, FeedEnd::Cut { head: 5 }]) {
             for (scope, told) in [(ScopeFilter::Unrestricted, told), (ScopeFilter::PublicOnly, FeedEnd::Anew { at: 5 })] {
                 let ended = FeedEnding::of(&head, Follows::Every(&[&scope]), start).end(why, &time).await.unwrap();
                 let EndedFeed { end, time, restores: MissedRestores::Last(restore) } = ended else { panic!("{:?} misses the restore", ended.end) };
@@ -3977,8 +3964,8 @@ mod tests {
     fn a_scoped_feed_finds_a_prior_put_at_the_same_commit_time() {
         use {rtdb_domain::scope::ScopeGrant, rtdb_value::{ordered::StructFields, position::TxId, time::EventPosition as RowPosition}};
 
-        let head = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("rtdb", "held");
+        let head = labelled_head([1; 16]);
+        let table = TableRef::new("app", "jobs");
         let scope = ScopeFilter::scoped(ScopeGrant { read: BTreeSet::from([vec![7]]), ..ScopeGrant::default() });
         let time = Timestamp(50);
         let put = |version| StoredEvent {
@@ -3986,7 +3973,7 @@ mod tests {
             position: Some(RowPosition { transaction: TxId(version), ordinal: 1 }),
             origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: time, valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![7]))])),
+            operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![7]))])),
         };
         assert!(readable_before(&head, &table, &[put(1)], time, Some(2), &scope));
         assert!(!readable_before(&head, &table, &[put(2), put(3)], time, Some(2), &scope));

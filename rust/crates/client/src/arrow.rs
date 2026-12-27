@@ -76,7 +76,7 @@ impl AnalyticalReader for HostedDatabase {
         match reply {
             Reply::Refused(refusal) => Ok(Fetched::TooLarge(status::refused(&refusal))),
             Reply::Page(page) => Ok(Fetched::Page {
-                page: ArrowPage { cut: page.cut, mark: page.custody, batches: batches(page.arrow_ipc)? },
+                page: ArrowPage { cut: page.cut, batches: batches(page.arrow_ipc)? },
                 resume: page.resume,
             }),
         }

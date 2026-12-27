@@ -208,82 +208,6 @@ fn seated_writer_refuses_a_read_ahead_of_genesis() {
     });
 }
 
-/// Unrun. An erase writes the copies of nine large rows in records of their own. Once it closed, a read of `rtdb.held` at each
-/// position between them answers what the last position before them answers. No reader is refused, and the custodian of another
-/// hold reads the same everywhere.
-#[cfg(test)]
-#[test]
-fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused() {
-    use rtdb_typed_model::submit::{EraseUnits, HeldUnit, Hold, HoldAt};
-
-    const ROWS: u8 = 9;
-    const UNIT: &[u8] = b"unit/person";
-    run((), async |mut pair| {
-        let seat = pair.hosted.handle().adapter_writer().await.unwrap();
-        let mut submit = async |ops: Vec<Mutation>| {
-            pair.serial += 1;
-            let time = i64::from(pair.serial) * 1_000_000;
-            pair.keepers.set_time(time);
-            pair.wall.store(time, Ordering::SeqCst);
-            let request = Submit {
-                database_id: seat.db_log.bytes(), retry_key: RetryIdentity::perpetual([pair.serial; 16]).unwrap(),
-                ops, guards: vec![], within: None, fence_lineage: None, blinding: None,
-            };
-            let (receipt, _) = pair.hosted.handle().adapter_submit(
-                seat.epoch, [4; 32], request, None, DecisionScope::unrestricted(),
-            ).await.unwrap();
-            assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{:?}", receipt.adapter);
-            receipt.basis.position()
-        };
-        let mut before = submit(vec![Mutation::Define(TableDef {
-            table: table(),
-            columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
-        })]).await;
-        for id in 0..ROWS {
-            // Bytes that do not compress.
-            let mut state = u64::from(id) + 1;
-            let body = (0..1 << 19).map(|_| {
-                state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-                (state >> 56) as u8
-            }).collect();
-            before = submit(vec![Mutation::Put { table: table(), row: PutRow {
-                id: vec![id], place: PLACE.to_vec(), units: [UNIT.to_vec()].into(), valid_from: None, valid_to: None,
-                expires: None, columns: BTreeMap::from([("body".into(), Term::Value(Value::Binary(body)))]),
-            } }]).await;
-        }
-        let closed = submit(vec![Mutation::Erase(EraseUnits {
-            units: [UNIT.to_vec()].into(), permit: [8; 32], requested_at: None,
-            hold: Some(Hold { id: b"hold".to_vec(), at: HoldAt::Place(PLACE.to_vec()), on: [(UNIT.to_vec(), HeldUnit::Stands)].into(), rows: [].into() }),
-        })]).await;
-        assert!(closed > before + 2, "copies lie in records of their own before the erase");
-
-        let copies = async |scope: &ScopeFilter, at: u64| {
-            let query = Query {
-                predicate: Predicate {
-                    table: rtdb_typed_model::model::retention_hold_definition().table, places: [PLACE.to_vec()].into(), families: BTreeSet::new(),
-                    valid: ValidSelect::All, filter: None,
-                },
-                shape: Shape::PrimaryRows {
-                    project: Projection::Columns(["source_id".into()].into()), limit: 100, after: None, include_system_from: false,
-                },
-                staged: Default::default(), section_after: None,
-            };
-            let CommittedReadOutcome::Read(mut read) = pair.hosted.adapter_read_columnar_bounded(
-                vec![query], Some(at), AdapterReadEvidence::None, scope, &CancellationToken::new(), false, None, None, false,
-            ).await.expect("no read is refused") else { panic!("unconditional read") };
-            take_answer(&mut read.rows)
-        };
-        let count = |answer: &Answer<AdapterRow>| match answer { Answer::Rows { rows, .. } => rows.len(), other => panic!("rows, not {other:?}") };
-        for (scope, kept) in [(ScopeFilter::Unrestricted, ROWS), (reader(&[b"hold"]), ROWS), (reader(&[b"other"]), 0)] {
-            let earlier = copies(&scope, before).await;
-            assert_eq!(count(&earlier), 0);
-            for between in before + 1..closed { assert_eq!(copies(&scope, between).await, earlier, "at {between}"); }
-            assert_eq!(count(&copies(&scope, closed).await), usize::from(kept));
-        }
-    });
-}
-
 impl<R: Reference> InMemoryHostedHarness<R> {
     async fn submit(&mut self, ops: Vec<Mutation>, guards: Vec<Guard>) -> Evidence {
         self.submit_as(&DecisionScope::unrestricted(), ops, guards).await
@@ -400,7 +324,7 @@ impl<R: Reference> InMemoryHostedHarness<R> {
         use rtdb_tx_contract::premises::LiveWitness;
 
         let head = self.hosted.adapter_witness_head().await.unwrap();
-        let (judged, _) = self.hosted.adapter_live_witness(&head, &watched.hosted, scope, now, &Default::default()).await.unwrap();
+        let judged = self.hosted.adapter_live_witness(&head, &watched.hosted, scope, now).await.unwrap();
         let hosted = match judged {
             LiveWitness::Invalidated { at } => Err(at.0),
             LiveWitness::Stable { expiry } => Ok(expiry),
@@ -910,7 +834,7 @@ pub fn transition_observations<R: Reference>() {
         assert!(edits.iter().any(|turn| !turn.edits.is_empty()));
         assert_eq!(observation::encode(&edits).unwrap(), observation::encode(&expected).unwrap());
         pair.apply(vec![Mutation::Erase(EraseUnits {
-            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None,
+            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None,
         })]).await;
         let affected = BTreeSet::from([observation::unit_id(b"unit/gone")]);
         for answer in [
@@ -935,7 +859,7 @@ pub fn transition_observations<R: Reference>() {
         let unrelated = (0..256).map(|id| format!("outside/{id}").into_bytes())
             .find(|unit| !scope.scope().contains(&observation::unit_id(unit))).unwrap();
         pair.apply(vec![Mutation::Erase(EraseUnits {
-            units: [unrelated].into(), permit: [9; 32], hold: None, requested_at: None,
+            units: [unrelated].into(), permit: [9; 32], requested_at: None,
         })]).await;
         let Observation::ReconciledPage { revision: changed, coverage: retained, closed, .. } =
             hosted(&pair.hosted, page(&remote)).await else { panic!("lost inventory") };
@@ -1060,7 +984,7 @@ pub fn a_row_that_holds_a_nan_is_written_read_and_erased<R: Reference>() {
         let Answer::Rows { rows, .. } = pair.page(scan(5, None, false), None, false).await.unwrap() else { panic!() };
         assert_eq!(rows[0].0.columns["reading"], Value::Float64(F64(f64::NAN)));
         pair.apply(vec![Mutation::Erase(EraseUnits {
-            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None,
+            units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None,
         })]).await;
         let Answer::Rows { rows, .. } = pair.page(scan(5, None, false), None, false).await.unwrap() else { panic!() };
         assert!(rows.is_empty());
@@ -1465,7 +1389,7 @@ pub fn a_follower_keeps_an_exact_copy_through_an_erase<R: Reference>() {
                 row.units = [b"unit/gone".to_vec()].into();
                 Mutation::Put { table, row }
             };
-            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None });
             let script = vec![
                 Step::Write(vec![governed(labelled(), "label")]), Step::Write(vec![put_labelled(1, 10, PLACE), put_labelled(3, 30, OTHER)]),
                 Step::Write(vec![held(1, 11, PLACE), held(2, 20, OTHER)]), Step::Write(vec![put_labelled(4, 40, PLACE)]),
@@ -1502,7 +1426,7 @@ pub fn a_follower_keeps_an_exact_copy_through_a_restore<R: Reference>() {
             let Mutation::Put { table: name, mut row } = put(2, 20, None) else { unreachable!() };
             row.units = [b"unit/gone".to_vec()].into();
             let undone = if erased {
-                Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None })
+                Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None })
             } else {
                 Mutation::Delete { table: table(), place: PLACE.to_vec(), id: 2_u32.to_be_bytes().to_vec(), units: BTreeSet::new() }
             };
@@ -1541,7 +1465,7 @@ pub fn a_follower_keeps_an_exact_copy_of_a_series_through_an_erase<R: Reference>
                 at_micros, value: vec![value], label: PLACE.to_vec(), units: [unit.to_vec()].into(),
                 expires_micros: None, expires_after_micros: None, accepted_micros: None,
             }));
-            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+            let erase = Mutation::Erase(EraseUnits { units: [b"unit/gone".to_vec()].into(), permit: [8; 32], requested_at: None });
             let mut script = vec![
                 Step::Write(vec![Mutation::Define(def)]),
                 Step::Write(vec![put(10, 1, b"unit/kept"), put(20, 2, b"unit/gone"), put(30, 3, b"unit/gone")]),
@@ -1695,7 +1619,7 @@ pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
             row.units = [unit.to_vec()].into();
             Mutation::Put { table, row }
         };
-        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], requested_at: None });
         pair.apply(vec![governed(def, BY_PLACE)]).await;
         pair.apply(vec![event(1, PLACE, b"unit/kept"), event(2, PLACE, b"unit/shown"), event(3, OTHER, b"unit/hidden")]).await;
 
@@ -1750,7 +1674,7 @@ pub fn an_erase_tells_nothing_of_a_place_without_a_grant<R: Reference>() {
             row.columns.insert("member".into(), Term::Value(Value::Binary(member.to_vec())));
             Mutation::Put { table: grants.clone(), row }
         };
-        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], requested_at: None });
         pair.apply(vec![Mutation::Define(data), Mutation::Define(registry)]).await;
         pair.apply(vec![
             row(1, GRANTED, b"unit/kept"), row(2, GRANTED, b"unit/shown"), row(3, WITHHELD, b"unit/hidden"), grant(GRANTED),
@@ -1801,7 +1725,7 @@ pub fn an_erase_tells_nothing_of_a_hidden_label<R: Reference>() {
             row.units = [unit.to_vec()].into();
             Mutation::Put { table, row }
         };
-        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], requested_at: None });
         pair.apply(vec![governed(labelled(), "label")]).await;
         pair.apply(vec![
             row(1, PLACE, b"unit/kept"), row(2, PLACE, b"unit/shown"), row(3, OTHER, b"unit/hidden"), row(4, OTHER, b"unit/later"),

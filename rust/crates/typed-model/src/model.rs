@@ -1035,7 +1035,6 @@ impl Row {
         if column == PLACE { return Some(&self.place); }
         match self.columns.get(column) {
             Some(Value::Binary(label)) => Some(label),
-            Some(Value::Id(label)) if column == rtdb_domain::typed_tables::HOLD_ID => Some(label),
             _ => None,
         }
     }
@@ -1130,49 +1129,20 @@ fn vector_options_valid(recall: Option<F64>, model: Option<&str>) -> bool {
     recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0) && model.is_none_or(|m| !m.is_empty())
 }
 
-/// A row can attach one exact generation per wrapping protection, up to the unit cap. The held units of a copy have the
-/// cap of the units of its image, beside the unit of its hold.
+/// A row can attach one exact generation per wrapping protection, up to the unit cap.
 pub fn admitted_row_units(units: &BTreeSet<Vec<u8>>) -> bool {
-    use rtdb_value::key_id::{GenerationUnit, is_held_unit};
+    use rtdb_value::key_id::GenerationUnit;
 
     let mut protections = BTreeSet::new();
-    let (mut ordinary, mut held) = (0, 0);
+    let mut ordinary = 0;
     for unit in units {
         if let Some(generation) = GenerationUnit::from_unit(unit) {
             if !protections.insert(generation.protection) { return false; }
-        } else if is_held_unit(unit) {
-            held += 1;
         } else {
             ordinary += 1;
         }
     }
-    protections.len() <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS && held <= MAX_ROW_UNITS
-}
-
-/// The table held copies live in.
-pub fn retention_hold_definition() -> TableDef {
-    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: false, backfill: None };
-    TableDef {
-        table: TableName { schema: rtdb_value::id::RETENTION_HOLD_TABLE.0.to_owned(), name: rtdb_value::id::RETENTION_HOLD_TABLE.1.to_owned() },
-        columns: vec![
-            column("hold", ColumnType::Id),
-            column("source_table", ColumnType::Utf8),
-            column("source_id", ColumnType::Id),
-            column("source_place", ColumnType::Binary),
-            column("origin", ColumnType::Int64),
-            column("image", ColumnType::Binary),
-        ],
-        // The copies of one record are found by its unit (`held_source`), at every place at once.
-        // The place of the source stands before its id, so that a listing can seek the places that its reader may see.
-        indexes: [("by_hold", ["hold", "source_table", "source_place", "source_id"].as_slice())]
-            .map(|(name, columns)| IndexDef {
-                name: name.to_owned(),
-                kind: IndexKind::Ordered { columns: columns.iter().map(|&column| column.to_owned()).collect() },
-            }).into(),
-        valid_mode: false.into(),
-        expires: false,
-        place_by: None,
-    }
+    protections.len() <= MAX_ROW_UNITS && ordinary <= MAX_ROW_UNITS
 }
 
 #[cfg(test)]
@@ -1215,7 +1185,10 @@ mod tests {
     }
 
     fn backfilled(backfill: Option<Value>) -> TableDef {
-        let mut def = retention_hold_definition();
+        let mut def = TableDef {
+            table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
+            valid_mode: false.into(), expires: false, place_by: None,
+        };
         def.table = TableName::new("app", "t").unwrap();
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: true, backfill });
         def
@@ -1230,7 +1203,10 @@ mod tests {
     }
 
     fn placed(place_by: Option<PlaceBy>) -> TableDef {
-        let mut def = retention_hold_definition();
+        let mut def = TableDef {
+            table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
+            valid_mode: false.into(), expires: false, place_by: None,
+        };
         def.table = TableName::new("app", "t").unwrap();
         def.place_by = place_by;
         def
@@ -1279,7 +1255,10 @@ mod tests {
 
     #[test]
     fn an_added_required_column_needs_a_backfill() {
-        let current = retention_hold_definition();
+        let current = TableDef {
+            table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
+            valid_mode: false.into(), expires: false, place_by: None,
+        };
         let mut next = current.clone();
         next.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: None });
         assert!(next.evolution(&current).is_err());

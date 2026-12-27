@@ -96,7 +96,7 @@ impl Posting {
     pub fn entry(&self, key: &[u8]) -> Vec<u8> { posted_key(&self.digest(), key) }
 
     /// Whether `row` of `table` carries this.
-    pub fn is_on(&self, table: &TableName, row: &Row) -> bool { crate::erase::row_units(table, row).contains(&self.0) }
+    pub fn is_on(&self, table: &TableName, row: &Row) -> bool { row.units.contains(&self.0) }
 }
 
 /// The unit that a top-level conjunct of `filter` requires: every row the filter admits carries it, so a seek of

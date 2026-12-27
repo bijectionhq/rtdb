@@ -3828,7 +3828,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     let before = submit_typed!(&writer, epoch, 1, vec![definition, row]).basis;
     cell.pass_writes();
     let erase = submit_typed!(&writer, epoch, 2, vec![Mutation::Erase(EraseUnits {
-        units, permit: [7; 32], hold: None,
+        units, permit: [7; 32],
         requested_at: None,
     })]);
     assert!(matches!(erase.adapter, Some(Evidence::Applied { .. })));
@@ -3880,7 +3880,7 @@ async fn typed_read_work_uses_the_family_erase_mask_at_a_retained_cut() {
     let (before, _) = driver.adapter_read(queries.clone(), Some(at), NoEvidence, &scope, &cancel, true).await.unwrap();
     assert_eq!((before.work[0].rows_examined, before.work[0].rows_returned), (2, 2));
     drop(before);
-    let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None, requested_at: None })]);
+    let request = typed_submit(driver.database_id(), 2, vec![Mutation::Erase(EraseUnits { units, permit: [7; 32], requested_at: None })]);
     cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], request,
         None, DecisionScope::unrestricted(), &cancel).await.unwrap().0;
@@ -3938,7 +3938,7 @@ async fn a_held_answer_names_its_units_and_places_under_a_key_alone() {
     assert!(in_the_clear(&address).await.is_empty() && in_the_clear(PLACE).await.is_empty(), "and nobody reads it without the key");
     drop(page);
 
-    let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(EraseUnits { units: BTreeSet::from([NAME.to_vec()]), permit: [7; 32], requested_at: None });
     cell.pass_writes();
     let erased = driver.adapter_submit(epoch, [4; 32], typed_submit(driver.database_id(), 2, vec![erase]), None,
         DecisionScope::unrestricted(), &cancel).await.unwrap().0;
@@ -4292,7 +4292,7 @@ async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitte
     assert!(tokio::time::timeout(Duration::from_millis(500), &mut waiting).await.is_err(), "no write reached the cut yet");
 
     cell.pass_writes();
-    submit(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [7; 32], hold: None, requested_at: None })]).await;
+    submit(4, vec![Mutation::Erase(EraseUnits { units: units.clone(), permit: [7; 32], requested_at: None })]).await;
     let table = notes().table_ref();
     let tainted = async || {
         let head = seat.maintenance().applied_head().await.unwrap();
@@ -4310,8 +4310,8 @@ async fn a_bounded_follower_read_that_an_erase_and_its_merge_overtake_is_admitte
     assert!(read.delivery.grant(&cancel).await.is_ok(), "the read holds the erase that its head was merged under");
 
     let late = InflightBasis::of(&handle.admit_replica_read(&lagging, None).await.unwrap().mask(&lagging));
-    assert!(handle.check_current_family(&late, None).await.is_ok(), "an older head is admitted under the newer erase");
-    assert_eq!(handle.check_current_family(&early, None).await.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    assert!(handle.require_current_family(&late).await.is_ok(), "an older head is admitted under the newer erase");
+    assert_eq!(handle.require_current_family(&early).await.err().unwrap().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     for position in [written, replaced] {
         let (read, delivery) = follower.adapter_read(vec![total()], Some(position), NoEvidence, &scope, &cancel, false).await.unwrap();
         assert_eq!(read.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() }, "the erased row is absent at {position} too");
@@ -4727,7 +4727,7 @@ async fn a_batch_never_prunes_what_a_recorded_answer_depends_on() {
     for (erased, unit) in [(3, b"grant-unit".as_slice()), (4, b"note-unit".as_slice())] {
         cell.pass_writes();
         submit(typed_submit(driver.database_id(), erased, vec![
-            Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None, requested_at: None }),
+            Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], requested_at: None }),
         ])).await.unwrap();
         for (answer, _) in held.iter().filter(|(_, depends)| *depends == unit) {
             let outcome = submit(guarded(answer)).await;
@@ -5025,7 +5025,7 @@ async fn a_grouped_live_erase_keeps_the_signed_amount_after_takeover() {
     clock.store(110, Ordering::SeqCst);
     assert!(matches!(submit_typed!(&writer, epoch, 2, vec![Mutation::Put { table, row }]).adapter, Some(Evidence::Applied { .. })));
     clock.store(120, Ordering::SeqCst);
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [9; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [9; 32], requested_at: None });
     cell.pass_writes();
     assert!(matches!(submit_typed!(&writer, epoch, 3, vec![erase]).adapter, Some(Evidence::Applied { .. })));
     writer.flush().await.unwrap();
@@ -5137,7 +5137,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     clock.advance_to(130);
     cell.pass_writes();
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
-        units, permit: [9; 32], hold: None,
+        units, permit: [9; 32],
         requested_at: None,
     })]);
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
@@ -5192,7 +5192,7 @@ async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     clock.fetch_add(10, Ordering::SeqCst);
     cell.pass_writes();
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32], hold: None,
+        units: BTreeSet::from([b"unit/subject".to_vec()]), permit: [9; 32],
         requested_at: None,
     })]);
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
@@ -5403,7 +5403,7 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
     held.units.clone_from(&units);
     let first = submit_typed!(&writer, epoch, 1, vec![row]);
     clock.advance_by(10);
-    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits { units, permit: [7; 32], requested_at: None });
     cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
@@ -5475,7 +5475,7 @@ async fn a_series_feed_ends_at_an_erased_sample() {
     });
     let first = submit_typed!(&writer, epoch, 1, vec![put]);
     clock.advance_by(10);
-    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits { units, permit: [7; 32], requested_at: None });
     cell.pass_writes();
     let erased = submit_typed!(&writer, epoch, 2, vec![erase]);
 
@@ -5552,7 +5552,7 @@ async fn a_series_reader_at_the_cap_passes_a_restore_before_an_erase() {
     clock.advance_by(10);
     let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
     let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [b"unit/gone".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+        units: [b"unit/gone".to_vec()].into(), permit: [7; 32], requested_at: None,
     });
     let erased = submit_typed!(seat.handle(), epoch, 3, vec![erase]).basis.position();
     let AdapterChanges::Restored { past: again, .. } = page(cap).await else { panic!("the erase came after the restore") };
@@ -5586,7 +5586,7 @@ async fn a_series_page_below_the_newest_erase_ends_at_an_older_one() {
         }),
     });
     let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None,
     });
     cell.pass_writes();
     let mut at = Vec::new();
@@ -5635,7 +5635,7 @@ async fn a_series_feed_ends_at_an_erase_unless_it_follows_from_before_the_first_
         }),
     });
     let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None,
     });
     clock.advance_by(10);
     let first = submit_typed!(&writer, epoch, 1, vec![put(b"a", 1, &[b"unit/held"])]);
@@ -5713,7 +5713,7 @@ async fn a_label_reader_learns_that_a_row_ended_where_an_erased_put_replaced_it(
         clock.advance_by(10);
         cell.pass_writes();
         let erased = submit_typed!(&writer, epoch, 4, vec![Mutation::Erase(EraseUnits {
-            units: [b"unit/gone".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+            units: [b"unit/gone".to_vec()].into(), permit: [7; 32], requested_at: None,
         })]).basis.position();
         assert!(first < replaced && replaced < between && between < erased);
 
@@ -5785,7 +5785,7 @@ async fn a_series_feed_names_no_series_of_an_erased_sample() {
         expires_micros: None, accepted_micros: None, expires_after_micros: None,
     }));
     let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+        units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None,
     });
     clock.advance_by(10);
     submit_typed!(&writer, epoch, 1, vec![put(b"both", b"unit/first"), put(b"removed", b"unit/first")]);
@@ -6148,7 +6148,7 @@ async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_dro
     let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
     let redefined = commit(7, vec![Mutation::Define(again), other_put]).await;
     cell.pass_writes();
-    let erased = commit(8, vec![Mutation::Erase(EraseUnits { units: unit, permit: [5; 32], hold: None, requested_at: None })]).await;
+    let erased = commit(8, vec![Mutation::Erase(EraseUnits { units: unit, permit: [5; 32], requested_at: None })]).await;
 
     let cancellation = CancellationToken::new();
     let page = async |scope: ScopeFilter, after| {
@@ -6288,7 +6288,7 @@ async fn adapter_changes_of_one_place_page_by_its_own_receipts_and_equal_the_tab
     clock.advance_by(10);
     cell.pass_writes();
     let erased = submit_typed!(seat.handle(), epoch, 13, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/site".to_vec()]), permit: [9; 32], hold: None,
+        units: BTreeSet::from([b"unit/site".to_vec()]), permit: [9; 32],
         requested_at: None,
     })]).basis.position();
     let pinned = page(&AdapterChangesRequest { after: private, ..pinning(b"a") }).await;
@@ -6340,7 +6340,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     clock.advance_to(130);
     cell.pass_writes();
     let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
-        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
+        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32],
         requested_at: None,
     })]).basis.position();
     clock.advance_to(140);

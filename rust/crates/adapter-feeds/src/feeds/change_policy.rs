@@ -18,10 +18,10 @@ pub(super) fn series_marked(mark: Option<u64>, version: u64) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures !out <==> !signed && (!typed || hold),
+    ensures !out <==> !signed && !typed,
 ))]
-pub(super) fn named_histories(signed: bool, typed: bool, hold: bool) -> bool {
-    signed || (typed && !hold)
+pub(super) fn named_histories(signed: bool, typed: bool ) -> bool {
+    signed || typed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

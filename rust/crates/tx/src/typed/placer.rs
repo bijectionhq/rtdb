@@ -7,7 +7,7 @@
 //! whatever its rows' logical places are, so every shard locates its rows exactly as it did before placement.
 //!
 //! **The cell** (SHARD-v2 R57 §1). Ownership is decided by a row's cell, `iid[0..4] ‖ iid[4..8]`: its place, then the first four
-//! bytes of its own keyed digest. A derived entry (an index entry, a deadline slot, a held copy, a witness row) lies at its
+//! bytes of its own keyed digest. A derived entry (an index entry, a deadline slot, a witness row) lies at its
 //! base row's cell, never at the hash of its own key, so a write after a split is not an Xact merely because of its derived
 //! entries: every consumer asks [`Locator::cell`] or [`declared_cell`], the one placer, for the base row's key. A derived
 //! row that has an iid of its own builds it with [`rtdb_value::id::Iid::derived`], the base row's `iid[0..8]` then eight

@@ -92,29 +92,6 @@ pub fn family_erase_admitted(has_family_erase: bool, is_family_erase_resolution:
     !has_family_erase || is_family_erase_resolution
 }
 
-/// Whether the `Effect::HeldCopies` step sequence is admitted for this record kind.
-#[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
-    ensures
-        (step_count == 0) ==> admitted,
-        (step_count > 0 && is_single_finished) ==> (admitted == (has_adapter_frame && !closed_empty)),
-        (step_count > 0 && !is_single_finished) ==> (admitted == is_held_copies_record),
-))]
-pub fn held_copies_steps_admitted(
-    step_count: usize,
-    is_single_finished: bool,
-    has_adapter_frame: bool,
-    closed_empty: bool,
-    is_held_copies_record: bool,
-) -> bool {
-    if step_count == 0 {
-        true
-    } else if is_single_finished {
-        has_adapter_frame && !closed_empty
-    } else {
-        is_held_copies_record
-    }
-}
-
 /// Whether `Effect::RowsOwed` count is admitted (`0`, or `1` on an adapter frame that closes a unit).
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures

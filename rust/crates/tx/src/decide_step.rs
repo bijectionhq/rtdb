@@ -7,7 +7,7 @@
 use vstd::prelude::*;
 
 pub enum Source<W, R, C> {
-    Write(W), Publication, Resolution, HeldCopies, Router(R), Calibration(C),
+    Write(W), Publication, Resolution, Router(R), Calibration(C),
 }
 
 pub enum First<W, R, C> { Write(W), Router(R), Calibration(C), Empty }
@@ -26,7 +26,7 @@ pub(super) fn dispatch_route<W, R, C>(source: Source<W, R, C>) -> Dispatch<W> {
     match source {
         Source::Publication => Dispatch::Publication,
         Source::Write(write) => Dispatch::Transaction(Some(write)),
-        Source::Resolution | Source::HeldCopies | Source::Router(_) | Source::Calibration(_) => Dispatch::Transaction(None),
+        Source::Resolution | Source::Router(_) | Source::Calibration(_) => Dispatch::Transaction(None),
     }
 }
 
@@ -47,7 +47,7 @@ pub open spec fn plan<W, R, C>(source: Source<W, R, C>) -> First<W, R, C> {
         Source::Write(w) => First::Write(w),
         Source::Router(r) => First::Router(r),
         Source::Calibration(c) => First::Calibration(c),
-        Source::Publication | Source::Resolution | Source::HeldCopies => First::Empty,
+        Source::Publication | Source::Resolution => First::Empty,
     }
 }
 
@@ -55,7 +55,7 @@ pub open spec fn bounded<W, R, C>(source: Source<W, R, C>) -> Option<W> {
     match source {
         Source::Write(w) => Some(w),
         Source::Router(_) | Source::Calibration(_) | Source::Publication
-            | Source::Resolution | Source::HeldCopies => None,
+            | Source::Resolution => None,
     }
 }
 
@@ -70,7 +70,7 @@ pub open spec fn advances(count: usize, awaits: bool) -> bool {
 pub(super) fn first_reads<W, R, C>(source: Source<W, R, C>) -> First<W, R, C> {
     match source {
         Source::Write(write) => First::Write(write),
-        Source::Publication | Source::Resolution | Source::HeldCopies => First::Empty,
+        Source::Publication | Source::Resolution => First::Empty,
         Source::Router(router) => First::Router(router),
         Source::Calibration(calibration) => First::Calibration(calibration),
     }
@@ -82,7 +82,7 @@ pub(super) fn first_reads<W, R, C>(source: Source<W, R, C>) -> First<W, R, C> {
 pub(super) fn bounded_write<W, R, C>(source: Source<W, R, C>) -> Option<W> {
     match source {
         Source::Write(write) => Some(write),
-        Source::Publication | Source::Resolution | Source::HeldCopies
+        Source::Publication | Source::Resolution
             | Source::Router(_) | Source::Calibration(_) => None,
     }
 }

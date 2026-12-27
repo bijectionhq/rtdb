@@ -256,7 +256,6 @@ impl super::reply::ReplyVerifier<'_> {
         let at = told_cut(cut)?;
         if at.database != self.database { return Err(Invalid::Identity.anomaly()); }
         let wire = required(&required(&page.evidence)?.certificate)?;
-        page.admitted_edep()?;
         let binding = super::read_selection::verify(cut, wire, queries, self.cell, pool, slot)?;
         check_scan_page(page, wire, binding.selection())?;
         let window = page_window(wire)?.ok_or_else(invalid)?;
@@ -311,7 +310,6 @@ pub fn verify_read_page(
     let at = told_cut(cut)?;
     if at.database != database { return Err(Invalid::Malformed.anomaly()); }
     let evidence = required(&page.evidence)?;
-    page.admitted_edep()?;
     match &evidence.certificate {
         Some(wire) => certified_read_page(page, wire, database, selection, kind, state).map(Some),
         None => framed_read_page(evidence, cut, database, selection, kind, state),
@@ -503,7 +501,6 @@ pub(super) fn inherited_page_frame(
     ) {
         return Err(invalid());
     }
-    page.admitted_edep()?;
     inherited_cut_frame(required(&page.inherited)?, cut, database)
 }
 
@@ -624,7 +621,6 @@ pub fn verify_change_page(
         return Err(invalid());
     }
     let kind = ReadKind::Feed { after };
-    page.admitted_edep()?;
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, at.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
@@ -687,7 +683,6 @@ pub fn verify_owner_change_page(
     if cut.database != database { return Err(invalid()); }
     check_owner_page(page, complete, cut.position, after, owner)?;
     let certificate = required(&complete.certificate)?;
-    page.admitted_edep()?;
     let witness = complete.time_witness.as_ref().map(decode_single_log_time_witness).transpose()?;
     let kind = ReadKind::OwnerPage { after, owner, witness };
     let mut next = state.clone();
@@ -903,18 +898,6 @@ mod tests {
         assert_eq!(proto::CutCertificate::decode(v1.as_slice()).unwrap(), exact);
     }
 
-
-    #[test]
-    fn owner_complete_through_distinguishes_no_dependency_from_zero() {
-        use super::super::edep::{Opening, admit, encode};
-        for (dependency, expected) in [(None, None), (Some(0), Some((Opening::SingleLog, 0)))] {
-            let edep_evidence = encode(dependency, Opening::SingleLog, 11).unwrap();
-            let wire = proto::OwnerCompleteThrough { edep_evidence: edep_evidence.clone(), ..Default::default() };
-            let decoded = proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap();
-            assert_eq!(decoded.edep_evidence, edep_evidence);
-            assert_eq!(admit(decoded.edep_evidence.as_ref(), Some(Opening::SingleLog), 11).unwrap(), expected);
-        }
-    }
 
     #[test]
     fn owner_resume_orders_interests_only_within_the_same_event() {

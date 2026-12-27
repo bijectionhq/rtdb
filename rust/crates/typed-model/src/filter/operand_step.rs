@@ -8,7 +8,7 @@ use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-pub enum Refusal { Null, HeldUnit, Key }
+pub enum Refusal { Null, Key }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -16,12 +16,8 @@ pub open spec fn prefix_fits(bytes: usize, limit: usize) -> bool {
     limit >= bytes
 }
 
-pub open spec fn visible(valid: bool, held: bool, shown: bool) -> bool {
-    valid && (shown || !held)
-}
-
-pub open spec fn reason(null_test: bool, units: bool, held: bool) -> Refusal {
-    if null_test { Refusal::Null } else if units && held { Refusal::HeldUnit } else { Refusal::Key }
+pub open spec fn reason(null_test: bool) -> Refusal {
+    if null_test { Refusal::Null } else { Refusal::Key }
 }
 }
 
@@ -30,13 +26,6 @@ pub open spec fn reason(null_test: bool, units: bool, held: bool) -> Refusal {
 ))]
 pub(crate) fn id_prefix(bytes: usize, limit: usize) -> bool {
     bytes <= limit
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> visible(valid, held, shown),
-))]
-pub(crate) fn unit_visible(valid: bool, held: bool, shown: bool) -> bool {
-    valid && (!held || shown)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -54,10 +43,10 @@ pub(crate) fn system_holds_null(valid_to: bool, expires: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == reason(null_test, units, held),
+    ensures out == reason(null_test),
 ))]
-pub(crate) fn refusal(null_test: bool, units: bool, held: bool) -> Refusal {
-    if null_test { Refusal::Null } else if held && units { Refusal::HeldUnit } else { Refusal::Key }
+pub(crate) fn refusal(null_test: bool) -> Refusal {
+    if null_test { Refusal::Null } else { Refusal::Key }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

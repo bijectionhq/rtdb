@@ -49,7 +49,7 @@ pub enum HeadStateDecision {
 pub enum MaintenanceAction {
     RunWork,
     SuspendedPass,
-    SuspendedHeldCopies,
+    SuspendedFinishErase,
     Deferred,
     Rerouted,
     Superseded,
@@ -146,23 +146,23 @@ pub fn classify_standing_head(standing: StandingKind, place: PlaceKind) -> HeadS
     ensures
         (head is Hot || head is Cold) ==> (action is RunWork),
         (head is Suspended && is_pass) ==> (action is SuspendedPass),
-        (head is Suspended && !is_pass && is_held_copies) ==> (action is SuspendedHeldCopies),
-        (head is Suspended && !is_pass && !is_held_copies) ==> (action is Deferred),
+        (head is Suspended && !is_pass && is_finish_erase) ==> (action is SuspendedFinishErase),
+        (head is Suspended && !is_pass && !is_finish_erase) ==> (action is Deferred),
         (head is EndMoved) ==> (action is Rerouted),
         (head is EndDropped || head is OtherEnd) ==> (action is Superseded),
 ))]
 pub fn maintenance_dispatch(
     head: HeadStateDecision,
     is_pass: bool,
-    is_held_copies: bool,
+    is_finish_erase: bool,
 ) -> MaintenanceAction {
     match head {
         HeadStateDecision::Hot | HeadStateDecision::Cold => MaintenanceAction::RunWork,
         HeadStateDecision::Suspended => {
             if is_pass {
                 MaintenanceAction::SuspendedPass
-            } else if is_held_copies {
-                MaintenanceAction::SuspendedHeldCopies
+            } else if is_finish_erase {
+                MaintenanceAction::SuspendedFinishErase
             } else {
                 MaintenanceAction::Deferred
             }

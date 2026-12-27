@@ -169,7 +169,7 @@ impl SubmitFrame {
             fingerprint: super::fingerprint::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(),
-                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), retained_copies: 0, rows_owed: 0, copies_ahead: 0,
+                row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), rows_owed: 0,
             },
         })
     }
@@ -321,7 +321,7 @@ fn applied_of(applied: proto::submit_frame::Writes) -> Result<BatchOutcome> {
     {
         return Err(invalid_frame());
     }
-    Ok(BatchOutcome::Writes { writes, bindings: Vec::new(), adds, row_deadlines, cancelled, erasures, retained_copies: 0, rows_owed: 0, copies_ahead: 0 })
+    Ok(BatchOutcome::Writes { writes, bindings: Vec::new(), adds, row_deadlines, cancelled, erasures, rows_owed: 0 })
 }
 
 /// Whether an add changed a value without a write, or results are out of order.

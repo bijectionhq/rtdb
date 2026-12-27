@@ -285,7 +285,6 @@ async fn aged_compacted_runs_are_read_by_past_guards_if_absent_label_writers_and
     let public_scope = ServingScope {
         labels: ScopeGrant { read: BTreeSet::from([b"public".to_vec()]), write: BTreeSet::from([b"public".to_vec()]) },
         receipt_namespace: [9; 32],
-        hold: None,
     };
     let scoped_write = |key: u8, then: Effects| GuardedWrite {
         key: rtdb_domain::retry_identity::RetryIdentity::perpetual(vec![key; 24]).unwrap(),

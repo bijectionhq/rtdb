@@ -49,25 +49,6 @@ impl Sample {
         }
     }
 
-    /// The family fence captures native images, including the issuer's.
-    /// Never manufacture a primary-row erase for a series address.
-    pub fn hold_version(
-        &self, table: &TableName, place: &[u8], id: &[u8], version: u64, ordinal: u64,
-        database: rtdb_value::coord::DatabaseId, label_column: Option<String>,
-    ) -> Option<crate::submit::FamilyHoldVersion> {
-        use crate::submit::{FamilyHoldVersion, UnitVersion, VersionAt};
-        let system_from = rtdb_value::timestamp::Timestamp(self.accepted_micros?);
-        let row = self.clone().into_row(place.to_vec(), id.to_vec());
-        let mut key = row.key();
-        key.extend_from_slice(&self.at_micros.to_be_bytes());
-        Some(FamilyHoldVersion {
-            source: UnitVersion {
-                table: table.clone(), key, version: VersionAt { system_from, version, ordinal },
-                units: row.units.clone(), row: Some(row), origin: version,
-            },
-            database, label_column, presence: Default::default(),
-        })
-    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -205,8 +186,7 @@ impl Edit {
 fn has_key(bytes: &[u8]) -> bool { instant_step::key_fits(bytes.len(), MAX_KEY_BYTES) }
 
 fn is_client_unit(unit: &[u8]) -> bool {
-    use rtdb_value::key_id::{is_held_preparation, is_held_source, is_held_unit};
-    instant_step::unit_stands(has_key(unit), is_held_unit(unit), is_held_preparation(unit), is_held_source(unit))
+    has_key(unit)
 }
 
 /// Disjoint inclusive ranges avoid needing a successor for i64::MAX.

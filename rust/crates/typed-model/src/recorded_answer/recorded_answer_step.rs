@@ -37,7 +37,6 @@ pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) 
         out <==> (
             is_count_shape
             && has_closed_places
-            && !is_retention_hold
             && staged_empty
             && section_after_none
             && has_row_erasure
@@ -46,14 +45,12 @@ pub fn admits_series_replay_distance(through: u64, basis_pos: u64, window: u64) 
 pub fn can_reuse_count_erasure(
     is_count_shape: bool,
     has_closed_places: bool,
-    is_retention_hold: bool,
     staged_empty: bool,
     section_after_none: bool,
     has_row_erasure: bool,
 ) -> bool {
     is_count_shape
         && has_closed_places
-        && !is_retention_hold
         && staged_empty
         && section_after_none
         && has_row_erasure

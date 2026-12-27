@@ -33,7 +33,6 @@ pub mod table_versions;
 pub mod rows;
 pub mod changes;
 pub mod outcome;
-pub mod purge;
 pub mod work;
 mod retention;
 mod series;

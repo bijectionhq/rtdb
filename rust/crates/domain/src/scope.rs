@@ -354,16 +354,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_retention_hold_table_has_a_builtin_hold_label() {
-        use rtdb_value::id::TableRef;
-
-        assert_eq!(ScopeTagColumn::builtin(&TableRef::new("rtdb", "held")).unwrap().column, "hold");
-        for (schema, table) in [("app", "held"), ("rtdb", "held_index"), ("rtdb", "HELD")] {
-            assert!(ScopeTagColumn::builtin(&TableRef::new(schema, table)).is_none());
-        }
-    }
-
-    #[test]
     fn write_labels_do_not_grant_protected_reads() {
         let label = b"singleton";
         let decision = ScopeFilter::PublicOnly.for_decision()
@@ -470,12 +460,6 @@ pub struct ScopeTagColumn {
 }
 
 impl ScopeTagColumn {
-    /// The tag of a held copy is its hold ID at every cut.
-    pub fn builtin(table: &rtdb_value::id::TableRef) -> Option<&'static Self> {
-        static HELD: std::sync::LazyLock<ScopeTagColumn> = std::sync::LazyLock::new(|| ScopeTagColumn { column: "hold".into() });
-        table.is_retention_hold().then(|| &*HELD)
-    }
-
     #[cfg(feature = "arrow")]
     pub fn label<'a>(&self, cells: &'a rtdb_value::ordered::StructFields<rtdb_value::value::Value>) -> Option<&'a [u8]> {
         Self::label_in(&self.column, cells)

@@ -1699,7 +1699,6 @@ async fn a_claim_after_a_restore_fails_on_a_kept_write_and_holds_over_an_undone_
                 writer.writes().commit_group(epoch, vec![append]).await.unwrap().receipts().remove(0)
             }
             writer::Planned::Answer(unsent) => unsent.receipt(),
-            writer::Planned::Rehearsed(_) => panic!("no erase was rehearsed"),
         };
         assert_eq!(matches!(receipt.outcome, Outcome::Then), holds, "standing {standing}: {receipt:?}");
     }
@@ -2614,7 +2613,7 @@ impl rtdb_dues::DueReporter for DueItems {
         position: rtdb_attachment::due::ReportPosition,
         set: &'a rtdb_attachment::due::DueSet,
     ) -> futures::future::BoxFuture<'a, Result<()>> {
-        let before_an_erase = set.by_key().keys().eq([&rtdb_attachment::due::DueKey::HeldCopies]);
+        let before_an_erase = set.by_key().keys().eq([&rtdb_attachment::due::DueKey::FinishErase]);
         let reported = if self.failing.load(Ordering::SeqCst) || self.arms_alone.load(Ordering::SeqCst) && !before_an_erase {
             Err(Anomaly::from_code(rtdb_value::error::Code::new("test/due-items", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable)), "The due items are unavailable"))
         } else {

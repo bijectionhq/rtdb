@@ -2,12 +2,10 @@
 //!
 //! A layer below the typed model reads these names from a stored page or a catalog entry, where it holds no definition.
 
-use rtdb_value::{id::{TableRef, matches_retention_hold_table}, key_id::UNITS};
+use rtdb_value::{id::TableRef, key_id::UNITS};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod declared_name;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod erase_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod table_name;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -20,11 +18,6 @@ pub use table_names::{MAX_NAME_BYTES, OWN, is_application_schema, is_own_table, 
 
 /// The system cell of a typed row that holds its entity id.
 pub const ID: &str = "_id";
-
-/// The columns of a copy that a retention hold keeps, and of the unit postings beside it.
-pub const HELD_IMAGE: &str = "image";
-pub const HOLD_ID: &str = "hold";
-pub const HELD_POSTING_UNITS: &str = "erasure_unit_digests";
 
 /// The table of [`OWN`] that holds the parent of every bound.
 pub const BOUND_PARENTS: &str = "bounds";
@@ -51,8 +44,6 @@ impl From<TableName> for String {
 }
 
 impl TableName {
-    pub fn is_retention_hold(&self) -> bool { matches_retention_hold_table(&self.schema, &self.name) }
-
     pub fn new(schema: &str, name: &str) -> Option<Self> {
         rtdb_value::walks::run_where(typed_table(schema, name), || Self { schema: schema.to_owned(), name: name.to_owned() })
     }
@@ -94,22 +85,8 @@ pub fn is_units(table: &TableRef) -> bool {
     table.table.rsplit_once('$').is_some_and(|(_, suffix)| suffix == UNITS_SUFFIX)
 }
 
-/// The held-image postings also carry the hold's erasure attachments.
-pub fn is_held_units(table: &TableRef) -> bool {
-    table.table.strip_suffix("$units").is_some_and(|name| matches_retention_hold_table(&table.schema, name))
-}
-
 /// The columns required to match a stored put against a closure.
-pub fn unit_columns(table: &TableRef) -> &'static [&'static str] {
-    erase_w29_step::matched_column(is_held_units(table), &[HELD_POSTING_UNITS], &[UNITS])
-}
-
-/// Every copy under a hold has the same independently erasable attachment.
-pub fn hold_unit(hold: &[u8]) -> Vec<u8> {
-    use sha2::Digest as _;
-    let digest = sha2::Sha256::new_with_prefix(b"rtdb.retention-hold.unit/v1\0").chain_update(hold).finalize();
-    [b"hold:".as_slice(), digest.as_slice()].concat()
-}
+pub fn unit_columns(_table: &TableRef) -> &'static [&'static str] { &[UNITS] }
 
 /// A one-shot expiry nomination. Its stamp binds the full staged projection and its lease.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

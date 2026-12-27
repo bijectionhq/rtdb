@@ -11,7 +11,6 @@
 //! batch, or returns the marker of the restore the cursor sits in once every read table passes it.
 
 use rtdb_adapter_api::carried::{self, RestoredForm};
-use rtdb_adapter_api::evidence::edep;
 use rtdb_adapter_api::typed::{self as typed_wire, FootprintWitness, changes::{EncodedChanges, HostedChange, InterestChange}};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -81,9 +80,8 @@ pub async fn project_typed_changes<A>(
         return Err(Reason::InvalidRequest(Default::default()));
     }
     let mut scanned = None;
-    let mut mask_covers = Vec::new();
     loop {
-        match project_change_window(source, database, &read, scanned, &mut mask_covers).await? {
+        match project_change_window(source, database, &read, scanned).await? {
             ProjectedChanges::Answer(answer) => return Ok(answer),
             ProjectedChanges::Restored => {}
             ProjectedChanges::Continue(end) => {
@@ -111,7 +109,6 @@ enum CommitEnd {
 
 async fn project_change_window<A>(
     source: &dyn TypedChangeSource, database: DatabaseId, read: &TypedChangesRead<'_, A>, scanned: Option<(u64, [u8; 32])>,
-    mask_covers: &mut Vec<u64>,
 ) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
         .map_err(|_| Reason::InvalidRequest(Default::default()))?;
@@ -139,7 +136,6 @@ async fn project_change_window<A>(
     let mut frontier = (u64::MAX, CommitEnd::Complete);
     let mut touched = Vec::with_capacity(tables.len());
     let mut touch_memory = Vec::new();
-    let mut owners = Vec::new();
     let mut named_lines = Vec::new();
     let mut times = BTreeMap::new();
     let mut restored: Option<(PastRestore, Option<rtdb_value::timestamp::Timestamp>)> = None;
@@ -194,9 +190,7 @@ async fn project_change_window<A>(
             AdapterChanges::Expired { end, time, restores } => return Err(cursor_expired(to_wire(database), end, time, restores)),
             // A place that moved owners changes where its touches were read, never which touches the page holds: interests
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
-            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, named_by } => {
-                mask_covers.extend(owner_evidence.mask_covers());
-                owners.push(owner_evidence);
+            AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, named_by } => {
                 if let Some(line) = named_by.filter(|_| keyed.is_some()) {
                     // The page starts at the caller's cursor, also where an internal scan went on from a later one.
                     let start = after_event.map_or_else(
@@ -427,10 +421,6 @@ async fn project_change_window<A>(
         let time = times.get(&last).ok_or_else(incomplete)?;
         let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
         let mut page = proto::RowChangePage {
-            edep_evidence: edep::encode(
-                owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
-                edep::Opening::SingleLog, last,
-            ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
             certificate: None, frame: None, owner_complete_through: None, inherited: None,
             after: read.after,
             through: Some(proto::Cut { database_id: to_wire(database), position: Some(last), time_micros: pages_step::cut_time(last, time.0) }),
@@ -683,14 +673,10 @@ pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, evidence: Option<proto::ReadCutEvidence>,
     witnesses: Option<&[Option<Vec<u8>>]>, tokens: &rtdb_adapter_feeds::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
-    let opening = evidence_opening(evidence.as_ref())?;
-    let edep_evidence = edep::encode(read.custody_edep, opening, read.cut.basis.position())
-        .map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
     let mut answers = Vec::with_capacity(read.answers.len());
     for (index, answer) in read.answers.iter().enumerate() {
         let resume = section_resume(answer, &cut, tokens).await?;
-        let mut wire = answer_to_wire(read, index, answer, witnesses, resume)?;
-        set_witness_edep(&mut wire, edep_evidence.as_ref());
+        let wire = answer_to_wire(read, index, answer, witnesses, resume)?;
         answers.push(wire);
     }
     let mut defined = std::collections::BTreeSet::new();
@@ -706,7 +692,6 @@ pub async fn typed_read_page(
         work: read.work.iter().map(query_work).collect(),
         definitions,
         speculative: None,
-        edep_evidence,
         audit: None,
         versions: None,
         clock_bounds: None,
@@ -716,13 +701,6 @@ pub async fn typed_read_page(
         order_time_micros: read.order_time.map(|time| time.as_micros()),
         join: read.join.as_ref().map(typed_wire::join_answer_to_wire),
     })
-}
-
-fn evidence_opening(evidence: Option<&proto::ReadCutEvidence>) -> Outcome<edep::Opening> {
-    match evidence.and_then(|evidence| evidence.certificate.as_ref()) {
-        Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::protocol::lifecycle::refusal(&error)),
-        None => Ok(edep::Opening::SingleLog),
-    }
 }
 
 fn answers_section_rows(answer: &TypedAnswer) -> bool {
@@ -781,32 +759,6 @@ pub(crate) fn bounded_read_page(page: proto::ReadPage, limit: u64) -> Outcome<pr
         }));
     }
     Ok(page)
-}
-
-fn set_witness_edep(answer: &mut proto::Answer, dependency: Option<&proto::EdepEvidence>) {
-    use proto::answer::Answer;
-    depend(&mut answer.summary_footprint, dependency);
-    match &mut answer.answer {
-        Some(Answer::Rows(rows) | Answer::Ranked(rows)) => depend(&mut rows.footprint, dependency),
-        Some(Answer::Nearest(rows)) => depend(&mut rows.footprint, dependency),
-        Some(Answer::Fused(rows)) => {
-            rows.components.iter_mut().for_each(|component| depend(&mut component.footprint, dependency));
-            depend(&mut rows.footprint, dependency);
-        }
-        Some(Answer::Joined(joined)) => joined.left.iter_mut().chain(joined.right.iter_mut())
-            .for_each(|side| depend(&mut side.footprint, dependency)),
-        Some(Answer::SectionPage(page)) => {
-            if let Some(proto::answer::section_page::Fragment::Rows(rows)) = &mut page.fragment { depend(&mut rows.footprint, dependency); }
-        }
-        _ => {}
-    }
-}
-
-/// Names what a footprint, where there is one, depends on.
-fn depend(footprint: &mut Option<proto::ReadFootprint>, dependency: Option<&proto::EdepEvidence>) {
-    if let Some(footprint) = footprint {
-        footprint.edep_evidence = dependency.cloned();
-    }
 }
 
 pub fn query_work(work: &rtdb_typed_engine::read::QueryWork) -> proto::QueryWork {
@@ -985,7 +937,6 @@ mod tests {
                 .chain([(through, Timestamp(7))]).collect();
             Ok(AdapterChanges::Touches {
                 seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
-                owner_evidence: rtdb_adapter_feeds::read_capture::OwnerReadEvidence::genesis(),
                 named_by: None,
                 memory: Arc::new(rtdb_adapter_feeds::read_files::ReadBudget::new(1024).unwrap()),
             })
@@ -1209,7 +1160,6 @@ mod tests {
             }).collect();
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
-                owner_evidence: rtdb_adapter_feeds::read_capture::OwnerReadEvidence::genesis(),
                 named_by: None,
                 memory: Arc::new(rtdb_adapter_feeds::read_files::ReadBudget::new(1024).unwrap()),
             })
@@ -1802,7 +1752,6 @@ mod tests {
             };
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
-                owner_evidence: rtdb_adapter_feeds::read_capture::OwnerReadEvidence::genesis(),
                 named_by: None,
                 memory: Arc::new(rtdb_adapter_feeds::read_files::ReadBudget::new(1024).unwrap()),
             })

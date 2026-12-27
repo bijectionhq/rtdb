@@ -365,62 +365,12 @@ pub struct PutRow {
     pub columns: BTreeMap<String, Term>,
 }
 
-/// The hold ID is the copy's read label.
-/// Release its copies by erasing [`rtdb_domain::typed_tables::hold_unit`] of the ID.
-///
-/// The hold names the units that it is `on`. Of the versions that the erase closes, those that carry one of them are copied, and
-/// every other one goes without a copy in the same commit. A version from before its row had a unit of its own carries none that
-/// says which record it is of. So the hold also names records by table and id (`rows`), and their versions are copied whatever
-/// units they carry. Several holds on what one erase closes are several erases of one batch, each with its own hold, and a version is filed under each hold that covers it.
-///
-/// A row with too many units carries one derived unit in their place, and RTDB cannot tell it from any other unit. So whoever
-/// orders the erase names in `on` every derived unit that has a held unit among its members, and every one whose members it does
-/// not know: in doubt a version is copied, since a copy too few is evidence lost.
-///
-/// The erase answers success only when all its copies are durable and readable. A copy that went ahead of the erase has the
-/// position of the record that wrote it. That is below the erase's own and above every commit answered before the request
-/// was sent, so a reader that looks for the copies of an erase compares with such a commit and not with the erase.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct Hold {
-    pub id: Vec<u8>,
-    pub at: HoldAt,
-    /// Never empty, and ordinary units alone: no key generation, no held unit and no unit of a hold, a copy or a preparation.
-    pub on: BTreeMap<Vec<u8>, HeldUnit>,
-    /// The records whose every closed version is copied, by source table and row id, at whatever place. May be empty. No unit
-    /// tells that such a version is gone, so nothing says that none was found.
-    pub rows: BTreeSet<(TableName, Vec<u8>)>,
-}
-
-/// What whoever orders an erase knows of a unit that its hold is on.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum HeldUnit {
-    /// A version that the erase closes carries it. If none does, the erase is refused as [`Refusal::HoldUnfound`].
-    Stands,
-    /// No version need carry it any more. If none does, the erase goes on.
-    MayBeGone,
-}
-
-impl Hold {
-    /// Whether the erase copies the version of `table` with this image. The copies written ahead and the count of the decision
-    /// both ask here.
-    pub fn covers(&self, table: &TableName, image: &Row) -> bool {
-        image.units.iter().any(|unit| self.on.contains_key(unit)) || self.rows.iter().any(|(named, id)| named == table && *id == image.id)
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub enum HoldAt {
-    Place(Vec<u8>),
-    Source,
-}
-
 /// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.
 /// Submitted only at the root of a fork family: a database with an ancestor refuses it `InvalidMutation`.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct EraseUnits {
     pub units: BTreeSet<Vec<u8>>,
     pub permit: [u8; 32],
-    pub hold: Option<Hold>,
     /// When the erasure was asked for. The legal deadline runs from it where it lies before the commit, so an erase that
     /// was asked for too long ago is late from the start. A time after the commit is refused `InvalidMutation`. What the
     /// erase answers states it beside the commit's time. RTDB takes the caller's word for it.
@@ -526,7 +476,7 @@ impl Mutation {
         match self {
             Self::PutBound { .. } => Sort::Bound,
             Self::InstantSeries(_) => Sort::Series,
-            Self::Erase(erase) => Sort::Erase { held: erase.hold.is_some() },
+            Self::Erase(_) => Sort::Erase,
             Self::AddOwnerCounter(_) => Sort::AddCounter,
             Self::SettleOwnerCounter(_) => Sort::SettleCounter,
             Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
@@ -817,24 +767,14 @@ pub fn new_units<'a>(ops: impl IntoIterator<Item = &'a Mutation>) -> BTreeSet<Ve
             Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
             Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
             Mutation::InstantSeries(edit) => units.extend(edit.units().into_iter().flatten().cloned()),
-            op => units.extend(held_unit(op)),
+            Mutation::Erase(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+            | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)
+            | Mutation::Interest(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+            | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+            | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => {}
         }
     }
     units
-}
-
-/// The unit that an erase under a hold writes its copies for. Without a hold it writes no row, and `supplied_units` gives what it
-/// closes.
-fn held_unit(op: &Mutation) -> Option<Vec<u8>> {
-    match op {
-        Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| rtdb_domain::typed_tables::hold_unit(&hold.id)),
-        Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
-        | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
-        | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)
-        | Mutation::Interest(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
-        | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
-        | Mutation::SettleOwnerCounter(_) | Mutation::AtomicAdd(_) => None,
-    }
 }
 
 /// The units that `op` names for the rows it writes or removes, or that it closes.
@@ -858,9 +798,6 @@ pub fn validate_unit_ids<'a>(
 ) -> rtdb_value::error::Result<()> {
     for op in ops {
         for unit in supplied_units(op).into_iter().flatten() { rtdb_value::key_id::unit_prefix_number(unit)?; }
-        if let Mutation::Erase(EraseUnits { hold: Some(hold), .. }) = op {
-            for unit in hold.on.keys() { rtdb_value::key_id::unit_prefix_number(unit)?; }
-        }
     }
     Ok(())
 }
@@ -946,8 +883,6 @@ impl Submit {
     /// Whether the batch erases by unit, which reads every typed table's versions of the erased units.
     pub fn erases(&self) -> bool { self.asks(Ask::Erase) }
 
-    /// Whether an erase of the batch copies what it ends under a hold.
-    pub fn erases_under_hold(&self) -> bool { self.asks(Ask::EraseUnderHold) }
 
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
         match self.ops.as_slice() {
@@ -1136,9 +1071,6 @@ pub struct Head {
     pub time: Option<Timestamp>,
 }
 
-/// The most units of a hold that one refusal names ([`Refusal::HoldUnfound`]).
-pub const MAX_UNFOUND: usize = 256;
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     OutsideWindow(WindowSide),
@@ -1251,9 +1183,6 @@ pub enum Refusal {
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
     BoundUnread { keys: Vec<(TableName, Vec<u8>)> },
-    /// The selected erase needs the predecessor slices at these exact generated `rtdb.held` keys.
-    #[serde(skip)]
-    HoldDestinationsUnread(BTreeSet<Vec<u8>>),
     /// More than one holder of the submitted unique index tuple would survive ordering.
     Duplicate {
         table: TableName,
@@ -1275,11 +1204,6 @@ pub enum Refusal {
     IncarnationChanged,
     #[serde(skip)]
     UnitIdTooShort,
-    /// No version that the erase `mutation` closes carries a unit of its hold that stands ([`HeldUnit::Stands`]). Nothing is
-    /// written or closed. The units are named by their places in the ascending order of [`Hold::on`], at most the first
-    /// [`MAX_UNFOUND`] of them.
-    #[serde(skip)]
-    HoldUnfound { mutation: usize, places: Vec<u32> },
 }
 
 impl Refusal {
@@ -1431,36 +1355,7 @@ pub struct UnitVersion {
     pub key: Vec<u8>,
     pub version: VersionAt,
     pub units: BTreeSet<Vec<u8>>,
-    /// The image a put stored. A delete has none, and a put of a dropped table or an earlier generation shows none: a hold
-    /// copies that one from its captured evidence.
-    pub row: Option<Row>,
-    /// The position that wrote the version.
-    pub origin: u64,
-}
-
-/// A version reached by the family mask outside the issuer's current rows.
-#[derive(Clone, Debug)]
-pub struct FamilyHoldVersion {
-    pub source: UnitVersion,
-    /// The writer of this version, which stays the same when its image is inherited.
-    pub database: DatabaseId,
-    pub label_column: Option<String>,
-    /// Whether its held copy already lies at its owner below the decision (§2.10-H.15.7): a pre-copy committed it.
-    pub presence: CopyPresence,
-}
-
-/// Where a held version's copy stands at the decision that holds it (§2.10-H.15.7). A pre-copied version is still judged (its
-/// label), and its copy is written once: by the pre-copy, never again inline.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum CopyPresence {
-    /// Its copy rides in the decision.
-    #[default]
-    Absent,
-    /// A pre-copy committed its copy below the decision.
-    Present,
-    /// A pre-copy committed its copy below the decision, and the version is also one of the issuer's own current versions,
-    /// whose local copy the decision therefore does not write either.
-    PresentLocal,
+    pub expires: Option<i64>,
 }
 
 /// Changes at a guard's places after its basis, including whole-table changes (restore or schema).
@@ -1737,7 +1632,7 @@ mod tests {
         };
         assert!(!Mutation::Put { table: table.clone(), row: row.clone() }.needs_round());
         assert!(Mutation::PutBound { table, row, bindings: Vec::new() }.needs_round());
-        assert!(Mutation::Erase(EraseUnits { units: BTreeSet::new(), permit: [0; 32], hold: None, requested_at: None }).needs_round());
+        assert!(Mutation::Erase(EraseUnits { units: BTreeSet::new(), permit: [0; 32], requested_at: None }).needs_round());
     }
 
     #[test]
@@ -1800,7 +1695,7 @@ mod tests {
         assert_eq!(absolute.preview_slots(before, &unarmed), Err(DeadlinePreviewError::Refused(SlotRefusal::StaleEvent)));
     }
 
-    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }) }
+    fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], requested_at: None }) }
 
     #[test]
     fn r97_admission_checks_erase_selectors() {
@@ -1819,7 +1714,7 @@ mod tests {
             fence_lineage: None, blinding: None,
             database_id: [0; 32], retry_key: RetryIdentity::perpetual([1; 16]).unwrap(), guards: vec![], within: None,
             ops: vec![Mutation::Erase(EraseUnits {
-                units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32], hold: None,
+                units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32],
                 requested_at: None,
             })],
         };

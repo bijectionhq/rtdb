@@ -14,7 +14,7 @@ use super::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, WatchedWitness},
     ports::{Outcome, RowChangeResponse},
     proto,
-    status::{RefusalVerbExt as _, attach_read_evidence, has_read_evidence},
+    status::RefusalVerbExt as _,
 };
 
 /// The pages of a feed carry the positions, seals and evidence of the whole database, so its reader has to be granted every row.
@@ -96,16 +96,9 @@ impl FeedPage {
 }
 
 pub fn changes_read_refusal(
-    reason: proto::refusal::Reason, report: &ReadReport,
+    reason: proto::refusal::Reason, _report: &ReadReport,
 ) -> proto::Refusal {
-    let mut refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
-    let evidence = report.evidence();
-    if has_read_evidence(evidence.cover.is_some(), evidence.registry_covers.len()) {
-        if let Err(error) = attach_read_evidence(&mut refusal, evidence) {
-            return proto::Refusal::for_verb(Verb::Changes, super::status::reason_for_anomaly(&error), true);
-        }
-    }
-    refusal
+    proto::Refusal::for_verb(Verb::Changes, reason, true)
 }
 
 /// A control reply or a batch from one checked page or floor observation.

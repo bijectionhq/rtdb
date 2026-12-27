@@ -25,20 +25,9 @@ pub enum RowChangeResponse {
 /// The status of one erase and the proof of its issuer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EraseAnswer {
-    pub status: EraseStatus,
+    pub certificate: proto::ErasureCertificate,
     /// The signed births that lead from the database asked to an ancestor that issued the erase. Empty where it issued it itself.
     pub issuer_lineage: Vec<proto::ReadCutEvidence>,
-}
-
-/// What an erase's status is.
-#[derive(Clone, Debug, PartialEq)]
-pub enum EraseStatus {
-    /// Masked, with the physical purge still owed.
-    Pending(proto::ErasePending),
-    /// Destroyed, and the receipt can not be made.
-    Unproven(proto::EraseUnproven),
-    Purged(proto::PurgeReceipt),
-    Retired(proto::PurgeReceipt),
 }
 
 #[derive(Clone, Debug, PartialEq)]

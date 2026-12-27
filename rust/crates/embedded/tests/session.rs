@@ -364,7 +364,7 @@ fn a_retired_scope_takes_its_rows_and_no_others() {
     let (_parent, session) = open();
     commit(&session, 1, vec![define()]);
     commit(&session, 2, vec![put_of(1, "a", b"0123456789abcdef"), put(2, "b")]);
-    let scope = EraseUnits { units: [b"0123456789abcdef".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None };
+    let scope = EraseUnits { units: [b"0123456789abcdef".to_vec()].into(), permit: [1; 32], requested_at: None };
     let retired = wait(session.retire_scope(RetryIdentity::perpetual([5; 16]).unwrap(), scope));
     assert!(matches!(retired, Ok(Decision::Applied(_))));
     assert_eq!(count(&session, ReadAt::Head), 1);

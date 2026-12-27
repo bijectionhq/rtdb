@@ -159,7 +159,7 @@ impl ErasureRecords<'_> {
             requested_at: entry.requested_at,
             target: rtdb_history::erasure_time::purge_target(entry.t_e).unwrap_or(entry.erase_by),
             erase_by: entry.erase_by,
-            erase_ordinals: entry.erase_ordinals.clone(), retained_copies: entry.retained_copies, missing,
+            erase_ordinals: entry.erase_ordinals.clone(), missing,
         }).await?;
         Ok(Some(GaveUp::GivenUp))
     }

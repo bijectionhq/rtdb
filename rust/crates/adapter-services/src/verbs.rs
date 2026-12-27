@@ -40,7 +40,7 @@ use logkeeper_effects::WallTime;
 use rtdb_value::coord::{DatabaseId, Version};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, EraseStatus, Outcome,
+    APPEND_ENVELOPE, DecodedSubmit, EraseAnswer, Outcome,
     ReadStream, RefusalEffect, RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, Subscription,
     SuspensionRead, Verb, WriteOutcome, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal},
@@ -49,7 +49,7 @@ use crate::protocol::{
     proto,
     status::{
         lost_effect,
-        RefusalVerbExt as _, WriteRefused, attach_read_evidence, ends_submit_session, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
+        RefusalVerbExt as _, WriteRefused, ends_submit_session, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
         status_from_refusal,
     },
     watch::{WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
@@ -158,7 +158,6 @@ type ReadBasis = (
     u32,
     Bytes,
     Option<typed_wire::SpeculativeReadHeader>,
-    Option<proto::EdepEvidence>,
 );
 
 fn check_read_page_seal(
@@ -201,14 +200,13 @@ fn check_read_page(
     }
     check_read_page_seal(cut, evidence, require_cut_evidence, strict_scan)?;
     let admitted = basis.get_or_insert_with(|| {
-        (cut.clone(), evidence.cloned(), speculative, page.edep_evidence.clone())
+        (cut.clone(), evidence.cloned(), speculative)
     });
     if !verbs_step::read_page_basis_matches(
         cut.database_id.as_ref() == bound.0,
         admitted.2 == speculative,
         &admitted.0 == cut,
         admitted.1.as_ref() == evidence,
-        admitted.3 == page.edep_evidence,
     ) {
         return Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied));
     }
@@ -271,7 +269,6 @@ where
             };
             check_read_page(bound, asked, query_count, report_work, require_cut_evidence, strict_scan, &page, &mut basis)?;
             let complete = page.complete;
-            crate::protocol::status::observe_read_edep(&work, &page)?;
             yield reply(Outcome::Page(page));
             if verbs_step::read_stream_should_stop(complete, strict_scan) {
                 break;
@@ -830,8 +827,7 @@ async fn set_authority<P: ChangeFeedPort>(
     Ok(lapses_at)
 }
 
-/// The status of an erase a typed submit recorded, which `status` reads: whether the erase the id names is purged, and
-/// its purge receipt. A malformed id is refused InvalidRequest, and one naming a position not yet applied NoDecision.
+/// Return the pool certificate for a recorded erase.
 /// One that names history from before the database's birth is answered for the ancestor that issued it, with the signed births
 /// that lead there. It is refused ErasureIssuedByAncestor where nothing kept speaks for it, or a birth is gone.
 pub async fn erase_status<F>(
@@ -849,12 +845,7 @@ where
     let outcome = match answered {
         Ok(answer) => {
             issuer_lineage = answer.issuer_lineage;
-            match answer.status {
-                EraseStatus::Pending(pending) => Outcome::Pending(pending),
-                EraseStatus::Unproven(unproven) => Outcome::Unproven(unproven),
-                EraseStatus::Purged(receipt) => Outcome::Purged(receipt),
-                EraseStatus::Retired(receipt) => Outcome::Retired(receipt),
-            }
+            Outcome::Certificate(answer.certificate)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, false)),
     };
@@ -1251,9 +1242,6 @@ pub(crate) fn read_refusal_with_work(
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
     refusal.work = work.refused().iter().map(crate::protocol::pages::query_work).collect();
-    if let Err(error) = attach_read_evidence(&mut refusal, work.evidence()) {
-        return proto::Refusal::for_verb(verb, crate::protocol::status::reason_for_anomaly(&error), true);
-    }
     refusal
 }
 

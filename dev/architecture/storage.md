@@ -499,7 +499,8 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
   This is also the only discharge of a region that returned. Its writer is retired for good, so it can accept no erase from the replacement.
   Every storage node checks the signature before it ends a wait, under the trust root that its host registered (`UnitStore::with_statement_roots`). The erase engine names no signer.
   A hosted Cell registers `ControlStatementCheck`, which judges its own Control against the trust history that the founder entries use. Only that check forms the value that ends a wait (`CheckedDestruction`).
-  RTDB cannot check that the statement is true, and a false one makes erase receipts false. So each receipt names the lost Cell and the digest of the signed statement (`PurgeReceipt.lost_regions`), and is never dated before the statement was recorded.
+  RTDB relies on the statement when assessing destruction.
+  Internal settlement records the lost Cell and the digest of the signed statement and cannot predate it.
 - The lost Cell may also hold commits above the certified cut, which exist nowhere else and go with it.
   Whether somebody has to keep them, under a legal hold for example, is for the caller to settle before anything is destroyed. RTDB asks for no decision about that, and neither the order nor the signed statement carries one.
   Nothing but the statement waits for it: the replacement is imported and serves, and the erases go on waiting.

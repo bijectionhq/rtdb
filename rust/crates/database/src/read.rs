@@ -159,25 +159,16 @@ impl DatabaseHandle {
     }
 
     pub async fn require_current_family(&self, basis: &InflightBasis) -> Result<RegionServed> {
-        self.check_current_family(basis, None).await
-    }
-
-    pub async fn check_current_family(
-        &self, basis: &InflightBasis, report: Option<&rtdb_typed_engine::read::ReadReport>,
-    ) -> Result<RegionServed> {
         let (masks, region) = self.writes.read_masks().await?;
         let current = basis.require_family_unchanged(&masks);
-        if current.is_err() && let Some(report) = report {
-            report.observe_cover(masks.admitted_custody_edeps().max())?;
-        }
         current.map(|()| region)
     }
 
     /// Clears `value` for delivery once the family of the basis it was read at is rechecked.
     pub async fn clear_family<T>(
-        &self, basis: &InflightBasis, report: Option<&rtdb_typed_engine::read::ReadReport>, value: T,
+        &self, basis: &InflightBasis, value: T,
     ) -> Result<Cleared<T>> {
-        let region = self.check_current_family(basis, report).await?;
+        let region = self.require_current_family(basis).await?;
         Ok(Cleared::checked(value, region))
     }
 

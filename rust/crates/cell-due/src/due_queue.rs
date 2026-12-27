@@ -118,7 +118,7 @@ impl DueKind {
     pub const ALL: [Self; 19] = [
         Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::LateBirth, Self::Dispose, Self::Erasure,
         Self::Collect, Self::Maintenance, Self::IndexExpiry, Self::PinExpiry, Self::RegisterDisposal,
-        Self::RowDeadline, Self::RowExpiry, Self::HeldCopies, Self::AfterErase, Self::ScopeJob, Self::Restore,
+        Self::RowDeadline, Self::RowExpiry, Self::FinishErase, Self::AfterErase, Self::ScopeJob, Self::Restore,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -138,7 +138,7 @@ impl DueKind {
             Self::RegisterDisposal => "register_disposal",
             Self::RowDeadline => "row_deadline",
             Self::RowExpiry => "row_expiry",
-            Self::HeldCopies => "held_copies",
+            Self::FinishErase => "finish_erase",
             Self::AfterErase => "after_erase",
             Self::ScopeJob => "scope_job",
             Self::Restore => "restore",
@@ -1106,7 +1106,7 @@ impl DueRegisters<'_> {
         let marker = match work {
             MaintenanceWork::Pass => DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db),
             MaintenanceWork::ExpireIndex(expiry) => DueMarker::index_expiry(pool.clone(), db, expiry),
-            MaintenanceWork::HeldCopies => DueMarker::of_db(pool.clone(), 0, DueKind::HeldCopies, db),
+            MaintenanceWork::FinishErase => DueMarker::of_db(pool.clone(), 0, DueKind::FinishErase, db),
             // It comes from the collection of any member and has no due of its own. The root it names is its guard: the
             // writer cuts one root in the place of its newest, and does nothing for another.
             MaintenanceWork::ReplaceDamagedRoot { .. } => return Ok(true),

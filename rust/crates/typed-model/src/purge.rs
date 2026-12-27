@@ -39,13 +39,11 @@ pub enum ErasureState {
         erased: Cut, requested_at: Option<Timestamp>, observed: Timestamp, target: Timestamp, erase_by: Timestamp,
         evidence: PurgeEvidence,
     },
-    /// The issuer ended, everything that RTDB kept of it is destroyed but for the `held` copies that the erase made for legal
-    /// holds, and the receipt can not be made: `missing` names each line whose evidence did not come, and it never will. It
-    /// is no purge receipt, and none follows it.
+    /// The issuer ended before destruction could be proved.
     /// A relative that `may_remain` names published a root since then whose files can still hold erased content. While it names
     /// one, nobody may say that the content is destroyed.
     Unproven {
-        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp, held: u64,
+        erased: Cut, requested_at: Option<Timestamp>, target: Timestamp, erase_by: Timestamp,
         missing: BTreeSet<MissingLine>, may_remain: BTreeMap<DatabaseId, Timestamp>,
     },
 }
@@ -309,8 +307,6 @@ pub struct PurgeEvidence {
     pub key_posture: [u8; 32],
     /// Every database of the fork family the erase reached, the issuing root first.
     pub databases: Vec<DatabaseId>,
-    /// The `rtdb.held` copies the erase made, where its batch is still retained.
-    pub held: u64,
     /// The digest of the objects the audit read clean.
     pub audit: [u8; 32],
     /// Totals whose owners confirmed a payload-free carry through this erase.
@@ -352,6 +348,12 @@ pub enum PurgeReport {
 }
 
 impl PurgeEvidence {
+    /// Only a complete durable report with distributed key custody can support a destruction certificate.
+    pub fn attests_destruction(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> bool {
+        self.erasure_assurance == Some(rtdb_domain::erasure_assurance::ErasureAssurance::DistributedAttested)
+            && matches!(self.report_at(erased, requested, observed), Some(PurgeReport::Durable(_)))
+    }
+
     /// Admit a report after transport or reconstruction. Missing lines and undated terminal claims
     /// are malformed. Only an explicit pending line can keep an otherwise valid report open.
     pub fn report_at(&self, erased: Cut, requested: Option<Timestamp>, observed: Timestamp) -> Option<PurgeReport> {
@@ -564,7 +566,6 @@ pub struct DurablePurge<'a> {
 pub struct PurgeFacts<'a> {
     pub erased: Cut,
     pub databases: Vec<DatabaseId>,
-    pub held: u64,
     pub backups: u64,
     pub pages: u64,
     pub derived: u64,
@@ -738,7 +739,7 @@ impl PurgeFacts<'_> {
         let (durable_settlement, log_holds) = self.durable
             .map_or_else(Default::default, |durable| (Some(durable.settlement), durable.log_holds));
         PurgeEvidence {
-            surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
+            surfaces, key_posture, databases: self.databases, audit, kept_totals: self.kept_totals,
             durable_settlement, log_holds, lost_regions: Vec::new(), erasure_assurance: None,
             family_mask_digest: self.family_mask_digest,
             retired: None,
@@ -773,7 +774,7 @@ mod tests {
     ) -> PurgeFacts<'a> {
         PurgeFacts {
             erased: Cut { basis: rtdb_value::coord::Cut::new([1; 16], 7), system_time: Timestamp(10) },
-            databases: vec![DatabaseId([1; 16]), DatabaseId([2; 16])], held: 0, backups: 0, pages: 0, derived: 0, sections: 0,
+            databases: vec![DatabaseId([1; 16]), DatabaseId([2; 16])], backups: 0, pages: 0, derived: 0, sections: 0,
             settled: Some(Timestamp(80)), audited: none, routers, routers_at: None, kept_totals: BTreeSet::new(),
             durable: Some(DurablePurge {
                 logs: (1..=2u64).map(|id| (DatabaseId([id as u8; 16]), LogReview {
@@ -821,6 +822,27 @@ mod tests {
         evidence.retired = None;
         evidence.kept_totals.insert(KeptTotalIdentity { generation: 0, ..total });
         assert_eq!(evidence.report_at(erased, None, Timestamp(95)), None);
+    }
+
+    #[test]
+    fn destruction_requires_attested_custody_and_a_complete_durable_report() {
+        use rtdb_domain::erasure_assurance::ErasureAssurance;
+        let none = BTreeSet::new();
+        let routers = BTreeSet::new();
+        let purge = |frames| facts(&none, &routers, 2, frames, 2, Some(Timestamp(85)), Some(Timestamp(95)));
+        let erased = purge(2).erased;
+        let destroyed = |report: &PurgeEvidence| report.attests_destruction(erased, None, Timestamp(100));
+        let mut complete = purge(2).evidence();
+        assert!(!destroyed(&complete));
+        complete.erasure_assurance = Some(ErasureAssurance::Local);
+        assert!(!destroyed(&complete));
+        complete.erasure_assurance = Some(ErasureAssurance::DistributedAttested);
+        assert!(destroyed(&complete));
+        let mut pending = purge(1).evidence();
+        pending.erasure_assurance = complete.erasure_assurance;
+        assert!(!destroyed(&pending));
+        complete.family_mask_digest = None;
+        assert!(!destroyed(&complete));
     }
 
     #[test]

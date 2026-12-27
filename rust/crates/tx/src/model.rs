@@ -27,7 +27,7 @@ pub use effects::{CatalogEffect, Effects, RowEffect};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission;
-pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, HeldCopiesAhead, Untyped};
+pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, Untyped};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effect_use;
@@ -269,49 +269,6 @@ impl GuardedWrite {
     /// The closed units that this write looked up.
     pub fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.adapter.as_ref()?.looked_up.as_ref() }
 
-    pub fn with_hold_family(mut self, versions: Vec<rtdb_typed_model::submit::FamilyHoldVersion>) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.hold_family = Some(versions.into());
-        }
-        self
-    }
-
-    /// This request with copies `ahead` of it. `copied` says of each version of [`Self::hold_family`], in order, whether its
-    /// copies are among them. A planned one is a request of the writer's own, so it marks no exchange as appended.
-    pub fn with_held_copies(mut self, ahead: HeldCopiesAhead, copied: &[bool]) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.held_copies = Some(ahead);
-            if model_step::planned_copies_clear_append(ahead == HeldCopiesAhead::Planned) { adapter.append = Default::default(); }
-            if let Some(versions) = &mut adapter.hold_family {
-                for (version, _) in Arc::make_mut(versions).iter_mut().zip(copied).filter(|(_, copied)| model_step::copy_presence_promoted(**copied)) {
-                    version.presence = rtdb_typed_model::submit::CopyPresence::Present;
-                }
-            }
-        }
-        self
-    }
-
-    /// Whether a guard of this request reads the held copies. Copies that went ahead of it would fail that guard each time.
-    pub fn guards_held_copies(&self) -> bool {
-        let Some(adapter) = &self.adapter else { return false };
-        let (guard_reads, answer_reads, witness_reads) = adapter_reads_retention_hold(adapter);
-        model_step::guards_held_copies_decision(true, guard_reads, answer_reads, witness_reads)
-    }
-
-    pub fn hold_family(&self) -> Option<&[rtdb_typed_model::submit::FamilyHoldVersion]> {
-        self.adapter.as_ref()?.hold_family.as_deref()
-    }
-
-    pub fn hold_units(&self) -> Option<BTreeSet<Vec<u8>>> {
-        let (_, submit) = self.adapter_submit()?;
-        let mut holds = submit.all_ops().filter_map(|op| match op {
-            rtdb_typed_model::submit::Mutation::Erase(erase) if erase.hold.is_some() => Some(&erase.units),
-            _ => None,
-        }).peekable();
-        holds.peek()?;
-        Some(holds.flatten().cloned().collect())
-    }
-
     /// Marks the exchange that carries this request: an append candidate of its write exists.
     pub fn decide_append(&self) {
         if let Some(adapter) = &self.adapter {
@@ -415,19 +372,6 @@ impl Cell {
     }
 }
 
-fn witness_reads_retention_hold(opened: &OpenedWitness) -> bool {
-    opened.selection().table.is_retention_hold()
-        || opened.footprint().memberships().any(|membership| membership.section.table.is_retention_hold())
-}
-
-fn adapter_reads_retention_hold(adapter: &AdapterSubmission) -> (bool, bool, bool) {
-    let guard_reads = adapter.submit.all_guards()
-        .filter_map(rtdb_typed_model::submit::Guard::predicate)
-        .any(|predicate| predicate.table.is_retention_hold());
-    let answer_reads = adapter.answers.values().flatten().any(|answer| answer.witness().selection().table.is_retention_hold());
-    let witness_reads = adapter.witnesses.values().flatten().any(witness_reads_retention_hold);
-    (guard_reads, answer_reads, witness_reads)
-}
 
 fn adapter_needs_reads(adapter: &AdapterSubmission) -> bool {
     let require_unique_op = adapter.submit.all_ops()

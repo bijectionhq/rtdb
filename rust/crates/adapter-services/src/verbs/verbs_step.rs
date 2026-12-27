@@ -27,21 +27,18 @@ pub(super) fn exact_seal_required(asked: bool, position: Option<u64>, strict_sca
     asked && position != Some(0) && !strict_scan
 }
 
-/// Whether a subsequent read page preserves the stream's admitted cut, evidence, and EDEP proof.
+/// Whether a subsequent read page preserves the stream's admitted cut and evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        ok == (db_matches && speculative_matches && cut_matches && evidence_matches
-            && edep_matches),
+        ok == (db_matches && speculative_matches && cut_matches && evidence_matches),
 ))]
 pub fn read_page_basis_matches(
     db_matches: bool,
     speculative_matches: bool,
     cut_matches: bool,
     evidence_matches: bool,
-    edep_matches: bool,
 ) -> bool {
     db_matches && speculative_matches && cut_matches && evidence_matches
-        && edep_matches
 }
 
 /// Whether a read stream terminates after yielding the current page.

@@ -41,7 +41,6 @@ pub(crate) mod index_derive;
 pub(crate) mod index_settlement;
 
 pub mod anchors;
-pub mod hold_copies;
 pub mod erased_units;
 pub mod errors;
 pub mod typed;

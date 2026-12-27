@@ -33,8 +33,6 @@ pub enum Owner {
     Bounds,
     /// The bindings of erasure units.
     Bindings,
-    /// The copies that retention holds keep.
-    Hold,
     /// The typed tables of an application.
     Typed,
     /// Every other table.
@@ -53,7 +51,6 @@ pub struct Named {
     pub registry: bool,
     /// A client can declare a typed table under this name.
     pub declared: bool,
-    pub hold: bool,
     pub bound: bool,
     pub binding: bool,
 }
@@ -100,13 +97,12 @@ pub enum UnitUse {
     ensures
         out is Untyped <==> !named.engine && !named.typed_schema,
         named.engine ==> out is Engine,
-        out is Typed ==> named.declared && !named.registry && !named.hold && !named.bound && !named.binding,
+        out is Typed ==> named.declared && !named.registry && !named.bound && !named.binding,
         !named.engine && named.typed_schema && named.registry ==> out is Registry,
         !named.engine && named.typed_schema && !named.registry ==> {
             &&& !named.declared ==> out is Index
-            &&& named.declared && named.hold ==> out is Hold
-            &&& named.declared && !named.hold && named.bound ==> out is Bounds
-            &&& named.declared && !named.hold && !named.bound && named.binding ==> out is Bindings
+            &&& named.declared && named.bound ==> out is Bounds
+            &&& named.declared && !named.bound && named.binding ==> out is Bindings
         },
 ))]
 pub fn owner_of(named: Named) -> Owner {
@@ -118,8 +114,6 @@ pub fn owner_of(named: Named) -> Owner {
         Owner::Registry
     } else if !named.declared {
         Owner::Index
-    } else if named.hold {
-        Owner::Hold
     } else if named.bound {
         Owner::Bounds
     } else if named.binding {
@@ -132,11 +126,11 @@ pub fn owner_of(named: Named) -> Owner {
 /// Whether the judge posts the units of a row of `owner`: `seek::put_row` and `seek::remove_row` write an entry for each
 /// unit beside the row, and an erase by unit names rows by these entries alone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> owner is Bounds || owner is Bindings || owner is Hold || owner is Typed,
+    ensures out <==> owner is Bounds || owner is Bindings || owner is Typed,
 ))]
 pub fn posts_units(owner: Owner) -> bool {
     match owner {
-        Owner::Bounds | Owner::Bindings | Owner::Hold | Owner::Typed => true,
+        Owner::Bounds | Owner::Bindings | Owner::Typed => true,
         Owner::Engine | Owner::Registry | Owner::Index | Owner::Untyped => false,
     }
 }
@@ -150,7 +144,6 @@ pub fn posts_units(owner: Owner) -> bool {
         owner is Index ==> !out,
         owner is Bounds ==> !out,
         owner is Bindings ==> out == (caller is Typed && act is Define),
-        owner is Hold ==> out == (caller is Typed && (act is Put || act is Remove)),
         owner is Typed ==> out == (caller is Typed),
         owner is Untyped ==> out == (caller is Untyped),
 ))]
@@ -165,7 +158,6 @@ pub fn may_touch(caller: Caller, owner: Owner, act: Act) -> bool {
         Owner::Index => false,
         Owner::Bounds => false,
         Owner::Bindings => typed && match act { Act::Define => true, _ => false },
-        Owner::Hold => typed && match act { Act::Put | Act::Remove => true, _ => false },
         Owner::Typed => typed,
         Owner::Untyped => !typed,
     }

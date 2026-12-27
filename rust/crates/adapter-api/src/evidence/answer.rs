@@ -27,16 +27,14 @@ mod answer_step;
 /// The kinds of answer a pool signer states.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    PendingErase,
-    UnprovenErase,
+    Erasure,
     PoolWatch,
 }
 
 impl Kind {
     const fn name(self) -> &'static [u8] {
         match self {
-            Self::PendingErase => b"pending-erase",
-            Self::UnprovenErase => b"unproven-erase",
+            Self::Erasure => b"erasure-certificate/v1",
             Self::PoolWatch => b"pool-watch",
         }
     }
@@ -100,21 +98,12 @@ impl Stated {
     }
 }
 
-fn unsealed(evidence: &proto::AnswerEvidence) -> proto::AnswerEvidence {
-    proto::AnswerEvidence { seal: Bytes::new(), ..evidence.clone() }
-}
-
-fn pending(database: &[u8], erasure: &[u8], pending: &proto::ErasePending) -> Stated {
-    let answer = proto::ErasePending { evidence: pending.evidence.as_ref().map(unsealed), ..pending.clone() };
+fn erasure(database: &[u8], issuer: &[u8], certificate: &proto::ErasureCertificate) -> Stated {
+    let unsigned = proto::ErasureCertificate { proof: Bytes::new(), ..certificate.clone() };
     Stated {
-        kind: Kind::PendingErase, subject: digest([database, erasure]), content: digest([answer.encode_to_vec().as_slice()]),
-    }
-}
-
-fn unproven(database: &[u8], erasure: &[u8], unproven: &proto::EraseUnproven) -> Stated {
-    let answer = proto::EraseUnproven { evidence: unproven.evidence.as_ref().map(unsealed), ..unproven.clone() };
-    Stated {
-        kind: Kind::UnprovenErase, subject: digest([database, erasure]), content: digest([answer.encode_to_vec().as_slice()]),
+        kind: Kind::Erasure,
+        subject: digest([database, issuer]),
+        content: Sha256::digest(unsigned.encode_to_vec()).into(),
     }
 }
 
@@ -147,37 +136,17 @@ pub(super) fn verify_pool_page(
     pool_watch(page, &registered.intervals).verify(&page.seal, origin, slot)
 }
 
-/// Signs `answer`, the pending status of `erasure` in `database`, which already carries its cut's evidence.
-pub fn seal_pending(
-    answer: &mut proto::ErasePending, database: &[u8], erasure: &[u8], origin: Origin<'_>, signer: &PoolSigner,
+pub fn seal_erasure(
+    certificate: &mut proto::ErasureCertificate, database: &[u8; 16], issuer: &[u8; 16], origin: Origin<'_>, signer: &PoolSigner,
 ) -> Result<()> {
-    let seal = pending(database, erasure, answer).sign(origin, signer)?;
-    answer.evidence.as_mut().ok_or_else(|| Invalid::Malformed.anomaly())?.seal = seal;
+    certificate.proof = erasure(database, issuer, certificate).sign(origin, signer)?;
     Ok(())
 }
 
-pub(super) fn verify_pending(
-    answer: &proto::ErasePending, database: &[u8], erasure: &[u8], origin: Origin<'_>, slot: &PoolSignerSlot,
+pub(super) fn verify_erasure(
+    certificate: &proto::ErasureCertificate, database: &[u8; 16], issuer: &[u8; 16], origin: Origin<'_>, slot: &PoolSignerSlot,
 ) -> Result<()> {
-    let evidence = answer.evidence.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())?;
-    pending(database, erasure, answer).verify(&evidence.seal, origin, slot)
-}
-
-/// Signs `answer`, which says that `erasure` was carried out and which lines of its receipt have no proof. It already carries its
-/// cut's evidence.
-pub fn seal_unproven(
-    answer: &mut proto::EraseUnproven, database: &[u8], erasure: &[u8], origin: Origin<'_>, signer: &PoolSigner,
-) -> Result<()> {
-    let seal = unproven(database, erasure, answer).sign(origin, signer)?;
-    answer.evidence.as_mut().ok_or_else(|| Invalid::Malformed.anomaly())?.seal = seal;
-    Ok(())
-}
-
-pub(super) fn verify_unproven(
-    answer: &proto::EraseUnproven, database: &[u8], erasure: &[u8], origin: Origin<'_>, slot: &PoolSignerSlot,
-) -> Result<()> {
-    let evidence = answer.evidence.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())?;
-    unproven(database, erasure, answer).verify(&evidence.seal, origin, slot)
+    erasure(database, issuer, certificate).verify(&certificate.proof, origin, slot)
 }
 
 #[cfg(test)]
@@ -187,59 +156,25 @@ mod tests {
     const ORIGIN: Origin<'static> = Origin { cell: "cell", pool: "pool" };
 
     #[test]
-    fn a_statement_opens_only_its_own_answer_question_scope_and_signer() {
+    fn erasure_binds_scope_issuer_id_time_and_status() {
+        use proto::erasure_certificate::Status;
         let signer = PoolSigner::new(1, &[7; 32]);
-        let slot = signer.slot();
-        let cut = proto::Cut { database_id: Bytes::from_static(&[6; 16]), position: Some(5), time_micros: Some(100) };
-        let mut answer = proto::ErasePending {
-            erased: Some(cut.clone()), erase_by_micros: 9, target_micros: 8, family_masked: true,
-            evidence: Some(proto::AnswerEvidence { cut: Some(cut), ..Default::default() }), ..Default::default()
+        let mut certificate = proto::ErasureCertificate {
+            erasure_id: Bytes::from_static(&[1; 16]), erased_at_micros: Some(0),
+            status: Some(Status::Pending as i32), proof: Bytes::new(),
         };
-        seal_pending(&mut answer, &[6; 16], &[1; 16], ORIGIN, &signer).unwrap();
-        verify_pending(&answer, &[6; 16], &[1; 16], ORIGIN, &slot).unwrap();
-
-        assert!(verify_pending(&answer, &[6; 16], &[2; 16], ORIGIN, &slot).is_err(), "another erase");
-        assert!(verify_pending(&answer, &[7; 16], &[1; 16], ORIGIN, &slot).is_err(), "another database");
-        assert!(verify_pending(&answer, &[6; 16], &[1; 16], Origin { pool: "elsewhere", ..ORIGIN }, &slot).is_err());
-        assert!(verify_pending(&answer, &[6; 16], &[1; 16], Origin { cell: "elsewhere", ..ORIGIN }, &slot).is_err());
-        assert!(verify_pending(&answer, &[6; 16], &[1; 16], ORIGIN, &PoolSigner::new(2, &[7; 32]).slot()).is_err(), "another activation");
-        assert!(verify_pending(&answer, &[6; 16], &[1; 16], ORIGIN, &PoolSigner::new(1, &[8; 32]).slot()).is_err(), "another key");
-        let changed = proto::ErasePending { family_masked: false, ..answer.clone() };
-        assert!(verify_pending(&changed, &[6; 16], &[1; 16], ORIGIN, &slot).is_err());
-        let changed = proto::ErasePending { requested_micros: Some(3), ..answer.clone() };
-        assert!(verify_pending(&changed, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody adds when the erasure was asked for");
-        let mut moved = answer.clone();
-        moved.evidence.as_mut().unwrap().cut.as_mut().unwrap().position = Some(6);
-        assert!(verify_pending(&moved, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "the statement binds its cut");
-    }
-
-    #[test]
-    fn an_unproven_statement_binds_its_missing_lines_and_never_opens_as_pending() {
-        use proto::erase_unproven::{Line, line::Kind as Missing};
-        let signer = PoolSigner::new(1, &[7; 32]);
-        let slot = signer.slot();
-        let cut = proto::Cut { database_id: Bytes::from_static(&[6; 16]), position: Some(5), time_micros: Some(50) };
-        let line = |kind: Missing| Line { kind: kind as i32, ..Default::default() };
-        let mut answer = proto::EraseUnproven {
-            erased: Some(cut.clone()), erase_by_micros: 9, target_micros: 8, missing: vec![line(Missing::Audit), line(Missing::Routers)],
-            evidence: Some(proto::AnswerEvidence { cut: Some(cut), ..Default::default() }), ..Default::default()
-        };
-        seal_unproven(&mut answer, &[6; 16], &[1; 16], ORIGIN, &signer).unwrap();
-        verify_unproven(&answer, &[6; 16], &[1; 16], ORIGIN, &slot).unwrap();
-
-        let fewer = proto::EraseUnproven { missing: vec![line(Missing::Audit)], ..answer.clone() };
-        assert!(verify_unproven(&fewer, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody takes a missing line away");
-        let copies = proto::EraseUnproven { held: Some(1), ..answer.clone() };
-        assert!(verify_unproven(&copies, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody hides or adds copies under a hold");
-        let remains = proto::EraseUnproven {
-            may_remain: vec![proto::erase_unproven::MayRemain { database_id: Bytes::from_static(&[7; 16]), since_micros: 4 }], ..answer.clone()
-        };
-        assert!(verify_unproven(&remains, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody hides or adds files that may remain");
-        assert!(verify_unproven(&answer, &[6; 16], &[2; 16], ORIGIN, &slot).is_err(), "another erase");
-        let pending = proto::ErasePending {
-            erased: answer.erased.clone(), erase_by_micros: 9, target_micros: 8, evidence: answer.evidence.clone(), ..Default::default()
-        };
-        assert!(verify_pending(&pending, &[6; 16], &[1; 16], ORIGIN, &slot).is_err());
+        seal_erasure(&mut certificate, &[6; 16], &[5; 16], ORIGIN, &signer).unwrap();
+        let verify = |value: &proto::ErasureCertificate, database: &[u8; 16], issuer: &[u8; 16]| verify_erasure(value, database, issuer, ORIGIN, &signer.slot());
+        verify(&certificate, &[6; 16], &[5; 16]).unwrap();
+        assert!(verify(&certificate, &[7; 16], &[5; 16]).is_err());
+        assert!(verify(&certificate, &[6; 16], &[7; 16]).is_err());
+        for changed in [
+            proto::ErasureCertificate { status: Some(Status::Destroyed as i32), ..certificate.clone() },
+            proto::ErasureCertificate { erased_at_micros: Some(1), ..certificate.clone() },
+            proto::ErasureCertificate { erasure_id: Bytes::from_static(&[2; 16]), ..certificate.clone() },
+        ] {
+            assert!(verify(&changed, &[6; 16], &[5; 16]).is_err());
+        }
     }
 
 }

@@ -74,25 +74,10 @@ pub struct AdapterSubmission {
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
     pub(crate) binding_retirement: Option<BindingRetirement>,
     pub(crate) binding_adoption: Option<Arc<rtdb_typed_model::erase::binding::AdoptionEvidence>>,
-    /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
-    pub(crate) hold_family: Option<Arc<[rtdb_typed_model::submit::FamilyHoldVersion]>>,
     /// The closed units that this write looked up, kept over all of its rounds. The canonical bytes leave them out.
     pub(crate) looked_up: Option<Arc<rtdb_erase_ledger::looked_up::OwnAnswers>>,
-    /// The held copies that go ahead of this erase, `None` where its own record writes them all.
-    pub(crate) held_copies: Option<HeldCopiesAhead>,
 }
 
-/// The held copies that lie ahead of the record of their erase.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum HeldCopiesAhead {
-    /// None is written yet. The writer judges the closing record as if they stood, to learn whether it would be refused and
-    /// what it adds to the ledger. That judgement is never appended.
-    Planned,
-    /// They stand, each with the unit that has this digest, and the record of the erase keeps them.
-    Written([u8; 32]),
-}
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
 /// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
@@ -204,12 +189,6 @@ impl AdapterSubmission {
 
     pub closed spec fn cover(self) -> Option<u64> { self.custody_edep }
 
-    /// The unit of the copies that are written already.
-    pub closed spec fn copied(self) -> Option<[u8; 32]> {
-        match self.held_copies { Some(HeldCopiesAhead::Written(unit)) => Some(unit), _ => None }
-    }
-
-    pub closed spec fn plans(self) -> bool { self.held_copies == Some(HeldCopiesAhead::Planned) }
 }
 
 impl GuardedWrite {
@@ -357,23 +336,6 @@ impl GuardedWrite {
             Some(adapter) => adapter.custody_edep,
             None => None,
         }
-    }
-
-    /// The digest of the unit of the copies that stand ahead of this erase.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match self.adapter { Some(held) => held.copied(), None => None },
-    ))]
-    pub fn held_copies(&self) -> Option<[u8; 32]> {
-        match &self.adapter {
-            Some(AdapterSubmission { held_copies: Some(HeldCopiesAhead::Written(unit)), .. }) => Some(*unit),
-            _ => None,
-        }
-    }
-
-    /// Whether this is the judgement of a closing record before its copies are written ([`HeldCopiesAhead::Planned`]).
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.adapter matches Some(held) && held.plans())))]
-    pub fn plans_held_copies(&self) -> bool {
-        matches!(&self.adapter, Some(AdapterSubmission { held_copies: Some(HeldCopiesAhead::Planned), .. }))
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

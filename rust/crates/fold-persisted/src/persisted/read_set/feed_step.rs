@@ -122,9 +122,9 @@ pub(super) fn addressed(keyed: bool, contained: bool, placed: bool) -> Addressed
 }
 
 /// Whether the ids of a table's rows follow from their keys. Those of a table without types and of the retention holds do not.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!typed || holds)))]
-pub(super) fn ids_follow_keys(typed: bool, holds: bool) -> bool {
-    typed && !holds
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !typed))]
+pub(super) fn ids_follow_keys(typed: bool) -> bool {
+    typed
 }
 
 /// Whether bounds name one row by its key alone. A locality beside the key would have to be known too.

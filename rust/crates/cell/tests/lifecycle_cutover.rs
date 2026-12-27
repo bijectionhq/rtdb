@@ -1719,8 +1719,8 @@ impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
         Ok(())
     }
     async fn parked_window(&self, _: Db) -> Result<Option<std::time::Duration>> { Ok(None) }
-    async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool> {
-        self.ops.lock().push(format!("held_copies:{db}"));
+    async fn wake_suspended_for_finish_erase(&self, db: Db) -> Result<bool> {
+        self.ops.lock().push(format!("finish_erase:{db}"));
         Ok(true)
     }
     async fn erase(&self, db: Db) -> Result<bool> {

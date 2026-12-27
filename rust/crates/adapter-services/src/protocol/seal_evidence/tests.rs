@@ -1367,13 +1367,8 @@ mod birth_cut {
         proto::Cut { database_id: Bytes::copy_from_slice(&child().0), position: Some(position), time_micros: Some(TIME) }
     }
 
-    fn no_custody(position: u64) -> Option<proto::EdepEvidence> {
-        use rtdb_adapter_api::evidence::edep;
-        edep::encode(None, edep::Opening::SingleLog, position).unwrap()
-    }
-
     fn page(evidence: proto::ReadCutEvidence, cut: proto::Cut) -> proto::ReadPage {
-        proto::ReadPage { edep_evidence: no_custody(cut.position.unwrap()), cut: Some(cut), evidence: Some(evidence), ..Default::default() }
+        proto::ReadPage { cut: Some(cut), evidence: Some(evidence), ..Default::default() }
     }
 
     #[test]
@@ -1452,24 +1447,23 @@ mod birth_cut {
     /// birth that leads there.
     #[test]
     fn a_receipt_of_an_ancestor_is_taken_only_with_the_signed_birth_that_leads_there() {
-        use rtdb_adapter_api::evidence::purge::{self, AcceptedAssurance};
+        use rtdb_adapter_api::evidence::answer::{seal_erasure, Origin};
         use rtdb_trust::capability::PoolSigner;
         let (signer, trust, pool) = (Signer::generate().unwrap(), TestIdentities::new(), PoolSigner::new(1, &[7; 32]));
         let birth = evidence(&signer, &forked_segment(&signer), successor(SOURCE), VERSION as i64, 0);
         let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {
             let erasure = rtdb_typed_model::submit::erasure_id(position, 0);
-            let mut receipt = proto::PurgeReceipt {
-                erasure: Bytes::copy_from_slice(&erasure),
-                erased: Some(proto::Cut { database_id: Bytes::copy_from_slice(&issuer), position: Some(position), time_micros: Some(TIME) }),
-                ..Default::default()
+            let mut receipt = proto::ErasureCertificate {
+                erasure_id: Bytes::copy_from_slice(&erasure), erased_at_micros: Some(TIME),
+                status: Some(proto::erasure_certificate::Status::Destroyed as i32), proof: Bytes::new(),
             };
-            purge::seal(&mut receipt, "cell", "pool", &pool).unwrap();
+            seal_erasure(&mut receipt, &child().0, &issuer, Origin { cell: "cell", pool: "pool" }, &pool).unwrap();
             let reply = proto::EraseStatusReply {
                 database_id: Bytes::copy_from_slice(&child().0), issuer_lineage: lineage,
-                outcome: Some(proto::erase_status_reply::Outcome::Purged(receipt)), ..Default::default()
+                outcome: Some(proto::erase_status_reply::Outcome::Certificate(receipt)), ..Default::default()
             };
             ReplyVerifier::new("cell", child().0, &trust)
-                .purged_erase(&reply, &erasure, "pool", &pool.slot(), AcceptedAssurance::Any).map(|(_, issuer)| issuer)
+                .erasure_certificate(&reply, &erasure, "pool", &pool.slot()).map(|(_, issuer)| issuer)
         };
         assert_eq!(opened(SOURCE, VERSION, vec![birth.clone()]).unwrap(), SOURCE);
         assert_eq!(opened(child().0, VERSION + 1, Vec::new()).unwrap(), child().0);
@@ -1522,7 +1516,7 @@ mod birth_cut {
             }
             let end = |at| proto::RowChangePage {
                 after: VERSION, through: Some(cut(at)), sealed: own.sealed.clone(), frame: own.frame.clone(),
-                edep_evidence: no_custody(at), ..Default::default()
+                ..Default::default()
             };
             let change = |at| rtdb_adapter_api::evidence::certificate::verify_change_page(
                 &end(at), child().0, VERSION, &whole, &mut ClientState::default(),
@@ -1574,7 +1568,7 @@ mod birth_cut {
             page, child().0, after, &Selection { tables: Vec::new(), windows: Vec::new() }, &mut ClientState::default(),
         ).is_ok();
         let inherited = |after, through| proto::RowChangePage {
-            after, through: Some(cut(through)), inherited: Some(birth.clone()), edep_evidence: no_custody(through), ..Default::default()
+            after, through: Some(cut(through)), inherited: Some(birth.clone()), ..Default::default()
         };
         for (after, through) in [(VERSION - 9, VERSION - 5), (VERSION - 5, VERSION)] {
             let page = inherited(after, through);
@@ -1593,7 +1587,7 @@ mod birth_cut {
         let (sealed, frame) = sealed_frame(&signer, &segment, 1, 2, 2, VERSION as i64);
         let own = proto::RowChangePage {
             after: VERSION, through: Some(cut(VERSION + 2)), sealed: Some(sealed), frame: Some(frame),
-            edep_evidence: no_custody(VERSION + 2), ..Default::default()
+            ..Default::default()
         };
         assert!(served(&own, VERSION));
         assert!(verifier.inherited_page(&own, VERSION).is_err());
@@ -1619,7 +1613,7 @@ mod birth_cut {
         let change = |time_micros| rtdb_adapter_api::evidence::certificate::verify_change_page(
             &proto::RowChangePage {
                 after: VERSION, through: Some(at(time_micros)), sealed: own.sealed.clone(), frame: own.frame.clone(),
-                edep_evidence: no_custody(VERSION + 2), ..Default::default()
+                ..Default::default()
             },
             child().0, VERSION, &whole, &mut ClientState::default(),
         );

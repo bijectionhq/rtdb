@@ -10,7 +10,7 @@ use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkBirthProof, ForkCatalog, ForkGenesis}};
 use crate::log_entry_step::{self, HoldMask, WalCompactRoute};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
-use rtdb_fold_persisted::history::{StagingRootEdit, held_copies_step::HeldCopiesStep};
+use rtdb_fold_persisted::history::{StagingRootEdit};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_value::walks;
 
@@ -61,9 +61,7 @@ pub fn hold_writes(effects: &[Effect]) -> FencedWrites {
                 written.masked.extend(units);
                 HoldMask::Family
             }
-            Effect::HeldCopies { unit, step: HeldCopiesStep::Removed { .. } } => HoldMask::Removal(unit),
             Effect::EraseVersions { .. } | Effect::RowsOwed { .. } => HoldMask::Unbound,
-            Effect::HeldCopies { step: HeldCopiesStep::Written { .. } | HeldCopiesStep::Finished { .. }, .. }
             | Effect::Put { .. } | Effect::Delete { .. } | Effect::DeletePlaced { .. } | Effect::Erase { .. }
             | Effect::EraseIid { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. }
             | Effect::FoldExpired { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => continue,
@@ -72,7 +70,6 @@ pub fn hold_writes(effects: &[Effect]) -> FencedWrites {
     }
     match mask {
         HoldMask::Clean | HoldMask::Family => {}
-        HoldMask::Removal(unit) => { written.masked.insert(*unit); }
         HoldMask::Unbound => written.touches_all = true,
     }
     written
@@ -695,19 +692,13 @@ pub fn mixed_entry() -> Anomaly {
     Anomaly::from_code(crate::errors::MIXED_ENTRY, "A dedicated turn or shard record has incompatible log sections")
 }
 
-/// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
-/// row it erases (the `Index::Changes` of every table its `EraseVersions` name), the closed-unit markers and, under a hold, its `rtdb.held` copies
-/// of the erased versions with their index entries. Only a batch consisting entirely of applied erases qualifies.
+/// An erase-only submit derives change entries and closed-unit markers.
 pub(crate) fn erasure_derived_tables(
     submission: &crate::transact::RecordedSubmission, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
-    use rtdb_typed_model::submit::Mutation;
     if !submission.erased_only() { return None; }
     let mut tables = posted_changes(effects);
     tables.insert(crate::erased_units::marker_table());
-    if submission.kept_ops().iter().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some())) {
-        tables.extend(crate::record_effect::held_tables());
-    }
     Some(tables)
 }
 
@@ -722,13 +713,7 @@ fn posted_changes(effects: &[Effect]) -> std::collections::BTreeSet<rtdb_value::
     }).collect()
 }
 
-/// Whether `effects`, of the transaction that applied `submission`, commit anything beyond erasure: any effect that does
-/// ([`Effect::commits_beyond_erasure`]) other than a write the erasure itself derives ([`erasure_derived_tables`]): the
-/// closed-unit markers, change entries and `rtdb.held` copies of an erase-only submit, the change entries of a fork's
-/// resolution and of a removal of unfinished copies, which have no submission, the copies that a record of the writer's own
-/// puts ahead of their erase, and what any of them gives back to the bounds of the rows it ends. A suspension never
-/// blocks the right to erasure, a hold's copies included; a put is classified by its origin, so a client's put is never
-/// erasure-derived.
+/// Erasure may post changes and refund bounds without ending a suspension.
 pub(crate) fn effects_commit_beyond_erasure(submission: Option<&crate::transact::RecordedSubmission>, effects: &[Effect]) -> bool {
     use rtdb_index::generation::router_models_table;
     let derived = derived_tables(submission, effects);
@@ -749,8 +734,7 @@ fn derived_tables(
     match submission {
         Some(submission) => erasure_derived_tables(submission, effects),
         None => effects.iter().find_map(|effect| match effect {
-            Effect::FamilyErase { .. } | Effect::HeldCopies { step: HeldCopiesStep::Removed { .. }, .. } => Some(posted_changes(effects)),
-            Effect::HeldCopies { step: HeldCopiesStep::Written { .. }, .. } => Some(crate::record_effect::held_tables()),
+            Effect::FamilyErase { .. } => Some(posted_changes(effects)),
             _ => None,
         }),
     }
@@ -935,16 +919,12 @@ mod tests {
     }
 
     #[test]
-    fn a_family_mask_supersedes_a_removed_preparation_in_either_order() {
-        let removal = Effect::HeldCopies { unit: [7; 32], step: HeldCopiesStep::Removed { part: 0, more: false } };
+    fn a_family_mask_limits_owed_rows_in_either_order() {
         let owed = Effect::RowsOwed { subjects: 1 };
         let family = |unit| Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[unit; 32]], part: 0, more: false };
-        let copies = hold_writes(&[owed.clone(), removal.clone()]);
-        assert_eq!(copies.masked, [[7; 32]].into());
-        assert!(!copies.touches_all);
         for effects in [
-            [owed.clone(), removal.clone(), family(5), family(6)],
-            [family(6), family(5), removal, owed],
+            [owed.clone(), family(5), family(6)],
+            [family(6), family(5), owed],
         ] {
             let writes = hold_writes(&effects);
             assert!(!writes.touches_all);

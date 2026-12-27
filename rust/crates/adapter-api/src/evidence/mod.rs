@@ -1,4 +1,4 @@
-//! Signed floor and purge evidence and the verifier of a reply's cut evidence.
+//! Signed floor and erasure evidence and the verifier of a reply's cut evidence.
 //!
 //! The caller supplies the pool signer for signing or the selected signer slot for verification.
 //! After verification, the caller checks the returned cell and pool against the expected scope.
@@ -26,7 +26,6 @@ pub mod observation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_step;
 pub mod pool_signer;
-pub mod purge;
 pub mod read_selection;
 pub mod reply;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -38,8 +37,6 @@ pub(crate) mod recovery_certificate_step;
 pub mod recovery_certificate_read;
 pub mod recovery_envelope;
 pub mod member_read;
-
-pub mod edep;
 
 pub mod routes;
 pub mod retired_wire;

@@ -24,14 +24,13 @@ pub(crate) fn probed_rows_direct_lookup(keys_len: usize) -> bool {
 /// Whether a table touched by a selection guard requires scanning its rows for erasure/ledger dependencies.
 #[cfg_attr(verus_keep_ghost, verus_spec(scan =>
     ensures
-        scan <==> (!unit_keys_empty || is_bound || is_hold),
+        scan <==> (!unit_keys_empty || is_bound),
 ))]
 pub(crate) fn guard_table_needs_unit_scan(
     unit_keys_empty: bool,
     is_bound: bool,
-    is_hold: bool,
 ) -> bool {
-    !unit_keys_empty || is_bound || is_hold
+    !unit_keys_empty || is_bound
 }
 
 /// Whether an `Unchanged` guard anchored at `head` on a non-expiring table produces empty changes immediately.

@@ -37,8 +37,6 @@ use family::family_peer;
 pub use family::FamilyService;
 use member_probe::MemberProbes;
 
-use rtdb_adapter_api::evidence::edep;
-use crate::protocol::status::observe_wire_edep;
 use rtdb_adapter_api::requirement::REQUIRE_HEADER;
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::requirement::require_data_features;
@@ -1685,16 +1683,13 @@ impl DataService {
     }
 
     fn check_relayed_reply(
-        reply: &proto::ReadReply, asked: ReadCut, certified: Option<Cut>, report: &ReadReport,
+        reply: &proto::ReadReply, asked: ReadCut, certified: Option<Cut>, _report: &ReadReport,
     ) -> Result<(), Status> {
         match &reply.outcome {
             Some(proto::read_reply::Outcome::Page(page)) => {
-                crate::protocol::status::observe_read_edep(report, page)?;
                 check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;
             }
-            Some(proto::read_reply::Outcome::Refusal(refusal)) => {
-                observe_wire_edep(report, refusal.admitted_edep())?;
-            }
+            Some(proto::read_reply::Outcome::Refusal(_)) => {}
             Some(proto::read_reply::Outcome::Lookup(_)) | None => Err(internal_status("Expected a page or refusal", RefusalEffect::NotApplied))?,
         }
         Ok(())
@@ -2498,7 +2493,6 @@ mod tests {
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                     generation_units: vec![], units: vec![bytes::Bytes::from_static(b"subject-unit")],
                     permit_digest: bytes::Bytes::from_static(&[7; 32]),
-                    spared: Some(proto::erase_units::Spared::NoHold(proto::Empty {})),
                     requested_micros: None, listed: Some(1),
                 })),
             }],
@@ -3083,7 +3077,7 @@ mod tests {
             }
             _ => panic!("expected pre-scan VersionMismatch"),
         }
-        assert!(mismatch_report.evidence().cover.is_none(), "pre-scan mismatch must execute zero query scans");
+        assert!(mismatch_report.refused().is_empty(), "pre-scan mismatch must execute zero query scans");
 
         let fresh_wire = proto::VersionExpectation {
             catalog: observed.catalog,

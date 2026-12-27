@@ -84,8 +84,7 @@ pub(crate) fn told(verb: Verb, continues: bool, refusal: Refusal) -> Refusal {
         PageTold::AsItIs => refusal,
         PageTold::BeginAgain => {
             tracing::info!(cause = ?loss, "A page could not be continued");
-            let Refusal { edep_evidence, .. } = refusal;
-            Refusal { edep_evidence, ..Refusal::for_verb(verb, Reason::RankedContinuationStale(Empty {}), true) }
+            Refusal::for_verb(verb, Reason::RankedContinuationStale(Empty {}), true)
         }
     }
 }
@@ -106,20 +105,14 @@ mod tests {
     use crate::protocol::proto::{Busy, refusal};
 
     #[test]
-    fn a_restart_status_strips_work_and_cause_but_keeps_custody() {
+    fn a_restart_status_strips_work_and_cause() {
         let mut original = Refusal::for_verb(Verb::Read, Reason::EraseRetired(Empty {}), true);
         original.work.push(Default::default());
-        crate::protocol::status::attach_read_evidence(&mut original, rtdb_typed_engine::read::ReadEvidence {
-            cover: Some(7),
-            placed: false,
-            registry_covers: [(0, None), (8, None)].into(),
-        }).unwrap();
         let status = status_from_refusal(original.clone(), "Erase retired");
         let first = told_status(Verb::Read, false, status.clone());
         assert_eq!(decode_status_refusal(&first).as_ref(), Some(&original));
         let restarted = told_status(Verb::Read, true, status);
         let expected = Refusal {
-            edep_evidence: original.edep_evidence,
             ..Refusal::for_verb(Verb::Read, Reason::RankedContinuationStale(Empty {}), true)
         };
         assert_eq!(decode_status_refusal(&restarted), Some(expected));

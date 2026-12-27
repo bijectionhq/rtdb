@@ -21,7 +21,7 @@ pub(crate) enum Owed {
     Dispose(i64),
     RowExpiry(i64),
     ReceiptReclamation(i64),
-    HeldCopies,
+    FinishErase,
     /// Another act arms it, or nothing does.
     Elsewhere,
 }
@@ -36,7 +36,7 @@ pub(crate) open spec fn timer_kind(owed: Owed) -> Option<DueKind> {
         Owed::Dispose(_) => Some(DueKind::Dispose),
         Owed::RowExpiry(_) => Some(DueKind::RowExpiry),
         Owed::ReceiptReclamation(_) => Some(DueKind::Maintenance),
-        Owed::HeldCopies => Some(DueKind::HeldCopies),
+        Owed::FinishErase => Some(DueKind::FinishErase),
         Owed::Elsewhere => None,
     }
 }
@@ -53,7 +53,7 @@ pub(crate) open spec fn deadline_of(owed: Owed) -> Option<i64> {
     match owed {
         Owed::Erase(at) | Owed::Collect(at) => at,
         Owed::PinExpiry(at) | Owed::Dispose(at) | Owed::RowExpiry(at) | Owed::ReceiptReclamation(at) => Some(at),
-        Owed::HeldCopies | Owed::Elsewhere => None,
+        Owed::FinishErase | Owed::Elsewhere => None,
     }
 }
 
@@ -67,7 +67,7 @@ pub(crate) fn kind(owed: Owed) -> Option<DueKind> {
         Owed::Dispose(_) => Some(DueKind::Dispose),
         Owed::RowExpiry(_) => Some(DueKind::RowExpiry),
         Owed::ReceiptReclamation(_) => Some(DueKind::Maintenance),
-        Owed::HeldCopies => Some(DueKind::HeldCopies),
+        Owed::FinishErase => Some(DueKind::FinishErase),
         Owed::Elsewhere => None,
     }
 }
@@ -77,7 +77,7 @@ pub(crate) fn deadline(owed: Owed) -> Option<i64> {
     match owed {
         Owed::Erase(at) | Owed::Collect(at) => at,
         Owed::PinExpiry(at) | Owed::Dispose(at) | Owed::RowExpiry(at) | Owed::ReceiptReclamation(at) => Some(at),
-        Owed::HeldCopies | Owed::Elsewhere => None,
+        Owed::FinishErase | Owed::Elsewhere => None,
     }
 }
 

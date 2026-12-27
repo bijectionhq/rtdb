@@ -41,7 +41,7 @@ fn selection() -> ResumeSelection {
         due: DueSet::from_iter([
             DuePurpose::Erase { due_at_micros: Some(at_micros) }, DuePurpose::Collect { due_at_micros: Some(at_micros) },
             DuePurpose::PinExpiry { at_micros }, DuePurpose::RowExpiry { at_micros }, DuePurpose::ReceiptReclamation { at_micros },
-            DuePurpose::HeldCopies,
+            DuePurpose::FinishErase,
         ]),
     }
 }

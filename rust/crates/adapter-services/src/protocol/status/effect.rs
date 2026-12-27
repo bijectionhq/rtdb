@@ -144,24 +144,3 @@ pub(crate) fn detail_leaves_key_open(order: bool, may_have_applied: bool) -> boo
 pub(crate) fn ends_session(unbound: bool, may_have_applied: bool, retry_is_final: bool) -> bool {
     unbound || (may_have_applied && !retry_is_final)
 }
-
-/// A registry-only read still owes the caller its dependencies on refusal.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> cover || owners > 0,
-))]
-pub(crate) fn has_read_evidence(cover: bool, owners: usize) -> bool {
-    cover || owners != 0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn either_cover_requires_refusal_evidence() {
-        assert!(!has_read_evidence(false, 0));
-        assert!(has_read_evidence(true, 0));
-        assert!(has_read_evidence(false, 1));
-        assert!(has_read_evidence(true, usize::MAX));
-    }
-}

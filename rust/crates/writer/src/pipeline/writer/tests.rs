@@ -1522,7 +1522,7 @@ async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
     let erase = GuardedWrite::adapter(id.principal, Submit {
         fence_lineage: None, blinding: None,
         database_id: id.database.bytes(), retry_key: rtdb_domain::retry_identity::RetryIdentity::perpetual([3; 16]).unwrap(), guards: vec![], within: None,
-        ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes(), older.bytes()].into(), permit: [1; 32], hold: None, requested_at: None })],
+        ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes(), older.bytes()].into(), permit: [1; 32], requested_at: None })],
     });
     let receipt = cell.erase(&mut writer, &erase).await.unwrap();
     assert!(receipt.erasure.is_some());

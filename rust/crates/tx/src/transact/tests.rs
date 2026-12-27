@@ -537,7 +537,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
     let put = Effect::Delete { table: TableRef::new("app", "rows"), id: EntityId::Integer(1), valid: Interval::ALL, units: Default::default() };
     for effects in [vec![], vec![put]] {
         let tx = ResolvedTransact {
-            receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+            receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
             request: Some(request(b"key")), adapter_frame: None, write_admission: None,
@@ -601,7 +601,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
     use rtdb_history::Entry;
 
     let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
         effects: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
         request: Some(request(b"key")), adapter_frame: None, write_admission: None,
@@ -713,7 +713,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             staged_unchanged: Default::default(),
             staged_absent: Default::default(),
-            witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None, looked_up: None, held_copies: None, submit: Submit {
+            witnesses: Default::default(), answers: Default::default(), answer_floor: Default::default(), turn: Default::default(), closed_ancestors: false, binding_retirement: None, binding_adoption: None, looked_up: None, submit: Submit {
             fence_lineage: None, blinding: None,
             database_id: [3; 32], retry_key: test_key(&[5; 16]), guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec(), units: Default::default() }],
@@ -845,7 +845,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
     );
 
     let mut tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(decoded.key.as_bytes()), metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }],
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(recorded),
@@ -1215,22 +1215,17 @@ async fn a_tracked_querys_claim_judges_a_lifetime_from_its_cut_and_valid_time_fr
     ]).await
 }
 
-/// An erase under a hold copies each erased version into `rtdb.held`, and every typed erase writes its rows' change
-/// entries: puts, which a suspended database's backstop and scan refused as commits. They are classified by their
-/// origin, the record's own erase-only submit, so the erase records while suspended; a client's put never is.
 #[test]
-fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_unbroken() {
-    use rtdb_typed_model::submit::{EraseUnits, Hold, Mutation as AdapterMutation, Submit};
-    use rtdb_typed_model::{seek::Index, model::{TableName, retention_hold_definition}};
+fn an_erase_only_submit_s_own_change_entries_leave_a_suspension_unbroken() {
+    use rtdb_typed_model::submit::{EraseUnits, Mutation as AdapterMutation, Submit};
+    use rtdb_typed_model::{seek::Index, model::TableName};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
-    let held = retention_hold_definition();
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
         fence_lineage: None, blinding: None,
         database_id: [1; 32], retry_key: test_key(&[9; 16]), guards: Vec::new(), ops, within: None,
     });
-    let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
+    let erase = || AdapterMutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [7; 32],
-        hold: hold.then(|| Hold { id: b"hold".to_vec(), at: rtdb_typed_model::submit::HoldAt::Place(b"home".to_vec()), on: [(b"unit/subject".to_vec(), rtdb_typed_model::submit::HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     let put = |table: TableRef| Effect::Put {
@@ -1240,10 +1235,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
         table: notes.table_ref(), id: EntityId::Binary(vec![1]), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: true,
         kept_counts: Default::default(),
     };
-    let copies = || vec![
-        erased.clone(), put(Index::Changes.of(&notes)), put(held.table.table_ref()), put(Index::Units.of(&held.table)),
-        put(Index::Changes.of(&held.table)),
-    ];
+    let changes = || vec![erased.clone(), put(Index::Changes.of(&notes))];
     let beyond = |request: Option<&GuardedWrite>, effects: &[Effect]| {
         let recorded = request.map(|request| {
             RecordedRequest::of(request, Answered::Applied).unwrap().decode().unwrap()
@@ -1254,21 +1246,19 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
         table: crate::erased_units::marker_table(), valid: Interval::ALL,
         cells: StructFields::from([("_id".into(), crate::erased_units::marker_id(b"unit/subject").as_value())]),
     }];
-    assert!(!beyond(Some(&typed(vec![erase(false)])), &markers), "a unit is closed even when no rows carried it");
+    assert!(!beyond(Some(&typed(vec![erase()])), &markers), "a unit is closed even when no rows carried it");
     assert!(beyond(None, &markers), "a record without the erase request cannot derive the marker");
-    assert!(!beyond(Some(&typed(vec![erase(false)])), &[erased.clone(), put(Index::Changes.of(&notes))]),
+    assert!(!beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(Index::Changes.of(&notes))]),
         "an erase's own change entry");
-    assert!(!beyond(Some(&typed(vec![erase(true)])), &copies()), "an erase under a hold and its rtdb.held copies");
-    assert!(beyond(Some(&typed(vec![erase(false)])), &copies()), "no hold, so no held copy is the erase's");
-    assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
-    assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
+    assert!(beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
+    assert!(beyond(Some(&typed(vec![erase()])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
         "the change entry of a table the record does not erase");
-    let client = AdapterMutation::Put { table: held.table.clone(), row: rtdb_typed_model::submit::PutRow {
+    let client = AdapterMutation::Put { table: notes.clone(), row: rtdb_typed_model::submit::PutRow {
         id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
     } };
-    assert!(beyond(Some(&typed(vec![erase(true), client])), &copies()), "a client's put beside an erase is never derived");
-    assert!(beyond(None, &copies()), "a record without its request derives nothing");
+    assert!(beyond(Some(&typed(vec![erase(), client])), &changes()), "a client's put beside an erase is never derived");
+    assert!(beyond(None, &changes()), "a record without its request derives nothing");
 
     let resolves = Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[5; 32]], part: 0, more: false };
     let resolution = |written: Effect| [erased.clone(), written, resolves.clone()];
@@ -1276,7 +1266,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     assert!(!beyond(None, &resolution(put(Index::Changes.of(&notes)))), "a resolution posts the change of the row it erases");
     assert!(beyond(None, &resolution(put(notes.table_ref()))), "a resolution puts no row");
     assert!(!beyond(None, &resolution(balance())), "a resolution gives back what the row took from its bound");
-    assert!(!beyond(Some(&typed(vec![erase(false)])), &[erased.clone(), balance()]), "and so does an erase");
+    assert!(!beyond(Some(&typed(vec![erase()])), &[erased.clone(), balance()]), "and so does an erase");
     assert!(beyond(None, &[balance()]), "a bound changed by nothing that erases");
 }
 
@@ -1286,7 +1276,7 @@ fn replay_requires_exact_arm_floors_even_when_the_predecessor_dominates() -> Res
     use rtdb_value::key_id::GenerationUnit;
 
     let unit = |generation| GenerationUnit { protection: [8; 32], generation };
-    let erase = |units| Mutation::Erase(EraseUnits { units, permit: [7; 32], hold: None, requested_at: None });
+    let erase = |units| Mutation::Erase(EraseUnits { units, permit: [7; 32], requested_at: None });
     let selected = [erase([unit(0).to_unit(), unit(4).to_unit(), b"ordinary".to_vec()].into())];
     let ordinary = [erase([b"ordinary".to_vec()].into())];
     let mut metadata = Metadata::default();
@@ -1391,44 +1381,6 @@ async fn a_claim_basis_past_the_applied_version_or_undone_is_refused() -> Result
     Ok(())
 }
 
-/// One record's held copy of the row `r1` at `place`, keyed `key`, with its unit posting (its own source columns), its changes
-/// and places entries (naming the copy by their `row` cell alone) and the payload-free address of each, authored at `cell`.
-fn held_record(place: &[u8], key: &[u8], cell: rtdb_domain::cell::Cell) -> Result<(ResolvedTransact, Vec<Effect>)> {
-    use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
-    use rtdb_typed_model::{model::retention_hold_definition, seek::{Index, ROW_CELL}};
-    let held = retention_hold_definition().table;
-    let source = StructFields::from([
-        ("source_table".to_owned(), Value::Utf8("app.items".into())), ("source_place".to_owned(), Value::Binary(place.to_vec())),
-        ("source_id".to_owned(), Value::Binary(b"r1".to_vec())),
-    ]);
-    let mut copy_cells = source.clone();
-    copy_cells.insert("_id".to_owned(), Value::Binary(key.to_vec()));
-    let copy = Effect::Put { table: held.table_ref(), valid: Interval::ALL, cells: copy_cells };
-    let mut posting_cells = source;
-    posting_cells.insert("_id".to_owned(), Value::Binary([b"unit-digest".as_slice(), key].concat()));
-    posting_cells.insert(ROW_CELL.to_owned(), Value::Binary(key.to_vec()));
-    let posting = Effect::Put { table: Index::Units.of(&held), valid: Interval::ALL, cells: posting_cells };
-    let entry = |index: Index, id: &[u8]| Effect::Put {
-        table: index.of(&held), valid: Interval::ALL,
-        cells: StructFields::from([("_id".into(), Value::Binary(id.to_vec())), (ROW_CELL.into(), Value::Binary(key.to_vec()))]),
-    };
-    let effects = vec![copy, posting, entry(Index::Changes, b"change-entry"), entry(Index::Places, b"place-entry")];
-    let address = |table: TableRef| RowAddress { table, cell, owner: 0, governed: false };
-    let addresses = RowAddresses::from_writer([1; 16], rtdb_value::coord::Version(3), vec![
-        (address(held.table_ref()), [1; 32]), (address(Index::Units.of(&held)), [2; 32]),
-        (address(Index::Changes.of(&held)), [3; 32]), (address(Index::Places.of(&held)), [4; 32]),
-    ])?;
-    let mut appended = MetadataSections::default();
-    appended.row_addresses = Some(addresses);
-    let tx = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: effects.clone(),
-        receipt_namespace: None, admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, write_admission: None, opened: Default::default(), appended: Some(appended),
-    };
-    Ok((tx, effects))
-}
-
 #[test]
 fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1440,7 +1392,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     );
     let state = TransactState::new(head.clone(), Arc::clone(&budget));
     let tx = |effects: Vec<Effect>| TransactionRecord::Tx(ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
         census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
     });
@@ -1727,7 +1679,7 @@ fn ordered_erase_replay(
     meta.install_text_epochs(key.clone(), place.clone(), PlaceEpochs::from_sources(before, None, sources)?);
     let head = head.with_meta(Arc::new(meta));
     let record = ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::EraseVersions {
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
@@ -1833,7 +1785,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         })]),
     )]))?);
     let record = TransactionRecord::Tx(ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
         census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, write_admission: None,
         opened: Default::default(), appended: None,
@@ -1864,7 +1816,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
     let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>> {
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
-            receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+            receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
             census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
         };
@@ -2138,7 +2090,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let mut metadata = Metadata::default();
     metadata.set_custody_edep(Some(next), &effects);
     let tx = TransactionRecord::Tx(ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
+        receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(),
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(request.key.as_bytes()) },
         metadata, receipt_namespace: Some(principal), effects,
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(RecordedRequest::of(&request, Answered::Applied)?),
@@ -2650,51 +2602,6 @@ async fn a_family_erase_resolution_refuses_a_grant_from_before_its_head() -> Res
     Ok(())
 }
 
-/// The writer's own record of held copies carries no frame, and its copies are typed rows. The writer stages them under their
-/// byte ids, and so does a follower.
-#[tokio::test]
-async fn a_record_of_held_copies_puts_them_under_their_byte_ids() -> Result<()> {
-    use crate::{decide::Dispatched, request::{HeldCopies, HeldCopiesWork, Request}};
-    use rtdb_typed_model::{
-        model::{Row, ValidTime, Value, retention_hold_definition},
-        submit::{HeldUnit, Hold, HoldAt, UnitVersion, VersionAt},
-    };
-    use rtdb_value::key_id::{KeyId, held_preparation};
-
-    let mut seats = BoundedSeats::new().await?;
-    let closed = b"unit/subject".to_vec();
-    let image = Row {
-        id: vec![1], place: b"home".to_vec(), units: [closed.clone()].into(), valid: ValidTime::ALWAYS, expires: None,
-        columns: [("amount".into(), Value::Int64(1)), ("note".into(), Value::Int64(0))].into(),
-    };
-    let source = UnitVersion {
-        table: BoundedSeats::table(), key: image.key(), version: VersionAt { system_from: Timestamp(1), version: 1, ordinal: 0 },
-        units: image.units.clone(), row: None, origin: 1,
-    };
-    let hold = Hold { id: b"hold".to_vec(), at: HoldAt::Source, on: [(closed.clone(), HeldUnit::MayBeGone)].into(), rows: [].into() };
-    let mark = held_preparation(&[3; 32]);
-    let unit = KeyId::of(&mark).0;
-    let mut copy = rtdb_typed_model::judge::held_copy(&hold, &source, &image, &[closed].into(), Some(BoundedSeats::DATABASE));
-    copy.units.insert(mark);
-    let key = copy.key();
-    let request = Request::HeldCopies(HeldCopies {
-        member: BoundedSeats::DATABASE.0, unit, part: 0, work: HeldCopiesWork::Write { copies: vec![copy], custody_edep: None },
-    });
-
-    let granted_after = seats.author.cut().predecessor_time();
-    let Dispatched::Decided(append) = seats.dispatch(granted_after, request, 2).await? else { panic!("the first part appends") };
-    let TransactionRecord::Tx(tx) = append.record();
-    let held = retention_hold_definition().table.table_ref();
-    let ids: Vec<_> = tx.effects().iter().filter_map(|effect| match effect {
-        Effect::Put { table, cells, .. } if *table == held => cells.get("_id").cloned(),
-        _ => None,
-    }).collect();
-    assert_eq!(ids, [rtdb_value::value::Value::Binary(key)]);
-    seats.adopt_and_replay_prepared(append, 2).await?;
-    assert_eq!(seats.follower.head().meta.open_held_copies().map(|open| open.unit), Some(unit));
-    Ok(())
-}
-
 /// A member's resolution ends the rows its own history holds, so the bound that charged them has their room again. A retry of
 /// the same family erase answers the first receipt and refunds nothing more.
 #[tokio::test]
@@ -2753,7 +2660,7 @@ async fn a_frame_after_an_erase_carries_no_content_of_the_closed_unit() -> Resul
     let first = prepare_typed(&seats.author, &seats.buffers, &BoundedSeats::request(2, vec![named(1), plain(2)], unrestricted()), 2, None).await?;
     assert!(holds(&first, UNIT));
     seats.adopt_and_replay_prepared(first, 2).await?;
-    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], requested_at: None });
     let erased = prepare_typed(&seats.author, &seats.buffers, &BoundedSeats::request(3, vec![erase], unrestricted()), 3, None).await?;
     // An erase by unit stages no event for the versions it ends: the ledger entry it owes hides them. Each head takes the
     // mask of that entry here, as the writer's head does before it decides again.
@@ -2830,7 +2737,7 @@ async fn a_capacity_refusal_keeps_only_an_arm_whose_units_were_open() -> Result<
     assert!(submission.applied_ops().is_none() && submission.sole().is_none());
     seats.adopt_and_replay_prepared(append, 2).await?;
 
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/over".to_vec()].into(), permit: [7; 32], requested_at: None });
     seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3).await?;
     let claims = rtdb_token_issuer::VerifiedClaims::default();
     let mut budget = rtdb_fold_persisted::persisted::read_admission(4 << 20)?;
@@ -2877,7 +2784,7 @@ async fn an_erase_redacts_the_receipt_of_an_arm_a_bound_denied() -> Result<()> {
     };
     assert_eq!(retry(&seats, &seats.author, 3).await?, Receipt { replayed: true, ..first });
 
-    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(EraseUnits { units: [UNIT.to_vec()].into(), permit: [7; 32], requested_at: None });
     let erased = prepare_typed(&seats.author, &seats.buffers,
         &BoundedSeats::request(3, vec![erase], DecisionScope::unrestricted()), 3, None).await?;
     // The ledger entry of the erase hides the body, so each head takes its mask, as a writer does before it answers again.
@@ -2980,7 +2887,7 @@ async fn entry_and_share_rebuild_generation_raises_from_the_same_ordered_erase()
     let mut seats = BoundedSeats::new().await?;
     let unit = |p, generation| GenerationUnit { protection: [p; 32], generation }.to_unit();
     let erase = Mutation::Erase(EraseUnits {
-        units: [unit(7, 0), unit(7, 4), unit(8, u64::MAX)].into(), permit: [7; 32], hold: None,
+        units: [unit(7, 0), unit(7, 4), unit(8, u64::MAX)].into(), permit: [7; 32],
         requested_at: None,
     });
     let request = BoundedSeats::request(2, vec![erase], DecisionScope::unrestricted());
@@ -3098,7 +3005,7 @@ async fn an_account_that_an_erase_emptied_is_charged_afresh_by_author_and_replay
     row.units = [b"unit/subject".to_vec()].into();
     let named = BoundedSeats::request(2, vec![Mutation::Put { table, row }], unrestricted());
     assert_eq!(seats.adopt_and_replay(&named, 2).await?.outcome, Outcome::Then);
-    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None });
+    let erase = Mutation::Erase(EraseUnits { units: [b"unit/subject".to_vec()].into(), permit: [7; 32], requested_at: None });
     assert_eq!(seats.adopt_and_replay(&BoundedSeats::request(3, vec![erase], unrestricted()), 3).await?.outcome, Outcome::Then);
     let full = BoundedSeats::request(4, vec![BoundedSeats::put(2, Some(5), 0)], unrestricted());
     assert_eq!(seats.adopt_and_replay(&full, 4).await?.outcome, Outcome::Then);
@@ -3883,7 +3790,7 @@ async fn series_and_rows_replay_one_decision_and_refuse_together() -> Result<()>
     assert_eq!(append.meta().instant_series(), &manifest);
 
     let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
-        units: [vec![5; 8]].into(), permit: [7; 32], hold: None,
+        units: [vec![5; 8]].into(), permit: [7; 32],
         requested_at: None,
     });
     let applied = seats.adopt_and_replay(&request(5, vec![erase]), 4).await?;

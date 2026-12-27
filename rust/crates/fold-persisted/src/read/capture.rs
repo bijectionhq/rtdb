@@ -232,11 +232,6 @@ impl AdmittedCut {
 
     fn new(head: HeadState, cut: ReadCut, cap: Option<Timestamp>) -> Result<Self> {
         let basis = temporal_basis_for(cut.recorded_time, ReadCut::row_fold(&head, head.cut()).recorded_time)?;
-        let masked = match head.read_at(cut.basis.version()) {
-            std::borrow::Cow::Owned(masked) => Some(masked),
-            std::borrow::Cow::Borrowed(_) => None,
-        };
-        let head = masked.unwrap_or(head);
         Ok(Self { head, selected: cut.basis, basis, cap })
     }
 

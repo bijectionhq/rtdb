@@ -96,12 +96,11 @@ pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
         return Ok(None);
     }
     let refusal = retired_wire::decode_refusal(status.details())?;
-    refusal.admitted_edep().map_err(edep_refusal)?;
     let effect = crate::message_step::status_effect(refusal.reason.is_some(), refusal.effect);
     Ok(effect.map(|_| refusal))
 }
 
-pub(crate) fn edep_refusal(error: Anomaly) -> Status {
+pub(crate) fn extension_refusal(error: Anomaly) -> Status {
     let reason = match refusal_step::evidence_feature(&error.kind, error.code.name) {
         Some(feature) => Reason::Unsupported(refusal::Unsupported { feature: feature.to_owned() }),
         None => Reason::InvalidRequest(Default::default()),
@@ -120,7 +119,7 @@ mod tests {
         for kind in [Kind::Unsupported(UnsupportedKind::BehindSchema), Kind::Incorrect(IncorrectKind::Invalid)] {
             let code = kind.code();
             let name = code.name;
-            let status = edep_refusal(Anomaly::from_code(code, "evidence"));
+            let status = extension_refusal(Anomaly::from_code(code, "evidence"));
             let refusal = Refusal::decode(status.details()).unwrap();
             assert_eq!(refusal.effect(), refusal::Effect::MayHaveApplied);
             match kind {

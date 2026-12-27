@@ -39,7 +39,7 @@ pub(super) enum Duty {
     /// One round of compaction and derived files.
     Pass,
     /// Has the writer finish an erase, or remove the copies of one that never closed.
-    HeldCopies,
+    FinishErase,
     /// Looks whether the writer swept its expired rows.
     RowExpiry,
     /// Settles what an erase left in the family's hold.
@@ -154,7 +154,7 @@ fn duty_of(purpose: &DuePurpose) -> Result<(Duty, i64)> {
         DuePurpose::Collect { due_at_micros } => (Duty::Collect, due_at_micros.unwrap_or(NOW)),
         DuePurpose::PinExpiry { at_micros } | DuePurpose::ReceiptReclamation { at_micros } => (Duty::Pass, *at_micros),
         DuePurpose::RowExpiry { at_micros } => (Duty::RowExpiry, *at_micros),
-        DuePurpose::HeldCopies => (Duty::HeldCopies, NOW),
+        DuePurpose::FinishErase => (Duty::FinishErase, NOW),
         DuePurpose::AfterErase(after) => (Duty::AfterErase(after.clone()), NOW),
         DuePurpose::ScopeJob { due: ScopeJobDue::HoldFenceClose(_), at_micros } => (Duty::HoldClose, *at_micros),
         DuePurpose::RowDeadline(_) | DuePurpose::App(_) | DuePurpose::Unbound { .. } | DuePurpose::Fork { .. }

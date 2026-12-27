@@ -145,9 +145,9 @@ pub trait PoolDueWork: Send + Sync {
     async fn wake_suspended_for_erases(&self, db: Db) -> Result<()>;
     /// The history window of the parked `db`, read from its root. `None` while it has a writer.
     async fn parked_window(&self, db: Db) -> Result<Option<std::time::Duration>>;
-    /// Wakes the suspended `db` for its unfinished erases alone, with the held copies whose erase never closed, and parks it
-    /// again. False while one is left, or while the database is still being suspended: its writer has not parked.
-    async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool>;
+    /// Wakes the suspended database for its unfinished erases and parks it again.
+    /// Returns false while work remains or its writer has yet to park.
+    async fn wake_suspended_for_finish_erase(&self, db: Db) -> Result<bool>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
     /// Closes `parent -> child` only if the open edge still belongs to `attempt`, once its birth is settled at the witnessed
@@ -748,7 +748,7 @@ impl PoolDueWork for NodePoolDueWork {
         self.databases.opener().parked_floor().readable_window(&log, &head).await.map(Some)
     }
 
-    async fn wake_suspended_for_held_copies(&self, db: Db) -> Result<bool> {
+    async fn wake_suspended_for_finish_erase(&self, db: Db) -> Result<bool> {
         let head = self.log.database(db.0).head().await.map_err(log_error)?;
         let (Head::Sealed { .. }, Some(mover)) = (&head.value, &self.family_peers) else { return Ok(false) };
         let turn = self.wake_turn(db);
@@ -1601,7 +1601,7 @@ impl NodeDueExecutor {
             DuePurpose::Awake { .. } => self.fire_awake(db).await,
             DuePurpose::RowExpiry { .. } => self.fire_row_expiry(db).await,
             DuePurpose::ReceiptReclamation { .. } => self.maintain(db, &MaintenanceWork::Pass).await,
-            DuePurpose::HeldCopies => self.maintain(db, &MaintenanceWork::HeldCopies).await,
+            DuePurpose::FinishErase => self.maintain(db, &MaintenanceWork::FinishErase).await,
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
             _ => Err(Anomaly::from_code(rtdb_cell_registers::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner")),
         }
@@ -1610,7 +1610,7 @@ impl NodeDueExecutor {
         node_dues_step::maintenance_dispatch(
             Self::head_state_decision(state),
             matches!(work, MaintenanceWork::Pass),
-            matches!(work, MaintenanceWork::HeldCopies),
+            matches!(work, MaintenanceWork::FinishErase),
         )
     }
 
@@ -1662,8 +1662,8 @@ impl DueExecutor for NodeDueExecutor {
             MaintenanceAction::RunWork => self.work.maintain(db, work).await,
             MaintenanceAction::SuspendedPass => self.run_suspended_pass(db).await,
             // An erase that nobody was told of, and copies that no erase keeps, do not wait for the resume.
-            MaintenanceAction::SuspendedHeldCopies =>
-                Ok(if self.work.wake_suspended_for_held_copies(db).await? { FireOutcome::Done } else { FireOutcome::NotYet }),
+            MaintenanceAction::SuspendedFinishErase =>
+                Ok(if self.work.wake_suspended_for_finish_erase(db).await? { FireOutcome::Done } else { FireOutcome::NotYet }),
             MaintenanceAction::Deferred => Ok(FireOutcome::Deferred),
             MaintenanceAction::Rerouted => Ok(FireOutcome::Rerouted),
             MaintenanceAction::Superseded => Ok(FireOutcome::Superseded),

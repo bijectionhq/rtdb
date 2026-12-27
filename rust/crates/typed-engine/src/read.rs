@@ -146,7 +146,7 @@ pub use primary::{
 pub use row_page::RowPage;
 pub(crate) use walk_ranges::owed_ranges;
 use walk_ranges::page_cut;
-pub use work::{AnswerWitness, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
+pub use work::{AnswerWitness, JoinWork, QueryWork, ReadRefusal, ReadReport, WorkClock};
 
 pub fn record_work(report: &ReadReport, work: &[QueryWork]) {
     report.record(work);
@@ -163,7 +163,7 @@ pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>
 }
 
 fn point_ids_for(predicate: &Predicate, placed: bool, rows: bool) -> Option<Vec<&Vec<u8>>> {
-    if !read_step::admits_point_key_query(placed, predicate.table.is_retention_hold(), predicate.closed_places().is_some(), rows) {
+    if !read_step::admits_point_key_query(placed, predicate.closed_places().is_some(), rows) {
         return None;
     }
     point_ids(match predicate.row_filter()? {

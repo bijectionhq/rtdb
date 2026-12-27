@@ -394,9 +394,6 @@ mod tests {
                 RefusalKind::InvalidKey | RefusalKind::EvidenceUnavailable => {
                     assert!(matches!(reason, Reason::IncompleteHistory(_)))
                 }
-                RefusalKind::HoldUnfound => {
-                    assert!(refused(reason).unwrap().refuses(&refusal));
-                }
                 _ => {
                     assert_eq!(refused(reason).unwrap(), Decision::Refused(refusal), "{kind:?}");
                 }

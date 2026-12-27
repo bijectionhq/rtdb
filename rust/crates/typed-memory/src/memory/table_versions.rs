@@ -12,8 +12,8 @@ use rtdb_typed_model::model::TableDef;
 use rtdb_typed_model::{client_write::keeps_version, erase::binding};
 use rtdb_domain::table_versions::{Entry, ObservedVersions, VersionExpectation, VersionMask, VersionRefusal};
 
-/// The versions that `writes` advance: the catalog when they define or drop a table, erasure when they erase (`erases`), write
-/// retention hold storage, or delete, erase or write a non-live row of the unit binding or lineage attachment tables (creating
+/// The versions that `writes` advance: the catalog when they define or drop a table, erasure when they erase (`erases`),
+/// or delete, erase or write a non-live row of the unit binding or lineage attachment tables (creating
 /// a live binding or lineage attachment row advances no erasure version), and the version of each table that they define or
 /// drop, or a row or a sample of which they put, delete or erase.
 pub(super) fn version_change(writes: &[Write], erases: bool) -> VersionMask {
@@ -30,7 +30,7 @@ fn record_write(mask: &mut VersionMask, write: &Write) {
         Write::Define { def: TableDef { table, .. }, .. } | Write::Drop(table) => record(mask, Entry::Defines, false, table),
         Write::Put { table, row } => {
             let live = binding::is_system_table(table).then(|| binding::is_live_system_row(table, row));
-            record(mask, Entry::Row, memory_step::epoch_gates_erasure(table.is_retention_hold(), live), table);
+            record(mask, Entry::Row, memory_step::epoch_gates_erasure(live), table);
         }
         Write::Delete { table, .. } => record(mask, Entry::Row, gates_erasure(table), table),
         Write::Erase { table, .. } => record(mask, Entry::Erases, gates_erasure(table), table),
@@ -66,7 +66,7 @@ impl State {
 
 /// Whether the rows of `table` decide what an erase reaches.
 fn gates_erasure(table: &TableName) -> bool {
-    memory_step::epoch_gates_erasure(table.is_retention_hold(), table_versions_step::removed_row(binding::is_system_table(table)))
+    memory_step::epoch_gates_erasure(table_versions_step::removed_row(binding::is_system_table(table)))
 }
 
 impl MemoryDatabase {

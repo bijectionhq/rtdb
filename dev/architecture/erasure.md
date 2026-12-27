@@ -21,11 +21,8 @@ Family subject pages walk the two relations in order at each member's fixed inta
 
 See [the erasure specification](../../spec/erasure.allium).
 
-The typed table, source-cell registration and first-split scan share the exact `rtdb.held` identity.
-Built-in read visibility uses that same identity and scopes reads of the stored copies by their `hold` label.
-Owner routing also uses that identity for the base table of held index entries, whose writes follow the copy's source cell.
-Native transaction arms reject row and catalog effects targeting the hold table or its backing indexes.
-The typed hold judge validates the outer hold unit, the unit of the record, held units and exact generation attachments before emitting the row and its derived entries.
+An erase closes the units and masks the versions carrying them without copying any image.
+Legal retention and custody sequencing belong to the calling application.
 
 ## Retirement evidence
 
@@ -198,21 +195,21 @@ A root that is owed after the last word is told beside it (`EraseUnproven.may_re
 If the pass stopped after it gave the receipt up and before it stored the record, a root that is owed since keeps the erase pending in the same way.
 Everything else of the ended database is swept while the ledger waits. The disposal settles later by that wait, without such a relative at most until the legal deadline, and so does an erase of an ancestor that needs the settled disposal.
 A damaged record of an erase keeps its ledger until the bytes are restored, and an operator is told. So does a record whose key is lost, and one that this build does not decode. The other erases of the issuer get their last word meanwhile, and everything else of the database is swept. `RtdbErasureLedgerShort` names the position, the object and the way out: a node of a build that knows the format, or the object and its keyring put back from a version of the bucket or from the recovery copy. Where no copy opens, no act ends the wait. The erase then stays pending and its ledger and progress stay, because nobody can say what it named. An operator must not remove them. A ledger whose masking mark is lost gets no last word.
-A regional replacement answers for its source too, although the source's ledger went with its region. The certified image names each erase at or below its cut that had no receipt yet (`rtdb_erase_ledger::carried`): the position, the times, the operations, and how many copies the erase made in `rtdb.held`. No unit, no name, no asker and no hold is in it: the set of its units is a digest. The digest of the units ends with the image and is not in the record that the import keeps. An image that cannot name them all is not made.
+A regional replacement answers for its source too, although the source's ledger went with its region. The certified image names each erase at or below its cut that had no receipt yet (`rtdb_erase_ledger::carried`): the position, the times and the operations. No unit, no name, no asker and no hold is in it: the set of its units is a digest. The digest of the units ends with the image and is not in the record that the import keeps. An image that cannot name them all is not made.
 The image also names, by issuer and position, each other open erase whose rows an entry of the source names (Verus area `image_names`): one that the source resolved, one that it has resolved in part so far, and one of its own that came with a native transaction and so has no operation. The import keeps no record of those. It only has to mask them.
 An erase of whole rows closes no unit, so no import accepts an image that names one, also where it came with a native transaction. The database is shown as not covered until that erase has its receipt.
 The import refuses the image unless the replacement is born masked under every one of them with every unit (`image_export::answered_erases`). Otherwise its own files would hold the erased rows. So no file of the replacement holds them, and the import keeps each erase at `erase-carried/<domain>/<issuer>/<position>`. The receipt rests on the statements that the lost regions are destroyed (`settlement/carried.rs`). Until each is on record the erase stays pending and names those regions.
-Such a receipt states no erasure assurance, so a verifier that accepts distributed, attested custody alone refuses it.
+A receipt without distributed attestation leaves the certificate pending.
 `ErasureIssuedByAncestor` is left for a position for which nothing kept speaks, and for an ancestry of which a birth record is gone. In the embedded engine that is `rtdb.adapter/erase-issued-by-ancestor`.
 
-The receipt states what its key custody assures (`PurgeReceipt.erasure_assurance`, `rtdb_domain::erasure_assurance::ErasureAssurance`): `DistributedAttested` or `Local`.
-The class is the whole of what a customer sees. Which medium holds the keys, and how many buckets it has, is a detail of the deployment provider and no part of the receipt.
+The pool signs the erasure id, erase commit time and status, binding the statement to the requested database and issuer.
+Physical settlement and key custody remain internal.
 A purge under `Local` proves nothing, because nothing shows that a destroyed key left no readable copy on the host.
 The class comes from the opened key custody (`rtdb_keys::keyrings::PublicationKeyHome::assurance`) and not from the deployment's configuration.
 Today's cloud provider earns `DistributedAttested` with two buckets: `HomeMedium::assurance` reads the settings of both (`CompanionBucket` in `rtdb-deploy`) and maps a clean pair onto the class. The versioning alone does not tell them apart: a file bucket also answers that it was never versioned.
 It says what was found when the store opened, not what somebody changed later, and it does not speak for the custody of a lost region.
-`rtdb_adapter_api::evidence::purge::verify` refuses every other class and a receipt that states none. `verify_accepting` with `AcceptedAssurance::Any` is for development over local custody.
-The field is a section of its own in the sealed content, written only where the class is stated. So a receipt that states none has no such section, and a verifier that does not know the field refuses a receipt that states it.
+The client checks the signature and the issuer lineage before exposing either status.
+Only a durable settlement with distributed attestation yields `Destroyed`.
 
 Status used to read the live settlement again even after publication, and that could turn a purged erase back to pending: a swap of a pass that was already running changes the set of keyrings, and the successor of a member that is lost later joins the members without evidence of its own.
 Neither brings content back, and whoever was told that their data is gone must not hear the opposite later.
@@ -357,7 +354,7 @@ Checkpoint, capped fork and restore retain the joined minimum even when the visi
 An old live lease for generation zero distinguishes an empty register from a close at zero.
 Keep this fence while a delayed write or restored owner can name the protection.
 Reusing the identity after dropping the fence can authorize an old wrapping, and reusing it with the fence can deny a new one.
-Exact unit digests, held copies and unpaid notices have separate observers and retirement conditions.
+Exact unit digests and unpaid notices have separate observers and retirement conditions.
 A missing checkpoint or an unreadable suffix gives no authority to initialize a register.
 
 ### The setting that shortens a ledger
@@ -510,78 +507,6 @@ Two batches cannot be recorded in this way. They are refused as `rtdb/log-record
 
 - **The other operations do not fit.** Taken apart, they would no longer land whole. The same holds for the names of the rows that they change, which only a very long history of one row makes large.
 - **The erase names rows and not units.** No closed unit hides the rows that the first record leaves out, so they would stay readable, and a crash would leave a part of the erase.
-
-### Which versions a hold copies
-
-An erase under a hold names the units that the hold is `on` (`rtdb_typed_model::submit::Hold::on`).
-Of the versions that the erase closes, those that carry one of these units are copied. Every other one goes without a copy, in the same commit.
-So the erase of a person of whom one record is held keeps that record and nothing else of them.
-
-- **Several holds.** Send several erases of the same units in one batch, each with its own hold. A version is filed under each hold that it carries a unit of.
-- **Versions from before the unit.** A version that was written before its row had a unit of its own carries none that says which record it is of. The hold names such a record by table and id (`Hold::rows`), and each version of it that the erase closes is copied, whatever units it carries. The caller names a record in a table only if no other record had that id there.
-- **Derived units.** A row with too many units carries one derived unit in their place, and RTDB cannot tell it from any other. The caller names in `on` every derived unit that has a held unit among its members, and every one whose members it does not know. In doubt a version is copied, because a copy too few is evidence lost.
-- **A unit that must be there.** The caller marks a unit as standing (`HeldUnit::Stands`) where it read a live version that the erase closes and that carries the unit. If no closed version carries it at the position of the erase, the erase is refused as `HoldUnfound`, which the wire tells as a `Conflict` where nothing stands, and nothing is copied or closed. What the caller read has changed, or it named a wrong unit. It reads again and sends the erase anew. If a fresh read is refused too, a person has to look.
-- **A unit that can be gone.** An unmarked unit that no closed version carries does not stop the erase. An attachment that the person is not on is such a unit, and a row that an earlier erase took.
-- **What the erase records.** One number: the copies in `rtdb.held` that the erases of its record made, those of the records ahead included (`TransactionRecord.retained_copies`). The ledger entry repeats it, and so do the receipt (`PurgeReceipt.held`) and the last word without a proof (`EraseUnproven.held`). RTDB tells no caller which hold went without a copy, and no status names a hold.
-
-The copies written ahead of an erase and the count at its decision ask the same question, `Hold::covers`.
-The capture still reads every version that the erase closes, whatever the hold is on.
-
-### Copies that one record does not carry
-
-The copies under a hold cannot come after the record that closes the units. A held row would be hidden by then and not yet be in the hold, and a reader of the hold could not tell that copies are missing.
-So they go first (`rtdb_writer::pipeline::erasure::held_copies`).
-
-1. The writer opens the family's fence and captures every version that the erase reaches, as for any erase under a hold.
-2. It judges the erase record as if the copies stood, and appends nothing of that. A guard or hold that already fails, or a record that does not fit, is answered here.
-3. It asks for room in the erase ledger, for the erase record and for the removal of every copy together. Without that room nothing is written.
-4. It arms the due `held_copies`. Where that fails, nothing is written. The record of every erase arms the same due again before it is sent, with copies or without.
-5. It writes the copies in records of their own, about 2 MiB of them in each. Every copy carries a unit that names this preparation.
-6. The erase record closes the units. It says in `Effect::HeldCopies` how many copies stand, and it judges the guards of the request. Until here nothing is erased.
-
-The head has a register of these preparations, folded from the log and stored in the root with it (`rtdb_fold_persisted::history::held_copies`).
-With the erase record in the log the copies are final. Without it they go: the next write, flush, job result or open removes them before it does anything else.
-A crash in the middle of the removal leaves the same register with a higher part number, and the next writer goes on from there.
-The due `held_copies` wakes a database for it that nobody asks for, also a suspended one, and comes back every minute at the latest until the copies are gone. It is the due of every unfinished erase: it also tells the forks of an erase whose writer stopped right behind the record. It is not done while a record that a writer sent can still land, nor before the due that destroys the keys is armed. A head that holds copies without an erase record names this due with its others, so a fork or a restore has it too.
-A log or root that cannot be read opens no writer, so it never counts as an answer.
-
-- **Readers.** A head that serves reads masks the unit of an open preparation (`HeadState::for_readers`). Nobody who reads `rtdb.held` has to know about it. The change feed waits below the first copy, and a cursor from between the records reads the table again.
-- **A read at an older position.** Once the erase has closed, a position between its first copy and its record holds some of the copies. A read there is shown none of them (`HeadState::read_at`), as nobody was who read it before the erase closed. From the erase record on it is shown all of them. No read is refused, because a refusal would tell the custodian of one hold that somebody else's hold just took copies. The rows of the erase are hidden at every position, so a read of the hold there does not show that content at all. That is so at every position before the first copy too. Whoever has to see everything that a hold keeps reads it at a new position, never at an old one.
-- **What still tells of it.** A guard on `rtdb.held` whose basis lies there conflicts at the erase record, and a change feed of `rtdb.held` waits below the first copy and then has its reader read the table again. Both are for the whole table, whatever hold they are about.
-- **The answer.** The erase answers success only when its record is durable, and from then on all its copies are readable. No answer says that copies follow. An error or a lost answer says nothing of the copies, and the same request under the same retry key settles it.
-- **Positions.** A copy keeps the position of the record that wrote it. That is below the position of the erase, and above every commit that was answered before the request was sent. To find the copies of an erase, compare with such a commit, for example a mark written first, and not with the position of the erase.
-- **Forks and restores.** A fork that is cut between the records has no erase record in its own log, so its first writer removes the copies. An in-place restore keeps the copies of an erase that closed, and those alone.
-- **Retry.** A repeat of a request that did not close copies everything again.
-- **The count.** The erase record stores the number of copies, each counted once. `EraseStatus` and the purge receipt read it there, also when the batch itself was collected.
-- **Refusals.** `rtdb.adapter/held-copies-unfinished` is retryable. It says that the copies ahead of the erase were not the ones it keeps, so it closed nothing.
-- **A failed removal** raises `rtdb_erase_parts_stalled_total`. The due repeats it, so the alert stays until a removal succeeds.
-
-Three limits stay:
-
-- **Memory.** All captured versions are in memory until the erase closes. They are charged to the memory for reads (`rtdb_budget::memory::DEFAULT_EXECUTION_MEMORY_BYTES`, 512 MiB, unless the node sets another). An erase whose versions do not fit is refused as `rtdb/memory-budget-exceeded`. Nothing is copied or closed, and a repeat succeeds only with more free memory.
-- **A guard on `rtdb.held`.** Copies ahead of the erase would change what such a guard read. So this batch carries its copies in its own record too, and is refused as `rtdb/log-record-too-large` where they do not fit.
-
-## Two ways to misuse a hold
-
-The first gives no error. The second is refused in its usual form.
-
-- **One batch closes a unit and erases under a hold, and the unit is on the versions to be copied.**
-  The usual case is a key generation. The erase under the hold leaves only that unit out of the copy and still writes the copy, with its content wrapped under the old key.
-  Once the key is destroyed, the hold keeps a copy that nobody can read.
-  Close the generation in a later batch, after the copies are wrapped again. While a hold stands anywhere in the family, close no old generation at all: an erase that comes later no longer sees the versions that the closed unit hides, so it makes no copy of them and counts no loss.
-- **A guard asks whether a unit is absent from `rtdb.held`.**
-  In that table a filter on `_units` sees only the unit of the hold and the unit of the record (`row_units`), not the units that the copy brought with it.
-  So `Absent` with a filter for any other unit would always hold, although copies carry that unit.
-  Such a guard is refused as `InvalidPredicate` where the test is the whole filter or a term of its top conjunction (`Unmet::HeldUnit`).
-  Inside an `Or` it is not refused, and there it still tests nothing. A read with such a filter answers no rows.
-  To look for the copies of one record, read by its unit (`rtdb_value::key_id::held_source` of the record's id). A `UnitRows` page serves every place and every hold at once, and one that names places reads the entries of those places alone.
-  To look for the copies of a person, read the table and compare their images.
-
-**A possible design, not planned: a floor for copies.**
-A mutation would raise the lowest key generation that a copy may carry, for each protection.
-An erase under a hold would make no copy of an older version and go on, and a put to `rtdb.held` below the floor would be refused.
-It costs one stored form in the head, one mutation, and additive fields on the wire.
-It treats the symptom: an old version is unreadable because its key is gone, whether or not it is copied.
 
 ## When a fork has resolved an erase
 

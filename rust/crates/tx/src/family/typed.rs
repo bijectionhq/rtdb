@@ -21,13 +21,12 @@ pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::window as history_window;
-use rtdb_tx_contract::proto::{LegalHold as StoredHold, legal_hold as stored_hold};
-use rtdb_tx_contract::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
+use rtdb_tx_contract::proto::{typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
 use rtdb_typed_model::submit::interest::{ChangeInterest, InterestEdit};
 use rtdb_typed_model::submit::{ExpiredEvent, UniqueCondition};
 use rtdb_typed_model::submit::{
-    AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage,
+    AddResult, Blinding, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Instant, Lineage,
     Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
 };
 use rtdb_typed_model::filter::{
@@ -754,15 +753,6 @@ fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
     proto::EraseUnits {
         units: set(&erase.units),
         permit: Some(erase.permit.to_vec()),
-        spared: Some(match reach(erase.hold.as_ref()) {
-            Reach::Everything => Spared::NoHold(proto::Empty {}),
-            Reach::To(hold) => Spared::Hold(StoredHold {
-                id: Some(hold.id.clone()),
-                at: Some(match &hold.at { HoldAt::Place(place) => stored_hold::At::Place(place.clone()), HoldAt::Source => stored_hold::At::SourcePlace(proto::Empty {}) }),
-                on: hold.on.iter().map(|(unit, held)| stored_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
-                rows: hold.rows.iter().map(|(named, id)| stored_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
-            }),
-        }),
         requested_at: erase.requested_at.map(|at| at.0),
     }
 }
@@ -877,28 +867,8 @@ fn decode_prepare_index_mutation(stage: proto::mutation::PrepareIndex) -> Result
     Ok(Mutation::PrepareIndex { def: table_def_of(Some(definition))?, lease: stage_lease_of(stage.lease)? })
 }
 
-fn decode_retention_hold(hold: StoredHold) -> Result<Hold> {
-    let at = match required(hold.at, "a retention hold's placement")? {
-        stored_hold::At::Place(place) => HoldAt::Place(place),
-        stored_hold::At::SourcePlace(_) => HoldAt::Source,
-    };
-    let on = hold.on.into_iter().map(|on| Ok((
-        required(on.unit, "a held unit")?,
-        if required(on.stands, "whether a held unit stands")? { HeldUnit::Stands } else { HeldUnit::MayBeGone },
-    ))).collect::<Result<Vec<_>>>()?;
-    if !on.is_sorted_by(|(left, _), (right, _)| left < right) { return Err(invalid("A hold's units are out of order")); }
-    let rows = hold.rows.into_iter().map(|row| Ok((
-        table_name_of(row.table)?, required(row.id, "a held row's id")?,
-    ))).collect::<Result<Vec<_>>>()?;
-    if !rows.is_sorted_by(|left, right| left < right) { return Err(invalid("A hold's rows are out of order")); }
-    Ok(Hold { id: required(hold.id, "a retention hold's id")?, at, on: on.into_iter().collect(), rows: rows.into_iter().collect() })
-}
-
 fn decode_erase_mutation(erase: proto::EraseUnits) -> Result<Mutation> {
-    let hold = limit_of("the hold of an erase", kept_fields::erase_hold(&erase))
-        .map_err(|refused| invalid(refused.to_string()))?.cloned().map(decode_retention_hold).transpose()?;
     Ok(Mutation::Erase(EraseUnits {
-        hold,
         units: set_of(erase.units, "an erase's units")?,
         permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
         requested_at: erase.requested_at.map(Timestamp),
@@ -1552,8 +1522,7 @@ mod tests {
                 } },
                 Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
-                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()),
-                    on: [(b"file".to_vec(), HeldUnit::MayBeGone), (b"row".to_vec(), HeldUnit::Stands)].into(), rows: [(notes(), b"a".to_vec()), (notes(), b"b".to_vec())].into() }), requested_at: None }),
+                Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], requested_at: None }),
                 Mutation::RowDeadline(RowDeadlineEdit {
                     address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
                     edit: rtdb_history::row_deadline::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
@@ -1614,18 +1583,11 @@ mod tests {
 
     #[test]
     fn a_submission_round_trips_through_the_family_with_its_payload_exactly() {
-        for placement in [HoldAt::Place(b"p".to_vec()), HoldAt::Place(Vec::new()), HoldAt::Source] {
-            let mut sent = submit_value();
-            let hold = sent.ops.iter_mut().find_map(|op| match op {
-                Mutation::Erase(erase) => erase.hold.as_mut(),
-                _ => None,
-            }).unwrap();
-            hold.at = placement;
-            let bytes = submit(&sent).encode_to_vec();
-            let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
-            assert_eq!(received, sent);
-            assert_eq!(submit(&received).encode_to_vec(), bytes, "a submission has one encoding");
-        }
+        let sent = submit_value();
+        let bytes = submit(&sent).encode_to_vec();
+        let received = submit_of(Some(proto::Submit::decode(bytes.as_slice()).unwrap())).unwrap();
+        assert_eq!(received, sent);
+        assert_eq!(submit(&received).encode_to_vec(), bytes);
     }
 
     #[test]
@@ -1718,15 +1680,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_erase_and_a_stored_delete_say_how_far_they_reach() {
-        let erase = |hold| Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold, requested_at: None });
-        for sent in [erase(None), erase(Some(Hold { id: b"h".to_vec(), at: HoldAt::Source, on: [(b"u".to_vec(), HeldUnit::Stands)].into(), rows: [].into() }))] {
-            let mut stored = mutation(&sent);
-            assert_eq!(mutation_of(stored.clone()).unwrap(), sent);
-            let Some(proto::mutation::Kind::Erase(erase)) = stored.kind.as_mut() else { panic!("an erase") };
-            erase.spared = None;
-            assert_eq!(mutation_of(stored).unwrap_err().code, invalid("").code, "a lost hold is not an erase without one");
-        }
+    fn a_stored_delete_says_how_far_they_reach() {
         let interval = |to| DeleteValidTime::Interval(ValidTime { from: 3, to });
         for valid in [DeleteValidTime::All, DeleteValidTime::FromCommit, interval(Some(9)), interval(None)] {
             let sent = Write::Delete { table: notes(), key: b"k".to_vec(), valid, units: BTreeSet::new() };
@@ -1862,11 +1816,13 @@ mod tests {
 mod definition_round_trip {
     use super::*;
     use prost::Message;
-    use rtdb_typed_model::model::retention_hold_definition;
     #[test]
     fn committed_mode_requires_a_known_tag_and_its_physical_schema() {
         use rtdb_typed_model::model::ValidMode;
-        let mut def = retention_hold_definition();
+        let mut def = TableDef {
+            table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
+            valid_mode: false.into(), expires: false, place_by: None,
+        };
         def.columns = ["value", "label"].map(|name| ColumnDef {
             name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
         }).into();
@@ -1895,7 +1851,10 @@ mod definition_round_trip {
 
     #[test]
     fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
-        let mut def = retention_hold_definition();
+        let mut def = TableDef {
+            table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
+            valid_mode: false.into(), expires: false, place_by: None,
+        };
         def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
         def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
         def.indexes.push(IndexDef {
@@ -1923,7 +1882,10 @@ mod definition_round_trip {
 
     #[test]
     fn a_decimal_total_round_trips_through_the_family_message() {
-        let mut def = retention_hold_definition();
+        let mut def = TableDef {
+            table: TableName::new("app", "records").unwrap(), columns: Vec::new(), indexes: Vec::new(),
+            valid_mode: false.into(), expires: false, place_by: None,
+        };
         def.columns.push(ColumnDef {
             name: "amount".into(), ty: ColumnType::Decimal { precision: 38, scale: 4 }, nullable: false,
             backfill: Some(Value::Decimal { scale: 4, unscaled: -10i128.pow(37) }),

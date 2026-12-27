@@ -845,7 +845,6 @@ fn stage_over(
     );
     let mut row_slots = Vec::new();
     let mut keyed_rows = Vec::new();
-    // A held copy and its index entries are addressed at the copy's source row's cell, where they lie (SHARD-v2 R33, R57 §1, R75).
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
         let columns = definition.schema.columns().into_iter().collect::<Vec<_>>();
@@ -964,7 +963,6 @@ fn stage_over(
                 }
             }
             Effect::FamilyErase { .. } | Effect::RowsOwed { .. } => meta = meta.record_erase(erase_by()?)?,
-            Effect::HeldCopies { unit, step } => meta = meta.step_held_copies(*unit, *step)?,
             Effect::LineageAttach(_) => {}
             // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
             // state of the owner that keeps the effect, which no event carries.
@@ -1234,7 +1232,7 @@ fn taken_rows<'a, S: TransactionBase>(
         Effect::Erase { table, .. } | Effect::EraseIid { table, .. } => Some((table, staged(table)?.iid, Ended::Row)),
         Effect::EraseVersions { table, iid, versions, .. } => Some((table, *iid, Ended::Versions(versions))),
         Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-        | Effect::FoldExpired { .. } | Effect::Place { .. } | Effect::HeldCopies { .. } | Effect::BindingPremise { .. }
+        | Effect::FoldExpired { .. } | Effect::Place { .. } | Effect::BindingPremise { .. }
         | Effect::LineageAttach(_) => None,
     })
 }
@@ -1264,7 +1262,6 @@ fn owes_an_address(effect: &Effect) -> bool {
 #[cfg(test)]
 #[test]
 fn every_row_change_that_an_interest_is_matched_with_signs_an_address_or_is_refused() {
-    use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
     let key = rtdb_value::place::row_key(b"input", b"x");
@@ -1293,7 +1290,6 @@ fn every_row_change_that_an_interest_is_matched_with_signs_an_address_or_is_refu
         erase(Vec::new()), put(Value::I64(1)), Effect::Place { table: table.clone(), placement: Default::default() },
         Effect::FamilyErase { issuer: [1; 16], position: 1, units: vec![[2; 32]], part: 0, more: false },
         Effect::RowsOwed { subjects: 1 },
-        Effect::HeldCopies { unit: [3; 32], step: HeldCopiesStep::Written { copies: 1 } },
     ] {
         assert_eq!(silent.changed_row(), None, "{silent:?}");
         assert!(!owes_an_address(&silent));

@@ -22,32 +22,6 @@ use {rtdb_domain::cut_selection::FloorHeld, rtdb_value::{error::{Anomaly, Anomal
 #[derive(Clone, Debug)]
 pub struct CapturedHead(HeadState);
 
-/// The owner registers and family mask held by the same admission.
-#[derive(Clone, Debug)]
-pub struct OwnerReadEvidence {
-    owner: Arc<rtdb_fold_persisted::history::IndexHead>,
-    masks: Vec<u64>,
-}
-
-impl OwnerReadEvidence {
-    pub fn covers_at(&self, cut: Version) -> impl Iterator<Item = u64> {
-        self.owner.edep_at(cut).into_iter().chain(self.mask_covers())
-    }
-
-    pub fn edep_at(&self, cut: Version) -> Result<Option<u64>> {
-        Ok(self.covers_at(cut).max())
-    }
-
-    pub fn mask_covers(&self) -> impl Iterator<Item = u64> { self.masks.iter().copied() }
-
-    /// The registers of a database that observed no version, for a source without a head.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn genesis() -> Self {
-        Self { owner: Arc::clone(rtdb_fold_persisted::history::DbHead::genesis([1; 16]).index()), masks: Vec::new() }
-    }
-}
-
-
 impl CapturedHead {
     /// The head's state: what a node that runs a shard of this database reads home's placement and roots from.
     pub fn state(&self) -> &HeadState { &self.0 }
@@ -150,21 +124,21 @@ impl UnopenedHead {
 
     /// The head under the whole family closure `masks`.
     pub(crate) fn opened(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> CapturedHead {
-        CapturedHead(self.0.0.for_readers(Arc::clone(masks)))
+        CapturedHead(self.0.0.with_lineage_erasures(Arc::clone(masks)))
     }
 
     /// The head under the family closure `masks` and the erases it folded itself (SHARD-v2 R52).
     pub(crate) fn opened_as_owner(&self, masks: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> CapturedHead {
         let admitted = self.0.0.admit_lineage_erasures(masks);
         let masks = Arc::clone(admitted.snapshot().lineage_erasures());
-        CapturedHead(admitted.for_readers(masks))
+        CapturedHead(admitted.with_lineage_erasures(masks))
     }
 
     /// The head of a database that neither forks nor succeeds another, whose own folded erases are its whole family closure.
     pub(crate) fn opened_alone(&self) -> Option<CapturedHead> {
         let meta = &self.0.0.meta;
         let masks = Arc::clone(self.0.0.snapshot().lineage_erasures());
-        (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()).then(|| CapturedHead(self.0.0.for_readers(masks)))
+        (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()).then(|| CapturedHead(self.0.0.with_lineage_erasures(masks)))
     }
 
     /// The head with only the masks it held, for a test that reads below an admission.
@@ -179,7 +153,7 @@ impl EraseBasis for UnopenedHead {
 }
 
 /// A head as a read at one selected cut sees it ([`HeadState::read_at`]). Only [`CapturedHead::read_at`] makes one, and the
-/// readers of rows at a cut take nothing else. So no read of an older cut sees held copies that became final after it.
+/// readers of rows at a cut take nothing else.
 #[derive(Clone, Debug)]
 pub(crate) struct HeadAt<'a> {
     head: std::borrow::Cow<'a, CapturedHead>,
@@ -229,13 +203,6 @@ impl CapturedHead {
         self.0.cut()
     }
 
-    pub fn owner_read_evidence(&self) -> OwnerReadEvidence {
-        OwnerReadEvidence {
-            owner: Arc::clone(self.0.meta.index()),
-            masks: self.0.snapshot().lineage_erasures().admitted_custody_edeps().collect(),
-        }
-    }
-
     pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
 
     /// The head's keeper-witnessed lower bound on now ([`rtdb_fold_persisted::history::DbHead::witnessed_lo`]).
@@ -260,11 +227,7 @@ impl CapturedHead {
 
     /// This head as a read at `cut` sees it.
     pub(crate) fn read_at(&self, cut: Cut) -> HeadAt<'_> {
-        let head = match self.0.read_at(cut.basis.version()) {
-            std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Borrowed(self),
-            std::borrow::Cow::Owned(head) => std::borrow::Cow::Owned(Self(head)),
-        };
-        HeadAt { head, cut }
+        HeadAt { head: std::borrow::Cow::Borrowed(self), cut }
     }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
@@ -647,22 +610,6 @@ mod tests {
         assert!(successor.opened_alone().is_none());
     }
 
-    #[test]
-    fn owner_read_evidence_joins_the_mask_with_the_selected_cut() -> Result<()> {
-        use rtdb_fold_persisted::history::DbHead;
-        use rtdb_value::{coord::Version, timestamp::Timestamp};
-
-        let database = [7; 16];
-        let cut = |version| Cut { basis: Basis::new(database, version), system_time: Timestamp(version as i64) };
-        let head = DbHead::genesis(database)
-            .advance(cut(1))?.with_custody_edep(&test_cover(10))?
-            .advance(cut(2))?.with_custody_edep(&test_cover(31))?;
-        let admitted = OwnerReadEvidence { owner: Arc::clone(head.index()), masks: vec![test_cover(19).0] };
-        assert_eq!(admitted.edep_at(Version(1))?, Some(test_cover(19).0));
-        assert_eq!(admitted.edep_at(Version(2))?, Some(test_cover(31).0));
-        Ok(())
-    }
-
 
     #[test]
     fn a_read_that_names_no_tables_is_refused_past_its_residency_budget() {
@@ -780,12 +727,6 @@ mod tests {
         );
         Ok(())
     }
-}
-
-#[cfg(test)]
-fn test_cover(version: u64) -> rtdb_fold_persisted::history::custody_edep::CustodyEdep {
-    use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
-    CustodyEdep(version)
 }
 
 /// One version of the database line for all witnesses on a feed page.

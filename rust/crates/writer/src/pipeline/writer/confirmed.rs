@@ -75,7 +75,7 @@ impl WriterHandle {
         if !still_live || self.input.is_closed() {
             return Ok(None);
         }
-        let head = prefix.head.for_readers(Arc::clone(read.erasures()))
+        let head = prefix.head.with_lineage_erasures(Arc::clone(read.erasures()))
             .with_erasure_reader(Arc::clone(&snapshot.erasures), read.mark().clone());
         Ok(Some((head, read.mark().clone())))
     }

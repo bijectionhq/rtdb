@@ -7,7 +7,6 @@
 
 use prost::Message;
 use rtdb_tx_contract::proto;
-use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::{coord::{LogCut, LogId}, id::Iid};
 
 use {
@@ -57,7 +56,6 @@ impl TransactionRecord {
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         let receipt_units = receipt_units_of(message.receipt_units_count, message.receipt_units)?;
         let ended_labels = ended_labels_of(message.ended_labels_count, message.ended_labels)?;
-        let retained_copies = required(message.retained_copies, "the copies that its erases made")?;
         let tx = ResolvedTransact {
             fingerprint: required(fingerprint, "a record's fingerprint")?.try_into()
                 .map_err(|_| family::invalid("A tx outcome record's fingerprint is not 32 bytes"))?,
@@ -66,7 +64,6 @@ impl TransactionRecord {
             dated_units,
             receipt_units,
             ended_labels,
-            retained_copies,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
@@ -85,8 +82,7 @@ impl TransactionRecord {
 
 fn refuse_extensions(message: &proto::TransactionRecord) -> Result<()> {
     use proto::effect::Kind;
-    let retired_receipt = message.receipt_namespace.as_deref() == Some(crate::anchors::anchor_namespace().as_slice())
-        || message.receipt_namespace.as_deref() == Some(crate::hold_copies::hold_copy_namespace().as_slice());
+    let retired_receipt = message.receipt_namespace.as_deref() == Some(crate::anchors::anchor_namespace().as_slice());
     let retired_effect = message.effects.iter()
         .any(|effect| matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_))));
     if outcome_step::extends_record(message.text_erase.is_some(), message.row_addresses.is_some(), retired_receipt, retired_effect) {
@@ -163,12 +159,11 @@ impl ResolvedTransact {
     pub(super) fn validate_admission(&self) -> Result<()> {
         let named = |namespace: [u8; 32]| self.receipt_namespace == Some(namespace);
         match outcome_step::admission_route(
-            named(crate::request::resolution_namespace()), named(crate::request::held_copies_namespace()),
+            named(crate::request::resolution_namespace()),
             named(crate::typed::routers::router_namespace()),
-            named(crate::anchors::anchor_namespace()) || named(crate::hold_copies::hold_copy_namespace()),
+            named(crate::anchors::anchor_namespace()),
         ) {
             AdmissionRoute::Resolution => super::decide::resolve::validate_admission(self),
-            AdmissionRoute::HeldCopies => super::decide::held_copies::validate_admission(self),
             AdmissionRoute::Router => super::decide::router::validate_admission(self),
             AdmissionRoute::Retired => Err(rtdb_format::log_record::extension_unsupported()),
             AdmissionRoute::Ordinary => self.validate_request(),
@@ -229,7 +224,6 @@ fn record_fields(tx: &ResolvedTransact, include_metadata: bool) -> Result<proto:
         receipt_units: tx.receipt_units.iter().cloned().collect(),
         ended_labels: tx.ended_labels.iter().cloned().collect(),
         recorded_request: Some(request.as_bytes().to_vec()),
-        retained_copies: Some(tx.retained_copies),
     })
 }
 
@@ -566,7 +560,7 @@ fn opens_again(carried: &Effect, room: family::nesting::Room) -> bool {
         Effect::CountGroup { .. } | Effect::EraseVersions { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
         | Effect::FoldExpired { .. } => effect_of(effect(carried)).is_ok_and(|read| read == *carried),
         Effect::Delete { .. } | Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::Place { .. }
-        | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::CensusIndex { .. } => true,
+        | Effect::DeletePlaced { .. } | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::CensusIndex { .. } => true,
     }
 }
 
@@ -612,7 +606,6 @@ fn erase_kind(effect: &Effect) -> Option<proto::effect::Kind> {
             units_count: Some(units.len() as u64), part: Some(*part), more: Some(*more),
         }),
         Effect::RowsOwed { subjects } => Kind::RowsOwed(message::RowsOwed { subjects: Some(*subjects) }),
-        Effect::HeldCopies { unit, step } => Kind::HeldCopies(held_copies_message(unit, *step)),
         effect => return bound_kind(effect),
     })
 }
@@ -642,7 +635,7 @@ fn bound_kind(effect: &Effect) -> Option<proto::effect::Kind> {
         }),
         Effect::Put { .. } | Effect::Delete { .. } | Effect::Erase { .. } | Effect::CountGroup { .. } | Effect::Place { .. }
         | Effect::DeletePlaced { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. } | Effect::FamilyErase { .. }
-        | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } => return None,
+        | Effect::RowsOwed { .. } => return None,
     })
 }
 
@@ -664,15 +657,6 @@ fn kept_count_message(count: &crate::record_effect::KeptCount) -> proto::effect:
         event: count.event.as_ref().map(kept_event),
         group: count.group.as_ref().map(family::typed::kept_group),
     }
-}
-
-fn held_copies_message(unit: &[u8; 32], step: HeldCopiesStep) -> proto::effect::HeldCopies {
-    use proto::effect::held_copies::{Removed, Step};
-    proto::effect::HeldCopies { unit: Some(unit.to_vec()), step: Some(match step {
-        HeldCopiesStep::Written { copies } => Step::Written(copies),
-        HeldCopiesStep::Finished { copies } => Step::Finished(copies),
-        HeldCopiesStep::Removed { part, more } => Step::Removed(Removed { part: Some(part), more: Some(more) }),
-    }) }
 }
 
 fn lineage_attach_message(attach: &rtdb_typed_model::erase::binding::LineageAttach) -> proto::effect::LineageAttach {
@@ -743,7 +727,6 @@ fn erase_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
             more: required(family.more, "whether a later record names the rest of a family erase")?,
         },
         Kind::RowsOwed(owed) => Effect::RowsOwed { subjects: required(owed.subjects, "what an erase owes its ledger")? },
-        Kind::HeldCopies(copies) => held_copies_of(copies)?,
         kind => return bound_effect_of(kind),
     })
 }
@@ -774,8 +757,7 @@ fn bound_effect_of(kind: proto::effect::Kind) -> Result<Effect> {
         }
         Kind::CensusIndex(census) => census_index_of(census)?,
         Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_) | Kind::Put(_) | Kind::Delete(_) | Kind::Erase(_) | Kind::CountGroup(_)
-        | Kind::Place(_) | Kind::DeletePlaced(_) | Kind::EraseIid(_) | Kind::EraseVersions(_) | Kind::FamilyErase(_) | Kind::RowsOwed(_)
-        | Kind::HeldCopies(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+        | Kind::Place(_) | Kind::DeletePlaced(_) | Kind::EraseIid(_) | Kind::EraseVersions(_) | Kind::FamilyErase(_) | Kind::RowsOwed(_) => return Err(rtdb_format::log_record::extension_unsupported()),
     })
 }
 
@@ -818,20 +800,6 @@ fn kept_count_of(
         family::typed::kept_group_of(group, &source.place)
     }).transpose()?;
     Ok(crate::record_effect::KeptCount { index: required(count.index, "a kept count's index name")?, projection, event, group })
-}
-
-fn held_copies_of(copies: proto::effect::HeldCopies) -> Result<Effect> {
-    use proto::effect::held_copies::Step;
-    Ok(Effect::HeldCopies {
-        unit: array(required(copies.unit, "the unit of held copies")?, "held copies unit")?,
-        step: match required(copies.step, "a step of held copies")? {
-            Step::Written(copies) => HeldCopiesStep::Written { copies },
-            Step::Finished(copies) => HeldCopiesStep::Finished { copies },
-            Step::Removed(removed) => HeldCopiesStep::Removed {
-                part: required(removed.part, "a part of a removal")?, more: required(removed.more, "whether copies are left")?,
-            },
-        },
-    })
 }
 
 fn binding_premise_of(premise: proto::effect::BindingPremise) -> Result<Effect> {
@@ -1049,7 +1017,7 @@ mod tests {
                 reservation_guard: None, admission: None, decision: None,
                 cancelled_deadlines: Vec::new(),
             },
-            metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
+            metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
             request: Some(request), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
         }
     }
@@ -1202,7 +1170,6 @@ mod tests {
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
             Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]], part: 0, more: false },
             Effect::RowsOwed { subjects: 7 },
-            Effect::HeldCopies { unit: [4; 32], step: HeldCopiesStep::Written { copies: 3 } },
         ]
     }
 
@@ -1334,9 +1301,6 @@ mod tests {
         let units = std::collections::BTreeSet::from([Vec::new(), vec![1]]);
         let mut effects = vec![
             Effect::FamilyErase { issuer: [0; 16], position: u64::MAX, units: Vec::new(), part: 0, more: true },
-            Effect::HeldCopies { unit: [0; 32], step: HeldCopiesStep::Finished { copies: 0 } },
-            Effect::HeldCopies { unit: [9; 32], step: HeldCopiesStep::Removed { part: 0, more: false } },
-            Effect::HeldCopies { unit: [9; 32], step: HeldCopiesStep::Removed { part: u64::MAX, more: true } },
             Effect::RowsOwed { subjects: 0 },
             Effect::RowsOwed { subjects: u64::MAX },
             Effect::FamilyErase { issuer: [1; 16], position: 0, units: vec![[2; 32], [2; 32]], part: u64::MAX, more: false },
@@ -1646,7 +1610,7 @@ mod retired_wire {
 
     #[test]
     fn retired_anchor_and_hold_receipt_namespaces_are_refused_without_placed_effects() {
-        for namespace in [crate::anchors::anchor_namespace(), crate::hold_copies::hold_copy_namespace()] {
+        for namespace in [crate::anchors::anchor_namespace()] {
             let wire = proto::TransactionRecord {
                 receipt_namespace: Some(namespace.to_vec()),
                 ..Default::default()

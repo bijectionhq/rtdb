@@ -2,10 +2,10 @@ use rtdb_typed_model::{
     planning::{PhysicalStrategy, PlanDomain, PlanReceipt, SelectionBasis}, query::Answer,
     read::{AccessPath, AdapterRow, ExactFallback, Executor},
 };
-use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
+use std::{sync::Arc, time::{Duration, Instant}};
 
 use parking_lot::Mutex;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Anomaly;
 
 use crate::optimizer::Choice;
 
@@ -63,31 +63,19 @@ pub enum AnswerWitness {
     Recorded,
 }
 
-/// One call's examined erasure dependency and opt-in work, including on refusal.
+/// One call's opt-in work, including on refusal.
 #[derive(Clone, Default)]
 pub struct ReadReport(Arc<ReadObservation>);
 
 #[derive(Default)]
 struct ReadObservation {
-    evidence: Mutex<ReadEvidence>,
     work: Option<Mutex<Vec<QueryWork>>>,
 }
 
-/// A read's dependency and the individual dependencies observed in its registry discovery.
-#[derive(Clone, Debug, Default)]
-pub struct ReadEvidence {
-    pub cover: Option<u64>,
-    pub placed: bool,
-    pub registry_covers: BTreeMap<u32, Option<u64>>,
-}
-
-/// A typed read refusal with the cover and sanitized work observed before it refused.
+/// A typed read refusal with the sanitized work observed before it refused.
 #[derive(Debug)]
 pub struct ReadRefusal {
     pub reason: Anomaly,
-    pub cover: Option<u64>,
-    pub placed: bool,
-    pub registry_covers: BTreeMap<u32, Option<u64>>,
     pub work: Vec<QueryWork>,
 }
 
@@ -101,17 +89,9 @@ impl std::error::Error for ReadRefusal {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.reason) }
 }
 
-impl ReadObservation {
-    /// An observation only raises the evidence, and a read that panics in one gives no answer.
-    fn evidence(&self) -> parking_lot::MutexGuard<'_, ReadEvidence> {
-        self.evidence.lock()
-    }
-}
-
 impl From<bool> for ReadReport {
     fn from(enabled: bool) -> Self {
         Self(Arc::new(ReadObservation {
-            evidence: Mutex::default(),
             work: enabled.then(|| Mutex::new(Vec::new())),
         }))
     }
@@ -120,36 +100,9 @@ impl From<bool> for ReadReport {
 impl ReadReport {
     pub fn enabled(&self) -> bool { self.0.work.is_some() }
 
-    pub fn observe_cover(&self, stamp: Option<u64>) -> Result<()> {
-        let mut evidence = self.0.evidence();
-        evidence.cover = work_step::raised(evidence.cover, stamp);
-        Ok(())
-    }
-
-    pub fn observe_placed_edep(&self, dependency: Option<u64>) -> Result<()> {
-        let mut evidence = self.0.evidence();
-        evidence.placed |= dependency.is_some();
-        evidence.cover = work_step::raised(evidence.cover, dependency);
-        Ok(())
-    }
-
-    pub fn observe_registry_cover(&self, owner: u32, stamp: Option<u64>) -> Result<()> {
-        let mut evidence = self.0.evidence();
-        let joined = evidence.cover.max(stamp);
-        let previous = evidence.registry_covers.get(&owner).copied().flatten();
-        let owner_join = previous.max(stamp);
-        evidence.cover = joined;
-        evidence.placed |= stamp.is_some();
-        evidence.registry_covers.insert(owner, owner_join);
-        Ok(())
-    }
-
-    pub fn evidence(&self) -> ReadEvidence { self.0.evidence().clone() }
-
     pub fn refusal(&self, reason: Anomaly) -> ReadRefusal {
-        let ReadEvidence { cover, placed, registry_covers } = self.evidence();
         let work = self.refused();
-        ReadRefusal { reason, cover, placed, registry_covers, work }
+        ReadRefusal { reason, work }
     }
 
     pub(super) fn record(&self, work: &[QueryWork]) {

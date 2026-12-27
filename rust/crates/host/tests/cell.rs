@@ -5034,7 +5034,7 @@ async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
 
     support::pass_writes().await;
     let erased = submit(writer.handle(), 2, vec![Mutation::Erase(EraseUnits {
-        units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None,
+        units: [b"unit/private".to_vec()].into(), permit: [8; 32],
         requested_at: None,
     })]).await;
     // The issuer's erase job claims the family window and rewrites every member's files from durable roots. It wakes no member

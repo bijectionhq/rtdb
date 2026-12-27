@@ -1,4 +1,4 @@
-//! Collects a retention-hold cut while the family admission fence is open.
+//! Family mask admission and restore fences.
 
 use rtdb_value::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
@@ -15,11 +15,9 @@ use rtdb_log::{
 };
 use rtdb_tx::{
     replay::{Committed, ReplayError},
-    transact::GuardedWrite,
 };
 use rtdb_format::log_record::scope::{FreezeAttempt};
-use rtdb_typed_model::submit::{FamilyHoldVersion, Mutation};
-use rtdb_lineage::{lineage, lineage::fork_fence, lineage::fork_fence::Closes, lineage::fork_fence::FenceInstance, lineage::fork_fence::FencePhase, lineage::fork_fence::ForkFence, lineage::fork_fence::FenceGate, lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState, lineage::fork_fence::FenceMarks, lineage::fork_fence::HoldOpen, lineage::fork_fence::RestoreParty, lineage::fork_fence::SlotRecord, birth_records::lineage_of};
+use rtdb_lineage::{lineage, lineage::fork_fence, lineage::fork_fence::Closes, lineage::fork_fence::FenceInstance, lineage::fork_fence::ForkFence, lineage::fork_fence::FenceGate, lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState, lineage::fork_fence::FenceMarks, lineage::fork_fence::RestoreParty, lineage::fork_fence::SlotRecord, birth_records::lineage_of};
 use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_value::{
     coord::WriterEpoch,
@@ -35,10 +33,8 @@ mod hold_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_w41_step;
 use hold_w41_step::HeadState;
-use hold_step::{CutPair, Missed, PageSource};
 
-/// Passive reader of the versions protected by a family hold (§2.10-H.2.1).
-/// Each capture opens the family members under their own record protection and drops the readers after use.
+/// Passive reader for family fence settlement.
 #[derive(Clone)]
 pub struct FamilyCapture {
     frames: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
@@ -235,132 +231,6 @@ impl WriterCore {
         Ok(())
     }
 
-    /// Opens the fence and reads the family's retained versions before the issuer decides its mask.
-    pub(in crate::pipeline) async fn prepare_family_hold(
-        &mut self,
-        request: &GuardedWrite,
-    ) -> Result<Option<(ForkFence, GuardedWrite, Admission)>> {
-        let Some(units) = request.hold_units() else {
-            return Ok(None);
-        };
-
-        // A database that ended after this check is refused by the slot itself, before anybody is told ([`ForkFence::release_ended`]).
-        // A fork issues as the founder does (H.17, H.19 G2): its instance takes the family's one slot, and its own streams
-        // are never gated by it nor in its worklist.
-        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
-        self.erasure_work().finish_owed_erasure().await?;
-        // The fence of a hold names its units to the end, and one without a unit would hold nothing.
-        if units.is_empty() {
-            return Err(rtdb_value::error::Anomaly::from_code(
-                Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), "A retention hold names no unit",
-            ));
-        }
-        let (retry, _) = self
-            .write_view()
-            .durable_lookup(BTreeSet::new(), |state, reads| {
-                state.has_adapter_receipt(reads, request)
-            })
-            .await?;
-        let head = self.durable_transactions()?.head();
-        self.prepare_hold(request, head, units, retry, self.authority()?)
-            .await
-            .map(Some)
-    }
-
-    /// The N = 1 issuer's hold (H.1.5, H.15.8): its instance names no coordinator and no ticket, moves Arming → Capturing →
-    /// Captured, and after the local commit at v becomes the publication of v's mark (H.19 G4).
-    async fn prepare_hold(
-        &self,
-        request: &GuardedWrite,
-        head: &rtdb_tx::transact::HeadState,
-        units: BTreeSet<Vec<u8>>,
-        retry: bool,
-        local_writer: AppendAuthority,
-    ) -> Result<(ForkFence, GuardedWrite, Admission)> {
-        let captures = Self::hold_targets(request)?;
-        let mut admission = Admission::read(&self.options.memory)?;
-        // §2.10-H.19 G10: at N = 1 the writer holds the database for a whole restore, so a restore waiter of its own standing now was
-        // left by a restorer that died; the hold takes the family's party in its stead.
-        ForkFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
-        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: local_writer.epoch.0, h: 0 };
-        let (fence, instance) = self.open_family_hold(request, attempt, captures).await?;
-        if retry {
-            return Ok((fence, request.clone(), admission));
-        }
-        match self.family_capture()
-            .capture_family(&fence, &instance, head, &units, &mut admission)
-            .await
-        {
-            Ok(versions) => Ok((fence, request.clone().with_hold_family(versions), admission)),
-            Err(error) => {
-                self.close_family_hold(&fence).await?;
-                Err(error)
-            }
-        }
-    }
-
-    fn hold_targets(request: &GuardedWrite) -> Result<BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>> {
-        let captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)> = request
-            .adapter_submit()
-            .ok_or_else(fork_fence::fenced)?
-            .1
-            .all_ops()
-            .filter_map(|op| match op {
-                Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| {
-                    (
-                        hold.id.clone(),
-                        erase
-                            .units
-                            .iter()
-                            .map(|unit| KeyId::of(unit).0)
-                            .collect(),
-                    )
-                }),
-                _ => None,
-            })
-            .collect();
-        Ok(captures)
-    }
-
-    async fn open_family_hold(
-        &self, request: &GuardedWrite, attempt: FreezeAttempt, captures: BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
-    ) -> Result<(ForkFence, FenceInstance)> {
-        let mut ended = BTreeSet::new();
-        loop {
-            let fence = self.arm_family_hold(request, attempt, &captures).await?;
-            // H.8: the instance is written before any member's lease is read, and the walk below is the one
-            // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6), but one
-            // whose issuer ended is out of the way at once, and each such issuer is asked once.
-            let opened = fence
-                .open_hold(self.store.as_ref(), Vec::new(), None, None, || self.options.wall.now().as_micros())
-                .await?;
-            match opened {
-                HoldOpen::Opened(instance) => return Ok((fence, instance)),
-                HoldOpen::Busy { issuer, foreign } => {
-                    if !hold_step::probe_issuer(foreign, ended.insert(issuer)) { return Err(fork_fence::hold_busy()); }
-                    if !self.settle_ended_issuer(issuer).await? { return Err(fork_fence::hold_busy()); }
-                }
-                HoldOpen::Wait { .. } | HoldOpen::Overtaken => return Err(fork_fence::hold_busy()),
-            }
-        }
-    }
-
-    async fn arm_family_hold(
-        &self, request: &GuardedWrite, attempt: FreezeAttempt, captures: &BTreeSet<(Vec<u8>, BTreeSet<[u8; 32]>)>,
-    ) -> Result<ForkFence> {
-        // A writer that stalls after the timer can outlive it, so the fence opens only over the slot as it was before the timer.
-        let seen = SlotRecord::current(self.store.as_ref(), self.family_lineage()).await?.version;
-        let fence = ForkFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures.clone())
-            .timed_over(seen);
-        // An instance that this writer leaves behind gates every fork until the issuer is woken, and no request may ever come
-        // for it. So the timer that wakes it is stored first. A firing waits for this turn, and then finds nothing left.
-        if let Some(dues) = &self.options.due_reporter {
-            let issuer = self.options.database;
-            dues.arm_hold_fence_close(rtdb_attachment::due::HoldFenceClose(issuer), issuer).await?;
-        }
-        Ok(fence)
-    }
-
     pub async fn close_family_hold(&self, fence: &ForkFence) -> Result<()> {
         fence.close(self.store.as_ref()).await
     }
@@ -385,213 +255,6 @@ impl RestoreHoldParty {
 }
 
 impl FamilyCapture {
-    async fn capture_family(
-        &self,
-        fence: &ForkFence,
-        instance: &FenceInstance,
-        issuer: &rtdb_tx::transact::HeadState,
-        units: &BTreeSet<Vec<u8>>,
-        admission: &mut Admission,
-    ) -> Result<Vec<FamilyHoldVersion>> {
-        let database = self.database;
-        let store = self.store.as_ref();
-        let log = self.log.as_ref().ok_or_else(rtdb_log::no_writer)?;
-        if !fence.advance(store, |phase| *phase == FencePhase::Arming, FencePhase::Capturing).await? {
-            return Err(fork_fence::fenced());
-        }
-        let mut captured = Vec::new();
-        let mut visited = BTreeSet::new();
-        let mut pending = vec![database];
-        while let Some(member) = pending.pop() {
-            if !visited.insert(member) {
-                return Err(fork_fence::fenced());
-            }
-            pending.extend(self.capture_children(member).await?);
-            let head = if member == database {
-                self.capture_issuer_head(issuer).await?
-            } else {
-                self.capture_sibling_head(log, member, fence.family(), instance).await?
-            };
-            // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
-            self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;
-            self.capture_hold_head(&head, units, admission, &mut captured)
-                .await?;
-        }
-        fence.seal_capture(store).await?;
-        Ok(captured)
-    }
-
-    async fn capture_children(&self, member: Uuid) -> Result<BTreeSet<Uuid>> {
-        let store = self.store.as_ref();
-        let manifest = lineage::lineage(store, member).await?;
-        let children = lineage::children(store, member).await?;
-        let coverage = (!manifest.has_pending_child_edit()).then(|| {
-            manifest.edges.keys().all(|key| Uuid::try_parse(key).is_ok_and(|child| children.contains(&child)))
-        });
-        hold_step::capture_children(children, coverage).ok_or_else(fork_fence::fenced)
-    }
-
-    async fn capture_issuer_head(
-        &self, issuer: &rtdb_tx::transact::HeadState,
-    ) -> Result<rtdb_tx::transact::HeadState> {
-        let read = self.erasure_reader.require_reading()?;
-        let mut head = with_capture_masks(issuer, read.erasures());
-        // The undone intervals are read from older roots, so the capture hides the rows of settled erases there too.
-        if !read.erasures().left_out(None).is_empty() {
-            head = with_capture_masks(&head, self.whole_masks_of(self.database, issuer.meta.descent()).await?.as_ref());
-        }
-        Ok(head)
-    }
-
-    async fn capture_sibling_head(
-        &self, log: &DatabaseLog, member: Uuid, family: Uuid, instance: &FenceInstance,
-    ) -> Result<rtdb_tx::transact::HeadState> {
-        if lineage_of(self.store.as_ref(), member).await? != family {
-            return Err(fork_fence::fenced());
-        }
-        let sibling = family_member_address(log.sibling(member)).await?;
-        let state = self.read_family_member(sibling, family, instance, self.hold_lease).await?;
-        let head = state.transactions.head();
-        let masks = self.whole_masks_of(member, head.meta.descent()).await?;
-        let head = with_capture_masks(head, &masks);
-        Ok(head)
-    }
-
-    /// Every erase that reaches `member`, with all of its rows. A capture reads them for itself, also where the open database
-    /// left some in the ledger.
-    async fn whole_masks_of(&self, member: Uuid, descent: lineage::Descent) -> Result<Arc<rtdb_fold_core::erasure::LineageErasures>> {
-        let chain = rtdb_maintenance::jobs::lineage_chain(self.domain_objects.as_ref(), member, descent);
-        ErasureReader::new(Arc::clone(&self.store), self.domain.clone(), member, self.masking_marks.clone())
-            .refresh(chain, AncestorMarks::Fresh).await
-    }
-
-    /// Reads the held versions from every interval that a restore undid (§2.10-H.19 G10).
-    async fn capture_undone_cuts(
-        &self,
-        member: Uuid,
-        head: &rtdb_tx::transact::HeadState,
-        units: &BTreeSet<Vec<u8>>,
-        admission: &mut Admission,
-        captured: &mut Vec<FamilyHoldVersion>,
-    ) -> Result<()> {
-        let masks = head.snapshot().lineage_erasures();
-        // The floor of this head: the store retires a root only below a floor its head has folded.
-        let floor = head.catalog().fold().read_floor();
-        // The fold keeps the newest restores whole, and the root each one went back over keeps the restores before it whole. So each
-        // page of restores, oldest last, names the root that holds the next page.
-        let mut page = head.meta.restores().to_vec();
-        let mut older = Vec::new();
-        for link in head.meta.restore_links() {
-            turn_page(&mut page, &mut older)?;
-            let restore = page.pop().filter(|restore| restore.link() == link).ok_or_else(fork_fence::fenced)?;
-            match self.capture_undone_cut(member, &restore, masks, units, admission).await {
-                Ok((undone, before)) => {
-                    captured.extend(undone);
-                    older = before;
-                }
-                Err(error) => {
-                    // Collection deletes the restored root and its files only below the floor, and every older marker lies lower still.
-                    let missing = error.is(&Kind::NotFound(NotFoundKind::MissingObject));
-                    match hold_step::missed(missing, link.below_floor(floor)) {
-                        Missed::Collected => break,
-                        Missed::Fenced => return Err(fork_fence::fenced()),
-                        Missed::Failed => return Err(error),
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// The held versions of the one interval `restore` undid, read from the root it went back over, and the restores before it that root
-    /// keeps whole, oldest first.
-    async fn capture_undone_cut(
-        &self,
-        member: Uuid,
-        restore: &rtdb_fold_persisted::history::Restore,
-        masks: &rtdb_fold_core::erasure::LineageErasures,
-        units: &BTreeSet<Vec<u8>>,
-        admission: &mut Admission,
-    ) -> Result<(Vec<FamilyHoldVersion>, Vec<rtdb_fold_persisted::history::Restore>)> {
-        let image = object_at(self.store.as_ref(), member, Lsn(restore.through), rtdb_fold_persisted::durable_roots::RootNamed::Catalog(restore.root)).await?;
-        let ColdRoot::Root(root) = image.decode()? else {
-            return Err(fork_fence::fenced());
-        };
-        if !hold_step::went_back_over(
-            root.through.0 == restore.through,
-            root.root_publish.root == restore.root,
-            root.root_publish.frontier.0,
-            restore.at,
-        ) {
-            return Err(fork_fence::fenced());
-        }
-        let object = rtdb_fold_persisted::catalog::roots::root(member, &root.root_publish);
-        let before = rtdb_fold_persisted::catalog::roots::open(
-            object,
-            &root.root_publish,
-            &self.catalogs,
-        )
-        .await?;
-        if !hold_step::follows_marker(before.meta.last_restore_marker().map(|marker| marker.0), restore.previous_marker) {
-            return Err(fork_fence::fenced());
-        }
-        let mut undone = Vec::new();
-        self.capture_hold_head(
-            &with_capture_masks(&before, masks),
-            units,
-            admission,
-            &mut undone,
-        )
-        .await?;
-        // Copies below the rewind cut belong to the surviving incarnation.
-        undone.retain(|version| hold_step::undone(restore.position, version.source.version.version, restore.at));
-        Ok((undone, before.meta.restores().to_vec()))
-    }
-
-    async fn capture_hold_head(
-        &self,
-        head: &rtdb_tx::transact::HeadState,
-        units: &BTreeSet<Vec<u8>>,
-        admission: &mut Admission,
-        captured: &mut Vec<FamilyHoldVersion>,
-    ) -> Result<()> {
-        captured.extend(
-            rtdb_tx::transact::retained_hold_versions(head, &self.buffers, admission, units)
-                .await?,
-        );
-        Ok(())
-    }
-
-    async fn read_family_member(
-        &self,
-        log: DatabaseLog,
-        family: Uuid,
-        instance: &FenceInstance,
-        interval: Duration,
-    ) -> Result<Committed> {
-        let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-        let settled = settle_stream(self.store.as_ref(), family, self.database, instance, &log, interval, takeover, self.monotonic.as_ref()).await?;
-        match settled {
-            SettledStream::Head { head, epoch, through } => self.read_settled_member(log, family, head, epoch, through).await,
-            // H.19 G11 step 3: a pending private rewind settled by its fenced segment is captured from its base, whether or not
-            // the rewind landed and whether or when it is exposed; never waiting on exposure or on the restorer.
-            SettledStream::PrivateRewind { base } => self.read_restore_base(&log, &base).await,
-        }
-    }
-
-    /// H.19 G11 step 3: the parked base of `member`'s pending private rewind, opened at the registered retained root
-    /// `open_restore_base` required. A rewind re-exposes only versions retained there, so its full retained history of held
-    /// units, undone intervals included (G10), is a superset of both outcomes of the rewind.
-    async fn read_restore_base(&self, log: &DatabaseLog, base: &Head) -> Result<Committed> {
-        let member = log.database();
-        let image = self.parked_root(log, base).await?;
-        let cold = image.opened()?;
-        if let ColdRoot::Root(_) = cold.root() {
-            RegisteredRetainedRoot::parked(self.store.as_ref(), member, &image).await?;
-        }
-        Committed::from_cold(member, &self.catalogs, self.adapter_receipt_retention, &cold).await
-    }
-
     async fn parked_root(&self, log: &DatabaseLog, parked: &Head) -> Result<ColdImage> {
         let cut = parked.cut().ok_or_else(fork_fence::fenced)?;
         StoredRoots(self.store.as_ref()).image(&log.db, cut).await?.ok_or_else(fork_fence::fenced)
@@ -669,27 +332,6 @@ impl FamilyCapture {
     }
 }
 
-/// Goes on to the restores that the root before kept, once every restore of this page was read.
-fn turn_page<T>(page: &mut Vec<T>, older: &mut Vec<T>) -> Result<()> {
-    match hold_step::page_source(page.len(), older.len()) {
-        PageSource::Current => Ok(()),
-        PageSource::Older => {
-            *page = std::mem::take(older);
-            Ok(())
-        }
-        PageSource::Missing => Err(fork_fence::fenced()),
-    }
-}
-
-fn with_capture_masks(
-    head: &rtdb_tx::transact::HeadState,
-    masks: &rtdb_fold_core::erasure::LineageErasures,
-) -> rtdb_tx::transact::HeadState {
-    let mut combined = masks.clone();
-    combined.extend(head.snapshot().lineage_erasures());
-    head.with_lineage_erasures(Arc::new(combined))
-}
-
 async fn family_member_address(log: DatabaseLog) -> Result<DatabaseLog> {
     let observed = log.head().await.map_err(rtdb_log::log_error)?;
     log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
@@ -765,14 +407,6 @@ pub enum StreamTakeover<'a> {
 fn takeover_blocked() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code(),
         "A family member's stream outlived its hold lease and no successor seat took it over (TakeoverBlocked)")
-}
-
-/// A capture that cannot complete (§2.10-H.2.6, `hold-capture-blocked`), naming its `cause`: retryable, so the erase waits and
-/// asks again; never a mask over an uncaptured version.
-pub fn capture_blocked(cause: &'static str) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code(),
-        "A retention hold's capture cannot complete yet (hold-capture-blocked)")
-        .with_context("cause", cause.into())
 }
 
 /// A stream settled for an instance (HG3′).

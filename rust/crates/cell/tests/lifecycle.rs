@@ -944,7 +944,7 @@ async fn the_due_of_a_typed_erase_is_done_only_once_the_frames_and_images_of_its
     // An erase waits until the time of the writes before it has passed.
     now += 60_000_000;
     shared.set_time(now);
-    submit(2, vec![Mutation::Erase(EraseUnits { units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None, requested_at: None })]).await;
+    submit(2, vec![Mutation::Erase(EraseUnits { units: [b"unit/private".to_vec()].into(), permit: [8; 32], requested_at: None })]).await;
     seat.maintenance().retained_root(None).await.expect("a root that reflects the erase");
 
     let erasure = storage.erasure();

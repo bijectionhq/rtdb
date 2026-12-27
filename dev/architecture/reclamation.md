@@ -969,9 +969,9 @@ A section retraction can name an erased version held in an earlier segment, so t
 The erase pass reads the newest durable root of the issuer and every family member.
 Before its first rewrite each pass records its family window in its rewrite claim: the member and owner databases whose live files may hold one of the erase's units (Bloom filter, then exact unit set), those it found clear, and those with no live root, whose settled disposal it records once judged past its key leases.
 The hosted purge receipt (`rtdb_erasure::receipt::settle`, read by the database adapter) settles from those durable records alone: every holding or clear database named by a completed claim attributed to the erase, at its position or at a later one whose erase closes every unit it closes, or disposed; every retired one disposed; and every punctured keyring of those positions shredded in both regions. One rewrite discharges several erases and counts once in each receipt.
-The signed `PurgeReceipt.durable_settlement` binds the issuer's erase position for each settled database and the evidence that discharged it.
+The internal settlement binds the issuer's erase position for each settled database and the evidence that discharged it.
 A rewrite or clear claim is positioned in the issuer's log, while disposal and audited coverage positions are in the member's log.
-The receipt also binds the issuer positions whose punctured keyrings settled in both regions.
+The public certificate attests only the erasure id, commit time and destruction status.
 An attributed staging claim with no discharge makes hosted EraseStatus refuse `erase_staging_held`, so the caller retries status for the same erase.
 The physical-removal throttle refuses new writes as `erasure_behind`, so the caller can back off before retrying.
 A file that no build of the node can rewrite holds the removal, and at the deadline the throttle, for as long as it is live.
@@ -1092,40 +1092,19 @@ Each needs its own settled receipt and witnessed expiry, which later family inta
 The store must preserve tags and the sealed name, and producers must register obligations before destructive work and stop on refusal.
 Disposal progress requires this receipt and a keeper witness past its lease deadline.
 
-A typed erase with a source-place hold derives each held copy's placement from the erased version in the selected history, including when reapplying an erase to a restored cut.
-An embedded erase with a hold seeks the selected units across the retained cuts of its fork family while it owns the family erase lock.
-The issuer keeps one copy per source version in `rtdb.held` by the decision that closes the units for the family. Copies that its record does not carry lie in records before it ([erasure.md](erasure.md#copies-that-one-record-does-not-carry)).
-Each retained cut contributes the visibility rule of its source table.
 Native puts can carry up to 64 generation attachments alongside up to 64 ordinary units.
 Each wrapping protection contributes at most one exact generation.
 The attachment encodes a fixed tag, the caller's 32-byte protection identity and one big-endian generation.
 A reseal replaces the whole row with the current wrapping generations.
 Closing a generation through family erasure selects every version wrapped under that exact generation, even when other protections also wrap it.
 Fork and restore preserve the original bytes and the inherited closure.
-The erase writes each selected source version's canonical image to rtdb.held before masking the source, and one decision makes the copies final and masks the source.
-A held copy stores its hold unit, the unit of its record, the held unit of each ordinary unit of its source and that version's exact generations that the decision leaves open.
-It can carry up to 64 held units beside these two and its generations.
-The unit of the record (`held_source`) is a digest of the source id. Its posting stands and goes with the copy, so one seek finds the copies of a record at every place and under every hold (`RTDB.Erase.HeldSource`). No erase may name it.
-Whoever puts a copy takes its units from `rtdb_typed_model::erase::held_attachments`.
-An erase that names a unit and its held unit takes the copies from every hold and lets no later erase make one. An erase that names the unit alone leaves them.
-EraseStatus tells how many versions each hold lost to the erase: versions closed under a hold without a copy, and standing copies ended.
-A kind that is missing in `counted` was not counted, and `omitted` above zero means that a bound cut the list.
-The log record of the erase, its ledger entry and its stored receipt carry the counts, and the number of copies that the erase made. The commit's answer and the embedded surface do not.
-A hold's id in this list is for the service that erases. Never pass it to the caller of the commit or to an app.
-The canonical image retains every original unit.
-The judge, unit index, read masks and physical purge select held copies by their stored attachments.
-The ordered judge validates those attachments on every put, including puts emitted by adds in either a mutation or a condition.
-Erasing the hold unit removes all its copies, and closing an attached generation removes any existing copy that still carries it.
-Flush and compaction publish hold and generation filter evidence.
-Older evidence keeps a held file eligible for purge.
 R53 patches the actual matching versions in each retained file view, including views inherited across fork and restore.
 A clear claim checks those same retained roots for negative unit evidence.
 A completed audit records a digest of the committed mask.
-The hosted receipt authenticates that digest together with member discharges, audited surfaces and recovery key posture.
+Physical settlement stays internal to the collector.
 Coverage from an earlier selector cannot certify a mask until a new audit passes.
 
 The family purge retires held answer dependency records for the issuer, its members and their owner databases before it records settlement.
-The purge retires recognized answers issued under the obsolete held-image attachment premise.
 The name of a held answer is an HMAC of the digest of its body under the object-name key of its lineage, under its database and its cut ([`AnswerHome::key`](../../rust/crates/reclaim-ledger/src/held_answers/home.rs)), so a listing of the bucket confirms no guess of an answer.
 Its body is sealed under a key that the same lineage key gives, bound to the name (`AnswerHome::seal`), because it names units by plain digest and spells places.
 The seal is deterministic, since a second reader at one cut compares what it finds with what it would store.

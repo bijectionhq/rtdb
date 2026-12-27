@@ -155,12 +155,6 @@ pub struct LostSamples {
     pub labels: BTreeSet<Vec<u8>>,
 }
 
-type Held = (Version, InstantSeriesKey, u64, Sample);
-
-fn held_address(row: &Held) -> (&InstantSeriesKey, Version, i64) {
-    (&row.1, row.0, row.3.at_micros)
-}
-
 /// The samples that stand and that a commit ended, by that commit and the instant: when each began, and its label.
 type EndedSamples = BTreeMap<(Version, i64), (Version, Vec<u8>)>;
 
@@ -191,75 +185,6 @@ impl InstantSeriesManifest {
             }
         }
         Ok(live)
-    }
-
-    /// Retention holds read retained history, including masked starts (but
-    /// never already erased data). A block outlives its feed interval.
-    pub fn retained_samples(
-        &self, units: &BTreeSet<Vec<u8>>, closed: impl Fn(&KeyId) -> bool, admission: &mut rtdb_catalog::Admission,
-    ) -> Result<Vec<(Version, InstantSeriesKey, u64, Sample)>> {
-        let selected = |sample: &Sample| !sample.units.is_disjoint(units) && !sample.is_erased(&closed);
-        let mut found = self.held_blocks(&selected, admission)?;
-        // The judge emits held copies in capture order. A run sorts by
-        // valid time across commits, so recover occurrence order first.
-        let compare = |a: &Held, b: &Held| held_address(a).cmp(&held_address(b));
-        found.sort_unstable_by(compare);
-        if !found.is_sorted_by(|left, right| !compare(left, right).is_eq()) {
-            return Err(invalid("Duplicate retained series start at one version"));
-        }
-        let block_count = found.len();
-        let mut matched = vec![false; block_count];
-        // Only the last Put of a surviving start is represented by its
-        // block. Earlier identical Puts still have distinct edit identities.
-        for (&version, edits) in self.events.iter() {
-            for (ordinal, edit) in edits.iter().rev() {
-                let Op::Put(sample) = &edit.op else { continue };
-                if !selected(sample) { continue; }
-                Self::hold_event(&mut found, &mut matched, version, *ordinal, edit, sample, admission)?;
-            }
-        }
-        Ok(found)
-    }
-
-    fn held_blocks(
-        &self, selected: &impl Fn(&Sample) -> bool, admission: &mut rtdb_catalog::Admission,
-    ) -> Result<Vec<Held>> {
-        let mut found = Vec::new();
-        for (key, store) in self.series.iter() {
-            for block in store.blocks().iter() {
-                let extent = store.inline.get(&block.created_at).ok_or_else(|| invalid("Missing inline block extent"))?.decode_bytes;
-                let samples = block.versioned_samples(|need| admission.charge(sample_retention_step::decode_charge(extent, need as u64)))?;
-                for (origin, sample) in samples.into_iter().filter(|(_, row)| selected(row)) {
-                    admission.charge(2 * (128 + key.place.len() + key.series_id.len()) as u64)?;
-                    found.push((origin, key.clone(), 0, sample));
-                }
-            }
-        }
-        Ok(found)
-    }
-
-    fn hold_event(
-        found: &mut Vec<Held>, matched: &mut [bool], version: Version, ordinal: u64,
-        edit: &Edit, sample: &Sample, admission: &mut rtdb_catalog::Admission,
-    ) -> Result<()> {
-        let bytes = sample.units.iter().fold(256 + edit.place.len() + edit.series_id.len()
-            + sample.value.len() + sample.label.len(), |sum, unit| sample_retention_step::unit_charge(sum, 64 + unit.len()));
-        admission.charge(bytes as u64)?;
-        let key = InstantSeriesKey::new(edit.table.table_ref(), edit.place.clone(), edit.series_id.clone());
-        let target = (&key, version, sample.at_micros);
-        if let Ok(index) = found.split_at(matched.len()).0.binary_search_by(|row| held_address(row).cmp(&target))
-            && let Some(matched) = matched.get_mut(index)
-            && !*matched
-        {
-            *matched = true;
-            if found.get(index).is_none_or(|(.., held)| held != sample) {
-                return Err(invalid("Retained series event disagrees with its block"));
-            }
-            return Ok(());
-        }
-        let ordinal = sample_retention_step::event_ordinal(ordinal).ok_or_else(|| invalid("Series hold ordinal overflow"))?;
-        found.push((version, key, ordinal, sample.clone()));
-        Ok(())
     }
 
     /// Apply exact marker and family closures after the transaction's series edits. Each table that loses a sample here is
@@ -562,54 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn held_series_history_unifies_blocks_with_events_and_keeps_each_distinct_put() -> Result<()> {
-        use rtdb_budget::memory::MemoryBudget;
-        use rtdb_typed_model::{judge::held_copy, submit::{HeldUnit, Hold, HoldAt}};
-        use rtdb_value::coord::DatabaseId;
-
-        let first = put(1, 1);
-        let mut history = InstantSeriesManifest::replay(&[
-            InstantSeriesDelta {
-                version: Version(1), registrations: vec![first.table.table_ref()],
-                edits: vec![first.clone(), first.clone(), put(2, 1), put(3, 2)],
-            },
-            InstantSeriesDelta {
-                version: Version(2), registrations: vec![], edits: vec![put(1, 3)],
-            },
-        ])?;
-        let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
-        let units = [vec![99; 8]].into();
-        let held = history.retained_samples(&units, |unit| *unit == KeyId::of(&[2; 8]), &mut admission)?;
-        assert_eq!(held.len(), 4);
-        let hold = Hold { id: vec![4], at: HoldAt::Source, on: [(b"unit".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
-        let mut ids = std::collections::BTreeSet::new();
-        for (version, key, ordinal, sample) in held {
-            let item = sample.hold_version(&first.table, &key.place, &key.series_id, version.0, ordinal,
-                DatabaseId([7; 16]), Some("label".into())).unwrap();
-            let row = item.source.row.as_ref().unwrap();
-            assert_eq!(row.valid.from, sample.at_micros);
-            assert_eq!(row.units, sample.units);
-            let copy = held_copy(&hold, &item.source, row, &units, Some(item.database));
-            assert!(ids.insert(copy.id));
-        }
-        // The feed may forget the earlier same-turn Put. The retracted
-        // block at version one still belongs to this retained history.
-        history.compact_through(Version(2))?;
-        let retained = history.retained_samples(&[vec![1; 8]].into(), |_| false, &mut admission)?;
-        assert_eq!(retained.len(), 2);
-        let mut corrupt = history;
-        let key = corrupt.series.keys().next().unwrap().clone();
-        corrupt.series.get_mut(&key).unwrap().blocks[0].row_count += 1;
-        assert!(corrupt.retained_samples(&units, |_| false, &mut admission).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn repeated_run_splits_keep_capture_order_and_guard_dependencies() -> Result<()> {
-        use rtdb_budget::memory::MemoryBudget;
+    fn repeated_run_splits_keep_guard_dependencies() -> Result<()> {
         use rtdb_typed_model::{
-            filter::{Predicate, ValidSelect}, judge::held_copy, query::{Query, Shape}, read::series::Purpose,
-            submit::{Hold, HoldAt}, workspace::Workspace,
+            filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose,
+            workspace::Workspace,
         };
         use {rtdb_value::coord::DatabaseId, rtdb_domain::scope::RowAccess};
 
@@ -624,24 +505,6 @@ mod tests {
             tx(3, vec![first.clone(), first.clone(), put(30, 4)]),
             tx(4, vec![Edit { op: Op::Point(40), ..first.clone() }, put(5, 5)]),
         ])?;
-        let capture = |image: &InstantSeriesManifest| -> Result<_> {
-            let units = [vec![99; 8]].into();
-            let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
-            let hold = Hold { id: vec![4], at: HoldAt::Source, on: [(b"unit".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
-            let mut copies = Vec::new();
-            for (origin, series, ordinal, row) in image.retained_samples(&units, |_| false, &mut admission)? {
-                let item = row.hold_version(&first.table, &series.place, &series.series_id,
-                    origin.0, ordinal, DatabaseId([7; 16]), None).unwrap();
-                let copy = held_copy(&hold, &item.source, item.source.row.as_ref().unwrap(), &units, Some(item.database));
-                copies.push((origin.0, row.at_micros, ordinal, copy));
-            }
-            Ok(copies)
-        };
-        let expected = capture(&source)?;
-        assert_eq!(expected.iter().map(|(v, t, n, _)| (*v, *t, *n)).collect::<Vec<_>>(),
-            [(1, 20, 0), (1, 40, 0), (2, -10, 0), (3, 20, 0), (3, 30, 0), (4, 5, 0), (3, 20, 1)]);
-        assert_ne!(expected[0].3.id, expected[3].3.id);
-        assert_ne!(expected[3].3.id, expected[6].3.id);
         let query = Query {
             predicate: Predicate { table: first.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
@@ -655,7 +518,6 @@ mod tests {
             packed.compact_through(Version(floor))?;
             packed = InstantSeriesManifest::decode_standalone(&packed.encode_standalone()?)?;
             packed.require_history(Version(4), floor, std::iter::empty())?;
-            assert_eq!(capture(&packed)?, expected);
             for at in floor..=4 {
                 let issued = read(&source, at, Purpose::Record)?;
                 assert_eq!(read(&packed, at, Purpose::Record)?, issued);
@@ -674,7 +536,6 @@ mod tests {
         weaker.compact_through(Version(3))?;
         weaker.require_history(Version(4), 3, std::iter::empty())?;
         assert_eq!(read(&weaker, 4, Purpose::Record)?, read(&packed, 4, Purpose::Record)?);
-        assert_ne!(capture(&weaker)?, expected);
 
         let late = tx(5, vec![put(20, 6), put(-20, 7)]);
         let mut reference = source.through(Version(3))?;
@@ -694,14 +555,12 @@ mod tests {
         assert_eq!(live[&-20].0, Version(5));
         let mut reference = reference.rewrite_excluding(&closed)?;
         reference.events.retain(|v, _| *v >= Version(5));
-        assert_eq!(capture(&clean)?, capture(&reference)?);
         assert_eq!(read(&clean, 5, Purpose::Replay)?.digest, read(&reference, 5, Purpose::Record)?.digest);
         Ok(())
     }
 
     #[test]
-    fn checkpoint_index_skips_masked_slots_without_losing_hold_occurrences() -> Result<()> {
-        use rtdb_budget::memory::MemoryBudget;
+    fn checkpoint_index_skips_masked_slots() -> Result<()> {
         use rtdb_typed_model::{
             filter::{Predicate, ValidSelect}, query::{Query, Shape}, read::series::Purpose, workspace::Workspace,
         };
@@ -728,15 +587,6 @@ mod tests {
         let packed = head.fold_control(&raise, 4)?;
         let reopened = DbHead::restore(&packed.snapshots()?, &crate::catalog::roots::base_inventory())?;
         let image = reopened.instant_series();
-        let capture = |manifest: &InstantSeriesManifest| {
-            let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
-            manifest.retained_samples(&[vec![99; 8]].into(), |_| false, &mut admission)
-        };
-        let held = capture(image)?;
-        assert_eq!(held, capture(&source)?);
-        assert_eq!(held.iter().filter(|(_, _, _, row)| row.at_micros == -8)
-            .map(|(v, _, n, _)| (v.0, *n)).collect::<Vec<_>>(), [(1, 0), (2, 0), (2, 1)]);
-
         let mut query = Query {
             predicate: Predicate { table: old.table.clone(), places: [vec![1]].into(), families: Default::default(),
                 valid: ValidSelect::All, filter: None },
@@ -748,7 +598,6 @@ mod tests {
         purged.compact_through(Version(2))?;
         let purged = InstantSeriesManifest::decode_standalone(&purged.encode_standalone()?)?;
         purged.require_history(Version(2), 2, std::iter::empty())?;
-        assert_eq!(capture(&purged)?.len(), 3);
         for (manifest, version, replacement) in [(image, 3, false), (&branch, 2, true), (&purged, 2, false)] {
             let cut = Version(version);
             let store = &manifest.series[&key];

@@ -18,8 +18,8 @@ use rtdb_wire::told::reach::{reach, Reach};
 #[cfg(all(verus_keep_ghost, tx_area))]
 use crate::contract as rtdb_tx_contract;
 use rtdb_tx_contract::proto::{
-    self, erase_units::Spared, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, CountRange, Cut, Effects,
-    Empty, EntityId, EraseUnits, AtomicAdd, Guard, GuardedWrite, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
+    self, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, CountRange, Cut, Effects,
+    Empty, EntityId, AtomicAdd, Guard, GuardedWrite, HoldRelease, HoldRetain, HoldStep, PutRow, RetractBound,
     TableRef, TypedValidTime, Window, Filter, Predicate, TypedTable, ValidSelect,
 };
 
@@ -163,21 +163,6 @@ pub(crate) fn total(wire: &Total) -> TotalForm<'_> {
             Some(Limit::Bound(bound)) => Some(Reach::To(bound)),
             None => None,
         },
-    }
-}
-
-/// The hold that a stored erase spares. An erase without one says so.
-#[cfg_attr(all(verus_keep_ghost, tx_area), verus_spec(out => ensures
-    out is None <==> wire.spared is None,
-    (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),
-    out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),
-))]
-pub(crate) fn erase_hold(wire: &EraseUnits) -> Option<Reach<&LegalHold>> {
-    let EraseUnits { units: _, permit: _, requested_at: _, spared } = wire;
-    match spared {
-        Some(Spared::NoHold(_)) => Some(Reach::Everything),
-        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),
-        None => None,
     }
 }
 

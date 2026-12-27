@@ -69,7 +69,6 @@ pub(super) enum Gap {
     Bound,
     Unique,
     ArmObservations,
-    HoldDestinations,
     Binding,
     ParkedBinding,
 }
@@ -95,6 +94,6 @@ pub(super) fn report(gap: Gap) -> Report {
         Gap::RetiredProbe => Report::EraseRetired,
         Gap::UnreadDescendant => Report::Busy,
         Gap::InvalidKey | Gap::MissingEvidence | Gap::Bound | Gap::Unique
-        | Gap::ArmObservations | Gap::HoldDestinations | Gap::Binding | Gap::ParkedBinding => Report::IncompleteHistory,
+        | Gap::ArmObservations | Gap::Binding | Gap::ParkedBinding => Report::IncompleteHistory,
     }
 }

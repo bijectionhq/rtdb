@@ -177,7 +177,7 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
             not_applied(Kind::Busy(BusyKind::Busy), "Another decision came between")
         }
         Refusal::EvidenceUnavailable | Refusal::BindingUnread { .. } | Refusal::DescendantBindingUnread { .. } | Refusal::BoundUnread { .. }
-        | Refusal::HoldDestinationsUnread(_) | Refusal::UniqueUnread(_) =>
+        | Refusal::UniqueUnread(_) =>
             not_applied(Kind::Unavailable(UnavailableKind::Unavailable), "The evidence of the decision could not be read"),
         // `undecided` has answered these.
         Refusal::KeyExpired | Refusal::RetryUnverifiable { .. } | Refusal::InvalidKey | Refusal::StoredContradiction { .. }
@@ -193,7 +193,7 @@ fn passing(cause: &Refusal) -> Option<SubmitError> {
         | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::InvalidPredicate { .. } | Refusal::CapacityExceeded(_) | Refusal::Unauthorized
         | Refusal::Unsupported { .. } | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::Interest(_)
-        | Refusal::Fence(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort | Refusal::HoldUnfound { .. } => None,
+        | Refusal::Fence(_) | Refusal::IncarnationChanged | Refusal::UnitIdTooShort => None,
     }
 }
 

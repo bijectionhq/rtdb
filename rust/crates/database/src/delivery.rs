@@ -46,7 +46,6 @@ enum ReadBasis {
     Committed {
         database: Arc<super::DatabaseHandle>,
         basis: InflightBasis,
-        report: Option<rtdb_typed_engine::read::ReadReport>,
     },
     Speculative(SpeculativeReadRelease),
 }
@@ -56,8 +55,8 @@ impl AdapterReadDelivery for ReadBasis {
     async fn grant(&self, cancellation: &tokio_util::sync::CancellationToken) -> Result<RegionServed> {
         cancellation.run_until_cancelled(async {
             match self {
-                Self::Committed { database, basis, report } => {
-                    database.check_current_family(basis, report.as_ref()).await?;
+                Self::Committed { database, basis } => {
+                    database.require_current_family(basis).await?;
                     database.check_erased_since(basis).await
                 }
                 Self::Speculative(read) => read.require_current().await,
@@ -71,7 +70,6 @@ impl super::DatabaseHandle {
     pub(crate) async fn protected_answer<T, F>(
         self: &Arc<Self>, admission: &ReadAdmission, head: UnopenedHead,
         speculative: Option<SpeculativeReadRelease>,
-        report: Option<&rtdb_typed_engine::read::ReadReport>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> Result<(T, Arc<dyn AdapterReadDelivery>)>
     where
@@ -84,7 +82,7 @@ impl super::DatabaseHandle {
                 ReadBasis::Speculative(read)
             }
             None => ReadBasis::Committed {
-                database: Arc::clone(self), report: report.cloned(), basis: InflightBasis::of(&*head),
+                database: Arc::clone(self), basis: InflightBasis::of(&*head),
             },
         };
         let context = ReadContext::foreground().with_held_view(HeldView::new(head.clone()));

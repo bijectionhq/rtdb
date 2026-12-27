@@ -9,29 +9,17 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn tagged(retention_hold: bool, held: bool) -> bool {
-    retention_hold || held
-}
-
-pub open spec fn ordinary(units: bool, held: bool, put: bool) -> bool {
-    units && !held && put
+pub open spec fn ordinary(units: bool, put: bool) -> bool {
+    units && put
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == tagged(retention_hold, held_postings),
+        out == ordinary(units, put),
 ))]
-pub(crate) fn needs_tag(retention_hold: bool, held_postings: bool) -> bool {
-    retention_hold || held_postings
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == ordinary(units, held, put),
-))]
-pub(crate) fn ordinary_posting(units: bool, held: bool, put: bool) -> bool {
-    put && units && !held
+pub(crate) fn ordinary_posting(units: bool, put: bool) -> bool {
+    put && units
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -40,14 +28,6 @@ pub(crate) fn ordinary_posting(units: bool, held: bool, put: bool) -> bool {
 ))]
 pub(crate) fn read_attachment(put: bool, columns: usize) -> bool {
     put && columns == 1
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (retention_hold && put),
-))]
-pub(crate) fn read_source(retention_hold: bool, put: bool) -> bool {
-    retention_hold && put
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

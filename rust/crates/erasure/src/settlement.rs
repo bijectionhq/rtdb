@@ -133,10 +133,10 @@ impl<'a> ErasureRecords<'a> {
         if let Some(receipt) = self.receipt(position).await? { return Ok(Some(KeptErase::Receipt(receipt))); }
         let Some(marks) = self.marks else { return Ok(None) };
         let Some(record) = marks.unproven().read(self.issuer, position).await? else { return Ok(None) };
-        let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, retained_copies: held, missing } = record;
+        let UnprovenErase { erased, requested_at, target, erase_by, erase_ordinals, missing } = record;
         let may_remain = self.owed_since_the_last_word(position).await?;
         Ok(Some(KeptErase::Unproven(RetiredErase {
-            state: ErasureState::Unproven { erased, requested_at, target, erase_by, held, missing, may_remain }, erase_ordinals,
+            state: ErasureState::Unproven { erased, requested_at, target, erase_by, missing, may_remain }, erase_ordinals,
         })))
     }
 
@@ -195,7 +195,6 @@ impl<'a> ErasureRecords<'a> {
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
     /// Of a family imported from lost regions it says pending and names each that is not stated destroyed, once everything
     /// here is destroyed.
-    /// The copies in `rtdb.held` are those that the erase's record counted, which its entry keeps. `backups` counts the history pins taken before a time.
     pub async fn state(
         &self, erased: Basis, committed: &CommittedErase, backups: impl FnOnce(Timestamp) -> u64,
     ) -> Result<ErasureState> {
@@ -243,7 +242,7 @@ impl<'a> ErasureRecords<'a> {
         let routers_at = record_at(routers.iter().map(|retirement| evidence.router_retired_at.get(retirement).copied().map(Timestamp)));
         PurgeFacts {
             erased, databases,
-            held: entry.retained_copies, backups, pages: evidence.patched,
+            backups, pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.audits.passed_at().map(Timestamp),
             audited: &evidence.audited, routers: &routers, routers_at, kept_totals,
             family_mask_digest: Some(family_mask_digest),

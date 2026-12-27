@@ -45,13 +45,6 @@ pub(super) fn plain_turn(no_attempt: bool, closed_ancestors: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (no_family && no_copies),
-))]
-pub(super) fn plain_holds(no_family: bool, no_copies: bool) -> bool {
-    no_family && no_copies
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (same_table && same_id && same_time && same_expectation),
 ))]
 pub(super) fn same_version_guard(same_table: bool, same_id: bool, same_time: bool, same_expectation: bool) -> bool {

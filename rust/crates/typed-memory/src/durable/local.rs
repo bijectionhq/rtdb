@@ -1164,7 +1164,7 @@ mod tests {
         let mut input = request();
         input.within = Some(HistoryWindow::Before(Timestamp(10)));
         input.ops.insert(0, Mutation::Erase(EraseUnits {
-            units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None,
+            units: [b"unit/subject".to_vec()].into(), permit: [1; 32], requested_at: None,
         }));
         let issue = |db: &mut LocalDatabase, body: &Submit| {
             db.submit(body, [4; 32], &DecisionScope::unrestricted(), Timestamp(10))
@@ -1661,7 +1661,7 @@ mod tests {
         let visibility = DecisionScope::unrestricted();
         db.submit(&Submit { retry_key: retry_key(2), ops: vec![put], ..request() }, [4; 32], &visibility, Timestamp(2))?.unwrap();
         db.checkpoint(|| Timestamp(100))?;
-        let erase = Mutation::Erase(EraseUnits { units, permit: [1; 32], hold: None, requested_at: None });
+        let erase = Mutation::Erase(EraseUnits { units, permit: [1; 32], requested_at: None });
         let Evidence::Applied { erasures, .. } = db.submit(
             &Submit { retry_key: retry_key(3), ops: vec![erase], ..request() }, [4; 32], &visibility, Timestamp(3),
         )?.unwrap() else { panic!("erase should apply") };

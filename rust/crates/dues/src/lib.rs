@@ -97,8 +97,7 @@ pub struct DeriveInput {
     pub earliest_pin_expiry_micros: Option<i64>,
     pub row_expiry_micros: Option<i64>,
     pub earliest_receipt_reclamation_micros: Option<i64>,
-    /// Whether the head holds copies under a retention hold without the record that closes their erase, or a database that serves
-    /// has not named the rows that an erase of its family hides.
+    /// Whether a serving database has yet to name the rows hidden by a family erase.
     pub has_unfinished_erase: bool,
     /// Optional single application due entry.
     pub app_due: Option<AppDue>,
@@ -128,7 +127,7 @@ pub fn derive(input: &DeriveInput, disposition: Disposition) -> DueSet {
         items.push(DuePurpose::RowExpiry { at_micros });
     }
     items.extend(input.earliest_receipt_reclamation_micros.map(|at_micros| DuePurpose::ReceiptReclamation { at_micros }));
-    items.extend(derive_step::owed(input.has_unfinished_erase, DuePurpose::HeldCopies));
+    items.extend(derive_step::owed(input.has_unfinished_erase, DuePurpose::FinishErase));
     items.extend(input.app_due.clone().map(DuePurpose::App));
     DueSet::from_iter(items)
 }
@@ -232,8 +231,8 @@ pub trait DueReporter: rtdb_row_deadlines::review::DeadlineReviews {
     /// Arms the due that has a writer of `database` finish an erase: tell the descendants of one that landed, and remove the held
     /// copies of one that did not. It is armed before the first copy and again before the record of every erase, so neither
     /// stands without it. Arming it again arms the same due, and one that fires meanwhile fires again.
-    fn arm_held_copies(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        let set = DueSet::from_iter([DuePurpose::HeldCopies]);
+    fn arm_finish_erase(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let set = DueSet::from_iter([DuePurpose::FinishErase]);
         Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
     }
 

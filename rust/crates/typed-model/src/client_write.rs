@@ -21,7 +21,6 @@ pub fn owner(schema: &str, name: &str) -> Owner {
         typed_schema: is_typed_schema(schema),
         registry: name.starts_with('_'),
         declared: typed_table(schema, name),
-        hold: rtdb_value::id::matches_retention_hold_table(schema, name),
         bound: own.as_ref().is_some_and(crate::bound::is_bound_table),
         binding: own.as_ref().is_some_and(is_system_table),
     })
@@ -53,7 +52,7 @@ mod tests {
     #[test]
     fn units_are_posted_for_the_rows_of_declared_typed_tables_alone() {
         for (schema, name, posted) in [
-            ("app", "docs", true), ("rtdb", "held", true), ("rtdb", "bounds", true), ("rtdb", "unit_bindings", true),
+            ("app", "docs", true), ("rtdb", "bounds", true), ("rtdb", "unit_bindings", true),
             ("public", "docs", false), ("app", "docs$units", false), ("rtdb", "_tables", false), ("rtdb", "receipts", false),
         ] {
             assert_eq!(posts_units(&TableRef::new(schema, name)), posted, "{schema}.{name}");

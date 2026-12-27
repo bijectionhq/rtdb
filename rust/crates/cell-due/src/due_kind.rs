@@ -52,11 +52,9 @@ pub enum DueKind {
     RowDeadline,
     /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep, and seats a writer over one that died.
     RowExpiry,
-    /// `held_copies/<db>`: armed before the record of every erase, and before the first held copy that goes ahead of one. Reach the
-    /// database's writer, waking it if parked or suspended: it tells the descendants of an erase that landed, and removes every
-    /// copy whose erase never closed. It is not done while a record that a writer sent can still land. A database that serves asks for it
-    /// too while an erase owes the names of its rows there, and its writer then names them.
-    HeldCopies,
+    /// Wake the writer to publish a committed erase to descendants and name its remaining rows.
+    /// Keep the job while an outstanding record can still land.
+    FinishErase,
     /// `after_erase/<issuer>.<follow-up>`: a follow-up an erase of the issuer owes, router retirement or kept-total
     /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's
     /// writer, waking a cold database, unless the owner's witness is recorded already.
@@ -130,7 +128,7 @@ impl DueKind {
     pub(crate) fn follows_database(self) -> bool {
         match self {
             Self::Awake | Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
-            | Self::RowDeadline | Self::RowExpiry | Self::HeldCopies | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
+            | Self::RowDeadline | Self::RowExpiry | Self::FinishErase | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
@@ -143,7 +141,7 @@ impl DueKind {
         match self {
             Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
             Self::Awake | Self::Unbound | Self::Fork | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexExpiry
-            | Self::PinExpiry | Self::RowDeadline | Self::RowExpiry | Self::HeldCopies | Self::AfterErase
+            | Self::PinExpiry | Self::RowDeadline | Self::RowExpiry | Self::FinishErase | Self::AfterErase
             | Self::ScopeJob | Self::Restore => false,
         }
     }
@@ -168,7 +166,7 @@ impl DueKind {
             Self::Unbound => Some(Told { after: DAY, every: Some(WEEK) }),
             Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
             | Self::Maintenance | Self::IndexExpiry | Self::PinExpiry | Self::RegisterDisposal
-            | Self::RowDeadline | Self::RowExpiry | Self::HeldCopies | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
+            | Self::RowDeadline | Self::RowExpiry | Self::FinishErase | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
     }
 
@@ -187,7 +185,7 @@ impl DueKind {
     pub(crate) fn keeps_id_when_retimed(self) -> bool {
         match self {
             Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal | Self::RowDeadline
-            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::HeldCopies => true,
+            | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::FinishErase => true,
             _ => false,
         }
     }

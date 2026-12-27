@@ -597,7 +597,7 @@ pub fn feed_put_key(events: &[StoredEvent]) -> Result<Option<&[u8]>> {
 /// Without either bound, the ledger IID alone cannot rule any key out of the range.
 pub fn feed_iid_bounds(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> std::ops::RangeInclusive<Iid> {
     let table = row_iids.table_iids().table();
-    if !step::ids_follow_keys(rtdb_typed_model::model::typed_table(&table.schema, &table.table), table.is_retention_hold()) {
+    if !step::ids_follow_keys(rtdb_typed_model::model::typed_table(&table.schema, &table.table)) {
         return Iid::MIN..=Iid::MAX;
     }
     let hi = hi.unwrap_or_default();

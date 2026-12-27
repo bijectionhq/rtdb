@@ -109,7 +109,7 @@ impl HostedDatabase {
             admission.require_cut(at.0)?;
             let admission = &admission;
             let (probes, delivery) = handle.protected_answer(
-                admission, head, None, None,
+                admission, head, None,
                 |head, ctx| async move {
                     let storage = self.storage.with_read_context(&ctx);
                     let fold = head.state();

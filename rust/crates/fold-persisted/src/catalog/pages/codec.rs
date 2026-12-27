@@ -263,7 +263,6 @@ impl LeafPage {
         for body in self.live {
             let file = LiveFile::new(publication::File::decode_descriptor_body(&body)?)
                 .map_err(|error| corrupt(format!("A catalog leaf holds an invalid file descriptor: {error}")))?;
-            file.descriptor().require_held_unit_evidence(table)?;
             leaf.live.insert(file.meta().object.name, file);
         }
         for life in self.life {

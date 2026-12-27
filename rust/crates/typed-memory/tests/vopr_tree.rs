@@ -2000,7 +2000,6 @@ impl Universe {
                 ops: vec![Mutation::Erase(EraseUnits {
                     units: BTreeSet::from([UNITS[unit as usize].to_vec()]),
                     permit: [7; 32],
-                    hold: None,
                     requested_at: None,
                 })],
             };

@@ -38,9 +38,7 @@ pub mod data {
         use rtdb_wire::told::{field::Refused, reach::{Reach, limit_of, reach}};
 
         listed! {
-            Hold { on, rows }, "hold.listed";
             EraseUnits { units, generation_units }, "erase.listed";
-            EraseUnproven { missing, may_remain }, "unproven.listed";
         }
 
         impl SubmitRequest {
@@ -172,7 +170,6 @@ pub mod data {
                     recorded_cut,
                     effect,
                     work: Vec::new(),
-                    edep_evidence: None,
                     appended_nothing: false,
                 }
             }

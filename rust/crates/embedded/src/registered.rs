@@ -130,8 +130,8 @@ impl EmbeddedDatabase<Registered> {
     pub fn fire_registered(&mut self, permit: FiringPermit) -> io::Result<Result<(), Anomaly>> {
         self.owner.session.fire_registered(permit)
     }
-    pub fn erase_status(&self, id: &[u8; 16]) -> Result<ErasureState, Anomaly> {
-        self.owner.session.erase_status(id)
+    pub fn is_erase_pending(&self, id: &[u8; 16]) -> Result<bool, Anomaly> {
+        self.owner.session.erase_status(id).map(|state| !matches!(state, ErasureState::Purged { .. }))
     }
     pub fn newest_outstanding_erase(&self) -> Option<Version> { self.owner.session.newest_outstanding_erase() }
     pub fn advance_retention(&mut self, policy: RetentionPolicy, lower: Option<WitnessedLower>) -> io::Result<()> {
@@ -209,8 +209,8 @@ impl EmbeddedDatabase<Linked> {
     pub fn observe_member<R>(&self, db: &MemoryDatabase, read: impl FnOnce(&dyn Source) -> R) -> io::Result<R> {
         self.owner.directory.observe_member(db, read)
     }
-    pub fn erase_status(&self, db: &MemoryDatabase, id: &[u8; 16]) -> Result<ErasureState, Anomaly> {
-        self.owner.directory.erase_status(db, id)
+    pub fn is_erase_pending(&self, db: &MemoryDatabase, id: &[u8; 16]) -> Result<bool, Anomaly> {
+        self.owner.directory.erase_status(db, id).map(|state| !matches!(state, ErasureState::Purged { .. }))
     }
     pub fn settle(&self, expected: Expectation) -> io::Result<Settlement> { self.owner.directory.settle(expected) }
     pub fn checkpoint(&mut self) -> Result<(), FamilyError> { self.owner.directory.checkpoint() }

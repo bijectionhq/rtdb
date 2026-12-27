@@ -6,14 +6,12 @@ use rtdb_adapter_api::{
     data::v1 as proto,
     evidence::{
         database_end::{self, AskedDatabase, EndStatedByPool, StatedCause}, failover::verify_failover_certificate, floors, lineage::LineageEvidence,
-        purge::{self, AcceptedAssurance},
     },
-    typed::purge::SettledPurge,
 };
 use rtdb_client_api::evidence::{
     Ancestry, DatabaseEnd, EndCause, Ending, FloorInventory, FloorStatement, Inherited, Lineage, LineageEnvelope,
-    PastRestore, Purge, PurgeReceipt, Recovered, Recovery, RecoveryCertificate, RecoveryEnd, UndoneFloor, VerifiedDatabaseEnd,
-    VerifiedFloorInventory, VerifiedLineage, VerifiedPurgeReceipt, VerifiedRecoveryCertificate,
+    PastRestore, ErasureCertificate, ErasureProof, ErasureStatus, Recovered, Recovery, RecoveryCertificate, RecoveryEnd, UndoneFloor, VerifiedDatabaseEnd,
+    VerifiedFloorInventory, VerifiedLineage, VerifiedRecoveryCertificate,
 };
 use {rtdb_frame_evidence::{certificate::Invalid, frame_header::RestoredControlFields}, rtdb_history::lineage::{Birth, ForkOrigin, ForkPoint, LineagePolicy, LossStart}};
 use rtdb_value::{coord::{DatabaseId, Version}, error::Anomaly, timestamp::Timestamp};
@@ -71,34 +69,21 @@ impl EvidenceVerifier {
         handle.decision(database, &expected, &reply)?.ok_or_else(malformed)
     }
 
-    /// That `erasure`, which `database` was asked about, is carried out. A pool that kept its keys locally shows none.
-    pub fn purge_receipt(&self, database: DatabaseId, erasure: [u8; 16], receipt: &PurgeReceipt) -> Result<VerifiedPurgeReceipt, Anomaly> {
-        self.purged(database, erasure, &read(receipt.as_bytes())?)
-    }
-
-    pub(crate) fn purged(
-        &self, database: DatabaseId, erasure: [u8; 16], reply: &proto::EraseStatusReply,
-    ) -> Result<VerifiedPurgeReceipt, Anomaly> {
-        let (receipt, issuer) = self.by_a_pool(|key| {
-            self.anchors.replies(database).purged_erase(
-                reply, &erasure, key.pool.as_str(), &key.signer, AcceptedAssurance::DistributedAttested,
-            )
+    /// Verify a kept proof against the requested database, erasure and pool trust anchors.
+    pub fn erasure_certificate(
+        &self, database: DatabaseId, erasure: [u8; 16], proof: &ErasureProof,
+    ) -> Result<ErasureCertificate, Anomaly> {
+        let reply = read(proof.as_bytes())?;
+        let (certificate, _) = self.by_a_pool(|key| {
+            self.anchors.replies(database).erasure_certificate(&reply, &erasure, key.pool.as_str(), &key.signer)
         })?;
-        let settled = SettledPurge::from_wire(receipt).map_err(|_| malformed())?;
-        Ok(VerifiedPurgeReceipt::new(Purge {
-            database,
-            issuer: DatabaseId(issuer),
-            erasure: settled.erasure(),
-            erased: settled.erased(),
-            requested_at: receipt.requested_micros.map(Timestamp),
-            purged_at: Timestamp(receipt.purged_micros),
-            erase_by: Timestamp(receipt.deadline_micros),
-            databases: receipt.databases.iter().map(|id| DatabaseId::from_slice(id).ok_or_else(malformed)).collect::<Result<_, _>>()?,
-            held: receipt.held.ok_or_else(malformed)?,
-            regions_stated_destroyed: settled.lost_regions().iter().map(|lost| lost.region.clone()).collect(),
-            retired_floor: settled.retired().map(|retired| Version(retired.floor)),
-            digest: purge::receipt_digest(receipt),
-        }))
+        let status = match proto::erasure_certificate::Status::try_from(certificate.status.ok_or_else(malformed)?).map_err(|_| malformed())? {
+            proto::erasure_certificate::Status::Pending => ErasureStatus::Pending,
+            proto::erasure_certificate::Status::Destroyed => ErasureStatus::Destroyed,
+        };
+        Ok(ErasureCertificate {
+            erasure_id: erasure, erased_at_micros: certificate.erased_at_micros.ok_or_else(malformed)?, status, proof: proof.clone(),
+        })
     }
 
     /// How `database` ended. `birth_key` is the feed key of its birth, where its creator named one: an id can be born twice.
@@ -215,19 +200,6 @@ impl EvidenceVerifier {
             }
         }
         Err(unproven(refused))
-    }
-
-    /// Verifies that the erase is still owed, or that its proof was given up.
-    pub(crate) fn unfinished_erase(
-        &self, database: DatabaseId, erasure: [u8; 16], reply: &proto::EraseStatusReply,
-    ) -> Result<(), Anomaly> {
-        let replies = self.anchors.replies(database);
-        self.by_a_pool(|key| match &reply.outcome {
-            Some(proto::erase_status_reply::Outcome::Unproven(_)) => {
-                replies.unproven_erase(reply, &erasure, key.pool.as_str(), &key.signer).map(drop)
-            }
-            _ => replies.pending_erase(reply, &erasure, key.pool.as_str(), &key.signer).map(drop),
-        })
     }
 
     fn in_scope(&self, key: &PoolKey, cell: &str, pool: &str) -> Result<(), Anomaly> {

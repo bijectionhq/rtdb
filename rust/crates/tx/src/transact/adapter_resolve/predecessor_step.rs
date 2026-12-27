@@ -1,5 +1,5 @@
 //! The steps by which the predecessor of a submission is read: which ends of rows a seek covers, where an edit of a row lies,
-//! when a unit is closed, and which versions a hold copies. `verification/verus/predecessor_step` mounts this file.
+//! when a unit is closed. `verification/verus/predecessor_step` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -356,59 +356,6 @@ pub fn seek_of(governed: bool, unit: Option<[u8; 32]>, ends: Option<(Option<i64>
     }
 }
 
-/// What a hold does with one version that carries its unit.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: predecessor_step
-pub enum Copied {
-    /// Two readings of the version differ, so the hold can keep neither.
-    Contradicted,
-    /// It is kept already: named before in this erase, or judged among the versions of this database.
-    Held,
-    /// It is named here for the first time. `local` says that this database has the version too and copies it nowhere else.
-    Taken { local: bool },
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-// lean-link: predecessor_step = RTDB.Transaction.Predecessor.copyAction
-pub open spec fn copied_spec(own: Option<bool>, prior: Option<bool>, absent: bool) -> Copied {
-    if own == Some(false) || prior == Some(false) {
-        Copied::Contradicted
-    } else if prior == Some(true) || (own == Some(true) && absent) {
-        Copied::Held
-    } else if own == Some(true) {
-        Copied::Taken { local: true }
-    } else {
-        Copied::Taken { local: false }
-    }
-}
-
-}
-
-/// What a hold does with a version that the family names. `own` says whether this database has the version, and if so whether it
-/// reads the same there. `prior` says the same of an earlier naming in this erase. `absent` says that no copy of it is committed
-/// yet, so that this database copies it as its own.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == copied_spec(own, prior, absent),
-        out is Contradicted <==> (own == Some(false) || prior == Some(false)),
-        out is Held ==> (prior is Some || (own is Some && absent)),
-        out matches Copied::Taken { local } ==> (prior is None && local == (own is Some) && !(local && absent)),
-))]
-pub fn copied(own: Option<bool>, prior: Option<bool>, absent: bool) -> Copied {
-    match (own, prior) {
-        (Some(false), _) => Copied::Contradicted,
-        (Some(true), Some(false)) => Copied::Contradicted,
-        (Some(true), Some(true)) => Copied::Held,
-        (Some(true), None) => if absent { Copied::Held } else { Copied::Taken { local: true } },
-        (None, Some(true)) => Copied::Held,
-        (None, Some(false)) => Copied::Contradicted,
-        (None, None) => Copied::Taken { local: false },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,20 +411,6 @@ mod tests {
         assert_eq!(sought_ends(60, None), Some((61, None)));
         assert_eq!((sought_ends(i64::MAX, None), sought_until(i64::MAX)), (None, None));
         assert!(ends_in(61, 60, Some(61)) && !ends_in(60, 60, None) && !ends_in(62, 60, Some(61)));
-    }
-
-    #[test]
-    fn a_version_of_this_database_is_copied_once() {
-        assert_eq!(copied(Some(true), None, false), Copied::Taken { local: true });
-        assert_eq!(copied(Some(true), None, true), Copied::Held, "it is copied as its own");
-        assert_eq!(copied(None, None, true), Copied::Taken { local: false });
-        assert_eq!((copied(None, Some(true), true), copied(None, Some(false), true)), (Copied::Held, Copied::Contradicted));
-        assert_eq!(copied(Some(false), None, true), Copied::Contradicted);
-        for absent in [false, true] {
-            assert_eq!(copied(Some(true), Some(false), absent), Copied::Contradicted);
-            assert_eq!(copied(Some(false), Some(true), absent), Copied::Contradicted);
-            assert_eq!(copied(Some(true), Some(true), absent), Copied::Held);
-        }
     }
 
     #[test]

@@ -109,14 +109,6 @@ pub(super) fn put_stands(same_label: bool, after: Option<i64>, by: Option<i64>) 
     same_label && (after.is_none() || by.is_none())
 }
 
-/// Whether a client may name a unit. The names of holds, of their preparations and of their sources are the system's.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> fits && !(hold || preparation || source),
-))]
-pub(super) fn unit_stands(fits: bool, hold: bool, preparation: bool, source: bool) -> bool {
-    fits && !hold && !preparation && !source
-}
-
 /// What an edit keeps that still ends samples from `first` to `last`: these instants and no other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

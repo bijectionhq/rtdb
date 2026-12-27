@@ -559,7 +559,7 @@ impl SpeculativeHead {
     ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
         let head = match request {
             Request::Write(write) => self.read_head(write)?,
-            Request::Resolve(_) | Request::HeldCopies(_) | Request::Router(_) | Request::RouterCalibration(_) => self.speculative()?,
+            Request::Resolve(_) | Request::Router(_) | Request::RouterCalibration(_) => self.speculative()?,
             Request::Publication(_) => self.durable_read()?,
         };
         let keys = dispatch_read_keys(&head, request, authority)?;
@@ -977,7 +977,6 @@ fn request_identity(request: &Request, authority: Option<WriteAuthority<'_>>) ->
     Ok(Some(match request {
         Request::Write(write) => TxKey { namespace: authority.map(|authority| authority.receipt_namespace), key: write.key.clone() },
         Request::Resolve(resolution) => resolution.retry().0,
-        Request::HeldCopies(record) => record.retry().0,
         Request::Router(router) => router.retry()?,
         Request::RouterCalibration(router) => router.retry()?,
         Request::Publication(_) => return Ok(None),
@@ -2481,7 +2480,6 @@ mod tests {
         let erase = Mutation::Erase(rtdb_typed_model::submit::EraseUnits {
             units: [b"unit-0001".to_vec()].into(),
             permit: [9; 32],
-            hold: None,
             requested_at: None,
         });
         let interest = Mutation::Interest(rtdb_typed_model::submit::interest::InterestEdit::Withdraw {

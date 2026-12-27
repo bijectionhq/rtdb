@@ -278,7 +278,7 @@ impl HeadAccess {
             }
         }
         let judged = JudgedDatabase { lineage, standing: unmasked };
-        let (judged, _closure) = source.handle().clear_family(&InflightBasis::of(&head), None, judged).await?.split();
+        let (judged, _closure) = source.handle().clear_family(&InflightBasis::of(&head), judged).await?.split();
         Ok(Judgement::Judged(judged))
     }
 }

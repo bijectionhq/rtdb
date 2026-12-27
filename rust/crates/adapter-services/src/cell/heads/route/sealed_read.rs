@@ -95,7 +95,7 @@ impl BoundHeads {
             self.heads.access.confirm_sealed_hold(reader, &pool, admitted).await.map_err(sealed_error())?;
             self.confirm_reader(id, admitted, &pool, &scope).await?;
             self.sealed_read_release(id).await?;
-            let page = sealed.clear_family(&request.work, page).await.map_err(|error| refusal(&error))?;
+            let page = sealed.clear_family(page).await.map_err(|error| refusal(&error))?;
             Ok(page)
         }.await;
         let page = match current {

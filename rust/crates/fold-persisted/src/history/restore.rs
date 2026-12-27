@@ -790,15 +790,10 @@ mod tests {
         Ok(())
     }
 
-    /// Unrun: a restore caps the files of every table but the receipts and the held copies with their index tables, and a
-    /// fork's cap still covers those.
     #[test]
     fn a_restore_caps_no_file_of_a_table_that_survives_it_and_a_fork_still_does() -> Result<()> {
         use rtdb_fold_core::temporal::time_map::receipts_table;
-        use rtdb_typed_model::{model::retention_hold_definition, seek::Index};
-
-        let held = retention_hold_definition().table;
-        let surviving: Vec<TableRef> = [receipts_table(), held.table_ref()].into_iter().chain(Index::ALL.map(|index| index.of(&held))).collect();
+        let surviving = [receipts_table()];
         let restored = at(9, 900).restored(restore(300))?;
         for docs in [TableRef::new("public", "docs"), TableRef::new("public", "held"), TableRef::new("rtdb", "held_back")] {
             assert!(restored.inherited_file_cap(&docs, Version(9)).is_some(), "{docs:?}");

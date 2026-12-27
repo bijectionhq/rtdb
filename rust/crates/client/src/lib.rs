@@ -55,7 +55,7 @@ pub use rtdb_net::{MemoryNetwork, Network, TcpNetwork};
 pub use rtdb_outbound::{ClientIdentity, TransportSecurity};
 pub use rtdb_trust::{access::AccessVerb, capability::ReadGrant, receipt_namespace::OwnerId, rights::{Right, RightSet}};
 pub use admin::AdminClient;
-pub use database::{Binding, EraseProgress, HostedConfig, HostedDatabase, SpeculativeCut};
+pub use database::{Binding, HostedConfig, HostedDatabase, SpeculativeCut};
 pub use evidence::{CellTrustAnchors, EvidenceVerifier, HandleEvidence, PoolKey};
 pub use interests::{Followed, FollowedPage, Follower, InterestHub, Subscription, Touched, Wake};
 use session::DatabaseSession;

@@ -23,7 +23,6 @@ verus! {
 /// Tags reserved for evidence that cannot be checked by this build.
 pub open spec fn excluded_fields(message: Seq<char>) -> Seq<u32> {
     if message == ".rtdb.cell.v1.RestoreDone"@ { seq![7u32, 8, 9, 10, 11] }
-    else if message == ".rtdb.data.v1.EdepEvidence"@ { seq![2u32] }
     else if message == ".rtdb.data.v1.CutCertificate"@ { seq![17u32] }
     else if message == ".rtdb.data.v1.ReadPage"@ || message == ".rtdb.cell.v1.PoolWatchHead"@ { seq![12u32, 13] }
     else if message == ".rtdb.data.v1.OwnerFrame.Sealed"@ { seq![3u32, 4, 5] }
@@ -39,7 +38,6 @@ pub open spec fn excluded_fields(message: Seq<char>) -> Seq<u32> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ =~= excluded_fields(message@)))]
 pub fn adapter_extensions(message: &str) -> &'static [u32] {
     if message == ".rtdb.cell.v1.RestoreDone" { &[7, 8, 9, 10, 11] }
-    else if message == ".rtdb.data.v1.EdepEvidence" { &[2] }
     else if message == ".rtdb.data.v1.CutCertificate" { &[17] }
     else if message == ".rtdb.data.v1.ReadPage" || message == ".rtdb.cell.v1.PoolWatchHead" { &[12, 13] }
     else if message == ".rtdb.data.v1.OwnerFrame.Sealed" { &[3, 4, 5] }
@@ -94,7 +92,6 @@ mod tests {
     #[test]
     fn certificate_tags_override_their_descriptor_only_in_the_named_message() {
         let cases: &[(&str, &[u32])] = &[
-            (".rtdb.data.v1.EdepEvidence", &[2]),
             (".rtdb.data.v1.CutCertificate", &[17]),
             (".rtdb.data.v1.ReadPage", &[12, 13]),
             (".rtdb.data.v1.OwnerFrame.Sealed", &[3, 4, 5]),

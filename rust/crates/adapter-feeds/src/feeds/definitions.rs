@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use rtdb_format::event::{StoredOperation, schema_change_key};
 use rtdb_tx::typed::cells;
 use rtdb_typed_model::{
-    changes::{PutOrigin, WriterChangeCursor}, model::{retention_hold_definition, Defined, TableName},
+    changes::{PutOrigin, WriterChangeCursor}, model::{Defined, TableName},
 };
 use rtdb_typed_engine::read::unknown_table;
 use {rtdb_value::{coord::Version, error::Result, id::{EntityId, TableRef}}, rtdb_domain::scope::ScopeFilter};
@@ -111,10 +111,6 @@ impl Registered {
     }
 
     async fn read(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Self> {
-        let builtin = retention_hold_definition();
-        if let Some(definition) = definitions_step::builtin(*table == builtin.table, builtin) {
-            return Ok(Self(vec![definitions_step::genesis(Defined::fresh(definition))]));
-        }
         let registry = cells::definitions();
         let iid = head.fold().snapshot().iids(&registry).of(&EntityId::Binary(cells::definition_id(table)));
         let mut budget = storage.read_budget()?;

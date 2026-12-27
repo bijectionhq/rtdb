@@ -35,7 +35,7 @@ pub fn put(place: &[u8], id: u8, text: &str, unit: Option<&[u8]>) -> Mutation {
 }
 
 pub fn erase(unit: &[u8]) -> Mutation {
-    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None })
+    Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [7; 32], requested_at: None })
 }
 
 /// Commits `op` to `database` under the retry key `key`.

@@ -1778,7 +1778,6 @@ impl Collector {
         for table in catalog.tables() {
             let tries = catalog.tries(table).await?;
             for file in tries.files().iter().map(|entry| &entry.descriptor) {
-                file.require_held_unit_evidence(table)?;
                 if units.is_empty() || rtdb_file_rewrite::unit_search::may_hold_units(file, units, self.storage.store(), &self.storage.options().memory).await?
                 {
                     return Ok(true);

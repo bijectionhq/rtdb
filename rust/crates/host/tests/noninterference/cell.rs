@@ -261,7 +261,7 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     assert_eq!((before_access.opens(), after_access.opens()), opens_before);
     assert!(
         matches!(right.outcome, Some(data::changes_reply::Outcome::Refusal(refusal))
-        if refusal.work.is_empty() && refusal.edep_evidence.is_none())
+        if refusal.work.is_empty())
     );
     let visible = verbs::sealed_page(&private.bind(owner, None), DecodedSealedChanges::page(&open, &range).unwrap())
         .await

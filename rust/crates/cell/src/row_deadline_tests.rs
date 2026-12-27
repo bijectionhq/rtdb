@@ -802,7 +802,7 @@ async fn an_erase_ends_the_armed_interest_of_its_row_and_settles() {
     assert!(matches!(index.slots(roots().await, &deadline.row()).await.unwrap().get("follow"), Some(Slot::Armed(_))));
     advance(2_000_000);
     submit(4, vec![
-        Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
+        Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], requested_at: None }),
     ]).await;
     assert!(index.interests(roots().await).await.unwrap().is_empty());
     writer.retained_root(None).await.unwrap();

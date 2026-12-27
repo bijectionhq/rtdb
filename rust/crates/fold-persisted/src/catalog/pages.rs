@@ -489,7 +489,6 @@ impl TableTries {
     async fn follow(mut self, successors: &dyn Successors) -> Result<Self> {
         for file in &mut self.files {
             let rtdb_catalog::FollowedFile { file: descriptor, patched_by } = successors.follow(&file.descriptor).await?;
-            descriptor.require_held_unit_evidence(&self.table)?;
             file.metadata_followed = file.descriptor.metadata != descriptor.metadata;
             file.descriptor = descriptor;
             file.patched_by = patched_by;
@@ -564,7 +563,6 @@ impl BoundedCatalog {
     /// Seeds a fork's new table from the file built at its birth cut.
     pub fn with_fork_file(&self, table: &TableRef, file: publication::File, row_count: u32) -> Result<Self> {
         let mut next = self.with_table_catalog(Arc::new(self.schema.with_fork_row_count(table, i64::from(row_count))))?;
-        file.require_held_unit_evidence(table)?;
         let file = LiveFile::new(file)?;
         let name = file.meta().object.name;
         let at = self.at();
@@ -940,7 +938,6 @@ impl BoundedCatalog {
         let oid = record.publication().table_oid;
         let table = self.schema.table_of(oid).ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
         self.check_published_cold_targets(record, oid, table)?;
-        check_published_file_evidence(record, table)?;
         Ok(table)
     }
 
@@ -991,15 +988,6 @@ fn record_table_object_diffs(was_body: Option<&TableBody>, is_body: Option<&Tabl
     if let Some(was) = was_body {
         changes.retired_seals.extend(was.retired_seals(is_body, &changes.retired_objects));
     }
-}
-
-fn check_published_file_evidence(record: &PublishRecord, table: &TableRef) -> std::result::Result<(), CatalogRefusal> {
-    for file in record.files() {
-        if file.descriptor().require_held_unit_evidence(table).is_err() {
-            return Err(Decision::InvalidHeldEvidence(file.meta().object.name).into());
-        }
-    }
-    Ok(())
 }
 
 mod codec;

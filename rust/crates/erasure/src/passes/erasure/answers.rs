@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_reclaim_ledger::{collection::CollectionRecords, held_answers::HeldAnswers};
-use rtdb_typed_model::recorded_answer::{is_recorded_body, recorded_erasure_for_purge, AnswerErasure};
+use rtdb_typed_model::recorded_answer::{is_recorded_body, recorded_erasure, AnswerErasure};
 use rtdb_value::{coord::TimedCut, error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -36,10 +36,9 @@ impl ScopeClosed {
 /// that the purge retires it: the body matches its name, so no later read of it says more, and losing an answer only ends
 /// a read lease, while refusing the walk would keep every erase of the family open for ever.
 fn readable_evidence(database: Uuid, position: u64, body: &[u8]) -> Option<(TimedCut, AnswerErasure)> {
-    match recorded_erasure_for_purge(body) {
-        Ok(Some((cut, erasure))) if retirement::addressed(cut.basis.position(), position) => Some((cut, erasure)),
-        Ok(None) => None,
-        Ok(Some(_)) | Err(_) => {
+    match recorded_erasure(body) {
+        Ok((cut, erasure)) if retirement::addressed(cut.basis.position(), position) => Some((cut, erasure)),
+        Ok(_) | Err(_) => {
             tracing::warn!(%database, position, "Retiring a recorded answer that does not decode, or that names another cut than its address");
             None
         }
@@ -104,7 +103,7 @@ mod tests {
     #[test]
     fn an_answer_that_does_not_decode_has_no_evidence_and_refuses_no_walk() {
         let body = b"rtdb.held-answer\x04";
-        assert!(is_recorded_body(body) && recorded_erasure_for_purge(body).is_err());
+        assert!(is_recorded_body(body) && recorded_erasure(body).is_err());
         assert!(readable_evidence(Uuid::nil(), 7, body).is_none());
     }
 }

@@ -142,7 +142,7 @@ pub(super) fn decode_cut(
     decode_carries(input, &mut state, epoch)?;
     decode_series(input, &mut state, at, closed)?;
     decode_tables(input, &mut state, definitions, at, closed)?;
-    for builtin in std::iter::once(retention_hold_definition()).chain(rtdb_typed_model::bound::ledger_tables()) {
+    for builtin in rtdb_typed_model::bound::ledger_tables() {
         if !state.tables.contains_key(&builtin.table) { return Err(invalid()); }
     }
     let mut entry = decode_changes(input)?;

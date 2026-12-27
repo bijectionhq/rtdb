@@ -93,22 +93,6 @@ pub(super) fn is_keyed_live(table: BindingTable, is_subject: bool, is_anchor: bo
     }
 }
 
-/// Whether a change of a table gates an erase. `live_put` is `None` for a table that holds no binding, and else whether the
-/// change makes a live one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (holds || live_put == Some(false))))]
-pub(super) fn gates(holds: bool, live_put: Option<bool>) -> bool {
-    match live_put {
-        Some(live) => holds || !live,
-        None => holds,
-    }
-}
-
-/// Whether the change of a record shows to an erase. Copies `ahead` of their erase show nothing until it closes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (gating && !ahead)))]
-pub(super) fn shows(ahead: bool, gating: bool) -> bool {
-    !ahead && gating
-}
-
 /// Whether an effect names a row by a key that can be read. `row` is `None` for an effect that names no row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> row == Some(true)))]
 pub(super) fn is_keyed(row: Option<bool>) -> bool {

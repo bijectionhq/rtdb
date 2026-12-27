@@ -38,7 +38,6 @@ impl Refusal {
     pub fn assert_no_data_work(&self) {
         let refusal = data::Refusal::decode(self.details.as_slice()).unwrap();
         assert_eq!(refusal.effect, data::refusal::Effect::NotApplied as i32);
-        assert!(refusal.edep_evidence.is_none());
         assert!(refusal.work.is_empty());
     }
 }

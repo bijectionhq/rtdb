@@ -106,17 +106,16 @@ impl MemoryDatabase {
         scope: &ScopeFilter,
     ) -> Result<MemoryJoinOrder, read::ReadRefusal> {
         let report = read::ReadReport::default();
-        let choice = self.plan_with_report(at, request, scope, &report)
+        let choice = self.plan_at(at, request, scope)
             .map_err(|reason| report.refusal(reason))?;
-        Ok(MemoryJoinOrder { choice, custody_edep: report.evidence().cover })
+        Ok(MemoryJoinOrder { choice })
     }
 
-    fn plan_with_report(
+    fn plan_at(
         &self,
         at: Option<u64>,
         request: &rtdb_typed_engine::planning::JoinOrderPlanRequest,
         scope: &ScopeFilter,
-        report: &read::ReadReport,
     ) -> Result<rtdb_typed_engine::planning::PlanChoice<Vec<usize>>> {
         self.require_ordinary_history()?;
         rtdb_typed_engine::planning::validate_join_order_request(request)?;
@@ -130,8 +129,6 @@ impl MemoryDatabase {
         let erased = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
-            report.observe_cover(state.custody_edep)?;
-            report.observe_cover(family.mask_cover(id)?)?;
             family.closed_units(id)
         };
         // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
@@ -204,10 +201,6 @@ impl MemoryDatabase {
         let (erased, carries) = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
-            if !queries.is_empty() {
-                report.observe_cover(state.custody_edep)?;
-                report.observe_cover(family.mask_cover(id)?)?;
-            }
             (family.closed_units(id), family.reflect(id, state)?)
         };
         let definitions = state.definitions.as_ref();
@@ -237,11 +230,10 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             let current = family.closed_units(id);
-            report.observe_cover(family.mask_cover(id)?)?;
             redemption.observation().erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
                 cut, order_time: self.order_time(), result, witnesses: vec![None], recorded_answers: if recorded { vec![None] } else { vec![] }, fuse_records: BTreeMap::new(),
-                custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded { cut }, cut_token,
+                evidence: CutEvidence::Embedded { cut }, cut_token,
             });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
@@ -286,7 +278,7 @@ impl MemoryDatabase {
                 }
             }
         }
-        Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded { cut }, cut_token })
+        Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, evidence: CutEvidence::Embedded { cut }, cut_token })
     }
 
     pub async fn read(

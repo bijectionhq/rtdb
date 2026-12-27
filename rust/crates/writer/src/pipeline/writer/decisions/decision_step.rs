@@ -29,16 +29,6 @@ pub enum ResolutionRetryAction {
     Stop,
 }
 
-/// Retry disposition inside `Writes::apply_held_copies` after one attempt fails.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum HeldCopiesRetryAction {
-    ShrinkBatch,
-    WaitAndRetry,
-    Stop,
-}
-
 /// Whether a resolve error indicates an ancestor erase outran cached successors or ledgers.
 #[cfg_attr(verus_keep_ghost, verus_spec(lags =>
     ensures
@@ -121,27 +111,6 @@ pub fn resolution_retry_action(
     }
 }
 
-/// Decides how `Writes::apply_held_copies` reacts to a failed attempt in strict priority order.
-#[cfg_attr(verus_keep_ghost, verus_spec(action =>
-    ensures
-        too_large_or_long ==> (action is ShrinkBatch),
-        (!too_large_or_long && reserve_lent && waited) ==> (action is WaitAndRetry),
-        (!too_large_or_long && !(reserve_lent && waited)) ==> (action is Stop),
-))]
-pub fn held_copies_retry_action(
-    too_large_or_long: bool,
-    reserve_lent: bool,
-    waited: bool,
-) -> HeldCopiesRetryAction {
-    if too_large_or_long {
-        HeldCopiesRetryAction::ShrinkBatch
-    } else if reserve_lent && waited {
-        HeldCopiesRetryAction::WaitAndRetry
-    } else {
-        HeldCopiesRetryAction::Stop
-    }
-}
-
 /// Whether `enrich_group_request` must take the slow path to enrich erasure ancestry or local fences.
 #[cfg_attr(verus_keep_ghost, verus_spec(needed =>
     ensures
@@ -219,13 +188,3 @@ pub fn read_action(needs_task: bool, deadline_due: bool, pinned: bool) -> ReadAc
     }
 }
 
-/// The captured hold publishes only the notice of this exact committed occurrence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (owed == Some(position)),
-))]
-pub fn hold_publication_due(owed: Option<u64>, position: u64) -> bool {
-    match owed {
-        Some(at) => at == position,
-        None => false,
-    }
-}

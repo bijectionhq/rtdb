@@ -3,7 +3,6 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_feed_step;
 
-use rtdb_adapter_api::evidence::edep;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
 use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_until_lapse, change_feed::{changes_read_refusal, require_every_row}};
@@ -168,24 +167,23 @@ impl FeedPort {
             let activity = self.opened.attachment().adapter_witness_activity(head, after).await;
             for (id, witness, scope) in interests.witness_candidates(&activity, cut.system_time, clock.judged(), wall) {
                 let report = ReadReport::default();
-                match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
-                    Ok((LiveWitness::Invalidated { at }, dependency)) => {
+                match self.opened.attachment().adapter_live_witness(head, witness, scope, now).await {
+                    Ok(LiveWitness::Invalidated { at }) => {
                         // An invalidation is stamped with the commit that caused it, not the judged head.
                         let cause = self.opened.attachment().adapter_witness_cause(head, at).await;
-                        match cause.and_then(|cause| Ok((cause, edep::encode(dependency, edep::Opening::SingleLog, cut.basis.position())?))) {
-                            Ok((cause, edep_evidence)) => advances.invalidated.push(proto::WitnessInvalidated {
+                        match cause {
+                            Ok(cause) => advances.invalidated.push(proto::WitnessInvalidated {
                                 drains_rows: None,
                                 id, observed: Some(proto::Cut {
                                     database_id: to_wire(self.opened.database_id()),
                                     position: Some(cause.basis.position()),
                                     time_micros: (cause.basis.position() > 0).then_some(cause.system_time.0),
                                 }),
-                                edep_evidence,
                             }),
                             Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                         }
                     }
-                    Ok((LiveWitness::Stable { expiry }, _)) => {
+                    Ok(LiveWitness::Stable { expiry }) => {
                         advances.stable.push((id, expiry.map(|premise| Recheck { premise, wake: clock.wake_at(premise, interests.witness_recheck(id)) })));
                     }
                     Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
@@ -326,7 +324,7 @@ impl ChangeFeedPort for FeedPort {
             sealed, head.incarnation(), &admission.scope,
         ).await.map_err(|error| refusal_of(&error))?;
         admission.authority.admit_every_place(witness.selection().every_place())?;
-        attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
+        attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok(WatchedWitness::new(WitnessInterest::new(witness, None, positioned), |table, place| head.lineage_keys().change_place(table, place)))
@@ -346,7 +344,7 @@ impl ChangeFeedPort for FeedPort {
             change_feed_step::HeldFailure::Bytes => crate::protocol::change_feed::change_feed_bytes_refusal(),
             change_feed_step::HeldFailure::Forward => refusal_of(&error),
         })?;
-        attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
+        attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok(WatchedWitness::new(WitnessInterest::new(witness, filter, positioned), |table, place| head.lineage_keys().change_place(table, place)))
@@ -366,7 +364,7 @@ impl ChangeFeedPort for FeedPort {
             .map_err(|_| crate::protocol::change_feed::change_feed_bytes_refusal())?;
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = head.cut().system_time;
-        attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now, report).await
+        attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok(WatchedWitness::new(interest, |table, place| head.lineage_keys().change_place(table, place)))

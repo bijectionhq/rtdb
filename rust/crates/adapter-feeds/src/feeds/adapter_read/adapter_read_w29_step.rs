@@ -55,10 +55,10 @@ pub(super) fn needs_evaluator(in_ranges: bool, capped: bool, recorded: bool, com
 /// Whether the index entries alone give the erasure obligation of a count, as far as the table and the history tell.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out <==> recorded && !labelled && !hold && !ancestry,
+        out <==> recorded && !labelled && !ancestry,
 ))]
-pub(super) fn obliges_entries(recorded: bool, labelled: bool, hold: bool, ancestry: bool) -> bool {
-    recorded && !(labelled || hold || ancestry)
+pub(super) fn obliges_entries(recorded: bool, labelled: bool, ancestry: bool) -> bool {
+    recorded && !(labelled || ancestry)
 }
 
 /// The position that an entry names itself. Zero says that the entry was written without one.

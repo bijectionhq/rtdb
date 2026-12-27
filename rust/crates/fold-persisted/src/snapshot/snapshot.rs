@@ -538,8 +538,7 @@ impl Snapshot {
 
     /// The declared scope label column of `table` at this snapshot's cut, if governed.
     pub fn label_column(&self, table: &TableRef) -> Option<&str> {
-        rtdb_domain::scope::ScopeTagColumn::builtin(table).map(|visibility| visibility.column.as_str())
-            .or_else(|| self.visible.label_columns.get(table).map(String::as_str))
+        self.visible.label_columns.get(table).map(String::as_str)
     }
 
     /// Validate a proposed or already installed cap against this generation.

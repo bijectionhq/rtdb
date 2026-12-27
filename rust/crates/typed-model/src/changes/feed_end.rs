@@ -45,8 +45,6 @@ pub enum WhyEnded {
     Unread { readable: u64 },
     /// An erase at or below the head took a row that the reader may hold, and no page can show it.
     Erased,
-    /// A change at or below the cursor became known after it, and the feed goes on from `from`.
-    Untold { from: u64 },
 }
 
 #[cfg(verus_keep_ghost)]
@@ -94,8 +92,6 @@ impl FeedEnd {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !whole ==> (out matches FeedEnd::Anew { at } && at == next_after(after, inside, head)),
     whole && why is Erased ==> (out matches FeedEnd::Cut { head: cut } && cut == next_after(after, inside, head)),
-    whole ==> (why matches WhyEnded::Untold { from } ==>
-        (out matches FeedEnd::Reread { from: again } && again == next_after(after, inside, from))),
     whole ==> (why matches WhyEnded::Unread { readable } ==>
         (lies_below(after, inside, readable) ==> (out matches FeedEnd::Retired { floor } && floor == readable))
         && (!lies_below(after, inside, readable)
@@ -107,7 +103,6 @@ pub fn feed_end(whole: bool, after: u64, inside: bool, head: u64, why: WhyEnded)
     }
     match why {
         WhyEnded::Erased => FeedEnd::Cut { head: floor_after(after, inside, head) },
-        WhyEnded::Untold { from } => FeedEnd::Reread { from: floor_after(after, inside, from) },
         WhyEnded::Unread { readable } => {
             if after < readable || (inside && after == readable) {
                 FeedEnd::Retired { floor: readable }

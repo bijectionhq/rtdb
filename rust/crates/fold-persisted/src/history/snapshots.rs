@@ -579,7 +579,6 @@ impl Schema for Erasure {
     const ID: SchemaId = ERASURE_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let held_copies = self.held_copies.entries();
         Ok(proto::ErasureSnapshot {
             deadlines: self.open.entries().iter().map(|entry| proto::EraseDeadlineEntry {
                 at: Some(entry.start),
@@ -610,8 +609,6 @@ impl Schema for Erasure {
                 version: Some(*version), owner: Some(*owner), time: Some(time.0),
             }).collect(),
             deadlines_count: Some(self.open.entries().len() as u64),
-            held_copies_count: Some(counted(&held_copies)),
-            held_copies,
         }.encode_to_vec())
     }
 
@@ -622,10 +619,7 @@ impl Schema for Erasure {
         let kept_counts = decode_kept_counts(snapshot.kept_counts)?;
         let settled_events = decode_settled_events(snapshot.settled_events)?;
         let settled_corrections = decode_settled_corrections(snapshot.settled_corrections)?;
-        let held_copies = super::held_copies::HeldCopiesRegister::of_entries(
-            listed(snapshot.held_copies_count, snapshot.held_copies, "held_copies")?,
-        )?;
-        Ok(Self { open: Arc::new(open), applied_lineage_erases, kept_counts, settled_events, settled_corrections, held_copies })
+        Ok(Self { open: Arc::new(open), applied_lineage_erases, kept_counts, settled_events, settled_corrections })
     }
 }
 
@@ -1424,7 +1418,7 @@ mod tests {
     use super::*;
     use rtdb_value::coord::TimedCut;
 
-    use super::super::{KeptFork, RestoreRecord, held_copies_step::HeldCopiesStep};
+    use super::super::{KeptFork, RestoreRecord};
 
     #[test]
     fn catalog_head_recovers_the_exact_cut_between_punctures_and_root() -> Result<()> {
@@ -1713,7 +1707,7 @@ mod tests {
             vec![entry(5, Some(Admitted(100))), entry(4, Some(Admitted(100)))],
         ] {
             let snapshot = proto::ErasureSnapshot {
-                deadlines_count: Some(counted(&deadlines)), held_copies_count: Some(0), deadlines, ..Default::default()
+                deadlines_count: Some(counted(&deadlines)), deadlines, ..Default::default()
             };
             assert!(Erasure::try_decode(&snapshot.encode_to_vec()).is_err());
         }
@@ -1747,13 +1741,7 @@ mod tests {
         let entry = OpenEntry { start: 4, deadline: 400, observation: Observation::Admitted(100) };
         erasure.open = Arc::new(OpenErases::restored(Some(2), vec![entry]).unwrap());
         erasure.record_lineage_masks(Version(11), &[([5; 16], 7)]);
-        for (at, step) in [(5, HeldCopiesStep::Written { copies: 2 }), (6, HeldCopiesStep::Finished { copies: 2 })] {
-            erasure.held_copies.step(at, [6; 32], step)?;
-        }
-        erasure.held_copies.step(9, [7; 32], HeldCopiesStep::Written { copies: 3 })?;
-        erasure.held_copies.step(10, [7; 32], HeldCopiesStep::Removed { part: 0, more: true })?;
         let decoded = Erasure::try_decode(&erasure.encode()?)?;
-        assert_eq!(decoded.held_copies, erasure.held_copies);
         assert_eq!((decoded.open, decoded.applied_lineage_erases),
             (erasure.open.clone(), erasure.applied_lineage_erases.clone()));
 

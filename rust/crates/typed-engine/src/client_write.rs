@@ -104,18 +104,18 @@ mod tests {
             ("store", "group_counts", Owner::Engine), ("xt", "erased_units", Owner::Engine), ("xt", "count_constraints", Owner::Engine),
             ("xt", "index_router_models", Owner::Engine), ("information_schema", "columns", Owner::Engine),
             ("pg_catalog", "pg_class", Owner::Engine), ("rtdb", "_tables", Owner::Registry), ("app", "_tables", Owner::Registry),
-            ("app", "docs$units", Owner::Index), ("app", "docs$changes", Owner::Index), ("rtdb", "held$units", Owner::Index),
+            ("app", "docs$units", Owner::Index), ("app", "docs$changes", Owner::Index),
             ("app", "Docs", Owner::Index), ("rtdb", "bounds", Owner::Bounds), ("rtdb", "bound_blocks", Owner::Bounds),
             ("rtdb", "bound_times", Owner::Bounds), ("rtdb", "bound_ends", Owner::Bounds), ("rtdb", "bound_seeds", Owner::Bounds),
             ("rtdb", "unit_bindings", Owner::Bindings), ("rtdb", "unit_lineage_attachments", Owner::Bindings),
-            ("rtdb", "held", Owner::Hold), ("sys", "held", Owner::Typed), ("sys", "bounds", Owner::Typed), ("app", "docs", Owner::Typed), ("app", "held", Owner::Typed), ("sys", "jobs", Owner::Typed),
+            ("sys", "held", Owner::Typed), ("sys", "bounds", Owner::Typed), ("app", "docs", Owner::Typed), ("app", "held", Owner::Typed), ("sys", "jobs", Owner::Typed),
             ("crm", "docs", Owner::Typed), ("rtdb", "docs", Owner::Engine), ("rtdb", "receipts$units", Owner::Engine),
             ("public", "docs", Owner::Untyped), ("public", "receipts", Owner::Untyped), ("Crm", "docs", Owner::Untyped),
         ] {
             assert_eq!(owner(schema, name), expected, "{schema}.{name}");
             let table = TableRef::new(schema, name);
             assert_eq!(clear_untyped([&table]).is_some(), may_touch(Caller::Untyped, expected, Act::Put), "{schema}.{name}");
-            assert_eq!(keeps_version(&table), matches!(expected, Owner::Hold | Owner::Typed | Owner::Untyped), "{schema}.{name}");
+            assert_eq!(keeps_version(&table), matches!(expected, Owner::Typed | Owner::Untyped), "{schema}.{name}");
         }
     }
 

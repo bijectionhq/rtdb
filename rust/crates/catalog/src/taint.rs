@@ -59,8 +59,6 @@ pub struct OwedNotice {
     purged_generations: rtdb_value::key_id::PurgedGenerations,
     custody_edep: Option<u64>,
     erase_ordinals: BTreeSet<u32>,
-    /// How many copies the record's erases made in `rtdb.held`.
-    retained_copies: u64,
     /// The place of each row the record's erases name, by its keyed digest.
     places: BTreeSet<(TableRef, Iid)>,
 }
@@ -71,7 +69,7 @@ impl ErasedRows {
         OwedNotice {
             rows: self, erase_by, requested_at, rows_owed: taint_step::leaves_rows_at_first(), part_of: None,
             kept_totals: BTreeSet::new(), purged_generations: Default::default(), custody_edep: None,
-            erase_ordinals: BTreeSet::new(), retained_copies: 0, places: BTreeSet::new(),
+            erase_ordinals: BTreeSet::new(), places: BTreeSet::new(),
         }
     }
 
@@ -120,13 +118,6 @@ impl OwedNotice {
 
     pub fn with_erase_ordinals(mut self, ordinals: BTreeSet<u32>) -> Self {
         self.erase_ordinals = ordinals;
-        self
-    }
-
-    pub fn retained_copies(&self) -> u64 { self.retained_copies }
-
-    pub fn with_retained_copies(mut self, copies: u64) -> Self {
-        self.retained_copies = copies;
         self
     }
 

@@ -16,9 +16,6 @@ pub open spec fn suffix(part: Option<u64>) -> int {
     if part is Some { 8 } else { 0 }
 }
 
-pub open spec fn held(part: u64, removal: bool) -> (Option<u64>, Option<bool>) {
-    (Some(part), Some(removal))
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -64,29 +61,22 @@ pub(crate) fn resolution_suffix(part: Option<u64>) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == held(part, removes),
+    ensures out@ == "rtdb/v1/family-erase-receipt\0"@,
 ))]
-pub(crate) fn held_fields(part: u64, removes: bool) -> (Option<u64>, Option<bool>) {
-    (Some(part), Some(removes))
+pub(crate) fn receipt_domain() -> &'static str {
+    "rtdb/v1/family-erase-receipt\0"
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == if resolution { "rtdb/v1/family-erase-receipt\0"@ } else { "rtdb/v1/held-copies-receipt\0"@ },
+    ensures out@ == "rtdb/family-erase/v1\0"@,
 ))]
-pub(crate) fn receipt_domain(resolution: bool) -> &'static str {
-    if resolution { "rtdb/v1/family-erase-receipt\0" } else { "rtdb/v1/held-copies-receipt\0" }
+pub(crate) fn fingerprint_domain() -> &'static str {
+    "rtdb/family-erase/v1\0"
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == if resolution { "rtdb/family-erase/v1\0"@ } else { "rtdb/held-copies/v1\0"@ },
+    ensures out@ == "family-erase\0"@,
 ))]
-pub(crate) fn fingerprint_domain(resolution: bool) -> &'static str {
-    if resolution { "rtdb/family-erase/v1\0" } else { "rtdb/held-copies/v1\0" }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out@ == if resolution { "family-erase\0"@ } else { "held-copies\0"@ },
-))]
-pub(crate) fn key_prefix(resolution: bool) -> &'static str {
-    if resolution { "family-erase\0" } else { "held-copies\0" }
+pub(crate) fn key_prefix() -> &'static str {
+    "family-erase\0"
 }

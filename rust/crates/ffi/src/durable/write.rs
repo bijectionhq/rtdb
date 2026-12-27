@@ -10,7 +10,7 @@ use rtdb_adapter_api::{data::v1 as data, typed};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_embedded::{Decided, EmbeddedDatabase, SubmitError};
 use rtdb_typed_model::{
-    judge::judge_step::RetryRoute, purge::ErasureState,
+    judge::judge_step::RetryRoute,
     submit::{ColumnarSubmitBatch, EraseUnits, Evidence, Mutation, Refusal, Submit},
 };
 use {rtdb_value::{coord::LogId, timestamp::Timestamp}, rtdb_domain::scope::DecisionScope};
@@ -132,7 +132,7 @@ fn submit(durable: &Durable, database: &mut EmbeddedDatabase, request: &Submit) 
     })?;
     match outcome {
         Ok(Evidence::Applied { head, erasures, .. }) => {
-            let owed = |id: &[u8; 16]| !matches!(database.erase_status(id), Ok(Ok(state)) if !matches!(state, ErasureState::Pending { .. }));
+            let owed = |id: &[u8; 16]| !matches!(database.is_erase_pending(id), Ok(Ok(false)));
             Ok(wire::Receipt {
                 outcome: Outcome::Applied.into(),
                 cut: Some(typed::submit_cut_to_wire(durable.id, head)),
@@ -178,14 +178,9 @@ fn mutation(change: wire::Change) -> Answer<Mutation> {
         }
         Change::Erase(erase) => {
             erase.whole().map_err(|_| crate::invalid("The erase does not count its lists, or counts them wrongly"))?;
-            match &erase.spared {
-                Some(data::erase_units::Spared::NoHold(_)) => {}
-                Some(data::erase_units::Spared::Hold(_)) => return Err(unsupported("An embedded database keeps no legal holds")),
-                None => return Err(crate::invalid("The erase says neither which hold it spares nor that there is none").into()),
-            }
             if !erase.generation_units.is_empty() { return Err(unsupported("An embedded database erases by unit and not by generation")); }
             Mutation::Erase(EraseUnits {
-                units: erase.units.iter().map(|unit| unit.to_vec()).collect(), permit: digest(&erase.permit_digest)?, hold: None,
+                units: erase.units.iter().map(|unit| unit.to_vec()).collect(), permit: digest(&erase.permit_digest)?,
                 requested_at: erase.requested_micros.map(Timestamp),
             })
         }

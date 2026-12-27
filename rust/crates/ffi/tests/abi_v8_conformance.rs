@@ -338,18 +338,17 @@ fn an_erased_unit_is_gone_for_every_later_read() {
     release(owned);
     assert_eq!(read(database).len(), 2);
 
-    let erase = |spared, listed| change(wire::change::Change::Erase(data::EraseUnits {
-        units: vec![unit.to_vec().into()], permit_digest: vec![1; 32].into(), spared, generation_units: vec![],
+    let erase = |listed| change(wire::change::Change::Erase(data::EraseUnits {
+        units: vec![unit.to_vec().into()], permit_digest: vec![1; 32].into(), generation_units: vec![],
         requested_micros: None, listed,
     }));
-    let none = Some(data::erase_units::Spared::NoHold(Default::default()));
     let write = write(database, 4);
     let mut error = 0;
-    for lacking in [erase(None, Some(1)), erase(none.clone(), None)] {
+    for lacking in [erase(Some(0)), erase(None)] {
         let status = unsafe { (abi().write_change)(write, given(&lacking), &mut error) };
         refused(status, error, "rtdb.ffi/invalid-argument");
     }
-    let whole = erase(none, Some(1));
+    let whole = erase(Some(1));
     done(unsafe { (abi().write_change)(write, given(&whole), &mut error) }, error);
     let erased = receipt(abi().write_commit, write);
     assert_eq!(erased.erasures.len(), 1);

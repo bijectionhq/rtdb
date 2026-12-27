@@ -319,7 +319,7 @@ impl Erased<'_> {
         for table in catalog.table_catalog().tables().keys() {
             let posting = rtdb_domain::typed_tables::is_units(table);
             let rows = rtdb_typed_model::model::TableName::new(&table.schema, &table.table).is_some();
-            // A restore undoes no receipt and no held copy, and each is searched in every root anyway.
+            // A restore undoes no receipt, and each is searched in every root anyway.
             if !plan_w34_step::is_searched(rtdb_value::id::survives_restore(table), posting, rows) { continue; }
             let shown_from = plan_w34_step::shown_from(posting, head.shown_now(table));
             if !restored && shown_from == 0 { continue; }
@@ -450,9 +450,6 @@ impl Erased<'_> {
         members: &[&Member],
         tables: &mut BTreeSet<TableRef>,
     ) -> Result<()> {
-        let held = rtdb_typed_model::model::retention_hold_definition().table;
-        tables.insert(held.table_ref());
-        tables.insert(rtdb_typed_model::seek::Index::Units.of(&held));
         tables.extend(self.unposted_tables(plan, members).await?);
         for member in members {
             let head = plan.newest_head(member)?;
@@ -817,21 +814,18 @@ impl ReceiptDependencies {
 /// Whether an erase by unit searches every file of `table` for its units, whatever the ledger names.
 pub(super) fn searched_by_attachment(table: &TableRef) -> bool {
     plan_step::searched_by_attachment_kind(
-        table.is_retention_hold(),
-        rtdb_domain::typed_tables::is_held_units(table),
         *table == receipts_table(),
         untyped_may_write(table),
     )
 }
 
 /// Whether `file` of `table` may hold a version an erase by unit reaches through its attachment rather than its ledger
-/// subjects: a held copy, a receipt whose `_units` name a closed unit, or a row of a table outside the unit index
+/// subjects: a receipt whose `_units` name a closed unit, or a row of a table outside the unit index
 /// ([`Erased::unposted_tables`]). A file of a receipt or of such a table without attachment evidence may.
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
     if closed_units.is_empty() || !searched_by_attachment(table) {
         return Ok(false);
     }
-    file.require_held_unit_evidence(table)?;
     file.may_contain_units(closed_units.iter().copied().map(KeyId))
 }
 
@@ -1363,23 +1357,6 @@ mod tests {
     const ISSUER: Uuid = Uuid::from_u128(5);
 
 
-    #[test]
-    fn held_attachment_search_uses_current_segment_evidence() {
-        let held = rtdb_typed_model::model::retention_hold_definition().table;
-        let attached = KeyId::of(b"attached");
-        let absent = KeyId::of(b"absent");
-        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-
-        for table in [held.table_ref(), rtdb_typed_model::seek::Index::Units.of(&held)] {
-            let mut units = rtdb_catalog::SegmentUnits::for_table(&table);
-            units.observe_unit(attached, &memory).unwrap();
-            let file = publication::File { unit_filter: Some(units.finish().unwrap().filter), ..Default::default() };
-            assert!(may_hold_attachment_versions(&table, &file, &[attached.0]).unwrap());
-            assert!(!may_hold_attachment_versions(&table, &file, &[absent.0]).unwrap());
-            assert!(may_hold_attachment_versions(&table, &publication::File::default(), &[attached.0]).is_err());
-        }
-    }
-
     /// No ledger entry names a row of such a table, so its files are searched. The rows of a typed table are named.
     #[test]
     fn a_file_of_a_table_outside_the_unit_index_is_searched_by_unit() {
@@ -1456,10 +1433,10 @@ mod tests {
     }
 
     #[test]
-    fn held_purge_does_not_transfer_an_exact_match_to_another_file_view() {
+    fn purge_does_not_transfer_an_exact_match_to_another_file_view() {
         use rtdb_fold_core::erasure::{EraseMark, Slot};
 
-        let table = TableRef::new("rtdb", "held");
+        let table = TableRef::new("app", "records");
         let iid = Iid([4; 16]);
         let version = EraseMark { time: Timestamp(11), version: 4, ordinal: 1 };
         let subjects = ErasedSubjects { t_e: Timestamp(10), version: 3, tables: BTreeMap::new(), versions: BTreeMap::new() };
@@ -1470,7 +1447,7 @@ mod tests {
         let units = [KeyId::of(b"closed").0];
         let old = rtdb_catalog::SegmentUnits::default().finish().unwrap();
         let file = publication::File { unit_filter: Some(old.filter), ..Default::default() };
-        assert!(may_hold_attachment_versions(&table, &file, &units).is_err());
+        assert!(!may_hold_attachment_versions(&table, &file, &units).unwrap());
         assert!(!may_hold_attachment_versions(&TableRef::new("app", "rows"), &file, &units).unwrap());
     }
 

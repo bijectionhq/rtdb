@@ -28,7 +28,6 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod database_w40_step;
 mod evidenced;
-pub use evidenced::EraseProgress;
 
 /// Feeds between two calls of their followers.
 const IDLE_FEEDS: usize = 16;

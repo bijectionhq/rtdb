@@ -555,7 +555,7 @@
 -- Retraction bitmaps and delta lists that a reader would refuse for their size are refused when they are written.
 -- Loading a persisted block reserves its decompressed payloads and decoded columns from the reader's budget, by the lengths that the block declares, before the first column is decompressed.
 -- A block that does not fit the budget at that moment is refused as over budget, and the same block loads where there is room.
--- Every decode of a block states what pays for it: a read, a legal hold and a filtered fork charge their own budgets before the first column is decompressed.
+-- Every decode of a block states what pays for it: a read and a filtered fork charge their own budgets before the first column is decompressed.
 -- A fold, a checkpoint, a rewrite of a head and the label check of a decision charge none, because a local budget must not change what they answer.
 -- Admission of an inline transaction block judges its row count, column names and column types from its declared extents before it decompresses a column.
 -- An inline transaction block binds its creation version and exact stored bytes, and must decode to the canonical sample columns and matching summaries.
@@ -1304,9 +1304,8 @@ rule RecordInPlaceRestore {
     -- Each succession declares one carry class for every register of the head: an in-place restore rewinds the definitions, global generations, owner counters, custody dependencies, text epochs and row addresses to the cap, clears the pending staging publication and fence confirmations, ends the undone session and hold claims, and keeps every other register.
     -- One function names each register with its class and applies that class's operation, and the writer's restore, recovery replay and the index fold of a Restored section all restore through it, so no class can name an operation another path applies.
     -- The kept registers are forgetting state (erasure, grouped carries, generation floors, revocations), monotone evidence (the witness, admitted schemas, fence entries and seals), fork pins and configuration; the marker's census section replaces the live census.
-    -- A restore rewinds every row except those of the tables that survive it, rtdb$receipts and rtdb.held with its index tables, whose rows stay in place.
-    -- The copies under a legal hold stay because the erase that made them stays applied (erasure.allium, Legal holds and HOLD(lineage)).
-    -- The census at the marker counts every row of those tables that the head reads, and of any other table the rows at the cut.
+    -- A restore rewinds every row except retry receipts.
+    -- The census counts receipts at the head and all other rows at the cut.
     -- The receipts stay because until a bounded key's horizon is reached the row is the only evidence that its key was used, and no cap of a restore covers a file of that table in a read or a rewrite.
     -- The restore record names no receipt, so its size and cost do not depend on how many receipts it undid.
     -- A ticket at or below the newest marker with no surviving receipt is refused ReservationRestored with MAY_HAVE_APPLIED, and a keyed retry whose receipt was undone answers as a redacted receipt (UndoneReceiptReadsAsRedacted), so an undone key is never decided afresh.

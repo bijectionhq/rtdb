@@ -1694,12 +1694,6 @@ The session admits the durable cut and supplies row and section access.
 The typed engine owns query planning, scoring, and continuations.
 Rows, counts, and row aggregates whose predicate requires a unit seek the member unit index and hydrate only the named row keys.
 This plan also supplies the erasure dependencies of a recorded answer, including in a batch with a broader query of the same table.
-The `rtdb.held` unit index routes the hold and attached generation postings with the copy at the source row's owner.
-A held-unit read selects by the hold's own unit.
-A scoped reader must have the hold ID in its admitted read labels.
-The placement of the copy determines routing.
-R42 and R66 answer records bind the stored attachments so a closure of any attachment invalidates an answer that used the copy.
-Answer handles issued under the earlier attachment and visibility rules require a fresh read.
 
 `rtdb-typed-memory` supplies in-memory row histories and signed sections through the section source defined by `rtdb-typed-engine`.
 Each retained table generation maintains an ordered unit-digest to row-key index alongside its histories.

@@ -176,7 +176,7 @@ impl Submit {
 mod tests {
     use super::*;
     use crate::model::TableName;
-    use super::super::{HeldUnit, Hold, HoldAt, EraseUnits};
+    use super::super::{EraseUnits};
 
     const PARTS: [Part; 2] = [Part::Premises, Part::Primary];
 
@@ -230,7 +230,7 @@ mod tests {
     fn an_arm_records_closed_units_and_leaves_schema_changes_to_the_writes() {
         let unit = b"unit/of-no-row".to_vec();
         let effects = ArmEffects::of(&[
-            Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], hold: Some(Hold { id: vec![1; 16], at: HoldAt::Source, on: [(unit.clone(), HeldUnit::MayBeGone)].into(), rows: [].into() }), requested_at: None }),
+            Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], requested_at: None }),
             Mutation::DropTable { table: TableName::new("app", "gone").unwrap(), permit: [7; 32] },
         ], &[]).unwrap();
         assert_eq!(effects.closed, [KeyId::of(&unit)].into());

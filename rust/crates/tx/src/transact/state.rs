@@ -214,13 +214,12 @@ fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
         adapter.span.is_none(), adapter.custody_edep.is_none(), adapter.generation_lease.is_none(),
         adapter_fences_plain(adapter), adapter.work.is_none(), adapter_publication_plain(adapter),
     );
-    let guards_holds = state_step::plain_adapter_guards_and_holds(
+    let guards = state_step::plain_adapter_guards(
         adapter_staged_and_witnesses_plain(adapter),
         rebind_step::plain_turn(adapter.turn.attempt.is_none(), adapter.closed_ancestors),
         adapter_binding_plain(adapter),
-        rebind_step::plain_holds(adapter.hold_family.is_none(), adapter.held_copies.is_none()),
     );
-    fences_pub && guards_holds
+    fences_pub && guards
 }
 
 fn same_guard(left: &Guard, right: &Guard) -> bool {
@@ -1884,8 +1883,7 @@ impl TransactState {
         if defined.def.valid_time() || !self.head.snapshot().contains_table(table) { return None; }
         let definition = tx.metadata.defines().iter().find(|(n, _)| n == table).map(|(_, def)| def).or_else(|| self.head.meta.table(table));
         let generation = definition.map_or(0, |definition| definition.generation);
-        let visibility = rtdb_domain::scope::ScopeTagColumn::builtin(table)
-            .or_else(|| definition.and_then(|definition| definition.visibility.as_ref())).map(|v| v.column.as_str());
+        let visibility = definition.and_then(|definition| definition.visibility.as_ref()).map(|v| v.column.as_str());
         let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
             derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
         });
@@ -2326,7 +2324,7 @@ fn attach_notice_metadata(
     // The post-commit head would also include closes from unrelated earlier decisions.
     let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
     Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
-        .with_retained_copies(tx.retained_copies).with_places(erased_places(effects, keys)))
+        .with_places(erased_places(effects, keys)))
 }
 
 fn finish_owed_notice(

@@ -216,7 +216,6 @@ fn length_of(file: &publication::File) -> Option<u64> { file.data.as_ref().and_t
 
 /// What the registration of one live file that the index does not hold reads.
 async fn standing_of(file: &publication::File, table: &TableRef, store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Standing> {
-    file.require_held_unit_evidence(table)?;
     let evidence = file.segment_evidence().unwrap_or_else(|_| SegmentEvidence::Unindexed(file.fail_safe()));
     Ok(match evidence {
         SegmentEvidence::Exact(set) => match read_unit_set(store, &set, memory).await? {

@@ -104,14 +104,12 @@ pub(super) struct Asks {
     pub(super) table: bool,
     /// An erase names the units under which the row is erased.
     pub(super) units: bool,
-    /// An erase under a hold keeps copies in this table.
-    pub(super) copies: bool,
 }
 
 /// Whether an operation asks for `change` to a row of which the operations say `asks`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match change {
-        Change::Put => asks.row || asks.table || asks.copies,
+        Change::Put => asks.row || asks.table,
         Change::Erase => asks.units,
         Change::Drop => asks.table,
         Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::Fold => asks.row,
@@ -121,7 +119,7 @@ pub(super) struct Asks {
 ))]
 pub(super) fn names(change: Change, asks: Asks) -> bool {
     match change {
-        Change::Put => asks.row || asks.table || asks.copies,
+        Change::Put => asks.row || asks.table,
         Change::Erase => asks.units,
         Change::Drop => asks.table,
         Change::RemoveAlways | Change::RemoveFromCommit | Change::RemoveInterval | Change::Fold => asks.row,
