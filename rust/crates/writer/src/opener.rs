@@ -9,7 +9,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_erase_ledger::erase_ledger::MaskingMarks;
 use rtdb_log::{PoolLog, segment_log::SegmentLog};
 use rtdb_fold_persisted::{catalog::roots::SuccessorSource, domain_reclaim::{DisposalProgress, DomainFloor, DomainReclaim, PassResources}};
-use rtdb_row_deadlines::DeadlineStore;
+use rtdb_row_deadline_store::DeadlineStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_keys::{KeyService, database_keys::DatabaseKeys};
 use rtdb_domain::storage_domain::StorageDomain;

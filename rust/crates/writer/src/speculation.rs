@@ -13,7 +13,7 @@ use std::sync::{Arc, Weak};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, UnsettledArmings, prefetch, prefetch_from}};
 use rtdb_log::{deadline::RowDeadlineHead, segment_log::SegmentLog};
-use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
+use rtdb_row_deadline_store::{DeadlineStore, RowDeadlineIndex};
 use rtdb_store::register::Db;
 use rtdb_catalog::{Admission, StagingRoom};
 use rtdb_unit_store::cache::BufferPool;

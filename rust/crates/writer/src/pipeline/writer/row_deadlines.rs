@@ -9,7 +9,8 @@ mod interests;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
-use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, DecidedInterests, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
+use rtdb_row_deadlines::{ExpiryDeadline, RowRemovals};
+use rtdb_row_deadline_store::{DeadlineStore, DeadlineTransition, DecidedInterests, RestoredDeadlines, RowDeadlineIndex};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_history::row_deadline::RowDeadlineRoots;
@@ -232,7 +233,7 @@ impl DeadlineBatch {
     }
 }
 
-/// One step of the sweep that takes the superseded pages of the deadline index ([`rtdb_row_deadlines::PageSweep`]). It holds
+/// One step of the sweep that takes the superseded pages of the deadline index ([`rtdb_row_deadline_store::PageSweep`]). It holds
 /// nothing of the writer, so it runs beside the commits.
 pub(in crate::pipeline) struct DeadlinePageBeat {
     log: DatabaseLog,
@@ -240,7 +241,7 @@ pub(in crate::pipeline) struct DeadlinePageBeat {
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn logkeeper_effects::Monotonic>,
     units: Arc<rtdb_unit_store::unit_store::UnitStore>,
-    sweep: Arc<rtdb_row_deadlines::PageSweep>,
+    sweep: Arc<rtdb_row_deadline_store::PageSweep>,
 }
 
 impl DeadlinePageBeat {

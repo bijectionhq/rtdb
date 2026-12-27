@@ -904,16 +904,16 @@ impl std::fmt::Debug for CellDueReporter {
     }
 }
 
-impl rtdb_row_deadlines::review::DeadlineReviews for CellDueReporter {
+impl rtdb_row_deadline_store::review::DeadlineReviews for CellDueReporter {
     fn clear_ended_row_deadlines<'a>(
-        &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>,
+        &'a self, cell: &'a str, database: Uuid, log: Option<&'a rtdb_log::DatabaseLog>, basis: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>> {
         Box::pin(row_deadlines::clear_ended_copies(&self.registers, &self.pool, cell, Db(database), log, basis, memory))
     }
 
     fn holds_deadline_of<'a>(
-        &'a self, cell: &'a str, log: &'a rtdb_log::DatabaseLog, erased: &'a rtdb_row_deadlines::ErasedRows,
+        &'a self, cell: &'a str, log: &'a rtdb_log::DatabaseLog, erased: &'a rtdb_row_deadline_store::ErasedRows,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<rtdb_erase_ledger::settled::NamedDeadlines>> + Send + 'a>> {
         Box::pin(row_deadlines::holds_deadline_of(&self.registers, cell, Db(log.database()), log, erased, memory))

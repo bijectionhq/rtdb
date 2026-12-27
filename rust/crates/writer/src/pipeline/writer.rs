@@ -97,7 +97,7 @@ use logkeeper_contract::{Lsn, Predecessor, SegmentId};
 use logkeeper_effects::Tick;
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::SegmentExtent, collection::SegmentRetirementState};
 use rtdb_log::SegmentLogError;
-use rtdb_row_deadlines::DeadlineStore;
+use rtdb_row_deadline_store::DeadlineStore;
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_token_issuer::{VerifiedClaims, verify_claims_in};
@@ -4264,7 +4264,7 @@ impl Writes<'_> {
 
     pub(super) async fn append_restore(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        rewind: Option<rtdb_row_deadlines::RestoredDeadlines>,
+        rewind: Option<rtdb_row_deadline_store::RestoredDeadlines>,
     ) -> Result<Option<rtdb_frame_evidence::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let sections = RecordSections::plain(sections)?;

@@ -6,7 +6,7 @@
     "rust/crates/value/src/zone_label.rs",
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/host/src/meters/key_home.rs",
-    "rust/crates/row-deadlines/src/lib.rs",
+    "rust/crates/row-deadline-store/src/lib.rs",
     "rust/crates/tx/src/index_derive.rs",
     "rust/crates/typed-engine/src/suspension/recovery.rs"
   ],
@@ -26,7 +26,7 @@
     "proof::records_w41_step::overfills": "rust/crates/cell-registers/src/records/records_w41_step.rs",
     "proof::records_w41_step::known_is_next": "rust/crates/cell-registers/src/records/records_w41_step.rs",
     "proof::key_home_w41_step::added": "rust/crates/host/src/meters/key_home/key_home_w41_step.rs",
-    "proof::lib_w41_step::strictly_after": "rust/crates/row-deadlines/src/lib_w41_step.rs",
+    "proof::lib_w41_step::strictly_after": "rust/crates/row-deadline-store/src/lib_w41_step.rs",
     "proof::index_derive_w41_step::clear_local": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
     "proof::index_derive_w41_step::serves": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
     "proof::index_derive_w41_step::is_named": "rust/crates/tx/src/index_derive/index_derive_w41_step.rs",
@@ -196,14 +196,14 @@
       "defect": "Skips the keys between the entry and the byte that is appended.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/lib_w41_step.rs",
+          "file": "rust/crates/row-deadline-store/src/lib_w41_step.rs",
           "find": "    next.push(0);\n",
           "replace": "    next.push(1);\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/lib_w41_step.rs",
+          "file": "rust/crates/row-deadline-store/src/lib_w41_step.rs",
           "function": "strictly_after",
           "category": "postcondition not satisfied"
         }

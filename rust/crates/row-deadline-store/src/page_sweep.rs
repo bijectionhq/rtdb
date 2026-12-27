@@ -35,7 +35,8 @@ use rtdb_log::{head_snapshot::{HeadRevision, HeadSnapshot, HeadSnapshots}};
 use rtdb_store::register::{self, ListContinuation, Tag};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{RowDeadlineIndex, lost_page::judged, stored::{LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored}, sweep_run};
+use super::{RowDeadlineIndex, lost_page::judged, stored::{LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored}};
+use rtdb_row_deadlines::sweep_run;
 
 /// How long a listed object stays readable after nothing named it. A longer read of one head ends in a retry.
 const READER_GRACE: Duration = Duration::from_secs(5 * 60);

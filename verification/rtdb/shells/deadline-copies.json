@@ -241,7 +241,7 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/lib.rs"
+        "rust/crates/row-deadline-store/src/lib.rs"
       ],
       "require": {
         "an index without its secret is damaged and never empty": "async fn subkeys\\(&self\\) -> Result<Arc<DatabaseSubkeys>> \\{\\s*self\\.secrets\\(\\)\\?\\.open\\(self\\.database, self\\)\\.await\\?\\.ok_or_else\\(",
@@ -251,7 +251,7 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/store.rs"
+        "rust/crates/row-deadline-store/src/store.rs"
       ],
       "require": {
         "a timer names its row only by a digest under a key of the database": "TimerId::of_keyed_name\\(self\\.0\\.keyed_name\\(&slot\\)\\)"

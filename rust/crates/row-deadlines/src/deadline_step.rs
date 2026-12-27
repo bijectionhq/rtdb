@@ -1,4 +1,4 @@
-//! Pure verified decision steps for `row-deadlines/src/lib.rs`.
+//! Decisions shared by timer transitions and the stored row index.
 //!
 //! Covers due-target classification, removal emptiness/membership, timer rearm retention,
 //! paged slot scanning, slot-edit and fired-slot transitions, birth/inherited version gates,

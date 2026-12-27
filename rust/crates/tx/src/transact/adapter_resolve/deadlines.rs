@@ -16,7 +16,7 @@ use rtdb_history::row_deadline::armings::FoldedRow;
 pub(super) fn deadline_ranges(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: Option<&[u8]>,
 ) -> Vec<KeyRange> {
-    use rtdb_row_deadlines::{folded_row_ranges, folded_table_range};
+    use rtdb_row_deadline_store::{folded_row_ranges, folded_table_range};
     match key {
         Some(key) => db_writer::folded_row(lineage_keys, class, table, key)
             .map_or_else(|_| Vec::new(), |row| folded_row_ranges(&row).into_iter().collect()),
@@ -58,7 +58,7 @@ pub(super) fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8
 }
 
 fn slot_value(events: &[StoredEvent]) -> Option<(&StoredEvent, &[u8])> {
-    use rtdb_row_deadlines::ROW_DEADLINE_VALUE_COLUMN;
+    use rtdb_row_deadline_store::ROW_DEADLINE_VALUE_COLUMN;
     let event = events.first()?;
     let StoredOperation::Put(cells) = &event.operation else { return None };
     let rtdb_value::value::Value::Binary(bytes) = cells.get(ROW_DEADLINE_VALUE_COLUMN)? else { return None };
@@ -70,7 +70,7 @@ fn slot_value(events: &[StoredEvent]) -> Option<(&StoredEvent, &[u8])> {
 fn folded_slots(
     view: &View<'_>, table: &TableRef, key: Option<&[u8]>,
 ) -> Result<(rtdb_history::row_deadline::armings::FoldedArmings, BTreeMap<uuid::Uuid, i64>)> {
-    use rtdb_row_deadlines::{decode_folded_row_deadline, row_deadlines_table};
+    use rtdb_row_deadline_store::{decode_folded_row_deadline, row_deadlines_table};
     use rtdb_history::row_deadline::armings::{SlotWrite, armed_times, live_folded_slots};
     let folded = row_deadlines_table();
     if !deadlines_step::table_present(

@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/lib.rs"
+        "rust/crates/row-deadline-store/src/lib.rs"
       ],
       "require": {
         "the deadline index is named by its cell and its database, and by no pool": "fn new\\(store: &'a DeadlineStore, cell: &str, database: Db\\) -> Self \\{\\s*let prefix = INDEX_PAGES\\.key\\(cell, &\\[&database\\.to_string\\(\\)\\]\\)[\\s\\S]*?pub fn new\\(store: &'a DeadlineStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db\\) -> Self \\{\\s*Self \\{ pages: DeadlinePages::new\\(store, cell, database\\)",

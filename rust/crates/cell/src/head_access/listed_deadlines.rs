@@ -13,7 +13,7 @@ use rtdb_database::{delivery::cleared::Judged, read_progress::InflightBasis};
 use rtdb_history::row_deadline::{RowAddress, Slot};
 use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_log::deadline::{RowDeadlineHead};
-use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex};
+use rtdb_row_deadline_store::{NamedSlot, RowDeadlineIndex};
 use rtdb_attachment::timer::TimerId;
 use rtdb_cell_due::{fired_dues::after_error, listing_step::{AfterRefusal, SILENT_DATABASES}};
 

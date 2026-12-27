@@ -236,7 +236,6 @@ rtdb-erasure = { workspace = true, features = ["test-support"] }
 rtdb-gc.workspace = true
 rtdb-eval.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-row-deadlines.workspace = true
 rtdb-history.workspace = true
 rtdb-keys = { workspace = true, features = ["test-support"] }
 rtdb-log = { workspace = true, features = ["test-fixtures", "sim"] }

@@ -1,6 +1,6 @@
 //! Which of two interest checkpoints a read takes.
 //!
-//! `verification/verus/w40_c03_steps` mounts this file, and `rust/crates/row-deadlines` verifies it in place.
+//! `verification/verus/w40_c03_steps` mounts this file, and `rust/crates/row-deadline-store` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

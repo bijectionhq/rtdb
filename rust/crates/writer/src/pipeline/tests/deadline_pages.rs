@@ -7,7 +7,7 @@ use logkeeper_contract::{Lsn};
 use rtdb_history::row_deadline::{Edit, RowAddress, Slots};
 use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_log::deadline::{RowDeadlineAppend};
-use rtdb_row_deadlines::{PageSweep, RowDeadlineIndex};
+use rtdb_row_deadline_store::{PageSweep, RowDeadlineIndex};
 use rtdb_store::register::Db;
 use rtdb_value::{coord::Version, error::{Result, Retry}, id::TableRef};
 use uuid::Uuid;
@@ -78,7 +78,7 @@ async fn the_sweep_frees_a_superseded_page_and_keeps_the_head_and_its_checkpoint
 
     // A slower reader is told to come again, and never that the row has no deadline.
     let slow = index.slots(superseded, &row(b"a")).await.unwrap_err();
-    assert_eq!(slow.code.name, rtdb_row_deadlines::errors::PAGE_MISSING.name);
+    assert_eq!(slow.code.name, rtdb_row_deadline_store::errors::PAGE_MISSING.name);
     assert!(matches!(slow.retry(), Retry::Later));
     assert_eq!(index.slots(live, &row(b"a")).await.unwrap(), armed(3));
     assert_eq!(index.slots(staged, &row(b"b")).await.unwrap(), armed(4));
@@ -89,7 +89,7 @@ async fn the_sweep_frees_a_superseded_page_and_keeps_the_head_and_its_checkpoint
 /// again.
 #[tokio::test]
 async fn a_page_missing_under_an_unmoved_head_is_damage() {
-    use rtdb_row_deadlines::errors::{PAGE_LOST, PAGE_MISSING};
+    use rtdb_row_deadline_store::errors::{PAGE_LOST, PAGE_MISSING};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

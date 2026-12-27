@@ -151,7 +151,7 @@ pub struct WriterOptions {
     /// The database's census read fence, which the writer honours when attached.
     pub census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
-    pub row_deadline_store: Option<rtdb_row_deadlines::DeadlineStore>,
+    pub row_deadline_store: Option<rtdb_row_deadline_store::DeadlineStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
     /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
@@ -372,7 +372,7 @@ pub struct WriterCore {
     /// Paces the attempts of the writer to record an erase of an ancestor.
     unrecorded_erase: erasure::FinishPause,
     /// Where the sweep of the deadline index stands.
-    deadline_pages: Arc<rtdb_row_deadlines::PageSweep>,
+    deadline_pages: Arc<rtdb_row_deadline_store::PageSweep>,
     bound_reclaim: bound_reclaim::BoundReclaim,
     bound_seed: bound_seed::BoundSeeding,
     recent_frames: recent_frames::RecentFrames,

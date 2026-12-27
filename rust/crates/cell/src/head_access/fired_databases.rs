@@ -239,7 +239,7 @@ impl StandingDeadlines<FiredRowDue> {
 mod tests {
     use super::*;
     use rtdb_history::row_deadline::{Armed, FiredPending, FiredRow, RowAddress, Slot};
-    use rtdb_row_deadlines::NamedSlot;
+    use rtdb_row_deadline_store::NamedSlot;
     use rtdb_value::id::TableRef;
 
     fn due(db: u128) -> FiredRowDue {

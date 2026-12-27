@@ -34,7 +34,7 @@ fn deadline(id: &[u8]) -> RowDeadlineTimer {
 
 /// What a pool lists of `deadline`. The secrets of memory media are the same in every store.
 async fn listed_as(db: Uuid, deadline: &RowDeadlineTimer) -> ArmedRowDeadline {
-    let names = rtdb_row_deadlines::DeadlineStore::in_memory().timer_names("cell", Db(db)).await.unwrap();
+    let names = rtdb_row_deadline_store::DeadlineStore::in_memory().timer_names("cell", Db(db)).await.unwrap();
     ArmedRowDeadline { db: Db(db), due_at: 0, timer: names.timer(deadline) }
 }
 

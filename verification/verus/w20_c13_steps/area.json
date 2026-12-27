@@ -2,7 +2,7 @@
   "summary": "Slice bounds, deadline sweeps, node settings, gRPC framing and cold-tier selection.",
   "caller_sources": [
     "rust/crates/format/src/batch_ipc/slice.rs",
-    "rust/crates/row-deadlines/src/ended_copies.rs",
+    "rust/crates/row-deadline-store/src/ended_copies.rs",
     "rust/crates/host/src/config/node.rs",
     "rust/crates/grpc/src/request_body.rs",
     "rust/crates/maintenance/src/compact/cold_tier.rs"
@@ -27,12 +27,12 @@
     "proof::slice_step::body_with": "rust/crates/format/src/batch_ipc/slice_step.rs",
     "proof::slice_step::bitmap_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
     "proof::slice_step::aligned_bytes": "rust/crates/format/src/batch_ipc/slice_step.rs",
-    "proof::ended_copies_step::list_more": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-    "proof::ended_copies_step::listing_bytes": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-    "proof::ended_copies_step::include_expiry": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-    "proof::ended_copies_step::scrub_needed": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-    "proof::ended_copies_step::visit_expiries": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-    "proof::ended_copies_step::reuse_listing": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+    "proof::ended_copies_step::list_more": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+    "proof::ended_copies_step::listing_bytes": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+    "proof::ended_copies_step::include_expiry": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+    "proof::ended_copies_step::scrub_needed": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+    "proof::ended_copies_step::visit_expiries": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+    "proof::ended_copies_step::reuse_listing": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
     "proof::node_step::cache_limit": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::spill_limit": "rust/crates/host/src/config/node_step.rs",
     "proof::node_step::flight_available": "rust/crates/host/src/config/node_step.rs",
@@ -282,14 +282,14 @@
       "defect": "Starts another listing at the round bound.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "find": "    count < round",
           "replace": "    count <= round"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "function": "list_more",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Omits the fixed listing reservation.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "find": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes + 4096,",
           "replace": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "function": "listing_bytes",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Drops the first expiry of an unscoped search.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "find": "    match named { Some(matches) => matches, None => true }",
           "replace": "    match named { Some(matches) => matches, None => false }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "function": "include_expiry",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Leaves the last slot or the only edited checkpoint unscrubbed.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "find": "    edits != 0\n",
           "replace": "    edits > 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "function": "scrub_needed",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Stops a scoped search at its first hit.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "find": "    !found || scoped",
           "replace": "    !found"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "function": "visit_expiries",
           "category": "postcondition not satisfied"
         }
@@ -367,14 +367,14 @@
       "defect": "Reuses reachability after retained roots changed.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "find": "    same_live && same_retained",
           "replace": "    same_live"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
           "function": "reuse_listing",
           "category": "postcondition not satisfied"
         }

@@ -35,7 +35,7 @@ fn add_binding_and_removable_keys(
     for (table, key) in submit.removable() {
         let table = table.table_ref();
         keys.extend(deadline_ranges(lineage_keys, &class(&table), &table, key.as_deref()).into_iter().map(|range| ReadKey::Seek {
-            table: rtdb_row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
+            table: rtdb_row_deadline_store::row_deadlines_table(), lo: range.0, hi: range.1,
         }));
     }
 }

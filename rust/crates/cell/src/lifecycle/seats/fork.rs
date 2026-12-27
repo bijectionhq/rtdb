@@ -573,7 +573,7 @@ impl Seats {
     pub(super) async fn birth_deadline_roots(
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead, succession: Succession,
     ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
-        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_row_deadline_store::RowDeadlineIndex;
         use rtdb_history::row_deadline::RowDeadlineRoots;
 
         let storage = self.databases.opener();
@@ -589,10 +589,10 @@ impl Seats {
 
     /// The deadline roots of a child that takes over every duty that its parent had at `position`.
     async fn continued_deadline_roots(
-        &self, registered: &RegisteredForkBirth, position: Version, deadlines: &rtdb_row_deadlines::DeadlineStore,
+        &self, registered: &RegisteredForkBirth, position: Version, deadlines: &rtdb_row_deadline_store::DeadlineStore,
     ) -> Result<rtdb_history::row_deadline::RowDeadlineRoots> {
         use rtdb_fold_persisted::durable_roots::ForkCut;
-        use rtdb_row_deadlines::{ChildBirth, RowDeadlineIndex};
+        use rtdb_row_deadline_store::{ChildBirth, RowDeadlineIndex};
         use rtdb_history::row_deadline::RowDeadlineRoots;
 
         let storage = self.databases.opener();
@@ -629,7 +629,7 @@ impl Seats {
     /// Whether the head that already stands for `child` was born for `purpose`. A pool that keeps no deadlines gives a child
     /// none either way.
     async fn born_for(&self, child: Db, observed: &rtdb_log::scoped_head::HeadObservation, purpose: ForkPurpose) -> Result<bool> {
-        use rtdb_row_deadlines::RowDeadlineIndex;
+        use rtdb_row_deadline_store::RowDeadlineIndex;
 
         let storage = self.databases.opener();
         let Some(deadlines) = storage.row_deadline_store() else { return Ok(true); };

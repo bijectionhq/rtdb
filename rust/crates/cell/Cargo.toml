@@ -83,6 +83,7 @@ rtdb-observe.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
+rtdb-row-deadline-store.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-fork-staging.workspace = true
 rtdb-unit-store.workspace = true

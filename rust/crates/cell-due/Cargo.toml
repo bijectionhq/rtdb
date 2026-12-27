@@ -47,6 +47,7 @@ rtdb-effects = { workspace = true, features = ["host"] }
 rtdb-history.workspace = true
 rtdb-keys.workspace = true
 rtdb-log.workspace = true
+rtdb-row-deadline-store.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-store.workspace = true
 rtdb-typed-model.workspace = true

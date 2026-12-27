@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{history::RestoreCoverage, read::WholeHeads};
 use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
-use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::RowDeadlineTimer;
+use rtdb_row_deadline_store::{NamedSlot, RowDeadlineIndex};
 use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
@@ -917,8 +918,8 @@ async fn folded_entries(
     storage: &rtdb_adapter_feeds::read_files::DatabaseFiles,
     folded: &rtdb_history::row_deadline::armings::FoldedRow, budget: &mut rtdb_adapter_feeds::read_files::ReadBudget,
 ) -> Result<Vec<FoldedEntry>> {
-    let table = rtdb_row_deadlines::row_deadlines_table();
-    let ranges = rtdb_row_deadlines::folded_row_ranges(folded);
+    let table = rtdb_row_deadline_store::row_deadlines_table();
+    let ranges = rtdb_row_deadline_store::folded_row_ranges(folded);
     let bounds = ranges.clone().map(|(lo, hi)| (lo, Some(hi)));
     let histories = storage.range_histories(head, head.cut(), &table, &bounds, budget).await?;
     let mut entries = Vec::new();
@@ -932,7 +933,7 @@ async fn folded_entries(
 }
 
 fn folded_entry(event: &rtdb_format::event::StoredEvent) -> Result<Option<FoldedEntry>> {
-    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline};
+    use rtdb_row_deadline_store::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline};
     let Some(cells) = event.operation.document() else { return Ok(None) };
     let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { return Ok(None) };
     Ok(Some((event.header().into(), decode_folded_row_deadline(bytes)?)))
@@ -1016,7 +1017,7 @@ mod tests {
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
         use rtdb_history::row_deadline::armings::FoldedRow;
-        use rtdb_row_deadlines::{ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadlines_table};
+        use rtdb_row_deadline_store::{ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadlines_table};
         use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
 
         let database = [1; 16];

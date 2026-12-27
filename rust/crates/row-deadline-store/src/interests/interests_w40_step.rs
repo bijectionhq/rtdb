@@ -1,6 +1,6 @@
 //! What becomes of the entry of an interest as a commit edits the slots of its row.
 //!
-//! `verification/verus/w40_c06_steps` mounts this file and `rust/crates/row-deadlines` verifies it in place.
+//! `verification/verus/w40_c06_steps` mounts this file and `rust/crates/row-deadline-store` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

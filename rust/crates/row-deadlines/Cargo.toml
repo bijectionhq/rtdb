@@ -1,6 +1,6 @@
 [package]
 name = "rtdb-row-deadlines"
-description = "RTDB row deadlines: folded row-deadline slots, expiry timers and declared change interests"
+description = "RTDB row deadlines: timer decisions and page sweep plans"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,46 +11,15 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = [
-    "rtdb-attachment/verus",
-    "logkeeper-effects/verus",
-    "rtdb-budget/verus",
-    "rtdb-cow-tree/verus",
-    "rtdb-effects/verus",
-    "rtdb-fold-core/verus",
-    "rtdb-history/verus",
-    "rtdb-keys/verus",
-    "rtdb-log/verus",
-    "rtdb-store/verus",
-    "rtdb-typed-model/verus",
-    "rtdb-value/verus",
-]
+verus = ["rtdb-attachment/verus", "rtdb-effects/verus", "rtdb-history/verus", "rtdb-value/verus"]
 
 [dependencies]
-rtdb-register-schema.workspace = true
-rtdb-erase-ledger.workspace = true
 rtdb-attachment.workspace = true
-logkeeper-effects.workspace = true
-async-trait.workspace = true
-bytes.workspace = true
-futures.workspace = true
-rtdb-budget.workspace = true
-rtdb-cow-tree.workspace = true
-rtdb-effects = { workspace = true, features = ["host"] }
-rtdb-fold-core.workspace = true
+rtdb-effects.workspace = true
 rtdb-history.workspace = true
-rtdb-keys.workspace = true
-rtdb-log.workspace = true
-rtdb-store.workspace = true
-rtdb-typed-model.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 uuid.workspace = true
-
-[dev-dependencies]
-rtdb-keys = { workspace = true, features = ["test-support"] }
-serde_json.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

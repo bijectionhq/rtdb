@@ -40,6 +40,7 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-fold-core.workspace = true
 rtdb-cow-tree.workspace = true
 rtdb-erase-ledger.workspace = true
+rtdb-row-deadline-store.workspace = true
 rtdb-row-deadlines.workspace = true
 arrow-buffer.workspace = true
 rtdb-keys.workspace = true

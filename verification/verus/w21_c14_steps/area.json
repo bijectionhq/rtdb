@@ -5,7 +5,7 @@
     "rust/crates/cell-membership/src/membership/agent.rs",
     "rust/crates/lang/src/like.rs",
     "rust/crates/lang/src/like_runs.rs",
-    "rust/crates/row-deadlines/src/page_sweep.rs",
+    "rust/crates/row-deadline-store/src/page_sweep.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs",
     "rust/crates/geometry/src/predicates/evaluation.rs"
   ],
@@ -41,14 +41,14 @@
     "proof::like_step::in_class": "rust/crates/lang/src/like_step.rs",
     "proof::like_step::retained_size": "rust/crates/lang/src/like_step.rs",
     "proof::like_step::compile_needed": "rust/crates/lang/src/like_step.rs",
-    "proof::page_sweep_step::add_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-    "proof::page_sweep_step::entry_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-    "proof::page_sweep_step::checkpoint_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-    "proof::page_sweep_step::state_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-    "proof::page_sweep_step::in_grace": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-    "proof::page_sweep_step::resume_listing": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-    "proof::page_sweep_step::held_count": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-    "proof::page_sweep_step::protected": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+    "proof::page_sweep_step::add_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+    "proof::page_sweep_step::entry_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+    "proof::page_sweep_step::checkpoint_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+    "proof::page_sweep_step::state_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+    "proof::page_sweep_step::in_grace": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+    "proof::page_sweep_step::resume_listing": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+    "proof::page_sweep_step::held_count": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+    "proof::page_sweep_step::protected": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
     "proof::enrollment_step::refresh_serving": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::replaced_after": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
     "proof::enrollment_step::write_answer": "rust/crates/cell/src/lifecycle/region_recovery/enrollment_step.rs",
@@ -465,14 +465,14 @@
       "defect": "Drops the overflow from a saturated charge.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "    if left > usize::MAX - right { usize::MAX } else { left + right }\n",
           "replace": "    if left > usize::MAX - right { left } else { left + right }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "add_bytes",
           "category": "postcondition not satisfied"
         }
@@ -482,14 +482,14 @@
       "defect": "Makes an overflowing listing free.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "        None => usize::MAX,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "entry_bytes",
           "category": "postcondition not satisfied"
         }
@@ -499,14 +499,14 @@
       "defect": "Halves the charge for checkpoint names.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "    entry_bytes(add_bytes(roots, pages), 64)\n",
           "replace": "    entry_bytes(add_bytes(roots, pages), 32)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "checkpoint_bytes",
           "category": "postcondition not satisfied"
         }
@@ -516,14 +516,14 @@
       "defect": "Omits the fixed state reservation.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "    add_bytes(add_bytes(listing, checkpoints), 4_096)\n",
           "replace": "    add_bytes(listing, checkpoints)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "state_bytes",
           "category": "postcondition not satisfied"
         }
@@ -533,14 +533,14 @@
       "defect": "Holds the round at the grace boundary.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "    elapsed_ns < grace_ns\n",
           "replace": "    elapsed_ns <= grace_ns\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "in_grace",
           "category": "postcondition not satisfied"
         }
@@ -550,14 +550,14 @@
       "defect": "Abandons the last listed object.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "    remaining == 0\n",
           "replace": "    remaining <= 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "resume_listing",
           "category": "postcondition not satisfied"
         }
@@ -567,14 +567,14 @@
       "defect": "Bills a listing round for a phantom object.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "        None => 0,\n",
           "replace": "        None => 1,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "held_count",
           "category": "postcondition not satisfied"
         }
@@ -584,14 +584,14 @@
       "defect": "Drops objects reached through only one root set.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "find": "    live || checkpoint\n",
           "replace": "    live && checkpoint\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
           "function": "protected",
           "category": "postcondition not satisfied"
         }

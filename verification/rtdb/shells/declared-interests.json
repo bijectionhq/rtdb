@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/lib.rs"
+        "rust/crates/row-deadline-store/src/lib.rs"
       ],
       "require": {
         "the append that changes an interest also records the checkpoint of its version": "let\\s*mut\\s*next\\s*=\\s*self\\.commit_deadline_edits\\(roots,\\s*base\\.as_ref\\(\\),\\s*edits\\.slots,\\s*edits\\.fired,\\s*None\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(decided\\)\\s*=\\s*decided\\.filter\\(\\|_\\|\\s*changed\\)\\s*\\{\\s*next\\s*=\\s*self\\.record_interest_cut\\(next,\\s*decided\\.at\\)\\.await\\?;\\s*\\}"

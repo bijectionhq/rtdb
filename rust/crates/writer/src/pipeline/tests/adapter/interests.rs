@@ -6,7 +6,7 @@ use rtdb_dues::RowDeadlineDue;
 use rtdb_history::row_deadline::{Edit, Slot};
 use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_log::deadline::{RowDeadlineHead};
-use rtdb_row_deadlines::RowDeadlineIndex;
+use rtdb_row_deadline_store::RowDeadlineIndex;
 use rtdb_store::register::Db;
 use rtdb_typed_model::{model::TableName, submit::interest::{ChangeInterest, InterestEdit}};
 
@@ -17,10 +17,10 @@ const HANDLER_PLACE: &[u8] = b"handler";
 #[derive(Default)]
 struct Timers(std::sync::Mutex<Vec<RowDeadlineDue>>);
 
-impl rtdb_row_deadlines::review::DeadlineReviews for Timers {
+impl rtdb_row_deadline_store::review::DeadlineReviews for Timers {
     fn clear_ended_row_deadlines<'a>(
         &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
         Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
     }

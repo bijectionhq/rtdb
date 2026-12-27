@@ -2617,7 +2617,7 @@ class HistoryShellTests(ShellCase):
             ("an image carries what the source's slots hold at its last record",
              "slots.is_some(), at.0, kept_from.0", "slots.is_some(), at.0, 0"),
             ("an image carries what the source's slots hold at its last record",
-             "rtdb_row_deadlines::errors::CUT_RETIRED", "crate::errors::RECOVERY_UNROOTED"),
+             "rtdb_row_deadline_store::errors::CUT_RETIRED", "crate::errors::RECOVERY_UNROOTED"),
             ("an image without its source's deadline slots is refused", "self.deadlines.len()", "1"),
             ("an image without its source's deadline slots is refused", "self.open_erases.len()", "self.deadlines.len()"),
             ("an image without its source's deadline slots is refused", "self.cut.system_time == Timestamp::MIN", "false"),

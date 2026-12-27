@@ -8,7 +8,7 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/row-deadlines/src/page_sweep.rs"
+    "rust/crates/row-deadline-store/src/page_sweep.rs"
   ],
   "required_functions": {
     "proof::sweep_run::begin": "rust/crates/row-deadlines/src/sweep_run.rs",

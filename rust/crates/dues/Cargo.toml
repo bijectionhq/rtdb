@@ -10,13 +10,14 @@ publish.workspace = true
 verify = true
 
 [features]
-verus = ["rtdb-attachment/verus", "rtdb-index/verus", "rtdb-reclaim/verus", "rtdb-row-deadlines/verus", "rtdb-value/verus"]
+verus = ["rtdb-attachment/verus", "rtdb-index/verus", "rtdb-reclaim/verus", "rtdb-row-deadline-store/verus", "rtdb-row-deadlines/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-domain.workspace = true
 rtdb-attachment.workspace = true
 rtdb-index.workspace = true
 rtdb-reclaim.workspace = true
+rtdb-row-deadline-store.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-value.workspace = true
 uuid.workspace = true

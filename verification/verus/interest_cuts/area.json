@@ -8,19 +8,19 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/row-deadlines/src/interest_cuts.rs"
+    "rust/crates/row-deadline-store/src/interest_cuts.rs"
   ],
   "required_functions": {
-    "proof::interest_cuts_step::cut_namespace": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::directory_version": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::directory_word": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::inline_present": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::inline_root": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::inline_visible": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::more_edits": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::rewind_due": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::trim_batch": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-    "proof::interest_cuts_step::version_bytes": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::cut_namespace": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::directory_version": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::directory_word": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::inline_present": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::inline_root": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::inline_visible": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::more_edits": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::rewind_due": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::trim_batch": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+    "proof::interest_cuts_step::version_bytes": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
     "proof::laws::directory_lookup": "verification/verus/interest_cuts/laws.rs",
     "proof::laws::full_trim_batch": "verification/verus/interest_cuts/laws.rs"
   },
@@ -29,14 +29,14 @@
       "defect": "Accepts a key from a different directory.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    match first { Some(byte) => byte == namespace, None => false }\n",
           "replace": "    match first { Some(byte) => byte != namespace, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "cut_namespace",
           "category": "postcondition not satisfied"
         }
@@ -46,14 +46,14 @@
       "defect": "Reads the reverse directory word as a version.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    u64::MAX - word\n",
           "replace": "    word\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "directory_version",
           "category": "postcondition not satisfied"
         }
@@ -63,14 +63,14 @@
       "defect": "Orders older checkpoints before newer ones.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    u64::MAX - version\n",
           "replace": "    version\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "directory_word",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
       "defect": "Treats an empty summary as an inline checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    bytes != 0\n",
           "replace": "    bytes == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "inline_present",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "Retains a root that has no inline checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    match version { Some(_) => slots, None => None }\n",
           "replace": "    slots\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "inline_root",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "Hides the inline checkpoint at the requested version.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    version <= at\n",
           "replace": "    version < at\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "inline_visible",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "Lets a full trim batch take another edit.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    size < limit\n",
           "replace": "    size <= limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "more_edits",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "Rewinds again at a marker already recorded.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    match latest { Some(version) => version < marker, None => false }\n",
           "replace": "    match latest { Some(version) => version <= marker, None => false }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "rewind_due",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Reports completion when the trim batch is full.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    if size == 0 { None } else { Some(more_edits(size, limit)) }\n",
           "replace": "    if size == 0 { None } else { Some(!more_edits(size, limit)) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "trim_batch",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "Rejects a correctly sized version word.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "find": "    Some(word)\n",
           "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
           "function": "version_bytes",
           "category": "postcondition not satisfied"
         }

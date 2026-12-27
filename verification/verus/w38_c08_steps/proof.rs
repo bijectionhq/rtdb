@@ -6,7 +6,7 @@ mod hedge_step;
 mod hedge_w38_step;
 #[path = "../../../rust/crates/client/src/session/session_step.rs"]
 mod session_step;
-#[path = "../../../rust/crates/row-deadlines/src/lost_page/lost_page_step.rs"]
+#[path = "../../../rust/crates/row-deadline-store/src/lost_page/lost_page_step.rs"]
 mod lost_page_step;
 #[path = "../../../rust/crates/text-epochs/src/corpus_step.rs"]
 mod corpus_step;

@@ -1,6 +1,6 @@
 //! Where a page of the deadline index goes on after a key.
 //!
-//! `verification/verus/w41_c05_steps` mounts this file and `rust/crates/row-deadlines` verifies it in place.
+//! `verification/verus/w41_c05_steps` mounts this file and `rust/crates/row-deadline-store` verifies it in place.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]

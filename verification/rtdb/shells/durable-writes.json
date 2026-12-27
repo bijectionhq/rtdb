@@ -48,7 +48,7 @@
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/row-deadlines/src/lib.rs",
+        "rust/crates/row-deadline-store/src/lib.rs",
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/*_tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",

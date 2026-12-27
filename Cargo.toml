@@ -98,6 +98,7 @@ default-members = [
     "rust/crates/register-schema",
     "rust/crates/resolve",
     "rust/crates/restore-plan",
+    "rust/crates/row-deadline-store",
     "rust/crates/row-deadlines",
     "rust/crates/s3",
     "rust/crates/scalar",
@@ -157,6 +158,7 @@ rtdb-cow-tree = { path = "rust/crates/cow-tree" }
 rtdb-erase-ledger = { path = "rust/crates/erase-ledger" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
+rtdb-row-deadline-store = { path = "rust/crates/row-deadline-store" }
 rtdb-row-deadlines = { path = "rust/crates/row-deadlines" }
 rtdb-domain = { path = "rust/crates/domain" }
 rtdb-dues = { path = "rust/crates/dues" }

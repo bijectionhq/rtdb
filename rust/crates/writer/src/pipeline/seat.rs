@@ -1799,10 +1799,10 @@ async fn superseded_writer_refuses_stale_park_due_report_and_staged_payload_reti
     #[derive(Default)]
     struct CountingDueReporter(AtomicUsize);
 
-    impl rtdb_row_deadlines::review::DeadlineReviews for CountingDueReporter {
+    impl rtdb_row_deadline_store::review::DeadlineReviews for CountingDueReporter {
         fn clear_ended_row_deadlines<'a>(
             &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadline_store::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
         ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
             Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
         }

@@ -3457,7 +3457,8 @@ async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_r
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell_due::fired_dues::FiredDue;
     use rtdb_cell_registers::grant_roots::GrantRoots;
-use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::RowDeadlineTimer;
+use rtdb_row_deadline_store::RowDeadlineIndex;
 use rtdb_attachment::timer::DueTarget;
     use rtdb_history::row_deadline::RowAddress;
     use rtdb_trust::capability::RootVersions;

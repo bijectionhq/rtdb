@@ -18,7 +18,8 @@ use uuid::Uuid;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_history::row_deadline::{RowAddress, RowRange};
 use rtdb_log::PoolLog;
-use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::RowDeadlineTimer;
+use rtdb_row_deadline_store::{DeadlineStore, RowDeadlineIndex};
 use rtdb_attachment::timer::EventTimer;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::Result;
@@ -699,7 +700,7 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
 
     use rtdb_log::{KeeperTime, deadline::{CopyBasis, EndedCopies, ReviewedCopies, UnreadHead}};
     let cleared = ReviewedCopies { left: EndedCopies::Cleared, damaged: Default::default() };
-    let places = rtdb_row_deadlines::ErasedPlaces::of(rtdb_keys::memory::lineage_keys(), []);
+    let places = rtdb_row_deadline_store::ErasedPlaces::of(rtdb_keys::memory::lineage_keys(), []);
     let kept = CopyBasis::Kept(rtdb_log::deadline::KeptHistory { oldest: rtdb_value::coord::Version(1), erased: rtdb_value::coord::Version(1) }, &places);
     let (now, past) = (KeeperTime::new(&log).witness_scope().await.unwrap(), rtdb_log::WitnessedDeadline::from_micros(i64::MIN));
     let running = rtdb_log::WitnessedDeadline::after_key_lease(now).unwrap();
@@ -1461,7 +1462,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     rearm.edit("owner", Edit::Set { at_micros: 90_000_000_000 }, || Uuid::from_u128(20)).unwrap();
     let (next, ended) = index.stage_rows_ending(
         roots, BTreeMap::from([(row_of(claimed), claim), (row_of(rearmed), rearm)]),
-        rtdb_row_deadlines::DeadlineTransition::Transaction,
+        rtdb_row_deadline_store::DeadlineTransition::Transaction,
     ).await.unwrap();
     assert_eq!(ended.len(), 2);
     log.compare_row_deadline_roots(head, next).await.unwrap();

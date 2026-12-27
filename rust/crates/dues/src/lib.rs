@@ -172,7 +172,7 @@ pub struct HeldDeadlines {
 /// The writer's sole upward call to the control plane: reports its whole [`DueSet`] as of a
 /// [`ReportPosition`], and arms/reconciles Amendment 7 row deadlines; never takes a database turn
 /// (Pass C §1.4, §3.4, T16, Amendment 7).
-pub trait DueReporter: rtdb_row_deadlines::review::DeadlineReviews {
+pub trait DueReporter: rtdb_row_deadline_store::review::DeadlineReviews {
     fn report<'a>(
         &'a self,
         database: Uuid,

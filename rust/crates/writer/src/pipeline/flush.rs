@@ -9,7 +9,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{ProvenRoot, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
-use rtdb_row_deadlines::DeadlineStore;
+use rtdb_row_deadline_store::DeadlineStore;
 use rtdb_store::register::Db;
 use crate::retention::{RetentionSnapshot, floor_step::held_time};
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc, time::Duration};
@@ -671,7 +671,7 @@ impl RetentionPlan {
         let window = basis.meta.readable_window();
         let in_force = RestorableFloor::from_head(&self.observed).map_err(rtdb_log::log_error)?;
         let index = self.objects.as_ref().map(|objects|
-            rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database())));
+            rtdb_row_deadline_store::RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database())));
         let projecting = self.clock.now();
         let lane = self.snapshot.lane(self.snapshot.held_lane(t_through, window).await?).await?;
         let floor = self.snapshot.project(t_through, window, None, lane).await?;
@@ -703,7 +703,7 @@ impl RetentionPlan {
 
     /// The change that takes the interest checkpoints below the retained cut out of the directory, if there are any.
     async fn trimmed(
-        &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, log: &rtdb_log::DatabaseLog, floor: &RestorableFloor,
+        &self, index: Option<&rtdb_row_deadline_store::RowDeadlineIndex<'_>>, log: &rtdb_log::DatabaseLog, floor: &RestorableFloor,
         in_force: &RestorableFloor,
     ) -> Result<Option<DeadlineTrim>> {
         let retained = Version(publication_step::retained_cut(

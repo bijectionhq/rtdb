@@ -3678,6 +3678,7 @@ dependencies = [
  "rtdb-read-token",
  "rtdb-reclaim-ledger",
  "rtdb-record-payload",
+ "rtdb-row-deadline-store",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-seal-history",
@@ -3952,6 +3953,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
  "rtdb-register-schema",
+ "rtdb-row-deadline-store",
  "rtdb-row-deadlines",
  "rtdb-seal-history",
  "rtdb-served",
@@ -4022,6 +4024,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-register-schema",
+ "rtdb-row-deadline-store",
  "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-typed-model",
@@ -4479,6 +4482,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-index",
  "rtdb-reclaim",
+ "rtdb-row-deadline-store",
  "rtdb-row-deadlines",
  "rtdb-value",
  "uuid",
@@ -4586,7 +4590,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
- "rtdb-row-deadlines",
+ "rtdb-row-deadline-store",
  "rtdb-served",
  "rtdb-session",
  "rtdb-store",
@@ -4874,6 +4878,7 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-record-payload",
  "rtdb-recovery-proof",
+ "rtdb-row-deadline-store",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-scratch",
@@ -5208,7 +5213,6 @@ dependencies = [
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
  "rtdb-resolve",
- "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-session",
  "rtdb-sql",
@@ -6076,7 +6080,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-row-deadlines"
+name = "rtdb-row-deadline-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
@@ -6093,12 +6097,25 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-register-schema",
+ "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-typed-model",
  "rtdb-value",
  "serde",
  "serde_json",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-row-deadlines"
+version = "0.1.0"
+dependencies = [
+ "rtdb-attachment",
+ "rtdb-effects",
+ "rtdb-history",
+ "rtdb-value",
+ "serde",
  "uuid",
 ]
 
@@ -6551,6 +6568,7 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-reclaim-ledger",
+ "rtdb-row-deadline-store",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-store",
@@ -6823,6 +6841,7 @@ dependencies = [
  "rtdb-record-payload",
  "rtdb-recovery-proof",
  "rtdb-restore-plan",
+ "rtdb-row-deadline-store",
  "rtdb-row-deadlines",
  "rtdb-schema-vocab",
  "rtdb-scratch",

@@ -16,7 +16,7 @@ mod journal_w40_step;
 mod takeover_w40_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs"]
 mod stats_w40_step;
-#[path = "../../../rust/crates/row-deadlines/src/interests/interests_w40_step.rs"]
+#[path = "../../../rust/crates/row-deadline-store/src/interests/interests_w40_step.rs"]
 mod interests_w40_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/memory_w40_step.rs"]
 mod memory_w40_step;

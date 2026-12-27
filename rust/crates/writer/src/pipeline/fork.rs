@@ -21,7 +21,7 @@ use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, Restorabl
 use rtdb_lineage::lineage::EdgeOwner;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::{fork_scope::ForkScopeFilter, lineage::BirthTerms, row_deadline::armings::WrittenArmings};
-use rtdb_row_deadlines::InheritedDeadlines;
+use rtdb_row_deadline_store::InheritedDeadlines;
 use rtdb_value::coord::{Lsn as RootLsn, Version, WriterEpoch};
 use logkeeper_contract::{Checkpoint, root_digest};
 use rtdb_log::RootBasis;

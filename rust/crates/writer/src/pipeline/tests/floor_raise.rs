@@ -131,7 +131,7 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
 async fn a_displaced_policy_floor_cannot_overwrite_a_newer_interest_directory() {
     use rtdb_history::row_deadline::RowDeadlineRoots;
     use rtdb_log::{restorable_floor::DeadlineTrim};
-    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_row_deadline_store::RowDeadlineIndex;
     use rtdb_store::register::Db;
 
     let cell = Cell::new();
@@ -179,7 +179,7 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_interest_directory() 
 async fn floor_raise_prunes_interest_checkpoints_from_the_published_root() {
     use rtdb_history::row_deadline::RowDeadlineRoots;
     use rtdb_log::deadline::{RowDeadlineHead};
-    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_row_deadline_store::RowDeadlineIndex;
     use rtdb_store::register::Db;
 
     let cell = Cell::new();
@@ -954,7 +954,7 @@ async fn a_new_writer_ends_the_held_answers_of_a_raise_its_predecessor_did_not_f
 #[tokio::test]
 async fn a_floor_above_the_newest_registered_root_keeps_the_checkpoint_that_a_loss_would_read() {
     use rtdb_history::row_deadline::RowDeadlineRoots;
-    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_row_deadline_store::RowDeadlineIndex;
     use rtdb_store::register::Db;
 
     let cell = Cell::new();

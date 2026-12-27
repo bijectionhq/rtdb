@@ -9,7 +9,7 @@ use logkeeper_effects::WallClock;
 use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}};
-use rtdb_row_deadlines::{ErasedPlaces, ErasedRows};
+use rtdb_row_deadline_store::{ErasedPlaces, ErasedRows};
 use rtdb_domain::typed_tables::IndexStageExpiry;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_dues::{DueReporter, HeadRead, HeldDeadlines, RowDeadlineDue};
@@ -165,7 +165,7 @@ fn duty_of(purpose: &DuePurpose) -> Result<(Duty, i64)> {
     })
 }
 
-impl rtdb_row_deadlines::review::DeadlineReviews for Dues {
+impl rtdb_row_deadline_store::review::DeadlineReviews for Dues {
     fn clear_ended_row_deadlines<'a>(
         &'a self, _cell: &'a str, _database: Uuid, _log: Option<&'a DatabaseLog>, _basis: CopyBasis<&'a ErasedPlaces>,
         _memory: &'a Arc<MemoryBudget>,

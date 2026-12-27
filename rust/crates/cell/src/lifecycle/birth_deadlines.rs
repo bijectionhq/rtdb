@@ -12,7 +12,7 @@ use rtdb_fold_persisted::durable_roots::ImportedRoot;
 use rtdb_history::succession::Succession;
 use rtdb_history::row_deadline::RowDeadlineRoots;
 use rtdb_log::{DatabaseLog, deadline::{RowDeadlineHead}, log_error};
-use rtdb_row_deadlines::{ChildBirth, InheritedDeadlines, RowDeadlineIndex};
+use rtdb_row_deadline_store::{ChildBirth, InheritedDeadlines, RowDeadlineIndex};
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::{coord::DatabaseId, error::Result};
 

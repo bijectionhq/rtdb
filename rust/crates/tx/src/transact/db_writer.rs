@@ -1038,10 +1038,10 @@ fn stage_over(
         },
         None => Vec::new(),
     };
-    let table = rtdb_row_deadlines::row_deadlines_table();
+    let table = rtdb_row_deadline_store::row_deadlines_table();
     let has_table = base.catalog().tables().any(|existing| *existing == table) || base.snapshot().contains_table(&table);
     if writer_step::row_deadlines_table_needed(!row_deadlines.is_empty(), has_table, !removals.is_empty()) {
-        use rtdb_row_deadlines::{
+        use rtdb_row_deadline_store::{
             ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadline_cleared_cells, row_deadline_slot_id, row_deadline_table_cleared_cells,
         };
         buffer.declare_table(table.clone(), ROW_DEADLINE_COLUMNS.map(str::to_owned))?;

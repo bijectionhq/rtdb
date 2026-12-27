@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/derivation/src/closure.rs",
     "rust/crates/reclaim/src/history.rs",
-    "rust/crates/row-deadlines/src/lost_page.rs"
+    "rust/crates/row-deadline-store/src/lost_page.rs"
   ],
   "flags": [
     "--edition",

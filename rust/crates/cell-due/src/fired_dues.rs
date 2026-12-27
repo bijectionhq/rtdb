@@ -605,7 +605,7 @@ mod tests {
         };
         // The first write of an index makes the secret that names its timers.
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
-        let index = rtdb_row_deadlines::RowDeadlineIndex::new(registers.deadlines(), &memory, "cell", db);
+        let index = rtdb_row_deadline_store::RowDeadlineIndex::new(registers.deadlines(), &memory, "cell", db);
         let timer = index.written_names().await.unwrap().timer(&deadline);
         registers.fired_dues().record(&pool, &FiredDue { db, timer }).await.unwrap();
         let store = registers.directory().shared();

@@ -10,6 +10,7 @@ extern crate self as rtdb_typed_model;
 extern crate self as rtdb_schema_vocab;
 extern crate self as rtdb_fold_core;
 extern crate self as rtdb_fold_persisted;
+extern crate self as rtdb_row_deadline_store;
 extern crate self as rtdb_row_deadlines;
 extern crate self as rtdb_domain;
 

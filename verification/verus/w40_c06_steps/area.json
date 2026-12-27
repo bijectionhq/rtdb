@@ -9,7 +9,7 @@
     "rust/crates/typed-memory/src/durable/local/family/journal.rs",
     "rust/crates/recovery-proof/src/failover.rs",
     "rust/crates/typed-memory/src/memory/stats.rs",
-    "rust/crates/row-deadlines/src/interests.rs",
+    "rust/crates/row-deadline-store/src/interests.rs",
     "rust/crates/typed-memory/src/memory.rs"
   ],
   "flags": [
@@ -60,9 +60,9 @@
     "proof::stats_w40_step::is_uncounted": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
     "proof::stats_w40_step::tells_sketch": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
     "proof::stats_w40_step::counts_rows": "rust/crates/typed-memory/src/memory/stats/stats_w40_step.rs",
-    "proof::interests_w40_step::entry_step": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-    "proof::interests_w40_step::is_unasked": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-    "proof::interests_w40_step::is_beyond": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
+    "proof::interests_w40_step::entry_step": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+    "proof::interests_w40_step::is_unasked": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+    "proof::interests_w40_step::is_beyond": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
     "proof::memory_w40_step::likeness": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
     "proof::memory_w40_step::starts_over": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
     "proof::memory_w40_step::stays_fresh": "rust/crates/typed-memory/src/memory/memory_w40_step.rs",
@@ -765,14 +765,14 @@
       "defect": "Keeps an interest that the commit did not name.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
           "find": "    } else if kept && !decided {\n",
           "replace": "    } else if kept {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
           "function": "entry_step",
           "category": "postcondition not satisfied"
         }
@@ -782,14 +782,14 @@
       "defect": "Lets a write that decided no interest end one.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
           "find": "    changed && !decided\n}\n\n/// Whether an index",
           "replace": "    false\n}\n\n/// Whether an index"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
           "function": "is_unasked",
           "category": "postcondition not satisfied"
         }
@@ -799,14 +799,14 @@
       "defect": "Refuses as many interests as a database may have.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
           "find": "    held > most\n",
           "replace": "    held >= most\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
           "function": "is_beyond",
           "category": "postcondition not satisfied"
         }

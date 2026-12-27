@@ -27,7 +27,7 @@ use rtdb_lineage::birth_records::inherit_birth;
 use rtdb_store::register::{Cell, Db};
 use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell_registers::records::Pool;
-use rtdb_row_deadlines::InheritedDeadlines;
+use rtdb_row_deadline_store::InheritedDeadlines;
 use uuid::Uuid;
 use rtdb_log::{PoolLog, RootBasis, log_error, write_error};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result};

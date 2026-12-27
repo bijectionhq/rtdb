@@ -94356,48 +94356,7 @@
         "rtdb_row_deadlines::deadline_step::row_is_removed": "rust/crates/row-deadlines/src/deadline_step.rs",
         "rtdb_row_deadlines::deadline_step::should_rearm_timer": "rust/crates/row-deadlines/src/deadline_step.rs",
         "rtdb_row_deadlines::deadline_step::slot_change_action": "rust/crates/row-deadlines/src/deadline_step.rs",
-        "rtdb_row_deadlines::ended_copies::ended_copies_step::include_expiry": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-        "rtdb_row_deadlines::ended_copies::ended_copies_step::list_more": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-        "rtdb_row_deadlines::ended_copies::ended_copies_step::listing_bytes": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-        "rtdb_row_deadlines::ended_copies::ended_copies_step::reuse_listing": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-        "rtdb_row_deadlines::ended_copies::ended_copies_step::scrub_needed": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-        "rtdb_row_deadlines::ended_copies::ended_copies_step::visit_expiries": "rust/crates/row-deadlines/src/ended_copies_step.rs",
         "rtdb_row_deadlines::head_fence::fences_publication": "rust/crates/row-deadlines/src/head_fence.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::cut_namespace": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::directory_version": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::directory_word": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::inline_present": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::inline_root": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::inline_visible": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::more_edits": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::rewind_due": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::trim_batch": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_step::version_bytes": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-        "rtdb_row_deadlines::interest_cuts::interest_cuts_w40_step::newest": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
-        "rtdb_row_deadlines::interests::interests_w40_step::entry_step": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-        "rtdb_row_deadlines::interests::interests_w40_step::is_beyond": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-        "rtdb_row_deadlines::interests::interests_w40_step::is_unasked": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-        "rtdb_row_deadlines::lib_w41_step::strictly_after": "rust/crates/row-deadlines/src/lib_w41_step.rs",
-        "rtdb_row_deadlines::lost_page::lost_page_step::is_lost": "rust/crates/row-deadlines/src/lost_page/lost_page_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::add_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::checkpoint_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::entry_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::held_count": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::in_grace": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::protected": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::resume_listing": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_step::state_bytes": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::after_listing": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::delete_from": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
-        "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::is_full": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::candidate": "rust/crates/row-deadlines/src/stored_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::canonical": "rust/crates/row-deadlines/src/stored_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::digest_shape": "rust/crates/row-deadlines/src/stored_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::hex_digit": "rust/crates/row-deadlines/src/stored_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::hex_pair": "rust/crates/row-deadlines/src/stored_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::high_digit": "rust/crates/row-deadlines/src/stored_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::remove_root": "rust/crates/row-deadlines/src/stored_step.rs",
-        "rtdb_row_deadlines::stored::stored_step::root_answer": "rust/crates/row-deadlines/src/stored_step.rs",
         "rtdb_row_deadlines::sweep_run::SweepRun::on": "rust/crates/row-deadlines/src/sweep_run.rs",
         "rtdb_row_deadlines::sweep_run::SweepRun::step": "rust/crates/row-deadlines/src/sweep_run.rs",
         "rtdb_row_deadlines::sweep_run::begin": "rust/crates/row-deadlines/src/sweep_run.rs"
@@ -94426,257 +94385,6 @@
           "file": "rust/crates/row-deadlines/src/sweep_run.rs",
           "find": "SweepRun { seen, stage: Stage::Looking }",
           "replace": "{ let _ = seen; SweepRun { seen: 0, stage: Stage::Looking } }"
-        },
-        "w19_c12_interest_cuts_cut_namespace": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::cut_namespace",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    match first { Some(byte) => byte == namespace, None => false }\n",
-          "replace": "    match first { Some(byte) => byte != namespace, None => false }\n"
-        },
-        "w19_c12_interest_cuts_directory_version": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::directory_version",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    u64::MAX - word\n",
-          "replace": "    word\n"
-        },
-        "w19_c12_interest_cuts_directory_word": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::directory_word",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    u64::MAX - version\n",
-          "replace": "    version\n"
-        },
-        "w19_c12_interest_cuts_inline_present": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::inline_present",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    bytes != 0\n",
-          "replace": "    bytes == 0\n"
-        },
-        "w19_c12_interest_cuts_inline_root": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::inline_root",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    match version { Some(_) => slots, None => None }\n",
-          "replace": "    slots\n"
-        },
-        "w19_c12_interest_cuts_inline_visible": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::inline_visible",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    version <= at\n",
-          "replace": "    version < at\n"
-        },
-        "w19_c12_interest_cuts_more_edits": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::more_edits",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    size < limit\n",
-          "replace": "    size <= limit\n"
-        },
-        "w19_c12_interest_cuts_rewind_due": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::rewind_due",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    match latest { Some(version) => version < marker, None => false }\n",
-          "replace": "    match latest { Some(version) => version <= marker, None => false }\n"
-        },
-        "w19_c12_interest_cuts_trim_batch": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::trim_batch",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    if size == 0 { None } else { Some(more_edits(size, limit)) }\n",
-          "replace": "    if size == 0 { None } else { Some(!more_edits(size, limit)) }\n"
-        },
-        "w19_c12_interest_cuts_version_bytes": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_step::version_bytes",
-          "file": "rust/crates/row-deadlines/src/interest_cuts_step.rs",
-          "find": "    Some(word)\n",
-          "replace": "    None\n"
-        },
-        "w20_c13_ended_copies_include_expiry": {
-          "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::include_expiry",
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    match named { Some(matches) => matches, None => true }",
-          "replace": "    match named { Some(matches) => matches, None => false }"
-        },
-        "w20_c13_ended_copies_list_more": {
-          "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::list_more",
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    count < round",
-          "replace": "    count <= round"
-        },
-        "w20_c13_ended_copies_listing_bytes": {
-          "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::listing_bytes",
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes + 4096,",
-          "replace": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes,"
-        },
-        "w20_c13_ended_copies_reuse_listing": {
-          "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::reuse_listing",
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    same_live && same_retained",
-          "replace": "    same_live"
-        },
-        "w20_c13_ended_copies_scrub_needed": {
-          "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::scrub_needed",
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    edits != 0\n",
-          "replace": "    edits > 1\n",
-          "defect": "Leaves the last slot or the only edited checkpoint unscrubbed."
-        },
-        "w20_c13_ended_copies_visit_expiries": {
-          "function": "rtdb_row_deadlines::ended_copies::ended_copies_step::visit_expiries",
-          "file": "rust/crates/row-deadlines/src/ended_copies_step.rs",
-          "find": "    !found || scoped",
-          "replace": "    !found"
-        },
-        "w21_c14_page_sweep_add_bytes": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::add_bytes",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "    if left > usize::MAX - right { usize::MAX } else { left + right }\n",
-          "replace": "    if left > usize::MAX - right { left } else { left + right }\n"
-        },
-        "w21_c14_page_sweep_checkpoint_bytes": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::checkpoint_bytes",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "    entry_bytes(add_bytes(roots, pages), 64)\n",
-          "replace": "    entry_bytes(add_bytes(roots, pages), 32)\n"
-        },
-        "w21_c14_page_sweep_entry_bytes": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::entry_bytes",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "        None => usize::MAX,\n",
-          "replace": "        None => 0,\n"
-        },
-        "w21_c14_page_sweep_held_count": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::held_count",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "        None => 0,\n",
-          "replace": "        None => 1,\n"
-        },
-        "w21_c14_page_sweep_in_grace": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::in_grace",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "    elapsed_ns < grace_ns\n",
-          "replace": "    elapsed_ns <= grace_ns\n"
-        },
-        "w21_c14_page_sweep_protected": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::protected",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "    live || checkpoint\n",
-          "replace": "    live && checkpoint\n"
-        },
-        "w21_c14_page_sweep_resume_listing": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::resume_listing",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "    remaining == 0\n",
-          "replace": "    remaining <= 1\n"
-        },
-        "w21_c14_page_sweep_state_bytes": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_step::state_bytes",
-          "file": "rust/crates/row-deadlines/src/page_sweep_step.rs",
-          "find": "    add_bytes(add_bytes(listing, checkpoints), 4_096)\n",
-          "replace": "    add_bytes(listing, checkpoints)\n"
-        },
-        "w23_c20_stored_candidate": {
-          "function": "rtdb_row_deadlines::stored::stored_step::candidate",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    if kept { None } else { Some(object) }\n",
-          "replace": "    Some(object)\n"
-        },
-        "w23_c20_stored_canonical": {
-          "function": "rtdb_row_deadlines::stored::stored_step::canonical",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    if same_key { Some(value) } else { None }\n",
-          "replace": "    Some(value)\n"
-        },
-        "w23_c20_stored_digest_shape": {
-          "function": "rtdb_row_deadlines::stored::stored_step::digest_shape",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    length == 64 && ascii\n",
-          "replace": "    length == 64 || ascii\n"
-        },
-        "w23_c20_stored_hex_digit": {
-          "function": "rtdb_row_deadlines::stored::stored_step::hex_digit",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 65 && c <= 70 { Some(c - 55) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n",
-          "replace": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n"
-        },
-        "w23_c20_stored_hex_pair": {
-          "function": "rtdb_row_deadlines::stored::stored_step::hex_pair",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * h + l),\n        _ => None,\n    }\n",
-          "replace": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * l + h),\n        _ => None,\n    }\n"
-        },
-        "w23_c20_stored_high_digit": {
-          "function": "rtdb_row_deadlines::stored::stored_step::high_digit",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    if c == 43 { Some(0) } else { hex_digit(c) }\n",
-          "replace": "    hex_digit(c)\n"
-        },
-        "w23_c20_stored_remove_root": {
-          "function": "rtdb_row_deadlines::stored::stored_step::remove_root",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    match page { Some(kept) => !kept, None => false }\n",
-          "replace": "    match page { Some(kept) => !kept, None => true }\n"
-        },
-        "w23_c20_stored_root_answer": {
-          "function": "rtdb_row_deadlines::stored::stored_step::root_answer",
-          "file": "rust/crates/row-deadlines/src/stored_step.rs",
-          "find": "    if remove_root(page) { Deletion::Remove }\n    else if page.is_none() { Deletion::Damaged(key) }\n    else { Deletion::Keep }\n",
-          "replace": "    if remove_root(page) { Deletion::Remove }\n    else { Deletion::Keep }\n"
-        },
-        "w35_c02_sweep_after_listing": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::after_listing",
-          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
-          "find": "        AfterListing::Continue\n",
-          "replace": "        AfterListing::Rest\n"
-        },
-        "w35_c02_sweep_delete_from": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::delete_from",
-          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
-          "find": "{ listed - most }",
-          "replace": "{ listed }"
-        },
-        "w35_c02_sweep_is_full": {
-          "function": "rtdb_row_deadlines::page_sweep::page_sweep_w35_step::is_full",
-          "file": "rust/crates/row-deadlines/src/page_sweep_w35_step.rs",
-          "find": "    round <= found\n",
-          "replace": "    round < found\n"
-        },
-        "w38_c08_lost_page_is_lost": {
-          "function": "rtdb_row_deadlines::lost_page::lost_page_step::is_lost",
-          "file": "rust/crates/row-deadlines/src/lost_page/lost_page_step.rs",
-          "find": "None => false",
-          "replace": "None => true"
-        },
-        "w40-c03-interest-cuts-newest": {
-          "function": "rtdb_row_deadlines::interest_cuts::interest_cuts_w40_step::newest",
-          "file": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
-          "find": "if held.0 < named.0 { Some(named) } else { Some(held) }",
-          "replace": "if held.0 < named.0 { Some(held) } else { Some(named) }"
-        },
-        "w40-c06-interests-entry-step": {
-          "function": "rtdb_row_deadlines::interests::interests_w40_step::entry_step",
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-          "find": "    } else if kept && !decided {\n",
-          "replace": "    } else if kept {\n",
-          "defect": "Keeps an interest that the commit did not name."
-        },
-        "w40-c06-interests-is-beyond": {
-          "function": "rtdb_row_deadlines::interests::interests_w40_step::is_beyond",
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-          "find": "    held > most\n",
-          "replace": "    held >= most\n",
-          "defect": "Refuses as many interests as a database may have."
-        },
-        "w40-c06-interests-is-unasked": {
-          "function": "rtdb_row_deadlines::interests::interests_w40_step::is_unasked",
-          "file": "rust/crates/row-deadlines/src/interests/interests_w40_step.rs",
-          "find": "    changed && !decided\n}\n\n/// Whether an index",
-          "replace": "    false\n}\n\n/// Whether an index",
-          "defect": "Lets a write that decided no interest end one."
-        },
-        "w41-c05-lib-strictly-after": {
-          "function": "rtdb_row_deadlines::lib_w41_step::strictly_after",
-          "file": "rust/crates/row-deadlines/src/lib_w41_step.rs",
-          "find": "    next.push(0);\n",
-          "replace": "    next.push(1);\n",
-          "defect": "Skips the keys between the entry and the byte that is appended."
         }
       }
     },
@@ -147364,6 +147072,304 @@
           "file": "rust/crates/cell-ingress/src/front_step.rs",
           "find": "        None => Err(missing),\n",
           "replace": "        None => Err(Refusal::OtherPool),\n"
+        }
+      }
+    },
+    "rust/crates/row-deadline-store": {
+      "required": {
+        "rtdb_row_deadline_store::ended_copies::ended_copies_step::include_expiry": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+        "rtdb_row_deadline_store::ended_copies::ended_copies_step::list_more": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+        "rtdb_row_deadline_store::ended_copies::ended_copies_step::listing_bytes": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+        "rtdb_row_deadline_store::ended_copies::ended_copies_step::reuse_listing": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+        "rtdb_row_deadline_store::ended_copies::ended_copies_step::scrub_needed": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+        "rtdb_row_deadline_store::ended_copies::ended_copies_step::visit_expiries": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::cut_namespace": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::directory_version": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::directory_word": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::inline_present": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::inline_root": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::inline_visible": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::more_edits": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::rewind_due": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::trim_batch": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::version_bytes": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+        "rtdb_row_deadline_store::interest_cuts::interest_cuts_w40_step::newest": "rust/crates/row-deadline-store/src/interest_cuts/interest_cuts_w40_step.rs",
+        "rtdb_row_deadline_store::interests::interests_w40_step::entry_step": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+        "rtdb_row_deadline_store::interests::interests_w40_step::is_beyond": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+        "rtdb_row_deadline_store::interests::interests_w40_step::is_unasked": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+        "rtdb_row_deadline_store::lib_w41_step::strictly_after": "rust/crates/row-deadline-store/src/lib_w41_step.rs",
+        "rtdb_row_deadline_store::lost_page::lost_page_step::is_lost": "rust/crates/row-deadline-store/src/lost_page/lost_page_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::add_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::checkpoint_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::entry_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::held_count": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::in_grace": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::protected": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::resume_listing": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_step::state_bytes": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_w35_step::after_listing": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_w35_step::delete_from": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
+        "rtdb_row_deadline_store::page_sweep::page_sweep_w35_step::is_full": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::candidate": "rust/crates/row-deadline-store/src/stored_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::canonical": "rust/crates/row-deadline-store/src/stored_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::digest_shape": "rust/crates/row-deadline-store/src/stored_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::hex_digit": "rust/crates/row-deadline-store/src/stored_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::hex_pair": "rust/crates/row-deadline-store/src/stored_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::high_digit": "rust/crates/row-deadline-store/src/stored_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::remove_root": "rust/crates/row-deadline-store/src/stored_step.rs",
+        "rtdb_row_deadline_store::stored::stored_step::root_answer": "rust/crates/row-deadline-store/src/stored_step.rs"
+      },
+      "controls": {
+        "w19_c12_interest_cuts_cut_namespace": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::cut_namespace",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    match first { Some(byte) => byte == namespace, None => false }\n",
+          "replace": "    match first { Some(byte) => byte != namespace, None => false }\n"
+        },
+        "w19_c12_interest_cuts_directory_version": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::directory_version",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    u64::MAX - word\n",
+          "replace": "    word\n"
+        },
+        "w19_c12_interest_cuts_directory_word": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::directory_word",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    u64::MAX - version\n",
+          "replace": "    version\n"
+        },
+        "w19_c12_interest_cuts_inline_present": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::inline_present",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    bytes == 0\n"
+        },
+        "w19_c12_interest_cuts_inline_root": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::inline_root",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    match version { Some(_) => slots, None => None }\n",
+          "replace": "    slots\n"
+        },
+        "w19_c12_interest_cuts_inline_visible": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::inline_visible",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    version <= at\n",
+          "replace": "    version < at\n"
+        },
+        "w19_c12_interest_cuts_more_edits": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::more_edits",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    size < limit\n",
+          "replace": "    size <= limit\n"
+        },
+        "w19_c12_interest_cuts_rewind_due": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::rewind_due",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    match latest { Some(version) => version < marker, None => false }\n",
+          "replace": "    match latest { Some(version) => version <= marker, None => false }\n"
+        },
+        "w19_c12_interest_cuts_trim_batch": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::trim_batch",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    if size == 0 { None } else { Some(more_edits(size, limit)) }\n",
+          "replace": "    if size == 0 { None } else { Some(!more_edits(size, limit)) }\n"
+        },
+        "w19_c12_interest_cuts_version_bytes": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_step::version_bytes",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts_step.rs",
+          "find": "    Some(word)\n",
+          "replace": "    None\n"
+        },
+        "w20_c13_ended_copies_include_expiry": {
+          "function": "rtdb_row_deadline_store::ended_copies::ended_copies_step::include_expiry",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+          "find": "    match named { Some(matches) => matches, None => true }",
+          "replace": "    match named { Some(matches) => matches, None => false }"
+        },
+        "w20_c13_ended_copies_list_more": {
+          "function": "rtdb_row_deadline_store::ended_copies::ended_copies_step::list_more",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+          "find": "    count < round",
+          "replace": "    count <= round"
+        },
+        "w20_c13_ended_copies_listing_bytes": {
+          "function": "rtdb_row_deadline_store::ended_copies::ended_copies_step::listing_bytes",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+          "find": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes + 4096,",
+          "replace": "    Some(bytes) if bytes <= usize::MAX - 4096 => bytes,"
+        },
+        "w20_c13_ended_copies_reuse_listing": {
+          "function": "rtdb_row_deadline_store::ended_copies::ended_copies_step::reuse_listing",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+          "find": "    same_live && same_retained",
+          "replace": "    same_live"
+        },
+        "w20_c13_ended_copies_scrub_needed": {
+          "function": "rtdb_row_deadline_store::ended_copies::ended_copies_step::scrub_needed",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+          "find": "    edits != 0\n",
+          "replace": "    edits > 1\n",
+          "defect": "Leaves the last slot or the only edited checkpoint unscrubbed."
+        },
+        "w20_c13_ended_copies_visit_expiries": {
+          "function": "rtdb_row_deadline_store::ended_copies::ended_copies_step::visit_expiries",
+          "file": "rust/crates/row-deadline-store/src/ended_copies_step.rs",
+          "find": "    !found || scoped",
+          "replace": "    !found"
+        },
+        "w21_c14_page_sweep_add_bytes": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::add_bytes",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "    if left > usize::MAX - right { usize::MAX } else { left + right }\n",
+          "replace": "    if left > usize::MAX - right { left } else { left + right }\n"
+        },
+        "w21_c14_page_sweep_checkpoint_bytes": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::checkpoint_bytes",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "    entry_bytes(add_bytes(roots, pages), 64)\n",
+          "replace": "    entry_bytes(add_bytes(roots, pages), 32)\n"
+        },
+        "w21_c14_page_sweep_entry_bytes": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::entry_bytes",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "        None => usize::MAX,\n",
+          "replace": "        None => 0,\n"
+        },
+        "w21_c14_page_sweep_held_count": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::held_count",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "        None => 0,\n",
+          "replace": "        None => 1,\n"
+        },
+        "w21_c14_page_sweep_in_grace": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::in_grace",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "    elapsed_ns < grace_ns\n",
+          "replace": "    elapsed_ns <= grace_ns\n"
+        },
+        "w21_c14_page_sweep_protected": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::protected",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "    live || checkpoint\n",
+          "replace": "    live && checkpoint\n"
+        },
+        "w21_c14_page_sweep_resume_listing": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::resume_listing",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n"
+        },
+        "w21_c14_page_sweep_state_bytes": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_step::state_bytes",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_step.rs",
+          "find": "    add_bytes(add_bytes(listing, checkpoints), 4_096)\n",
+          "replace": "    add_bytes(listing, checkpoints)\n"
+        },
+        "w23_c20_stored_candidate": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::candidate",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    if kept { None } else { Some(object) }\n",
+          "replace": "    Some(object)\n"
+        },
+        "w23_c20_stored_canonical": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::canonical",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    if same_key { Some(value) } else { None }\n",
+          "replace": "    Some(value)\n"
+        },
+        "w23_c20_stored_digest_shape": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::digest_shape",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    length == 64 && ascii\n",
+          "replace": "    length == 64 || ascii\n"
+        },
+        "w23_c20_stored_hex_digit": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::hex_digit",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 65 && c <= 70 { Some(c - 55) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n",
+          "replace": "    if c >= 48 && c <= 57 { Some(c - 48) }\n    else if c >= 97 && c <= 102 { Some(c - 87) }\n    else { None }\n"
+        },
+        "w23_c20_stored_hex_pair": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::hex_pair",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * h + l),\n        _ => None,\n    }\n",
+          "replace": "    match (high_digit(high), hex_digit(low)) {\n        (Some(h), Some(l)) => Some(16 * l + h),\n        _ => None,\n    }\n"
+        },
+        "w23_c20_stored_high_digit": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::high_digit",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    if c == 43 { Some(0) } else { hex_digit(c) }\n",
+          "replace": "    hex_digit(c)\n"
+        },
+        "w23_c20_stored_remove_root": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::remove_root",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    match page { Some(kept) => !kept, None => false }\n",
+          "replace": "    match page { Some(kept) => !kept, None => true }\n"
+        },
+        "w23_c20_stored_root_answer": {
+          "function": "rtdb_row_deadline_store::stored::stored_step::root_answer",
+          "file": "rust/crates/row-deadline-store/src/stored_step.rs",
+          "find": "    if remove_root(page) { Deletion::Remove }\n    else if page.is_none() { Deletion::Damaged(key) }\n    else { Deletion::Keep }\n",
+          "replace": "    if remove_root(page) { Deletion::Remove }\n    else { Deletion::Keep }\n"
+        },
+        "w35_c02_sweep_after_listing": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_w35_step::after_listing",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
+          "find": "        AfterListing::Continue\n",
+          "replace": "        AfterListing::Rest\n"
+        },
+        "w35_c02_sweep_delete_from": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_w35_step::delete_from",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
+          "find": "{ listed - most }",
+          "replace": "{ listed }"
+        },
+        "w35_c02_sweep_is_full": {
+          "function": "rtdb_row_deadline_store::page_sweep::page_sweep_w35_step::is_full",
+          "file": "rust/crates/row-deadline-store/src/page_sweep_w35_step.rs",
+          "find": "    round <= found\n",
+          "replace": "    round < found\n"
+        },
+        "w38_c08_lost_page_is_lost": {
+          "function": "rtdb_row_deadline_store::lost_page::lost_page_step::is_lost",
+          "file": "rust/crates/row-deadline-store/src/lost_page/lost_page_step.rs",
+          "find": "None => false",
+          "replace": "None => true"
+        },
+        "w40-c03-interest-cuts-newest": {
+          "function": "rtdb_row_deadline_store::interest_cuts::interest_cuts_w40_step::newest",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts/interest_cuts_w40_step.rs",
+          "find": "if held.0 < named.0 { Some(named) } else { Some(held) }",
+          "replace": "if held.0 < named.0 { Some(held) } else { Some(named) }"
+        },
+        "w40-c06-interests-entry-step": {
+          "function": "rtdb_row_deadline_store::interests::interests_w40_step::entry_step",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+          "find": "    } else if kept && !decided {\n",
+          "replace": "    } else if kept {\n",
+          "defect": "Keeps an interest that the commit did not name."
+        },
+        "w40-c06-interests-is-beyond": {
+          "function": "rtdb_row_deadline_store::interests::interests_w40_step::is_beyond",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+          "find": "    held > most\n",
+          "replace": "    held >= most\n",
+          "defect": "Refuses as many interests as a database may have."
+        },
+        "w40-c06-interests-is-unasked": {
+          "function": "rtdb_row_deadline_store::interests::interests_w40_step::is_unasked",
+          "file": "rust/crates/row-deadline-store/src/interests/interests_w40_step.rs",
+          "find": "    changed && !decided\n}\n\n/// Whether an index",
+          "replace": "    false\n}\n\n/// Whether an index",
+          "defect": "Lets a write that decided no interest end one."
+        },
+        "w41-c05-lib-strictly-after": {
+          "function": "rtdb_row_deadline_store::lib_w41_step::strictly_after",
+          "file": "rust/crates/row-deadline-store/src/lib_w41_step.rs",
+          "find": "    next.push(0);\n",
+          "replace": "    next.push(1);\n",
+          "defect": "Skips the keys between the entry and the byte that is appended."
         }
       }
     }

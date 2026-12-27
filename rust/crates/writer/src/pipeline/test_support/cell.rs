@@ -367,7 +367,7 @@ impl Cell {
             reclaim: Arc::new(FixtureCollection { passes: passes.clone(), reach: ByReachability::new(key_retirement()) }),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks()),
-                row_deadline_store: Some(rtdb_row_deadlines::DeadlineStore::in_memory()),
+                row_deadline_store: Some(rtdb_row_deadline_store::DeadlineStore::in_memory()),
                 ..PoolPorts::isolated()
             },
         }).expect("fresh root cache");

@@ -198,14 +198,14 @@ impl DatabaseOpener {
     /// the cut, and its slots keep the interest checkpoint of every version a restore can select. A cut below the floor of
     /// that head is refused, and the next export takes a newer one.
     async fn export_deadlines(&self, log: &DatabaseLog, head: &Versioned<Head>, at: Version) -> Result<Zeroizing<Vec<u8>>> {
-        use rtdb_row_deadlines::{InheritedDeadlines, RowDeadlineIndex};
+        use rtdb_row_deadline_store::{InheritedDeadlines, RowDeadlineIndex};
         use rtdb_store::register::Db;
 
         let slots = log.retained_deadline_slots(head).await.map_err(rtdb_log::log_error)?;
         let kept_from = Version(rtdb_log::restorable_floor::RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position);
         let inherited = match export_step::deadlines_from(self.row_deadline_store(), slots.is_some(), at.0, kept_from.0) {
             Deadlines::Retired => return Err(Anomaly::from_code(
-                rtdb_row_deadlines::errors::CUT_RETIRED, "The recovery cut is below the retained interest checkpoints",
+                rtdb_row_deadline_store::errors::CUT_RETIRED, "The recovery cut is below the retained interest checkpoints",
             )),
             Deadlines::Read(objects) => {
                 RowDeadlineIndex::new(objects, &self.settings().memory, log.db.cell.as_str(), Db(log.database()))

@@ -44,7 +44,7 @@ rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-maintenance.workspace = true
 rtdb-observe.workspace = true
 rtdb-reclaim-ledger.workspace = true
-rtdb-row-deadlines.workspace = true
+rtdb-row-deadline-store.workspace = true
 rtdb-session.workspace = true
 rtdb-typed-model.workspace = true
 rtdb-unit-store.workspace = true

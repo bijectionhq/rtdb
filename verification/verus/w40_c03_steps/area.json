@@ -4,7 +4,7 @@
     "rust/crates/iam/src/key_home.rs",
     "rust/crates/local-log/src/site.rs",
     "rust/crates/typed-model/src/read/series.rs",
-    "rust/crates/row-deadlines/src/interest_cuts.rs",
+    "rust/crates/row-deadline-store/src/interest_cuts.rs",
     "rust/crates/adapter-services/src/cell/lifecycle/in_place.rs",
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
     "rust/crates/adapter-api/src/typed/read_admission/materialized.rs"
@@ -32,7 +32,7 @@
     "proof::series_w40_step::prior_end": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::series_w40_step::meets_window": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
     "proof::series_w40_step::committed_at": "rust/crates/typed-model/src/read/series/series_w40_step.rs",
-    "proof::interest_cuts_w40_step::newest": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
+    "proof::interest_cuts_w40_step::newest": "rust/crates/row-deadline-store/src/interest_cuts/interest_cuts_w40_step.rs",
     "proof::in_place_w40_step::is_judged": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::in_place_w40_step::is_same": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
     "proof::in_place_w40_step::followed": "rust/crates/adapter-services/src/cell/lifecycle/in_place/in_place_w40_step.rs",
@@ -314,14 +314,14 @@
       "defect": "Takes the older one of two checkpoints.",
       "mutate": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts/interest_cuts_w40_step.rs",
           "find": "if held.0 < named.0 { Some(named) } else { Some(held) }",
           "replace": "if held.0 < named.0 { Some(held) } else { Some(named) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/row-deadlines/src/interest_cuts/interest_cuts_w40_step.rs",
+          "file": "rust/crates/row-deadline-store/src/interest_cuts/interest_cuts_w40_step.rs",
           "function": "newest",
           "category": "postcondition not satisfied"
         }

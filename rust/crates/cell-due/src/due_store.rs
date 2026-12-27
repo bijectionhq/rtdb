@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
 use rtdb_keys::database_secret::DatabaseSecrets;
-use rtdb_row_deadlines::DeadlineStore;
+use rtdb_row_deadline_store::DeadlineStore;
 
 use crate::asked_dues::PoolDues;
 use crate::due_queue::{DueBucketMaps, DueRegisters};

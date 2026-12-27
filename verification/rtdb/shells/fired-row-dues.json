@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/row-deadlines/src/lib.rs"
+        "rust/crates/row-deadline-store/src/lib.rs"
       ],
       "require": {
         "a write ends every fired slot pending before it and not pending under that firing after it": "for \\(role, fired\\) in &previous \\{\\s+if pending\\.get\\(role\\) != Some\\(fired\\) \\{\\s+edits\\.fired\\.insert\\(FiredKey::new\\(&row, fired\\.fired_at_micros, fired\\.armed\\.event_id\\)\\.into_bytes\\(\\), None\\);\\s+edits\\.ended\\.push\\(FiredRow \\{ row: row\\.clone\\(\\), role: \\(\\*role\\)\\.to_owned\\(\\), slot: \\*fired \\}\\);"

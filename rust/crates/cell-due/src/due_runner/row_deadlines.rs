@@ -4,7 +4,8 @@ use rtdb_value::coord::HOME_OWNER;
 use rtdb_log::deadline::KeptHistory;
 use rtdb_log::physical::{Head, Refusal, Versioned, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::RowDeadlineTimer;
+use rtdb_row_deadline_store::{ErasedPlaces, ErasedRows, RowDeadlineIndex};
 use rtdb_attachment::timer::{EventTimer, TimerId};
 use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, timers}};
 use rtdb_history::row_deadline::RowDeadlineRoots;
@@ -585,7 +586,7 @@ struct CopyListing<'a> {
     index: RowDeadlineIndex<'a>,
     roots: RowDeadlineRoots,
     retained: RowDeadlineRoots,
-    stored: rtdb_row_deadlines::StoredIndex,
+    stored: rtdb_row_deadline_store::StoredIndex,
     copies: StoredCopies,
     named: NamedCopies,
 }

@@ -51,7 +51,7 @@ impl DueTarget {
 
 /// The name of one deadline slot outside the index: a digest of its row, its role and its event, keyed by the database.
 /// It tells nothing about the row to a reader without the key, and the index at the head resolves it
-/// (`rtdb_row_deadlines::RowDeadlineIndex::named_slot`). The event id alone would not do: it is an unkeyed digest of what armed it.
+/// (`rtdb_row_deadline_store::RowDeadlineIndex::named_slot`). The event id alone would not do: it is an unkeyed digest of what armed it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(transparent))]
@@ -60,7 +60,7 @@ pub struct TimerId(Uuid);
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl TimerId {
-    /// The name that `keyed` is: the digest of a slot under the key of its database, which `rtdb_row_deadlines::TimerNames` takes.
+    /// The name that `keyed` is: the digest of a slot under the key of its database, which `rtdb_row_deadline_store::TimerNames` takes.
     pub fn of_keyed_name(keyed: [u8; 16]) -> Self { Self(Uuid::from_bytes(timer_w42_step::keyed_name(keyed))) }
 
     pub fn as_bytes(&self) -> &[u8; 16] { self.0.as_bytes() }

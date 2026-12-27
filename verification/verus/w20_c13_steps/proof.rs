@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/format/src/batch_ipc/slice_step.rs"]
 mod slice_step;
-#[path = "../../../rust/crates/row-deadlines/src/ended_copies_step.rs"]
+#[path = "../../../rust/crates/row-deadline-store/src/ended_copies_step.rs"]
 mod ended_copies_step;
 #[path = "../../../rust/crates/host/src/config/node_step.rs"]
 mod node_step;

@@ -8,7 +8,7 @@
     "rust/crates/writer/src/pipeline/erasure/held_copies.rs",
     "rust/crates/writer/src/pipeline/lineage_masks.rs",
     "rust/crates/attachment/src/timer.rs",
-    "rust/crates/row-deadlines/src/lib.rs"
+    "rust/crates/row-deadline-store/src/lib.rs"
   ],
   "flags": [
     "--edition",

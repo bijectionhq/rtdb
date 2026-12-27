@@ -2,7 +2,8 @@
 
 use rtdb_fold_persisted::head::ErasedRow;
 use rtdb_history::row_deadline::RowAddress;
-use rtdb_row_deadlines::{RestoredDeadlines, RowRemovals};
+use rtdb_row_deadlines::RowRemovals;
+use rtdb_row_deadline_store::RestoredDeadlines;
 use rtdb_tx::{adapter::SubmitFrame, record_effect::Effect, transact::ResolvedTransact};
 use rtdb_typed_model::{
     judge::BatchOutcome, submit::{interest::{InterestDecision, InterestRegistry}, Mutation, RowDeadlineAddress},
