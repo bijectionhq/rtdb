@@ -30,6 +30,7 @@ pub mod providers;
 pub mod due_signing;
 pub mod spec;
 pub mod process;
+mod proof_clock;
 pub mod database_runtime;
 mod worker;
 #[cfg(feature = "servers")]

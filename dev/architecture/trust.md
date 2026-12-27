@@ -284,6 +284,11 @@ A leafless `Prefix` carries one to seven delegations under a cell root as `[cell
 A link's `parent_digest` is SHA-256 of the parent's signing domain, a zero byte and its deterministic CBOR content, so it does not depend on how many signatures the parent carries.
 A leaf binds the SHA-256 of the client key's DER SubjectPublicKeyInfo, and a chain presented on a connection that proved another key, or none, is refused.
 A leaf admits only while it expires within `MAX_LEAF_MICROS` (5 minutes) of the admitting node's clock, so authority is the cell root, then delegations bound to the live tenure, then a per-use leaf.
+A delegation admits only while it expires within `MAX_CAPABILITY_HORIZON_MICROS` (24 hours), so an issuer renews an assignment at least daily and RTDB refuses one that has no real end.
+`CapabilityProofClock` gives the time of the judgement: the latest of the wall clock, of what an earlier reading has got to, and of the lower end of the last keeper round of any log of the process (`WallGap::passed`).
+A host clock that was set back therefore revives no chain that ended by witnessed time.
+A clock that is ahead refuses chains early, which the lower end of a round cannot correct.
+Control and an export of a copy hold no log and judge by their own clocks.
 `capability/narrowing.rs` decides whether a link narrows its parent and whether a leaf admits a target, with one function for both, because a target is the coverage that it needs.
 The Verus area `capability_narrowing` states that a leaf admits nothing that a link above it does not admit, for a chain of any length.
 `capability/chain_step.rs` decides the whole of a link: its cell, root, version and parent digest, its pools and labels, and what `narrowing.rs` decides.
@@ -426,6 +431,7 @@ Other rules bound a writer that cannot read the rows.
 If it cannot read the grant roots either, as when the whole store of Control's registers is away, it decides no write that carries a permit once its last read of them is 30 seconds old.
 If only the rows cannot be read, as with one damaged row, the principal can go on.
 Its leaf ends within five minutes (`MAX_LEAF_MICROS`), but whoever holds the delegation above makes another, so the leaf alone is no bound.
+The delegation ends within a day (`MAX_CAPABILITY_HORIZON_MICROS`), which is the bound if its issuer renews it no more.
 `RemoveGrantRoot` or a rotation of the root ends it within 30 seconds, and the withdrawal of an account ends the calls that present it.
 An operator who needs a certain end uses one of these.
 

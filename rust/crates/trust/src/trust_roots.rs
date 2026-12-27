@@ -57,15 +57,35 @@ impl Observation {
     }
 }
 
-/// A process's monotonic clock and the trusted wall observation used to bound capability proof lifetime.
+/// What the keepers of this process's logs have vouched for.
+pub trait WitnessedFloor: Send + Sync {
+    /// An instant that has passed for certain, or `None` before the first round of the process.
+    fn passed(&self) -> Option<Timestamp>;
+}
+
+/// A process without a log. Only its own clocks judge a proof there.
+struct Unwitnessed;
+
+impl WitnessedFloor for Unwitnessed {
+    fn passed(&self) -> Option<Timestamp> { None }
+}
+
+/// The time at which a process judges a capability: the latest of its wall clock, of what an earlier reading has got to, and
+/// of the keepers' witnessed time. So a host whose clock was set back admits no chain that ended by the keepers' time.
 pub struct CapabilityProofClock {
     monotonic: Arc<dyn Monotonic>,
+    witnessed: Arc<dyn WitnessedFloor>,
     wall_sample: Mutex<Option<(HeldSince, WallTime)>>,
 }
 
 impl CapabilityProofClock {
     pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
-        Self { monotonic, wall_sample: Mutex::new(None) }
+        Self::witnessed(monotonic, Arc::new(Unwitnessed))
+    }
+
+    /// The clock of a process that asks keepers for the time.
+    pub fn witnessed(monotonic: Arc<dyn Monotonic>, witnessed: Arc<dyn WitnessedFloor>) -> Self {
+        Self { monotonic, witnessed, wall_sample: Mutex::new(None) }
     }
 
     /// The sample changes in one step, so its lock goes on after a panic.
@@ -73,6 +93,7 @@ impl CapabilityProofClock {
     fn proof_sample(&self, wall: WallTime) -> (Tick, WallTime) {
         let mut clock = self.wall_sample.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = HeldSince::now(&self.monotonic);
+        let wall = self.witnessed.passed().map_or(wall, |passed| wall.max(WallTime::from_micros(passed.0)));
         let before = (*clock).map(|(sampled_at, sampled_wall)| Sampled {
             wall: sampled_wall.as_micros(),
             since: u64::try_from(sampled_at.elapsed(&self.monotonic).as_nanos().div_ceil(1_000)).unwrap_or(u64::MAX),
@@ -655,6 +676,29 @@ mod tests {
         }
         assert!(capability.authorize_database("pool", [1; 16], &[0], &rtdb_domain::tenant::ExplicitCeilings::NONE, right.with(Right::RetirePool), now).is_err());
         assert!(capability.authorize_database("pool", [1; 16], &[0], &rtdb_domain::tenant::ExplicitCeilings::NONE, right, capability.expires_at()).is_err());
+    }
+
+    #[test]
+    fn a_wall_that_was_set_back_admits_nothing_past_the_witnessed_time() {
+        struct Passed(std::sync::atomic::AtomicI64);
+        impl WitnessedFloor for Passed {
+            fn passed(&self) -> Option<Timestamp> { Some(Timestamp(self.0.load(std::sync::atomic::Ordering::SeqCst))) }
+        }
+        let det = DeterministicEffects::new(Seed(43), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let signer = PoolSigner::new(1, &[1; 32]);
+        let chain = signer.issue(&cell(), &pool(), [1; 16], vec![0], [2; 32], Timestamp(1)).unwrap();
+        let ended = chain.unverified_leaf().unwrap().expires_at;
+        let passed = Arc::new(Passed(0.into()));
+        let clock = Arc::new(CapabilityProofClock::witnessed(Arc::clone(&monotonic), Arc::clone(&passed) as Arc<dyn WitnessedFloor>));
+        let roots = Arc::new(TrustRootFreshness::with_proof_clock(clock));
+        roots.install(with_operator(&signer, &PoolSigner::new(9, &[9; 32])), HeldSince::now(&monotonic));
+        let wall = WallTime::from_micros(1);
+        assert!(roots.admit(&chain, [2; 32], wall).is_ok());
+        passed.0.store(ended.0, std::sync::atomic::Ordering::SeqCst);
+        assert!(roots.admit(&chain, [2; 32], wall).is_err());
+        passed.0.store(0, std::sync::atomic::Ordering::SeqCst);
+        assert!(roots.admit(&chain, [2; 32], wall).is_err(), "a time that has passed stays passed");
     }
 
     #[test]

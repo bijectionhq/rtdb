@@ -170,7 +170,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     claims.open().await?;
     let grants = rtdb_cell_records::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
-    let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
+    let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
+        crate::proof_clock::of(effects.monotonic(), Some(logs.wall_gap())), grants, due_keys,
+    );
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
     ), runtime.frame_facts(), CellHeadsCollaborators {

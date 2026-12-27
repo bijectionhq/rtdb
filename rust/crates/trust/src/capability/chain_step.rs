@@ -22,7 +22,7 @@ use vstd::prelude::*;
 
 use super::narrowing::{self, Extent, Issuer, Passed};
 #[cfg(verus_keep_ghost)]
-use super::narrowing::{DUE_TICKET_MICROS, MAX_LEAF_MICROS, access_kept, covered, narrowed};
+use super::narrowing::{DUE_TICKET_MICROS, MAX_CAPABILITY_HORIZON_MICROS, MAX_LEAF_MICROS, access_kept, covered, narrowed};
 use crate::rights::{Right, RightSet};
 
 /// The most bytes of an encoded chain.
@@ -165,11 +165,13 @@ pub(super) open spec fn grant_over<'a>(root: Root<'a>, links: Seq<Link<'a>>, i: 
     if i == 0 { root.grant } else { links[i - 1].grant }
 }
 
-/// The link number `i` hangs under the one directly above, gives nothing that this one does not give, and has not ended.
+/// The link number `i` hangs under the one directly above, gives nothing that this one does not give, has not ended, and
+/// ends within the horizon.
 pub(super) open spec fn joined(assigned: bool, root: Root<'_>, links: Seq<Link<'_>>, i: int, now: int) -> bool {
     &&& one_place(place_under(root, links, i), links[i].at)
     &&& within(assigned, grant_over(root, links, i), links[i].grant)
     &&& now < links[i].grant.passed.expires_at
+    &&& links[i].grant.passed.expires_at - now <= MAX_CAPABILITY_HORIZON_MICROS
 }
 
 /// All that the link number `i` is asked for.
@@ -182,6 +184,7 @@ pub(super) open spec fn fits(assigned: bool, root: Root<'_>, links: Seq<Link<'_>
     &&& link.passed.expires_at <= above.passed.expires_at
     &&& access_kept(assigned, above.passed.access, link.passed.access)
     &&& now < link.passed.expires_at
+    &&& link.passed.expires_at - now <= MAX_CAPABILITY_HORIZON_MICROS
 }
 
 pub(super) open spec fn grant_rises(grant: Grant<'_>) -> bool { names_rise(grant.pools) && labels_rise(grant.labels) }
@@ -350,10 +353,12 @@ fn same_place(a: Place<'_>, b: Place<'_>) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out ==> one_place(expected, at) && within(assigned, above, link) && now < link.passed.expires_at,
+        out ==> link.passed.expires_at - now <= MAX_CAPABILITY_HORIZON_MICROS,
         names_rise(above.pools) && names_rise(link.pools) && labels_rise(above.labels) && labels_rise(link.labels) ==>
             out == (one_place(expected, at) && reach_within(above, link) && above.passed.rights.covers(link.passed.rights)
                 && link.passed.expires_at <= above.passed.expires_at
-                && access_kept(assigned, above.passed.access, link.passed.access) && now < link.passed.expires_at),
+                && access_kept(assigned, above.passed.access, link.passed.access) && now < link.passed.expires_at
+                && link.passed.expires_at - now <= MAX_CAPABILITY_HORIZON_MICROS),
 ))]
 fn delegation_joins(
     assigned: bool, expected: Place<'_>, at: Place<'_>, above: Grant<'_>, link: Grant<'_>, now: i64,

@@ -314,8 +314,25 @@
       "mutate": [
         {
           "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "narrows(assigned, above, link) && now < link.expires_at",
+          "find": "narrows(assigned, above, link) && ends_within(now, link.expires_at, MAX_CAPABILITY_HORIZON_MICROS)",
           "replace": "narrows(assigned, above, link)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "function": "delegation_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delegation_has_no_horizon": {
+      "defect": "A delegation of any length is admitted until it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/narrowing.rs",
+          "find": "narrows(assigned, above, link) && ends_within(now, link.expires_at, MAX_CAPABILITY_HORIZON_MICROS)",
+          "replace": "narrows(assigned, above, link) && now < link.expires_at"
         }
       ],
       "expect": [

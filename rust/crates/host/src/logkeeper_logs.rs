@@ -586,6 +586,9 @@ impl PoolLogs for LogkeeperLogs {
 }
 
 impl LogkeeperLogs {
+    /// What this process measured of its wall clock, over the keepers of every pool that it addresses.
+    pub(crate) fn wall_gap(&self) -> &Arc<rtdb_log::wall_gap::WallGap> { &self.wall_gap }
+
     pub(crate) fn pool_feed(self: &Arc<Self>) -> Arc<rtdb_pool_feed::PoolFeed> {
         Arc::new(rtdb_pool_feed::PoolFeed::new(Arc::clone(self) as Arc<dyn KeeperAdvanceSource>))
     }

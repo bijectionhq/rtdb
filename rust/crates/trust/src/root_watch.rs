@@ -107,7 +107,8 @@ pub(crate) open spec fn carried(before: Sampled) -> int {
 /// The later of what the wall clock says and what the earlier reading has got to.
 ///
 /// A wall clock that once jumped ahead is believed until the process starts again: from then on proofs that end within the
-/// jump are refused, and none lasts longer. No keeper's time is at hand here by which the jump could be known.
+/// jump are refused, and none lasts longer. The caller raises `wall` to the keepers' witnessed
+/// time first, and that is a lower bound, so it cannot show that the wall is ahead.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out.at >= wall,

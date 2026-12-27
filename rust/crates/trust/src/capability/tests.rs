@@ -964,17 +964,14 @@ fn a_leaf_living_more_than_five_minutes_past_admission_is_refused() {
     );
 
     let delegate = signer(2);
-    let long_delegation = delegated_chain(
-        &root_signer,
-        &delegate,
-        Coverage::Cell,
-        RightSet::only(Right::Read),
-        Coverage::Cell,
-        RightSet::only(Right::Read),
-        now.0 + 24 * 3_600_000_000,
-        now.0 + MAX_LEAF_MICROS,
+    let read = RightSet::only(Right::Read);
+    let delegated = |micros: i64| delegated_chain(
+        &root_signer, &delegate, Coverage::Cell, read, Coverage::Cell, read, now.0 + micros, now.0 + MAX_LEAF_MICROS,
     );
-    assert!(long_delegation.verify(&in_pool(&roots), SUBJECT_KEY, now).is_ok(), "only the leaf is per use");
+    assert!(delegated(MAX_CAPABILITY_HORIZON_MICROS).verify(&in_pool(&roots), SUBJECT_KEY, now).is_ok(), "only the leaf is per use");
+    let beyond = delegated(MAX_CAPABILITY_HORIZON_MICROS + 1);
+    assert!(beyond.verify(&in_pool(&roots), SUBJECT_KEY, now).is_err(), "no delegation is for longer than the horizon");
+    assert!(beyond.verify(&in_pool(&roots), SUBJECT_KEY, Timestamp(now.0 + 1)).is_ok());
 }
 
 #[test]

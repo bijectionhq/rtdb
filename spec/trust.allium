@@ -112,6 +112,10 @@ rule ChainUsesTheInstalledRoot {
     -- A removed or replaced definition cannot admit an older chain under its former version.
     -- The first link satisfies the installed root rule and ceiling.
     -- Each later link is signed by the prior delegate and can only narrow coverage, rights, access and expiry.
+    -- now is the latest of the node's wall clock, of what an earlier reading has got to, and of the lower end of the last keeper round that the process took.
+    -- So a wall clock that was set back admits no chain that has ended by the keepers' witnessed time.
+    -- Control holds no log, so it judges by its own clocks alone.
+    -- Every delegation of the chain ends at most MAX_CAPABILITY_HORIZON (24 hours) after now, and one that claims a longer life is refused until it is that near its end.
     -- So whatever the leaf admits, each link above it admits too, however many links the chain has.
     -- A key range narrows another only if one range of the wider grant holds all of it: two adjacent ranges do not cover a range that crosses them.
     when: ChainVerifiedAgainstRoots(chain, roots, connection, now, monotonic_now)
@@ -670,6 +674,17 @@ rule ConfirmationIsTheKeyDigest {
 
     ensures:
         leaf.bound = true
+}
+
+rule DelegationLivesWithinTheHorizon {
+    -- An assignment is a signed delegation, and nobody can take it back short of its root, so its own end is what bounds it.
+    -- A root has no end, and so no horizon.
+    when: ChainAdmitted(leaf, connection)
+    requires: leaf.chain.delegations.all(link =>
+        link.expires_at > connection.node.now and link.expires_at <= connection.node.now + 24.hours)
+
+    ensures:
+        leaf.chain.bound = true
 }
 
 rule LeafLivesAtMostFiveMinutes {

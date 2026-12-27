@@ -4,7 +4,7 @@ use bijection_effects::Monotonic;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
-use super::{READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
+use super::{CapabilityProofClock, READ_TIMEOUT, ROOT_SET_REFRESH, TrustRootFreshness};
 use crate::capability::{RootRegisterRead, SignerCustody};
 
 pub struct TrustRootFollower<R, C> {
@@ -16,7 +16,12 @@ pub struct TrustRootFollower<R, C> {
 
 impl<R: RootRegisterRead, C: SignerCustody> TrustRootFollower<R, C> {
     pub fn new(monotonic: Arc<dyn Monotonic>, read: R, custody: C) -> Self {
-        Self { cached: Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic))), monotonic, read, custody }
+        Self::with_proof_clock(Arc::new(CapabilityProofClock::new(monotonic)), read, custody)
+    }
+
+    pub fn with_proof_clock(clock: Arc<CapabilityProofClock>, read: R, custody: C) -> Self {
+        let cached = Arc::new(TrustRootFreshness::with_proof_clock(clock));
+        Self { monotonic: Arc::clone(&cached.monotonic), cached, read, custody }
     }
 
     pub fn freshness(&self) -> Arc<TrustRootFreshness> {

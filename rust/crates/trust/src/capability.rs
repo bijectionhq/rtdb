@@ -49,7 +49,7 @@ pub use chain_step::MAX_CHAIN_BYTES;
 pub const CAPABILITY_CHAIN_HEADER: &str = "x-rtdb-capability-chain";
 /// Byte budget of the header value, distinct from the decoded chain limit.
 pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7_168;
-pub use narrowing::{DUE_TICKET_MICROS, MAX_LEAF_MICROS};
+pub use narrowing::{DUE_TICKET_MICROS, MAX_CAPABILITY_HORIZON_MICROS, MAX_LEAF_MICROS};
 pub use threshold_step::MAX_KEYS;
 pub use versions::RootVersions;
 use chain_step::{Answers, Grant, Labels, Place};
@@ -1528,6 +1528,7 @@ impl Chain {
     }
 
     /// The leaf this chain grants the holder of `proved_key` at `now`, under the roots of the pool admitting it.
+    /// Each delegation must expire within [`MAX_CAPABILITY_HORIZON_MICROS`] of `now`.
     /// The leaf must expire within [`MAX_LEAF_MICROS`] of `now`, and a pool signer's within [`DUE_TICKET_MICROS`].
     pub fn verify(&self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
         self.verify_member(roots, proved_key, now).map(|(leaf, _)| leaf)

@@ -5,6 +5,7 @@ use std::{sync::{Arc, atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering}}, tim
 
 use bijection_effects::WallClock;
 use logkeeper_contract::{OnlineBounds};
+use rtdb_value::timestamp::Timestamp;
 
 use crate::signed_time::witness_step::{self, Lag, Taken, Waited};
 
@@ -127,6 +128,9 @@ impl WallGap {
         witness_step::vouched(wall_us, known.at_us, known.waited(now, rate_ppm), TIME_LIMIT_US)
     }
 
+    /// The lower end of the last round that was taken: an instant that has passed for certain.
+    pub fn passed(&self) -> Option<Timestamp> { self.known.lock().map(|known| Timestamp(known.at_us)) }
+
     /// How many rounds told a time beyond reach.
     pub fn beyond_reach(&self) -> u64 { self.beyond_reach.load(Ordering::Relaxed) }
 
@@ -183,6 +187,7 @@ mod tests {
         assert_eq!(gap.take(Some(round(START)), at(1), 0), Ok(()));
         assert_eq!(gap.take(Some(round(START + YEARS)), at(2), 0), Err(Beyond { reach: START + 1_000_000 + LIMIT, first: false }));
         assert_eq!(gap.beyond_reach(), 2);
+        assert_eq!(gap.passed(), Some(Timestamp(START)), "a round beyond reach vouches for nothing");
 
         // This host's own clock is held to the same limit, and time that passed counts.
         assert!(gap.reaches(START + 1_000_000 + LIMIT, Some(at(2)), 0));

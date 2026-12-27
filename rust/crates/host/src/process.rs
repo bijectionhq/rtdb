@@ -1023,7 +1023,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
                 let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
                 let grants = rtdb_cell_records::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
-                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
+                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
+                    crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
+                );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
                 let firing = Arc::new(crate::firing_authority::CellFiringAuthority::new(
                     realm.clone(), rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?,
@@ -1713,8 +1715,8 @@ async fn stateless_analytical_node(
                 let grants = rtdb_cell_records::grant_roots::GrantSource::new(
                     settings.registers.directory().shared().clone(), cell.clone(), pool.clone(),
                 );
-                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(
-                    Arc::clone(effects.monotonic()), grants, due_keys,
+                let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::with_proof_clock(
+                    crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
                 let pool_name = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?;

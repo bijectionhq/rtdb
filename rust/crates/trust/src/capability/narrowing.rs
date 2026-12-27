@@ -22,6 +22,10 @@ pub const DUE_TICKET_MICROS: i64 = 30_000_000;
 /// The longest a chain's leaf may live past the instant it is admitted: a leaf is minted per use.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_LEAF_MICROS: i64 = 300_000_000;
+/// The longest that any delegation of a chain may still have to live when the chain is admitted. An issuer that signs a longer
+/// one has a chain that nobody admits, so a delegation that is lost or forgotten ends within a day of its last use.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const MAX_CAPABILITY_HORIZON_MICROS: i64 = 86_400_000_000;
 
 /// What a link reaches, or what a target needs.
 #[derive(Clone, Copy)]
@@ -225,15 +229,16 @@ fn ends_within(now: i64, expires_at: i64, limit: i64) -> bool {
     }
 }
 
-/// Whether a delegation under `above` stands at `now`.
+/// Whether a delegation under `above` stands at `now`. It has not ended, and it ends within the horizon.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out ==> narrowed(assigned, above, link) && now < link.expires_at,
         out == (above.rights.covers(link.rights) && link.expires_at <= above.expires_at
-            && access_kept(assigned, above.access, link.access) && now < link.expires_at),
+            && access_kept(assigned, above.access, link.access) && now < link.expires_at
+            && link.expires_at - now <= MAX_CAPABILITY_HORIZON_MICROS),
 ))]
 pub(super) fn delegation_stands(assigned: bool, above: Passed, link: Passed, now: i64) -> bool {
-    narrows(assigned, above, link) && now < link.expires_at
+    narrows(assigned, above, link) && ends_within(now, link.expires_at, MAX_CAPABILITY_HORIZON_MICROS)
 }
 
 /// Whether a leaf under `above` stands at `now`. A leaf ends soon, and that of a pool signer sooner.
@@ -269,6 +274,16 @@ mod tests {
         ] {
             assert_eq!(ends_within(now, expires_at, limit), stands, "{now} {expires_at} {limit}");
         }
+    }
+
+    #[test]
+    fn a_delegation_ends_within_the_horizon() {
+        let above = Passed { rights: RightSet::ALL, access: None, expires_at: i64::MAX };
+        let until = |expires_at| Passed { expires_at, ..above };
+        assert!(delegation_stands(false, above, until(7 + MAX_CAPABILITY_HORIZON_MICROS), 7));
+        assert!(!delegation_stands(false, above, until(8 + MAX_CAPABILITY_HORIZON_MICROS), 7));
+        assert!(!delegation_stands(false, above, above, 7), "a delegation without an end");
+        assert!(!delegation_stands(false, above, until(7), 7));
     }
 
     #[test]
