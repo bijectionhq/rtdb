@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity net outbound trust',
-    'Storage and log': 'blob blob-http cell-evidence cow-tree dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
+    'Storage and log': 'blob cell-evidence cow-tree dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadline-store row-deadlines',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
@@ -117,9 +117,8 @@ USES = {
     'token-issuer': 'blob keys store unit-store',
     'lineage': 'blob keys reclaim store unit-store',
     'reclaim-ledger': 'blob keys lineage log reclaim store unit-store',
-    'blob-http': 'blob outbound',  # The meaning of an HTTP answer to the blob port, which the native providers share.
-    'azure': 'blob blob-http outbound',
-    'gcs': 'blob blob-http outbound',
+    'azure': 'blob outbound',
+    'gcs': 'blob outbound',
     's3': 'blob identity outbound',
     'aws-dr': 'dr-recovery keys',  # The keystore over KMS and the recovery witness over DynamoDB.
     'store-fs': 'blob',
@@ -288,6 +287,8 @@ FORBIDDEN = {
     ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'tokio'): 'Register schemas and records have no runtime.',
+    ('rtdb-query', 'rustls'): 'A query opens no TLS connections.',
+    ('rtdb-query', 'logkeeper-net'): 'Query readers take log evidence without a keeper transport.',
     ('rtdb-ffi', 'rustls'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-ffi', 'parquet'): 'The directory ABI needs only the embedded engine and its local journal.',
     ('rtdb-ffi', 'logkeeper-net'): 'The directory ABI needs only the embedded engine and its local journal.',

@@ -275,13 +275,15 @@ The host assembles certificate identity with the keeper transport.
 
 ## 4. Storage and log
 
-**Crates.** `rtdb-blob`, `rtdb-blob-http`, `rtdb-cell-evidence`, `rtdb-cow-tree`, `rtdb-dr-recovery`, `rtdb-fork-staging`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-served`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
+**Crates.** `rtdb-blob`, `rtdb-cell-evidence`, `rtdb-cow-tree`, `rtdb-dr-recovery`, `rtdb-fork-staging`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-served`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
 
 `rtdb-register-schema` owns the register family declarations, key and prefix validation and write disciplines without any storage dependency.
 `rtdb-cell-evidence` defines the create-only record of a destroyed keeper store and the register key used by the operator and keeper release readers.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
-`rtdb-blob-http` owns what the answer of an HTTP object store means to that contract: the bounds of a request, the text of a refusal and the error of a status.
+The provider drivers in `bijection-object-store` interpret HTTP answers.
+The `stream` feature of `rtdb-log` adds keeper discovery and loopback transport for host, deployment and cell custody.
+Static in-process placement and log evidence require neither.
 The native providers share it over `rtdb-outbound`, and each reads for itself whether a refusal names a missing object.
 `rtdb-cow-tree` owns the immutable copy-on-write page codec, and page traversal and editing through separate page reader and store ports.
 `AllocatedPageStore` is the port of every tree, and `StagedPageStore` extends it with the key custody of staged bodies, so a store without custody cannot be handed a protected body.
@@ -329,7 +331,6 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 **Allowed dependencies.** Foundation plus these named edges.
 
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
-- `rtdb-blob-http -> rtdb-blob` and `rtdb-blob-http -> rtdb-outbound` for the errors of the port and the response that they are read from.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes, plus Logkeeper's pure `logkeeper-law` for shared tagged mutation settlement and send-doubt rules.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys`, `rtdb-read-tiers`, `rtdb-store-fs`, `rtdb-local-log` and `rtdb-ffi-core` may use dependency-free `logkeeper-durable` for publication barriers.
@@ -654,7 +655,7 @@ The host registers those measurements with the telemetry provider.
 
 **Allowed dependencies.** Foundation plus these named edges.
 
-- `rtdb-azure` and `rtdb-gcs` use `rtdb-blob`, `rtdb-blob-http` and `rtdb-outbound` for storage, the meaning of an HTTP answer, and transport.
+- `rtdb-azure` and `rtdb-gcs` use `rtdb-blob`, `bijection-object-store` and `rtdb-outbound` for storage, the meaning of an HTTP answer, and transport.
 - `rtdb-s3` uses `rtdb-blob` and `rtdb-outbound` and implements the read-only issuer port of `rtdb-identity`.
 - `rtdb-aws-dr` uses `rtdb-dr-recovery` and `rtdb-keys`.
 - `rtdb-store-fs` uses `rtdb-blob`.
@@ -847,6 +848,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-cell-records` | `rtdb-unit-store` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `rtdb-writer` | The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane. |
 | `rtdb-cell-records` | `tokio` | Register schemas and records have no runtime. |
+| `rtdb-query` | `rustls` | A query opens no TLS connections. |
+| `rtdb-query` | `logkeeper-net` | Query readers take log evidence without a keeper transport. |
 | `rtdb-ffi` | `rustls` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-ffi` | `parquet` | The directory ABI needs only the embedded engine and its local journal. |
 | `rtdb-ffi` | `logkeeper-net` | The directory ABI needs only the embedded engine and its local journal. |

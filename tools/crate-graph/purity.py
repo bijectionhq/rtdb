@@ -54,7 +54,7 @@ BELOW_ROOTS = {name for name, band in ideal.MAP.items() if band not in ideal.ROO
 # A split inherits deterministic ordering and the third-party ledger unless it only
 # implements transport, host effects, test guidance or a build-time helper.
 NON_DECIDING = {f'rtdb-{name}' for name in (
-    'azure', 'blob-http', 'effects', 'gcs', 'guidance', 'net', 'outbound',
+    'azure', 'effects', 'gcs', 'guidance', 'net', 'outbound',
     's3', 'store-fs', 'telemetry', 'wire-build',
 )}
 DECIDING = BELOW_ROOTS - NON_DECIDING

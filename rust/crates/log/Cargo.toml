@@ -10,6 +10,8 @@ publish.workspace = true
 verify = true
 
 [features]
+# Only process boundaries discover network keepers and construct a loopback transport.
+stream = ["logkeeper/stream", "dep:logkeeper-net"]
 # The in-process keeper set (`memory::in_process*`): Logkeeper's production `KeeperStore` over temporary media.
 # Only an embedding with a database in memory (rtdb-ffi-sql through `rtdb-engine-memory`) and tests enable it.
 memory = ["dep:logkeeper-keeper", "dep:rtdb-scratch"]
@@ -37,10 +39,10 @@ rtdb-history.workspace = true
 rtdb-scratch = { workspace = true, optional = true }
 rtdb-store.workspace = true
 rtdb-value.workspace = true
-logkeeper = { workspace = true, features = ["stream"] }
+logkeeper.workspace = true
 logkeeper-keeper = { workspace = true, optional = true }
 logkeeper-law.workspace = true
-logkeeper-net = { workspace = true, features = ["tls"] }
+logkeeper-net = { workspace = true, optional = true }
 logkeeper-proto.workspace = true
 parking_lot.workspace = true
 sha2.workspace = true
@@ -54,6 +56,8 @@ uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+logkeeper = { workspace = true, features = ["stream"] }
+logkeeper-net.workspace = true
 rtdb-scratch.workspace = true
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 logkeeper-testkit.workspace = true

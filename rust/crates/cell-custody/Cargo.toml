@@ -58,7 +58,7 @@ rtdb-fold-persisted.workspace = true
 rtdb-frame-evidence.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
-rtdb-log.workspace = true
+rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-observe.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-served.workspace = true

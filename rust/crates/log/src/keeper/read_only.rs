@@ -87,6 +87,7 @@ pub(super) struct Local {
 pub fn read_only(keepers: KeeperBoundary) -> KeeperBoundary {
     let reader = match keepers {
         KeeperBoundary::Standard { port, placement } => Reader { port: Arc::new(ReadPort(port)), placement, local: None },
+        #[cfg(any(test, feature = "stream"))]
         KeeperBoundary::LocalSingleKeeper { identity, directory } => {
             let caller = identity.caller();
             let local = Local {

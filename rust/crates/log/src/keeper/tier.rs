@@ -18,13 +18,16 @@ use std::{
 };
 
 use logkeeper::{
-    CALL_TIMEOUT, KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
+    CALL_TIMEOUT, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, NodePorts, Objects,
 };
-use logkeeper_contract::{EvidenceVerifier, KeyDigest, LocalSingleKeeperVerifier, MAX_ADVANCE_HOLD_MS, Member, Refusal, Replication, SegmentKeys, Zone};
+use logkeeper_contract::{EvidenceVerifier, KeyDigest, MAX_ADVANCE_HOLD_MS, Member, Replication, SegmentKeys, Zone};
 use rtdb_domain::{names::CellName, placement::{PoolId, Scope}};
 
+#[cfg(any(test, feature = "stream"))]
+use {logkeeper::KeeperDirectory, logkeeper_contract::{LocalSingleKeeperVerifier, Refusal}, crate::scoped_head::read_error};
+
 use crate::log_address;
-use crate::scoped_head::{LogRecords, ScopedHeadRegisters, read_error};
+use crate::scoped_head::{LogRecords, ScopedHeadRegisters};
 
 /// How much of the cell's keeper hints a node reads and how many appends its writers keep in flight. A
 /// zone's hint buckets split as it grows, so no bucket count is configured.
@@ -139,6 +142,7 @@ impl Zones {
 /// How the tier places new segments across its pool clients.
 pub enum Placement {
     Static(Vec<Member>),
+    #[cfg(any(test, feature = "stream"))]
     Hints(Arc<KeeperDirectory>),
 }
 
@@ -146,6 +150,7 @@ pub enum Placement {
 pub enum KeeperBoundary {
     Reader(super::read_only::Reader),
     Standard { port: Arc<dyn KeeperPort>, placement: Placement },
+    #[cfg(any(test, feature = "stream"))]
     LocalSingleKeeper { identity: logkeeper_net::NodeIdentity, directory: Arc<KeeperDirectory> },
 }
 
@@ -159,6 +164,7 @@ impl KeeperBoundary {
         match self {
             Self::Reader(reader) => Arc::clone(&reader.port),
             Self::Standard { port, .. } => Arc::clone(port),
+            #[cfg(any(test, feature = "stream"))]
             Self::LocalSingleKeeper { identity, directory } => Arc::new(logkeeper::TransportPort::new(
                 logkeeper_net::connect_loopback(identity.clone(), directory.discovery().clone()),
             )),
@@ -169,6 +175,7 @@ impl KeeperBoundary {
         match self {
             Self::Reader(reader) => reader.port.key(),
             Self::Standard { port, .. } => port.key(),
+            #[cfg(any(test, feature = "stream"))]
             Self::LocalSingleKeeper { identity, .. } => identity.caller().key,
         }
     }
@@ -181,6 +188,7 @@ impl KeeperBoundary {
                 let Some(local) = &reader.local else { return Ok(Replication::Standard) };
                 (&local.cluster, local.group.as_ref())
             }
+            #[cfg(any(test, feature = "stream"))]
             Self::LocalSingleKeeper { identity, .. } => {
                 let caller = identity.caller();
                 (&caller.cluster, caller.group())
@@ -197,6 +205,7 @@ impl KeeperBoundary {
         match self {
             Self::Reader(reader) => reader.local.as_ref().map_or(standard, |local| Arc::clone(&local.verifier)),
             Self::Standard { .. } => standard,
+            #[cfg(any(test, feature = "stream"))]
             Self::LocalSingleKeeper { identity, .. } => {
                 Arc::new(LocalSingleKeeperVerifier::new(Arc::new(identity.identity_verifier())))
             }
@@ -258,7 +267,10 @@ impl LogTier {
         let (inspection, registers, segment_keys) = match &keepers {
             KeeperBoundary::Reader(_) =>
                 (None, super::read_only::for_reader(registers), super::read_keys::for_reader(segment_keys)),
-            KeeperBoundary::Standard { .. } | KeeperBoundary::LocalSingleKeeper { .. } =>
+            KeeperBoundary::Standard { .. } =>
+                (Some(logkeeper::KeeperInspection::new(keepers.port())), registers, segment_keys),
+            #[cfg(any(test, feature = "stream"))]
+            KeeperBoundary::LocalSingleKeeper { .. } =>
                 (Some(logkeeper::KeeperInspection::new(keepers.port())), registers, segment_keys),
         };
         let mut registers = ScopedHeadRegisters::new(registers);
@@ -271,6 +283,7 @@ impl LogTier {
     }
 
     /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
+    #[cfg(any(test, feature = "stream"))]
     pub async fn refresh_keepers(&self) -> Result<usize, Refusal> {
         let directory = tier_step::refresh_source(match &self.keepers {
             KeeperBoundary::Reader(reader) => match &reader.placement {
@@ -336,6 +349,7 @@ impl LogTier {
         let standard = |port: &Arc<dyn KeeperPort>, placement: &Placement| {
             let keepers = KeeperSet::new(tier_step::initial_members(match placement {
                 Placement::Static(members) => Some(members.clone()),
+                #[cfg(any(test, feature = "stream"))]
                 Placement::Hints(_) => None,
             }));
             Log::new(
@@ -353,6 +367,7 @@ impl LogTier {
                 ),
             }.map(Log::without_maintenance),
             KeeperBoundary::Standard { port, placement } => standard(port, placement),
+            #[cfg(any(test, feature = "stream"))]
             KeeperBoundary::LocalSingleKeeper { identity, directory } => Log::new_local_single_keeper(
                 identity.clone(), directory.discovery().clone(), self.registers.clone(), Arc::clone(&self.segment_keys),
                 KeeperSet::new(Vec::new()), self.config.clone(), self.ports.clone(),

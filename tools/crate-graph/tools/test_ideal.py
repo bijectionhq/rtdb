@@ -423,6 +423,8 @@ class Architecture(unittest.TestCase):
             ('rtdb-cell-records', 'rtdb-unit-store'),
             ('rtdb-cell-records', 'rtdb-writer'),
             ('rtdb-cell-records', 'tokio'),
+            ('rtdb-query', 'rustls'),
+            ('rtdb-query', 'logkeeper-net'),
             ('rtdb-ffi', 'rustls'),
             ('rtdb-ffi', 'parquet'),
             ('rtdb-ffi', 'logkeeper-net'),

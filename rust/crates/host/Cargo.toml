@@ -139,7 +139,7 @@ rtdb-cell-registers.workspace = true
 # The session node that a process serves.
 rtdb-engine.workspace = true
 rtdb-store.workspace = true
-rtdb-log.workspace = true
+rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
