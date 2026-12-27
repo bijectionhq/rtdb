@@ -107,6 +107,7 @@
         "rust/crates/reclaim/src/**/*.rs",
         "rust/crates/reclaim-ledger/src/**/*.rs",
         "rust/crates/store/src/**/*.rs",
+        "rust/crates/fork-staging/src/**/*.rs",
         "rust/crates/unit-store/src/**/*.rs",
         "rust/crates/record-payload/src/**/*.rs",
         "rust/crates/token-issuer/src/**/*.rs"

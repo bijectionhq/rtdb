@@ -1,8 +1,12 @@
-//! Physical writes belonging to a reserved fork staging attempt, and the staging custody that
-//! admits them (pass L's `ForkStaging` handle).
+//! The physical writes of a reserved fork staging attempt, and the durable custody that admits and settles them.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod cancellation;
+pub mod errors;
 pub mod staging;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod staging_step;
@@ -40,7 +44,7 @@ pub enum UploadOutcome {
 /// Its revision may change while this particular obligation remains identical.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkObligation {
-    attempt: crate::register::RegisterKey,
+    attempt: rtdb_store::register::RegisterKey,
     upload: ForkUpload,
 }
 
@@ -58,7 +62,7 @@ impl UploadReceipt {
 }
 
 impl ForkObligation {
-    pub fn attempt(&self) -> &crate::register::RegisterKey { &self.attempt }
+    pub fn attempt(&self) -> &rtdb_store::register::RegisterKey { &self.attempt }
 
     pub fn upload(&self) -> &ForkUpload { &self.upload }
 

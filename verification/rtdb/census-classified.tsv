@@ -32880,47 +32880,47 @@ rust/crates/store-fs/src/object_metadata.rs	existing_file_tag	shell	formats fall
 rust/crates/store-fs/src/object_metadata.rs	read	shell	reads xattr/stream bytes, validates length via settled::is_xattr_length_valid, and unpacks via settled::unpack_object_metadata
 rust/crates/store-fs/src/object_metadata.rs	stream	shell	appends Windows alternate data stream suffix to file path
 rust/crates/store-fs/src/object_metadata.rs	write	shell	packs metadata via settled::pack_object_metadata and writes platform xattr or stream
-rust/crates/store/src/fork_upload.rs	into_outcome	shell	checks receipt obligation equality and returns its UploadOutcome
-rust/crates/store/src/fork_upload.rs	settle	shell	dispatches Allocated or Attached fork obligation to ForkSpace provider calls
-rust/crates/store/src/fork_upload/staging.rs	abort	shell	drives register update using verified staging_step::aborting
-rust/crates/store/src/fork_upload/staging.rs	admit	shell	checks initial fence via staging_step::admits_initial_fence and updates via staging_step::admitting
-rust/crates/store/src/fork_upload/staging.rs	authorize	shell	extracts Allocated token and transitions to Attached via WritingForkStaging::transition
-rust/crates/store/src/fork_upload/staging.rs	close_expired	shell	drives register update using verified staging_step::expiring
-rust/crates/store/src/fork_upload/staging.rs	confirm_allocated	shell	confirms an outcome-unknown Allocated custody update by re-observing the register
-rust/crates/store/src/fork_upload/staging.rs	custody	shell	projects ForkUploadFence enum to verified staging_step::Custody
-rust/crates/store/src/fork_upload/staging.rs	deadline	shell	projects Writing phase deadline
-rust/crates/store/src/fork_upload/staging.rs	ensure_open	shell	observes staging register and checks verified staging_step::is_writing
-rust/crates/store/src/fork_upload/staging.rs	ensure_open_for	shell	checks child binding via is_for and forwards to ensure_open
-rust/crates/store/src/fork_upload/staging.rs	finish	shell	drives register update using verified staging_step::finishing
-rust/crates/store/src/fork_upload/staging.rs	fork	shell	projects optional WritingForkStaging from UploadStaging
-rust/crates/store/src/fork_upload/staging.rs	has_open_writers	shell	delegates to verified staging_step::has_open_writers or scans staging keys
-rust/crates/store/src/fork_upload/staging.rs	has_physical_obligations	shell	checks whether staging phase still retains physical obligations
-rust/crates/store/src/fork_upload/staging.rs	has_writers	shell	delegates to has_physical_obligations or scans staging keys
-rust/crates/store/src/fork_upload/staging.rs	is_for	shell	compares child database id string against staging handle
-rust/crates/store/src/fork_upload/staging.rs	is_logically_closed	shell	delegates to verified staging_step::is_logically_closed
-rust/crates/store/src/fork_upload/staging.rs	key	shell	passes the child and the attempt to RegisterFamily::key
-rust/crates/store/src/fork_upload/staging.rs	live	shell	returns upload map length or zero
-rust/crates/store/src/fork_upload/staging.rs	new	shell	builds the family handle and its key prefix; RegisterFamily::prefix checks the components; open callees: prefix (store/src/register.rs)
-rust/crates/store/src/fork_upload/staging.rs	obligation	shell	pairs an upload with the key of its attempt
-rust/crates/store/src/fork_upload/staging.rs	observe	shell	one register read
-rust/crates/store/src/fork_upload/staging.rs	observe_identified	shell	one register read; open callees: read_identified (store/src/register.rs)
-rust/crates/store/src/fork_upload/staging.rs	physical_obligations	shell	projects LogicallyClosed obligations map or collects obligations across scan
-rust/crates/store/src/fork_upload/staging.rs	prepare	shell	one conditional create; a lost create becomes the pending error
-rust/crates/store/src/fork_upload/staging.rs	record	shell	inserts an upload into the phase map
-rust/crates/store/src/fork_upload/staging.rs	record_allocation	shell	checks unarmed fence and token id match before transitioning to Allocated
-rust/crates/store/src/fork_upload/staging.rs	resolve	shell	drives register update using verified staging_step::settling
-rust/crates/store/src/fork_upload/staging.rs	resolved	shell	verifies transfer receipt, removes upload via resolve, and confirms attempt still open
-rust/crates/store/src/fork_upload/staging.rs	scan_until	shell	walks staging pages using verified ListingWalk until predicate matches
-rust/crates/store/src/fork_upload/staging.rs	settle_identified	shell	checks no writers remain and runs conditional tagged delete settlement
-rust/crates/store/src/fork_upload/staging.rs	slot	shell	projects upload map entry to verified staging_step::Slot
-rust/crates/store/src/fork_upload/staging.rs	stage	shell	projects ForkStagingPhase enum to verified staging_step::Stage
-rust/crates/store/src/fork_upload/staging.rs	staging_pending	shell	constructs FORK_STAGING_PENDING Anomaly
-rust/crates/store/src/fork_upload/staging.rs	start	shell	one compare-and-swap at the tag that prepare returned; a lost swap becomes the pending error; open callees: cas (store/src/register.rs)
-rust/crates/store/src/fork_upload/staging.rs	token	shell	projects optional ForkUploadToken from ForkUploadFence
-rust/crates/store/src/fork_upload/staging.rs	transition	shell	drives custody update via verified staging_step::arming and confirms unknown Allocated outcome
-rust/crates/store/src/fork_upload/staging.rs	update	shell	wraps Register::exchange for one staging attempt key
-rust/crates/store/src/fork_upload/staging.rs	uploads	shell	projects shared reference to phase upload map
-rust/crates/store/src/fork_upload/staging.rs	uploads_mut	shell	projects mutable reference to phase upload map
+rust/crates/fork-staging/src/lib.rs	into_outcome	shell	checks receipt obligation equality and returns its UploadOutcome
+rust/crates/fork-staging/src/lib.rs	settle	shell	dispatches Allocated or Attached fork obligation to ForkSpace provider calls
+rust/crates/fork-staging/src/staging.rs	abort	shell	drives register update using verified staging_step::aborting
+rust/crates/fork-staging/src/staging.rs	admit	shell	checks initial fence via staging_step::admits_initial_fence and updates via staging_step::admitting
+rust/crates/fork-staging/src/staging.rs	authorize	shell	extracts Allocated token and transitions to Attached via WritingForkStaging::transition
+rust/crates/fork-staging/src/staging.rs	close_expired	shell	drives register update using verified staging_step::expiring
+rust/crates/fork-staging/src/staging.rs	confirm_allocated	shell	confirms an outcome-unknown Allocated custody update by re-observing the register
+rust/crates/fork-staging/src/staging.rs	custody	shell	projects ForkUploadFence enum to verified staging_step::Custody
+rust/crates/fork-staging/src/staging.rs	deadline	shell	projects Writing phase deadline
+rust/crates/fork-staging/src/staging.rs	ensure_open	shell	observes staging register and checks verified staging_step::is_writing
+rust/crates/fork-staging/src/staging.rs	ensure_open_for	shell	checks child binding via is_for and forwards to ensure_open
+rust/crates/fork-staging/src/staging.rs	finish	shell	drives register update using verified staging_step::finishing
+rust/crates/fork-staging/src/staging.rs	fork	shell	projects optional WritingForkStaging from UploadStaging
+rust/crates/fork-staging/src/staging.rs	has_open_writers	shell	delegates to verified staging_step::has_open_writers or scans staging keys
+rust/crates/fork-staging/src/staging.rs	has_physical_obligations	shell	checks whether staging phase still retains physical obligations
+rust/crates/fork-staging/src/staging.rs	has_writers	shell	delegates to has_physical_obligations or scans staging keys
+rust/crates/fork-staging/src/staging.rs	is_for	shell	compares child database id string against staging handle
+rust/crates/fork-staging/src/staging.rs	is_logically_closed	shell	delegates to verified staging_step::is_logically_closed
+rust/crates/fork-staging/src/staging.rs	key	shell	passes the child and the attempt to RegisterFamily::key
+rust/crates/fork-staging/src/staging.rs	live	shell	returns upload map length or zero
+rust/crates/fork-staging/src/staging.rs	new	shell	builds the family handle and its key prefix; RegisterFamily::prefix checks the components; open callees: prefix (store/src/register.rs)
+rust/crates/fork-staging/src/staging.rs	obligation	shell	pairs an upload with the key of its attempt
+rust/crates/fork-staging/src/staging.rs	observe	shell	one register read
+rust/crates/fork-staging/src/staging.rs	observe_identified	shell	one register read; open callees: read_identified (store/src/register.rs)
+rust/crates/fork-staging/src/staging.rs	physical_obligations	shell	projects LogicallyClosed obligations map or collects obligations across scan
+rust/crates/fork-staging/src/staging.rs	prepare	shell	one conditional create; a lost create becomes the pending error
+rust/crates/fork-staging/src/staging.rs	record	shell	inserts an upload into the phase map
+rust/crates/fork-staging/src/staging.rs	record_allocation	shell	checks unarmed fence and token id match before transitioning to Allocated
+rust/crates/fork-staging/src/staging.rs	resolve	shell	drives register update using verified staging_step::settling
+rust/crates/fork-staging/src/staging.rs	resolved	shell	verifies transfer receipt, removes upload via resolve, and confirms attempt still open
+rust/crates/fork-staging/src/staging.rs	scan_until	shell	walks staging pages using verified ListingWalk until predicate matches
+rust/crates/fork-staging/src/staging.rs	settle_identified	shell	checks no writers remain and runs conditional tagged delete settlement
+rust/crates/fork-staging/src/staging.rs	slot	shell	projects upload map entry to verified staging_step::Slot
+rust/crates/fork-staging/src/staging.rs	stage	shell	projects ForkStagingPhase enum to verified staging_step::Stage
+rust/crates/fork-staging/src/staging.rs	staging_pending	shell	constructs FORK_STAGING_PENDING Anomaly
+rust/crates/fork-staging/src/staging.rs	start	shell	one compare-and-swap at the tag that prepare returned; a lost swap becomes the pending error; open callees: cas (store/src/register.rs)
+rust/crates/fork-staging/src/staging.rs	token	shell	projects optional ForkUploadToken from ForkUploadFence
+rust/crates/fork-staging/src/staging.rs	transition	shell	drives custody update via verified staging_step::arming and confirms unknown Allocated outcome
+rust/crates/fork-staging/src/staging.rs	update	shell	wraps Register::exchange for one staging attempt key
+rust/crates/fork-staging/src/staging.rs	uploads	shell	projects shared reference to phase upload map
+rust/crates/fork-staging/src/staging.rs	uploads_mut	shell	projects mutable reference to phase upload map
 rust/crates/store/src/register.rs	__from_macro_family	shell	compile-time macro guard asserting WriteDiscipline::allows_delete
 rust/crates/store/src/register.rs	advance	shell	validates prefix key and forwards ListingWalk::advance
 rust/crates/store/src/register.rs	after	shell	draws a fresh WriteId distinct from the replaced WriteId

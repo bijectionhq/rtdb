@@ -4121,9 +4121,9 @@ rust/crates/store-fs/src/member_directory.rs	rust/crates/store-fs	kernel+test	38
 rust/crates/store-fs/src/names.rs	rust/crates/store-fs	kernel+test	29	0	0	1	0	0	0	20	7	1	0	0	-
 rust/crates/store-fs/src/object_metadata.rs	rust/crates/store-fs	kernel	11	0	0	1	0	0	0	10	0	0	0	0	-
 rust/crates/store-fs/src/settled.rs	rust/crates/store-fs	kernel	29	24	0	0	0	0	0	0	0	5	24	0	settled_names
-rust/crates/store/src/fork_upload.rs	rust/crates/store	kernel	6	0	0	2	0	0	0	2	0	2	0	0	-
-rust/crates/store/src/fork_upload/staging.rs	rust/crates/store	kernel+test	60	0	0	0	0	1	1	42	14	2	0	0	-
-rust/crates/store/src/fork_upload/staging_step.rs	rust/crates/store	kernel+test	22	15	0	0	0	0	0	0	2	5	15	0	fork_staging
+rust/crates/fork-staging/src/lib.rs	rust/crates/store	kernel	6	0	0	2	0	0	0	2	0	2	0	0	-
+rust/crates/fork-staging/src/staging.rs	rust/crates/store	kernel+test	60	0	0	0	0	1	1	42	14	2	0	0	-
+rust/crates/fork-staging/src/staging_step.rs	rust/crates/store	kernel+test	22	15	0	0	0	0	0	0	2	5	15	0	fork_staging
 rust/crates/store/src/object.rs	rust/crates/store	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/store/src/register.rs	rust/crates/store	kernel+test	189	0	0	36	0	0	1	113	27	12	0	0	-
 rust/crates/store/src/register/answer_step.rs	rust/crates/store	kernel+test	24	12	0	0	0	0	0	0	2	10	12	0	register_answer

@@ -20,7 +20,7 @@ BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto derivation domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs typed value wire-build',
     'Data models and wire contracts': 'attachment client-api pg-codec tx-contract wire',
     'Transport and security': 'auth identity identity-aws net outbound trust',
-    'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
+    'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch store token-issuer unit-store',
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer',
     'Query engine': 'eval lang plan query '
@@ -104,7 +104,8 @@ USES = {
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
     'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
     'delivery': 'blob net',
-    'unit-store': 'blob dr-recovery keys read-tiers reclaim scratch store',
+    'fork-staging': 'blob store',
+    'unit-store': 'blob dr-recovery fork-staging keys read-tiers reclaim scratch store',
     'record-payload': 'blob keys unit-store',
     'token-issuer': 'blob keys store unit-store',
     'lineage': 'blob keys reclaim store unit-store',

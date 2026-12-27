@@ -37,7 +37,7 @@ use rtdb_log::scoped_head::{HeadObservation, Named};
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, EvidenceDigest, PoolLog, RootBasis, log_address, log_error, no_head, write_error};
 use rtdb_value::coord::{SuspensionFence, TerminalCut, Version, WriterEpoch};
-use rtdb_store::fork_upload::staging::WritingForkStaging;
+use rtdb_fork_staging::staging::WritingForkStaging;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;

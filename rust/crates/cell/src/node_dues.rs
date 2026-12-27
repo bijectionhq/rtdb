@@ -10,7 +10,7 @@ use logkeeper_contract::{Head, Refusal, Versioned};
 use logkeeper_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error};
 use rtdb_log::ended::{HeadEnd, LogEnded};
-use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
+use rtdb_fork_staging::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Code, ConflictKind, IncorrectKind, Kind, Result};
 use uuid::Uuid;

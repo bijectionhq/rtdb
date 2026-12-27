@@ -2032,10 +2032,10 @@ async fn a_disposal_grant_requires_the_last_attempt_on_the_last_page_and_a_fresh
     use super::disposal_evidence::{Ending, verdict};
     use rtdb_blob::{ForkUploadId, sha256};
     use rtdb_reclaim::{AwaitReason, DisposalVerdict};
-    use rtdb_store::{
-        fork_upload::{ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{ForkStaging, ForkStagingPhase}},
-        register::{Db, RegisterStore},
+    use rtdb_fork_staging::{
+        ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadReceipt, staging::{ForkStaging, ForkStagingPhase},
     };
+    use rtdb_store::register::{Db, RegisterStore};
     use rtdb_unit_store::publication::claims::Claimant;
     use rtdb_value::coord::SpaceId;
 
@@ -3791,7 +3791,8 @@ mod erase_retirement {
     #[tokio::test]
     async fn a_same_child_retry_owes_each_transfer_after_the_fence_and_owner_replacement() {
         use rtdb_blob::{BlobStore as _, ForkUploadId, sha256};
-        use rtdb_store::{fork_upload::{ForkUpload, ForkUploadFence}, register::Db};
+        use rtdb_fork_staging::{ForkUpload, ForkUploadFence};
+        use rtdb_store::register::Db;
 
         let (cell, ledger, writer) = retirement_fixture();
         birth_records::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();

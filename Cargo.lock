@@ -3852,6 +3852,7 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
+ "rtdb-fork-staging",
  "rtdb-format",
  "rtdb-frame-evidence",
  "rtdb-head-look",
@@ -4013,6 +4014,7 @@ dependencies = [
  "rtdb-crypto",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-fork-staging",
  "rtdb-frame-evidence",
  "rtdb-head-look",
  "rtdb-history",
@@ -4579,6 +4581,7 @@ dependencies = [
  "rtdb-file-rewrite",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
+ "rtdb-fork-staging",
  "rtdb-format",
  "rtdb-frame-evidence",
  "rtdb-gc",
@@ -4807,6 +4810,23 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-fork-staging"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "parking_lot",
+ "rtdb-blob",
+ "rtdb-buggify",
+ "rtdb-effects",
+ "rtdb-store",
+ "rtdb-value",
+ "serde",
+ "tokio",
  "uuid",
 ]
 
@@ -6508,6 +6528,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-dr-recovery",
  "rtdb-effects",
+ "rtdb-fork-staging",
  "rtdb-format",
  "rtdb-index",
  "rtdb-keys",
@@ -6614,6 +6635,7 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-fold-core",
  "rtdb-fold-persisted",
+ "rtdb-fork-staging",
  "rtdb-format",
  "rtdb-frame-evidence",
  "rtdb-gc",

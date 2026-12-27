@@ -7,7 +7,7 @@
       }
     },
     {
-      "paths": ["rust/crates/store/src/fork_upload/staging_step.rs"],
+      "paths": ["rust/crates/fork-staging/src/staging_step.rs"],
       "require": {
         "an attempt holds at most 64 uploads at a time": "pub\\(super\\) const MAX_LIVE_UPLOADS: usize = 64;"
       }
@@ -19,7 +19,7 @@
       }
     },
     {
-      "paths": ["rust/crates/store/src/fork_upload/staging.rs"],
+      "paths": ["rust/crates/fork-staging/src/staging.rs"],
       "require": {
         "only full child page exhaustion clears staging": "pub async fn has_writers\\(&self\\) -> Result<bool> \\{\\s*self\\.scan_until\\(\\|_, phase\\| phase\\.has_writers\\(\\)\\)\\.await\\s*\\}[\\s\\S]*?async fn scan_until\\([^{]*\\{\\s*let mut walk = rtdb_blob::ListingWalk::begin\\(\\);\\s*while let Some\\(after\\) = walk\\.asks\\(\\) \\{\\s*let \\(page, next\\) = self\\.register\\.scan_page\\(&self\\.prefix, after, 128\\)\\.await\\?;\\s*if page\\.len\\(\\) > 128 \\{ return Err\\(staging_pending\\(\\)\\); \\}\\s*walk\\.advance\\(next, None\\)\\.map_err\\(\\|_\\| staging_pending\\(\\)\\)\\?;\\s*for key in &page \\{\\s*if let Some\\(row\\) = self\\.register\\.read\\(key\\)\\.await\\?\\s*&& stop\\(key, &row\\.value\\)\\s*\\{\\s*return Ok\\(true\\);\\s*\\}\\s*\\}\\s*\\}\\s*Ok\\(false\\)"
       }
@@ -54,14 +54,14 @@
       }
     },
     {
-      "paths": ["rust/crates/store/src/fork_upload.rs"],
+      "paths": ["rust/crates/fork-staging/src/lib.rs"],
       "require": {
         "settlement evidence is scoped to the complete allocation or attachment": "pub struct UploadReceipt \\{\\s+obligation: ForkObligation,\\s+outcome: UploadOutcome,\\s+\\}[\\s\\S]*?\\(&self\\.obligation == expected\\)\\.then_some\\(self\\.outcome\\)[\\s\\S]*?let upload = &self\\.upload;\\s+let outcome = match &upload\\.fence \\{\\s+ForkUploadFence::Unarmed => return Err\\([^;]*?\\),\\s+ForkUploadFence::Allocated\\(token\\) =>\\s+UploadOutcome::Allocation\\(units\\.cancel_fork\\(&upload\\.key, upload\\.id, token\\)\\.await\\?\\),\\s+ForkUploadFence::Attached\\(token\\) => UploadOutcome::Transfer\\(\\s+units\\.settle_attached\\(&upload\\.key, upload\\.id, token, upload\\.digest, upload\\.length\\)\\.await\\?,\\s+\\),\\s+\\};\\s+Ok\\(UploadReceipt \\{ obligation: self\\.clone\\(\\), outcome \\}\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/store/src/fork_upload/staging.rs"
+        "rust/crates/fork-staging/src/staging.rs"
       ],
       "require": {
         "settlement updates the selected domain child and attempt": "fn\\s+key\\(\\&self,\\s+attempt:\\s+Uuid\\)\\s+\\->\\s+Result<RegisterKey>\\s+\\{\\s+self\\.register\\.key\\(\\&self\\.domain,\\s+\\&\\[\\&self\\.child,\\s+\\&attempt\\.simple\\(\\)\\.to_string\\(\\)\\]\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+update\\(\\&self,\\s+attempt:\\s+Uuid,\\s+step:\\s+impl\\s+Fn\\(\\&mut\\s+ForkStagingPhase\\)\\s+\\->\\s+Ruling<\\(\\),\\s+\\(\\)>\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+key\\s+=\\s+self\\.key\\(attempt\\)\\?;\\s+self\\.register\\.exchange\\(\\&key,\\s+Attempts::UpTo\\(DEFAULT_CAS_BUDGET\\),\\s+\\|held\\|\\s+\\{\\s+let\\s+Some\\(held\\)\\s+=\\s+held\\s+else\\s+\\{\\s+return\\s+Ruling::Refuse\\(staging_pending\\(\\)\\)\\s+\\};\\s+let\\s+mut\\s+next\\s+=\\s+held\\.clone\\(\\);\\s+match\\s+step\\(\\&mut\\s+next\\)\\s+\\{\\s+Ruling::Keep\\s+=>\\s+Ruling::Keep,\\s+Ruling::Write\\(\\(\\)\\)\\s+=>\\s+Ruling::Write\\(next\\),\\s+Ruling::Refuse\\(\\(\\)\\)\\s+=>\\s+Ruling::Refuse\\(staging_pending\\(\\)\\),",
