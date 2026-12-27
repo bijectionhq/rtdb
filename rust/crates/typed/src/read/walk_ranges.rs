@@ -6,15 +6,15 @@
 #![allow(unexpected_cfgs)]
 
 use crate::key_walk::{after, disjoint, open};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::key_walk::{apart, bytes, holds, leads, owed};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::lex::{self, before};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
 /// One disjoint storage range, in the order in which the source must seek it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone))]
+#[cfg_attr(not(typed_area), derive(Clone))]
 pub struct RowRange {
     pub place: Option<Vec<u8>>,
     pub keys: (Vec<u8>, Vec<u8>),
@@ -23,7 +23,7 @@ pub struct RowRange {
 
 /// Which rows of a window the page shows.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(not(typed_area), derive(Debug, PartialEq, Eq))]
 pub(super) struct PageCut {
     /// How many rows of the window are on the page.
     pub(super) shown: usize,
@@ -33,7 +33,7 @@ pub(super) struct PageCut {
     pub(super) successor: Option<usize>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 pub open spec fn in_range(range: RowRange, key: Seq<u8>) -> bool { holds(bytes(range.keys), key) }
@@ -147,17 +147,17 @@ impl PageCut {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == bytes@))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out@ == bytes@))]
 fn copied(bytes: &[u8]) -> Vec<u8> {
     let mut copy = Vec::with_capacity(bytes.len());
     copy.extend_from_slice(bytes);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(copy@ =~= bytes@); }
     copy
 }
 
 /// What a walk still owes of `ranges` after the key `cursor`. `again` keeps the cursor's own key, for its later valid slices.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         // No key is lost and none comes again.
         forall|key: Seq<u8>| #[trigger] held(out@, key) == still_owed(ranges@, cursor@, again, key),
@@ -166,13 +166,13 @@ fn copied(bytes: &[u8]) -> Vec<u8> {
 ))]
 pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Vec<RowRange> {
     let mut out: Vec<RowRange> = Vec::new();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! {
         // The range that each kept one is left of.
         let ghost mut from: Seq<int> = Seq::empty();
     }
     let mut next = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             next <= ranges@.len(),
             from.len() == out@.len(),
@@ -185,7 +185,7 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
     ))]
     while next < ranges.len() {
         let range = &ranges[next];
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! {
             let ghost before_step = out@;
             let ghost mut kept: Option<RowRange> = None;
@@ -198,10 +198,10 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
                     Some(at) => Some(copied(at)),
                     None => None,
                 };
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof_decl! { let ghost narrowed = keys; }
                 let left = RowRange { place, keys, reverse: range.reverse };
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     kept = Some(left);
                     from = from.push(next as int);
@@ -211,7 +211,7 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
                 }
                 out.push(left);
             } else {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     assert forall|key: Seq<u8>| !#[trigger] owed_in(*range, cursor@, again, key) by {
                         assert(!holds(bytes(keys), key));
@@ -219,7 +219,7 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
                 }
             }
         } else {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert(cursor@ =~= Seq::<u8>::empty());
                 assert forall|key: Seq<u8>| !#[trigger] owed_in(*range, cursor@, again, key) by {
@@ -227,7 +227,7 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
                 }
             }
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert forall|i: int, key: Seq<u8>| 0 <= i < next + 1 && #[trigger] owed_in(ranges@[i], cursor@, again, key)
                 implies held(out@, key) by {
@@ -245,7 +245,7 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
         }
         next += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|key: Seq<u8>| #[trigger] held(out@, key) == still_owed(ranges@, cursor@, again, key) by {
             if held(out@, key) {
@@ -271,7 +271,7 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
 }
 
 /// Whether a walk may take the ranges one after the other.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         out == strung(ranges@),
         // It then meets no key twice and none out of its turn.
@@ -279,7 +279,7 @@ pub(crate) fn owed_ranges(ranges: &[RowRange], cursor: &[u8], again: bool) -> Ve
 ))]
 pub(super) fn walks_in_order(ranges: &[RowRange]) -> bool {
     let mut next = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             next <= ranges@.len(),
             strung(ranges@.take(next as int)),
@@ -296,7 +296,7 @@ pub(super) fn walks_in_order(ranges: &[RowRange]) -> bool {
                 && if range.reverse { disjoint(&range.keys.1, &earlier.keys.0) } else { disjoint(&earlier.keys.1, &range.keys.0) }
         };
         let step = fits && open(&range.keys.0, &range.keys.1);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert(is_open(ranges@[next as int]) == (range.keys.1@.len() == 0 || before(range.keys.0@, range.keys.1@)));
             if next > 0 { assert(follows(ranges@[next - 1], ranges@[next as int]) == fits); }
@@ -321,7 +321,7 @@ pub(super) fn walks_in_order(ranges: &[RowRange]) -> bool {
         if !step { return false; }
         next += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(ranges@.take(next as int) =~= ranges@);
         assert forall|i: int, j: int, a: Seq<u8>, b: Seq<u8>|
@@ -335,7 +335,7 @@ pub(super) fn walks_in_order(ranges: &[RowRange]) -> bool {
 
 /// The rows of a window that a page with `room` rows left shows. `hits` are the matching rows in their order, or none where all
 /// `rows` rows match.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         out.shown == if count(hits, rows) <= room { count(hits, rows) } else { room as int },
         out.last is None <==> out.shown == 0,
@@ -369,7 +369,7 @@ pub(super) fn page_cut(hits: Option<&[usize]>, rows: usize, room: usize) -> Page
         }
     };
     let out = PageCut { shown, last, successor };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         if ascending(hits, rows) {
             if matching > room { assert(hit(hits, room as int) < rows); }

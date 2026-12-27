@@ -5,6 +5,8 @@
     "rust/crates/adapter-server/src/protocol/interests/posting_step.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default",
     "--triggers-mode",
     "silent"

@@ -11,21 +11,21 @@
 #![allow(unexpected_cfgs)]
 
 use super::number_form;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::{alike::number, number_form::is_form, value_order::order};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::count_contributors::value_bytes::{Said, code, formed, list_code, list_code_kept, means, sound};
 use crate::{count_contributors::shown_value, maintained::shown::Shown, model::Value};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
 /// The values of a key, compared by the bytes that [`group_key`] gives them. Which form a group shows of a number that its
 /// rows write in several is for the owner of the groups to settle: in each column the first by [`super::compare_written`].
 pub type GroupKey = Shown<Vec<Value>>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// Whether `form` is the one form of `value`: of a number the form that all its scales share, and otherwise the value.
@@ -56,7 +56,7 @@ pub open spec fn all_sound(values: Seq<Value>) -> bool {
 }
 
 /// The bytes that tell a value apart in a group or a distinct count. Only bytes that no memory holds have no answer.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires sound(*value),
     ensures out matches Some(bytes) ==> exists|said: Said| #[trigger] said_of(said, *value) && bytes@ == code(said),
 ))]
@@ -66,7 +66,7 @@ pub fn distinct_bytes(value: &Value) -> Option<Vec<u8>> {
         Value::Decimal { scale, unscaled } => number_form(Value::Decimal { scale: *scale, unscaled: *unscaled }),
         _ => {
             let bytes = shown_value(value)?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert(is_shown_as(*value, *value));
                 let said = choose|said: Said| #[trigger] means(said, *value, true) && formed(said) && bytes@ == code(said);
@@ -75,13 +75,13 @@ pub fn distinct_bytes(value: &Value) -> Option<Vec<u8>> {
             return Some(bytes);
         }
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(is_shown_as(form, *value));
         assert(sound(form));
     }
     let bytes = shown_value(&form)?;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         let said = choose|said: Said| #[trigger] means(said, form, true) && formed(said) && bytes@ == code(said);
         assert(said_of(said, *value));
@@ -90,18 +90,18 @@ pub fn distinct_bytes(value: &Value) -> Option<Vec<u8>> {
 }
 
 /// The bytes of each value, one after another.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires all_sound(values@),
     ensures out matches Some(bytes) ==> names(bytes@, values@),
 ))]
 fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
     let mut bytes: Vec<u8> = Vec::new();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost mut parts: Seq<Said> = Seq::empty(); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(bytes@ =~= list_code(parts, 0)); }
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             at <= values.len(),
             all_sound(values@),
@@ -112,10 +112,10 @@ fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
     ))]
     while at < values.len() {
         let piece = distinct_bytes(&values[at])?;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost written = bytes@; }
         bytes.extend_from_slice(piece.as_slice());
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             let said = choose|said: Said| #[trigger] said_of(said, values@[at as int]) && piece@ == code(said);
             let longer = parts.push(said);
@@ -128,23 +128,23 @@ fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
         }
         at += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(all_said_of(parts, values@)); }
     Some(bytes)
 }
 
 /// The key of a group with these values. It keeps them with one NaN, and each number as it is written. Only a key that no
 /// memory holds has no answer.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires all_sound(values@),
     ensures out matches Some(key) ==> names(key.name(), values@) && key.thing().len() == values.len(),
 ))]
 pub fn group_key(values: Vec<Value>) -> Option<GroupKey> {
     let bytes = key_bytes(values.as_slice())?;
     let mut held: Vec<Value> = Vec::with_capacity(values.len());
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost all = values@; }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(iter =>
         invariant iter.seq() == all, held.len() == iter.index@,
     ))]
     for value in values { held.push(value.canonical()); }
@@ -152,12 +152,12 @@ pub fn group_key(values: Vec<Value>) -> Option<GroupKey> {
 }
 
 /// The key of the one group of a query that groups by nothing.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures names(out.name(), Seq::empty()), out.thing().len() == 0,
 ))]
 pub fn whole_key() -> GroupKey {
     let bytes: Vec<u8> = Vec::new();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(all_said_of(Seq::<Said>::empty(), Seq::empty()));
         assert(bytes@ =~= list_code(Seq::<Said>::empty(), 0));
@@ -166,12 +166,12 @@ pub fn whole_key() -> GroupKey {
 }
 
 /// What a reader of a stored key needs: its values, from which the bytes follow.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(typed_area))]
 impl serde::Serialize for Shown<Vec<Value>> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { self.held().serialize(serializer) }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(typed_area))]
 impl<'de> serde::Deserialize<'de> for Shown<Vec<Value>> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let values = <Vec<Value> as serde::Deserialize>::deserialize(deserializer)?;

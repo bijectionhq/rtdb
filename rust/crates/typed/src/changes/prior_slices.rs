@@ -6,17 +6,17 @@
 
 use rtdb_index::derive::{Edit, Timeline};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use {super::window_step::holds, rtdb_index::coverage::{held, separate}, vstd::prelude::*};
 
 /// The older versions of one row, taken newest first, over the valid time that a newer version replaced.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(not(typed_area), derive(Debug))]
 pub struct PriorSlices {
     timeline: Timeline,
     replaced: (i64, i64),
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 impl PriorSlices {
@@ -30,15 +30,15 @@ impl PriorSlices {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl PriorSlices {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         ensures out.wf(), out.span() == replaced, forall|at: int| !#[trigger] out.taken(at),
     ))]
     pub fn new(replaced: (i64, i64)) -> Self { Self { timeline: Timeline::new(), replaced } }
 
     /// Takes the next older version. Answers where the newer one replaced its image, if it has one.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         requires old(self).wf(),
         ensures
             final(self).wf(),
@@ -56,12 +56,12 @@ impl PriorSlices {
     }
 
     /// Whether the versions taken held every instant that was replaced, so that no older image was.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         requires self.wf(),
         ensures out == (forall|at: int| holds(self.span(), at) ==> #[trigger] self.taken(at)),
     ))]
     pub fn settled(&self) -> bool {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { assert forall|at: int| #[trigger] self.timeline.taken(at) == self.taken(at) by {} }
         self.timeline.settled(self.replaced.0, self.replaced.1)
     }

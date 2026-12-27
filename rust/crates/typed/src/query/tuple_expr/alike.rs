@@ -8,19 +8,19 @@
 use std::cmp::Ordering;
 
 use rtdb_value::index_key::compare_scalars;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::{decimal_order::{decimal_order, ten_to}, index_key::field::{Key, key, key_before}, lex, truth::Order};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
 use super::unkeyed_order::unkeyed;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::unkeyed_order::{unkeyed_order, well_kept};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::model::index_value::value_key;
 use crate::model::Value;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// An exact number: a coefficient and the scale below it.
@@ -78,7 +78,7 @@ pub proof fn integers_are_decimals(a: i64, b: i64)
 }
 
 /// The order of two exact numbers by value.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
     out == told(decimal_order(left as int, left_scale as int, right as int, right_scale as int)),
 ))]
 fn compare_decimals(left: i128, left_scale: u8, right: i128, right_scale: u8) -> Ordering {
@@ -89,7 +89,7 @@ fn compare_decimals(left: i128, left_scale: u8, right: i128, right_scale: u8) ->
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires well_kept(*left), well_kept(*right),
     ensures out == settled(*left, *right),
 ))]
@@ -100,7 +100,7 @@ pub(super) fn alike(left: &Value, right: &Value) -> Ordering {
         (Value::Int64(n), Value::Decimal { scale, unscaled }) => compare_decimals(i128::from(*n), 0, *unscaled, *scale),
         _ => match (left.ordered_scalar(), right.ordered_scalar()) {
             (Some(a), Some(b)) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     one_key_comes_first(key(a), key(b));
                     one_key_comes_first(key(b), key(a));

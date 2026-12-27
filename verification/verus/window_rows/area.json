@@ -6,6 +6,8 @@
     "rust/crates/database/src/feeds/adapter_read.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default"
   ],
   "required_functions": {

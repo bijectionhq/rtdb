@@ -1,4 +1,7 @@
 //! Passive typed tables and cut-pinned query execution.
+//!
+//! The proof harnesses that mount the modules listed under `areas_only` set `typed_area`.
+//! Their contracts use the harness types. Cargo Verus checks the rest of the crate with the full types.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]

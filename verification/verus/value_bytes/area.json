@@ -7,6 +7,8 @@
     "rust/crates/typed/src/model.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--edition",
     "2024",
     "--no-external-by-default"
@@ -584,8 +586,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
-          "find": "    while at < items.len() {\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof_decl! { let ghost between = *frame; }",
-          "replace": "    while at < items.len().saturating_sub(1) {\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof_decl! { let ghost between = *frame; }"
+          "find": "    while at < items.len() {\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof_decl! { let ghost between = *frame; }",
+          "replace": "    while at < items.len().saturating_sub(1) {\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof_decl! { let ghost between = *frame; }"
         }
       ],
       "expect": [

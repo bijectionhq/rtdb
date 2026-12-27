@@ -24,24 +24,24 @@
 use std::cmp::Ordering;
 
 use crate::{model::Value, ordered_merge::keyset, query::tuple_expr::compare_values};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{
     ordered_merge::{keyset::{between, shorter}, page::refined, position::{Keys, Steps, beside, settled}},
     query::tuple_expr::value_order::{order, rank_of}, seek::term::ordered,
 };
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::cmp as orders};
 
 /// The most key fields one composite equality join names.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 pub const MAX_JOIN_KEYS: usize = 8;
 
 /// How an equality join compares null key components.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq))]
+#[cfg_attr(not(typed_area), derive(Debug, Default, Eq, PartialEq))]
 pub enum KeyEquality {
     /// Standard equality: any null or absent key component matches nothing.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
+    #[cfg_attr(not(typed_area), default)]
     Standard,
     /// Null-safe equality (`IS NOT DISTINCT FROM`): null equals null in every key position.
     Exact,
@@ -50,12 +50,12 @@ pub enum KeyEquality {
 /// A composite join key (1 to [`MAX_JOIN_KEYS`] lowered values, each of a kind that has an order), compared componentwise
 /// under [`compare_values`]: no string-delimited packing, so `("ab", "c") != ("a", "bc")`
 /// and `Null` never collides with `""` or `0`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(not(typed_area), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 pub struct JoinKey(Vec<Value>);
 
 /// Why a row has no key and no answer either.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
+#[cfg_attr(not(typed_area), derive(Clone, Copy, Debug, Eq, PartialEq))]
 pub enum KeyFault<E> {
     /// A component could not be computed. It is the first that failed.
     Component(E),
@@ -65,7 +65,7 @@ pub enum KeyFault<E> {
     Width,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 pub type Descends = spec_fn(int) -> bool;
@@ -209,7 +209,7 @@ impl orders::OrdSpecImpl for JoinKey {
 }
 
 /// Whether a value is of a kind that has an order, so that a predicate can compare it and a key can hold it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == placed(*value)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == placed(*value)))]
 pub(crate) fn has_order(value: &Value) -> bool {
     match value {
         Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)
@@ -220,7 +220,7 @@ pub(crate) fn has_order(value: &Value) -> bool {
 
 /// The key of a row, from what each expression of the key gave for it, in their order. Every join asks this function: a fresh
 /// read for either side, and a live one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
     match said(parts@, equality) {
         Err(fault) => out matches Err(told) && told == fault,
         Ok(None) => out matches Ok(None),
@@ -232,15 +232,15 @@ pub(crate) fn of_row<E>(parts: Vec<Result<Value, E>>, equality: KeyEquality) -> 
     let count = parts.len();
     if count == 0 || count > MAX_JOIN_KEYS { return Err(KeyFault::Width); }
     let null_joins = matches!(equality, KeyEquality::Exact);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost row = parts@; }
     let mut left = parts;
     let mut values: Vec<Value> = Vec::with_capacity(count);
     let mut fault: Option<KeyFault<E>> = None;
     let mut at: usize = 0;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(left@ =~= row.skip(0)); assert(values@ =~= values_of(row, 0)); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             0 < count <= MAX_JOIN_KEYS, row == parts@,
             at <= count, count == row.len(), left@ == row.skip(at as int),
@@ -254,12 +254,12 @@ pub(crate) fn of_row<E>(parts: Vec<Result<Value, E>>, equality: KeyEquality) -> 
     while at < count {
         // A key has few components, so taking the first one moves little.
         let part = left.remove(0);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { assert(part == row[at as int]); assert(left@ =~= row.skip(at + 1)); }
         match part {
             Ok(value) => {
                 if !null_joins && matches!(value, Value::Null) {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(all(verus_keep_ghost, typed_area))]
                     proof! {
                         assert(parts@[at as int] == Ok::<Value, E>(Value::Null));
                         assert(holds_null(parts@));
@@ -275,19 +275,19 @@ pub(crate) fn of_row<E>(parts: Vec<Result<Value, E>>, equality: KeyEquality) -> 
             }
         }
         at += 1;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { if fault is None { assert(values@ =~= values_of(row, at as int)); } }
     }
     match fault { Some(fault) => Err(fault), None => Ok(Some(JoinKey(values))) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl JoinKey {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == self.parts()))]
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out@ == self.parts()))]
     pub fn values(&self) -> &[Value] { self.0.as_slice() }
 
     /// The key of any number of values, or nothing where one of them is of a kind that has no order.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
         match out {
             Some(key) => key.parts() == values@,
             None => exists|at: int| 0 <= at < values@.len() && !placed(#[trigger] values@[at]),
@@ -296,7 +296,7 @@ impl JoinKey {
     #[allow(clippy::indexing_slicing, reason = "Verus proves the index in bounds.")]
     pub fn ordered(values: Vec<Value>) -> Option<Self> {
         let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
             invariant at <= values@.len(), forall|i: int| 0 <= i < at ==> placed(#[trigger] values@[i]),
             decreases values@.len() - at,
         ))]
@@ -308,7 +308,7 @@ impl JoinKey {
     }
 
     /// A copy of a value that a key can hold, or nothing where its kind has no order.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
         match out {
             Some(copy) => placed(*value) && copies(*value, copy),
             None => !placed(*value),
@@ -323,14 +323,14 @@ impl JoinKey {
             Value::Utf8(text) => Some(Value::Utf8(text.clone())),
             Value::Binary(bytes) => {
                 let copy = bytes.clone();
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! { assert(copy@ =~= bytes@); }
                 Some(Value::Binary(copy))
             }
             Value::Timestamp(micros) => Some(Value::Timestamp(*micros)),
             Value::Id(bytes) => {
                 let copy = bytes.clone();
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! { assert(copy@ =~= bytes@); }
                 Some(Value::Id(copy))
             }
@@ -340,7 +340,7 @@ impl JoinKey {
     }
 
     /// Compares two keys where the components descend that `descends` names. It is asked only for places that both have.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         with Ghost(down): Ghost<Descends>
         requires
             forall|i: usize| #[trigger] descends.requires((i,)),
@@ -350,22 +350,22 @@ impl JoinKey {
     #[allow(clippy::indexing_slicing, reason = "`compare` asks only for places that both keys have.")]
     pub fn compare_under<F: Fn(usize) -> bool>(&self, other: &Self, descends: F) -> Ordering {
         let (left, right) = (&self.0, &other.0);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! {
             let ghost raw = Keys::<Value> { ord: compared_values(), down, len: 0 };
             let ghost steps: Steps = beside(raw, left@, right@);
         }
         let step = {
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
+            #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(said =>
                 requires i < left@.len(), i < right@.len(),
                 ensures said == steps(i as int),
             ))]
             |i: usize| -> (Ordering, bool) { (compare_values(&left[i], &right[i]), descends(i)) }
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_with! { Ghost(steps) }
         let out = keyset::compare(left.len(), right.len(), step);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             use_type_invariant(self);
             use_type_invariant(other);
@@ -376,24 +376,24 @@ impl JoinKey {
 }
 
 impl PartialEq for JoinKey {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (key_order(*self, *other) == Ordering::Equal)))]
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == (key_order(*self, *other) == Ordering::Equal)))]
     fn eq(&self, other: &Self) -> bool { matches!(self.cmp(other), Ordering::Equal) }
 }
 
 impl Eq for JoinKey {}
 
 impl PartialOrd for JoinKey {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == Some(key_order(*self, *other))))]
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == Some(key_order(*self, *other))))]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
 impl Ord for JoinKey {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == key_order(*self, *other)))]
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == key_order(*self, *other)))]
     fn cmp(&self, other: &Self) -> Ordering {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_with! { Ghost(compared_values()) }
         let out = keyset::componentwise(self.0.as_slice(), other.0.as_slice(), compare_values);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             use_type_invariant(self);
             use_type_invariant(other);

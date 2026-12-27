@@ -8,24 +8,24 @@ use super::posting::changes_key;
 use super::row_postings::expires_key;
 use crate::key_walk::{disjoint, unit_entry};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::posting::{changes_key_spec, position_spec};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::row_postings::{expires_spec, units_spec};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::key_walk::{apart, bytes};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::big_endian;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::index_key::{below_successor, extends, extension_is_not_before, ordered_spec, signed_spec, signed_words, split_extends, words_split};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::lex;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::place::row_key_spec;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// A seek of the range returns the key. An empty end is unbounded.
@@ -161,14 +161,14 @@ proof fn member_begins(family: Seq<u8>, place: Seq<u8>, tail: Seq<u8>)
 }
 
 /// The keys that `prefix` begins, and no other.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         out.0@ == prefix@,
         forall|key: Seq<u8>| #[trigger] reaches(out, key) == extends(key, prefix@),
 ))]
 pub(super) fn prefixed(prefix: Vec<u8>) -> KeyRange {
     let end = successor(&prefix);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|key: Seq<u8>| (#[trigger] lex::before(key, prefix@)
             || !(end@.len() == 0 || lex::before(key, end@))) == !extends(key, prefix@) by {
@@ -180,7 +180,7 @@ pub(super) fn prefixed(prefix: Vec<u8>) -> KeyRange {
 }
 
 /// The `changes` entries at `place` of the batches after `since`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         forall|position: u64, id: Seq<u8>| position > since
             ==> #[trigger] reaches(out, changes_key_spec(place@, position, id)),
@@ -191,7 +191,7 @@ pub fn changed_after(place: &[u8], since: u64) -> KeyRange {
     let from = since.saturating_add(1);
     let lo = changes_key(place, from, &[]);
     let (_prefix, hi) = prefixed(ordered_place(place));
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(lo@ =~= changes_key_spec(place@, from, Seq::empty()));
         assert forall|position: u64, id: Seq<u8>| (#[trigger] reaches((lo, hi), changes_key_spec(place@, position, id)))
@@ -206,7 +206,7 @@ pub fn changed_after(place: &[u8], since: u64) -> KeyRange {
 }
 
 /// The `expires` entries at `place` whose expiry lies in `[from, to)`, either end open where `None`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures forall|at: i64, id: Seq<u8>| #[trigger] reaches(out, expires_spec(place@, at, id))
         == ((from matches Some(from) ==> from <= at) && (to matches Some(to) ==> at < to)),
 ))]
@@ -218,7 +218,7 @@ pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange
         Some(to) => expires_key(place, to, &[]),
         None => end,
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(lo@ =~= expires_spec(place@, least, Seq::empty()));
         if let Some(to) = to { assert(hi@ =~= expires_spec(place@, to, Seq::empty())); }
@@ -239,7 +239,7 @@ pub fn expiring_at(place: &[u8], from: Option<i64>, to: Option<i64>) -> KeyRange
 }
 
 /// The keys of an index led by the ordered form of any member of `family`, the family's own place included.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         forall|place: Seq<u8>, tail: Seq<u8>| member(family@, place)
             ==> #[trigger] reaches(out, ordered_spec(place) + tail),
@@ -251,7 +251,7 @@ pub fn family_entries(family: &[u8]) -> KeyRange {
     let mut hi = Vec::with_capacity(family.len().saturating_add(1));
     hi.extend_from_slice(family);
     hi.push(1);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(lo@ =~= family@.push(0));
         assert(hi@.len() == family@.len() + 1);
@@ -270,7 +270,7 @@ pub fn family_entries(family: &[u8]) -> KeyRange {
 /// The `units` entries of the unit `digest` at `places`: one range for each place, which holds the entry of a row exactly if
 /// the row stands there. The ranges follow each other in the order of their keys, so a page can go on after its last key.
 /// `None` where the places are not in the order of their row keys, one stands there twice, or no row key holds its name.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         out matches Some(ranges) ==> ranges@.len() == places@.len(),
         out matches Some(ranges) ==> forall|n: int, place: Seq<u8>, id: Seq<u8>|
@@ -282,7 +282,7 @@ pub fn family_entries(family: &[u8]) -> KeyRange {
 pub(super) fn unit_ranges(digest: &[u8], places: &[&[u8]]) -> Option<Vec<KeyRange>> {
     let mut ranges: Vec<KeyRange> = Vec::with_capacity(places.len());
     let mut index: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             index <= places@.len(),
             ranges@.len() == index,
@@ -297,7 +297,7 @@ pub(super) fn unit_ranges(digest: &[u8], places: &[&[u8]]) -> Option<Vec<KeyRang
         let mut key = Vec::new();
         row_key_into(at, &[], &mut key);
         let range = prefixed(unit_entry(digest, &key));
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert(key@ =~= row_key_spec(at@, Seq::empty()));
             assert forall|place: Seq<u8>, id: Seq<u8>| place.len() <= 65535

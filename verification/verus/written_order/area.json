@@ -10,6 +10,8 @@
     "rust/crates/typed/src/query/group_page.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--edition",
     "2024",
     "--no-external-by-default",

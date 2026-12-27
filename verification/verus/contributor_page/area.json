@@ -8,6 +8,8 @@
     "rust/crates/query-scan/src/visibility.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default"
   ],
   "required_functions": {

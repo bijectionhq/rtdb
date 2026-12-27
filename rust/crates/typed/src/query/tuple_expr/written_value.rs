@@ -9,21 +9,21 @@
 
 use std::cmp::Ordering;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::{group_key::said_of, value_order::rank_of, written_order::{is_ordered, written}};
 use super::{group_key::distinct_bytes, written_order::{NoOrder, compare_written, in_order}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{count_contributors::value_bytes::{Said, code, sound}, seek::term::ordered};
 use crate::model::Value;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::cmp as orders};
 
 /// A value of a type that has an order, by its place and then by the places that it is written with.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(not(typed_area), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 pub struct WrittenValue(Value);
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// The order of all values. It is [`compare_written`] where both have an order. The others, which no [`WrittenValue`] holds,
@@ -64,10 +64,10 @@ impl orders::OrdSpecImpl for WrittenValue {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl WrittenValue {
     /// Refuses a value of a type that has no order.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
         out is Ok == is_ordered(value),
         out matches Ok(held) ==> held.value() == value,
     ))]
@@ -77,7 +77,7 @@ impl WrittenValue {
 
     /// What a distinct count holds for a value: one entry for all that a group holds together. Only a value whose bytes no
     /// memory holds has none.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         requires sound(*value),
         ensures out matches Some(held) ==> is_counted_as(held.value(), *value),
     ))]
@@ -86,12 +86,12 @@ impl WrittenValue {
         Some(Self(Value::Binary(bytes)))
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out == self.value()))]
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures *out == self.value()))]
     pub fn as_value(&self) -> &Value { &self.0 }
 }
 
 impl PartialEq for WrittenValue {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
         out == (held_order(self.value(), other.value()) == Ordering::Equal)))]
     fn eq(&self, other: &Self) -> bool { matches!(self.cmp(other), Ordering::Equal) }
 }
@@ -99,16 +99,16 @@ impl PartialEq for WrittenValue {
 impl Eq for WrittenValue {}
 
 impl PartialOrd for WrittenValue {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
         out == Some(held_order(self.value(), other.value()))))]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
 impl Ord for WrittenValue {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
         out == held_order(self.value(), other.value())))]
     fn cmp(&self, other: &Self) -> Ordering {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { use_type_invariant(self); use_type_invariant(other); }
         compare_written(&self.0, &other.0)
     }

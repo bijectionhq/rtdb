@@ -18,6 +18,8 @@
     "rust/crates/sql-indexes/src/spatial.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default",
     "--rlimit",
     "90"

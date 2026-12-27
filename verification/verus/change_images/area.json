@@ -5,6 +5,8 @@
     "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default",
     "--triggers-mode",
     "silent"

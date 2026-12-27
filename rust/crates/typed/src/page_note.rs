@@ -18,23 +18,23 @@ use rtdb_index_witness::clipped;
 use rtdb_value::index_key::successor;
 
 use crate::ordered_merge::observed::{OrderedRun, observed};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::ordered_merge::{observed::{fixed, held, looked_for, position}, page::entry, selection::Position};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_index::spatial::{disjoint, within as holds_leaf};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_index_witness::covers;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::{index_key::{below_successor, extends, lies_in, within}, lex};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(not(all(verus_keep_ghost, not(feature = "verus"))))]
+#[cfg(not(all(verus_keep_ghost, typed_area)))]
 pub trait Reading<N, P> {}
-#[cfg(not(all(verus_keep_ghost, not(feature = "verus"))))]
+#[cfg(not(all(verus_keep_ghost, typed_area)))]
 impl<N, P, R> Reading<N, P> for R {}
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// What a commit can write under a read.
@@ -150,9 +150,9 @@ proof fn no_key_is_before_the_empty_one(key: Seq<u8>)
 }
 
 /// Every kind of paged read has one way to a note, and it keeps the rule.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 pub trait PagedRead<N, P>: Reading<N, P> + Sized {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
         requires self.sound(),
         ensures noted(self, first, out),
     ))]
@@ -161,7 +161,7 @@ pub trait PagedRead<N, P>: Reading<N, P> + Sized {
 
 /// Ends a page. `first` is the first item that the page left. A page that says that something is left and cannot name it
 /// passes none, and notes everything.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires read.sound(),
     ensures noted(read, first, out),
 ))]
@@ -176,7 +176,7 @@ pub struct LeavesRead { pub leaves: Vec<LeafRange> }
 /// An ordered page over its runs. The first item left is the candidate at a suffix and a place.
 pub struct RunsRead<'r, 'a> { pub runs: &'r [OrderedRun<'a>], pub reverse: bool }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 impl<'p> Reading<Vec<(Vec<u8>, Vec<u8>)>, &'p [u8]> for GroupsRead {
@@ -250,15 +250,15 @@ impl<'p> Reading<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])> for RunsRead<'_,
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, &'p [u8]> for GroupsRead {
     fn note(self, first: Option<&'p [u8]>) -> Vec<(Vec<u8>, Vec<u8>)> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost whole = self; }
         let Some(prefix) = step::boundary(self.ranges.len(), first) else { return self.ranges };
         let part = (Vec::new(), successor(prefix));
         let out = clipped(&self.ranges, &part);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert forall|item: Item| #[trigger] owed(whole, first, item) implies
                 Reading::<Vec<(Vec<u8>, Vec<u8>)>, &'p [u8]>::holds(&whole, out, item) by {
@@ -274,11 +274,11 @@ impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, &'p [u8]> for GroupsRead {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl PagedRead<Vec<LeafRange>, u64> for LeavesRead {
     #[allow(clippy::indexing_slicing, reason = "The single-range path checks the length before taking its only leaf.")]
     fn note(self, first: Option<u64>) -> Vec<LeafRange> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost whole = self; }
         let out = match step::boundary(self.leaves.len(), first) {
             Some(last) if step::single(self.leaves.len()) => {
@@ -288,7 +288,7 @@ impl PagedRead<Vec<LeafRange>, u64> for LeavesRead {
                 if let Some((lo, hi)) = step::intersection(range.first, range.last, last) {
                     part.push(LeafRange { first: lo, last: hi });
                 }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     assert forall|item: Item| #[trigger] owed(whole, first, item) implies
                         Reading::<Vec<LeafRange>, u64>::holds(&whole, part, item) by {
@@ -304,22 +304,22 @@ impl PagedRead<Vec<LeafRange>, u64> for LeavesRead {
             Some(last) => clip(self.leaves, Some(LeafRange { first: 0, last })),
             None => self.leaves,
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { assert(noted(whole, first, out)); }
         out
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 impl<'p> PagedRead<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])> for RunsRead<'_, '_> {
     fn note(self, first: Option<(&'p [u8], &'p [u8])>) -> Vec<(Vec<u8>, Vec<u8>)> {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost whole = self; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost requested = first; }
         let first = step::run_end(self.runs.len(), first);
         let out = observed(self.runs, self.reverse, first);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert forall|item: Item| #[trigger] owed(whole, requested, item) implies
                 Reading::<Vec<(Vec<u8>, Vec<u8>)>, (&'p [u8], &'p [u8])>::holds(&whole, out, item) by {

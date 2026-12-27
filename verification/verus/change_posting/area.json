@@ -1,6 +1,8 @@
 {
   "summary": "A batch changes a row of an indexed table only together with the entry that posts the row's identity at the batch's position, for any other steps, units and expiry entries, and the entry reaches its operation constructor whole.",
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default",
     "--triggers-mode",
     "silent"
@@ -47,8 +49,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/seek/posting.rs",
-          "find": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
-          "replace": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
+          "find": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
+          "replace": "        steps.push(Step::Other(op));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
         }
       ],
       "expect": [
@@ -86,8 +88,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/seek/posting.rs",
-          "find": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
-          "replace": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
+          "find": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        Self { position, steps }\n",
+          "replace": "        steps.push(Step::Entry(entry, note));\n        #[cfg(all(verus_keep_ghost, typed_area))]\n        proof! { still_posted(before, steps@, position); }\n        { let _ = position; Self { position: 0, steps } }\n"
         }
       ],
       "expect": [

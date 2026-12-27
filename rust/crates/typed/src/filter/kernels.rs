@@ -15,22 +15,22 @@ use super::{byte_match, leaf, meaning::is_null};
 
 pub(super) use super::cells::{Mask, Page, Result, both, either, filled, flipped, settled, unsupported};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 pub use super::cells::{row, rows};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::cells::{by_library, like, pairs, tells};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::meaning::{contained, holds_null, holds_value, null, prefixed};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{alike::integers_are_decimals, seek::term::admits};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::decimal_order::ten_to;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 // LAW: the order in which Arrow compares two cells of one type and scale is the canonical order of the two values.
@@ -91,7 +91,7 @@ proof fn a_row_holds_what_it_lists(units: Units, items: Seq<Value>, at: int, uni
 }
 
 /// The rows that hold a value for `column`. A row has no value for a column that the batch lacks.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out.bits() == Seq::new(rows(*page), |i: int| !null(row(*page, i)(*column))),
 ))]
 pub(super) fn present(page: &Page<'_>, column: &Column) -> Mask {
@@ -103,13 +103,13 @@ pub(super) fn present(page: &Page<'_>, column: &Column) -> Mask {
             None => filled(page, false),
         },
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(out.bits() =~= Seq::new(rows(*page), |i: int| !null(row(*page, i)(*column)))); }
     out
 }
 
 /// Whether the cells and `value` have one type and scale, so that Arrow compares them.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == pairs(*cells, *value)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == pairs(*cells, *value)))]
 fn paired(cells: &Cells<'_>, value: &Value) -> bool {
     match (cells, value) {
         (Cells::Flags(_), Value::Bool(_)) => true,
@@ -125,7 +125,7 @@ fn paired(cells: &Cells<'_>, value: &Value) -> bool {
 
 /// Whether the canonical order compares the cells with `value` one by one: two exact numbers of different types or scales, two
 /// floats, whose order in Arrow is another one, and a valid start, whose null is an instant.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out ==> numbered(*cells) && !null(*value)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out ==> numbered(*cells) && !null(*value)))]
 fn counted(cells: &Cells<'_>, value: &Value) -> bool {
     match (cells, value) {
         (Cells::Integers(_), Value::Decimal { .. }) => true,
@@ -138,7 +138,7 @@ fn counted(cells: &Cells<'_>, value: &Value) -> bool {
 }
 
 /// The value of one cell among numbers.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires at < cells.count(), numbered(*cells),
     ensures out == cells.at(at as int),
 ))]
@@ -159,7 +159,7 @@ fn number(cells: &Cells<'_>, at: usize) -> Value {
 }
 
 /// The rows whose value for `column` compares so with `value`, which is not null.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires !null(*value),
     ensures out matches Ok(mask) ==> mask.bits() == Seq::new(rows(*page), |i: int|
         !null(row(*page, i)(*column)) && admits(op, leaf::order(row(*page, i)(*column), *value))),
@@ -168,7 +168,7 @@ pub(super) fn compare(page: &Page<'_>, column: &Column, op: Compare, value: &Val
     let held = cells::of(page, column)?;
     if paired(&held, value) {
         let known = cells::compared(op, &held, value)?;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert forall|i: int| 0 <= i < rows(*page) implies #[trigger] known.bits()[i]
                 == (!null(row(*page, i)(*column)) && admits(op, leaf::order(row(*page, i)(*column), *value))) by {
@@ -181,13 +181,13 @@ pub(super) fn compare(page: &Page<'_>, column: &Column, op: Compare, value: &Val
         return Ok(known);
     }
     if !counted(&held, value) { return Err(unsupported()); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! {
         let ghost meaning = |i: int| !null(held.at(i)) && admits(op, leaf::order(held.at(i), *value));
         let ghost count = held.count();
     }
     let test = {
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
+        #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(said =>
             requires at < count,
             ensures said == meaning(at as int),
         ))]
@@ -196,10 +196,10 @@ pub(super) fn compare(page: &Page<'_>, column: &Column, op: Compare, value: &Val
             !is_null(&own) && holds(op, leaf::compare(&own, value))
         }
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(tells(test, rows(*page), meaning)); }
     let mask = cells::marked(page, test);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|i: int| 0 <= i < rows(*page) implies #[trigger] mask.bits()[i]
             == (!null(row(*page, i)(*column)) && admits(op, leaf::order(row(*page, i)(*column), *value))) by {
@@ -212,7 +212,7 @@ pub(super) fn compare(page: &Page<'_>, column: &Column, op: Compare, value: &Val
 }
 
 /// Whether `prefix` can begin the cells.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == lettered(*cells, *prefix)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == lettered(*cells, *prefix)))]
 fn beginnable(cells: &Cells<'_>, prefix: &Value) -> bool {
     match (cells, prefix) {
         (Cells::Texts(_), Value::Utf8(_)) => true,
@@ -223,7 +223,7 @@ fn beginnable(cells: &Cells<'_>, prefix: &Value) -> bool {
 }
 
 /// Whether one cell begins with `prefix`, and nothing for a null.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires at < cells.count(), lettered(*cells, *prefix),
     ensures out == if null(cells.at(at as int)) { None } else { Some(prefixed(cells.at(at as int), *prefix)) },
 ))]
@@ -246,20 +246,20 @@ fn beginning(cells: &Cells<'_>, at: usize, prefix: &Value) -> Option<bool> {
 }
 
 /// The rows that have a value for `column` which begins with `prefix`, or which does not.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out matches Ok(mask) ==> !null(*prefix) && mask.bits() == Seq::new(rows(*page), |i: int|
         !null(row(*page, i)(*column)) && prefixed(row(*page, i)(*column), *prefix) == want),
 ))]
 pub(super) fn starts_with(page: &Page<'_>, column: &Column, prefix: &Value, want: bool) -> Result<Mask> {
     let held = cells::of(page, column)?;
     if !beginnable(&held, prefix) { return Err(unsupported()); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! {
         let ghost meaning = |i: int| !null(held.at(i)) && prefixed(held.at(i), *prefix) == want;
         let ghost count = held.count();
     }
     let test = {
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
+        #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(said =>
             requires at < count,
             ensures said == meaning(at as int),
         ))]
@@ -267,10 +267,10 @@ pub(super) fn starts_with(page: &Page<'_>, column: &Column, prefix: &Value, want
             match beginning(&held, at, prefix) { Some(begins) => begins == want, None => false }
         }
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(tells(test, rows(*page), meaning)); }
     let mask = cells::marked(page, test);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|i: int| 0 <= i < rows(*page) implies #[trigger] mask.bits()[i]
             == (!null(row(*page, i)(*column)) && prefixed(row(*page, i)(*column), *prefix) == want) by {
@@ -283,14 +283,14 @@ pub(super) fn starts_with(page: &Page<'_>, column: &Column, prefix: &Value, want
 }
 
 /// Whether the units of a row hold `unit`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires units.well(), at < units.spans@.len(),
     ensures out == units.holds(at as int, unit@),
 ))]
 fn lists(units: &Units<'_>, at: usize, unit: &[u8]) -> bool {
     let (start, end) = cells::span(units, at);
     let mut i = start;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             units.well(),
             at < units.spans@.len(),
@@ -302,7 +302,7 @@ fn lists(units: &Units<'_>, at: usize, unit: &[u8]) -> bool {
     while i < end {
         if let Some(own) = cells::member(units, i) {
             if byte_match::same_bytes(own, unit) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! { assert(units.is(i as int, unit@)); }
                 return true;
             }
@@ -313,7 +313,7 @@ fn lists(units: &Units<'_>, at: usize, unit: &[u8]) -> bool {
 }
 
 /// The rows whose list for `column` is known to hold `value`, or known not to. Only `_units` is read here.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out matches Ok(mask) ==> mask.bits() == Seq::new(rows(*page), |i: int|
         contained(row(*page, i)(*column), *value) == Some(want)),
 ))]
@@ -323,19 +323,19 @@ pub(super) fn contains(page: &Page<'_>, column: &Column, value: &Value, want: bo
         _ => return Err(unsupported()),
     };
     let units = cells::units(page)?;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost meaning = |i: int| units.holds(i, unit@) == want; }
     let test = {
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
+        #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(said =>
             requires at < units.spans@.len(),
             ensures said == meaning(at as int),
         ))]
         |at: usize| -> bool { lists(&units, at, unit.as_slice()) == want }
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(tells(test, rows(*page), meaning)); }
     let mask = cells::marked(page, test);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|i: int| 0 <= i < rows(*page) implies #[trigger] mask.bits()[i]
             == (contained(row(*page, i)(*column), *value) == Some(want)) by {

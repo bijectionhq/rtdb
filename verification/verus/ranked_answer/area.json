@@ -11,6 +11,8 @@
     "rust/crates/text/src/score/stability.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--edition",
     "2024",
     "--no-external-by-default",

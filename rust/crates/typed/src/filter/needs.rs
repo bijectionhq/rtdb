@@ -11,17 +11,17 @@
 use crate::filter::{Column, Compare, Filter};
 use crate::model::Value;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::{leaf, meaning::{connectives, each_is, holds_value, null, one_more, truth}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::seek::term::admits;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
 /// What a term asks of its column.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq))]
+#[cfg_attr(not(typed_area), derive(Debug, PartialEq))]
 pub(crate) enum Needs<'f> {
     Equal(&'f Value),
     OneOf(&'f [Value]),
@@ -32,7 +32,7 @@ pub(crate) enum Needs<'f> {
 
 /// How the ranges of a seek restrict a column.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(not(typed_area), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Sought {
     /// They hold only values that every equality, membership and null test of the column takes.
     Pinned,
@@ -41,7 +41,7 @@ pub(crate) enum Sought {
     Free,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// The column of a row may hold `held`.
@@ -82,7 +82,7 @@ proof fn one_term_more(terms: Seq<&Filter>, term: &Filter, row: spec_fn(Column) 
 }
 
 /// The column that a term tests, and what it asks of it. `None` for a term that says nothing about one column alone.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         out matches Some((column, needs)) ==> forall|row: spec_fn(Column) -> Value|
             (#[trigger] truth(*term, row) == Some(true)) == meets(needs, row(*column)),
@@ -102,7 +102,7 @@ pub(crate) fn needed(term: &Filter) -> Option<(&Column, Needs<'_>)> {
 
 /// Whether the ranges already hold what a term asks of its column, so that no row has to be tested for it. `keyed` says that
 /// the value of a comparison has a key.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out ==> forall|held: Value| #[trigger] left(by, *needs, keyed, held) ==> meets(*needs, held),
 ))]
 pub(crate) fn discharged(by: Sought, needs: &Needs<'_>, keyed: bool) -> bool {
@@ -118,7 +118,7 @@ pub(crate) fn discharged(by: Sought, needs: &Needs<'_>, keyed: bool) -> bool {
 
 /// The terms of the top conjunction in order, also those of a conjunction within it. A row is selected exactly where each is
 /// true of it. Disjunctions and negations stay whole.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures forall|row: spec_fn(Column) -> Value| #[trigger] all_true(out@, row) == (truth(*filter, row) == Some(true)),
 ))]
 pub fn conjuncts(filter: &Filter) -> Vec<&Filter> {
@@ -127,17 +127,17 @@ pub fn conjuncts(filter: &Filter) -> Vec<&Filter> {
     out
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
     ensures forall|row: spec_fn(Column) -> Value| #[trigger] all_true(final(out)@, row)
         == (all_true(old(out)@, row) && truth(*filter, row) == Some(true)),
     decreases *filter, 0nat,
 ))]
 fn take_apart<'f>(filter: &'f Filter, out: &mut Vec<&'f Filter>) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost earlier = out@; }
     if let Filter::And(terms) = filter {
         take_each_apart(terms, out);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert forall|row: spec_fn(Column) -> Value| #[trigger] all_true(out@, row)
                 == (all_true(earlier, row) && truth(*filter, row) == Some(true)) by {
@@ -146,7 +146,7 @@ fn take_apart<'f>(filter: &'f Filter, out: &mut Vec<&'f Filter>) {
         }
     } else {
         out.push(filter);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert forall|row: spec_fn(Column) -> Value| #[trigger] all_true(out@, row)
                 == (all_true(earlier, row) && truth(*filter, row) == Some(true)) by {
@@ -158,16 +158,16 @@ fn take_apart<'f>(filter: &'f Filter, out: &mut Vec<&'f Filter>) {
 
 // The contract speaks of the vector, whose terms are smaller than the vector itself.
 #[allow(clippy::ptr_arg)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
     ensures forall|row: spec_fn(Column) -> Value| #[trigger] all_true(final(out)@, row)
         == (all_true(old(out)@, row) && each_is(terms@, row, terms@.len(), true)),
     decreases *terms, 1nat,
 ))]
 fn take_each_apart<'f>(terms: &'f Vec<Filter>, out: &mut Vec<&'f Filter>) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost earlier = out@; }
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             at <= terms@.len(),
             forall|row: spec_fn(Column) -> Value| #[trigger] all_true(out@, row)
@@ -175,10 +175,10 @@ fn take_each_apart<'f>(terms: &'f Vec<Filter>, out: &mut Vec<&'f Filter>) {
         decreases terms@.len() - at,
     ))]
     while at < terms.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost held = out@; }
         take_apart(&terms[at], out);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert forall|row: spec_fn(Column) -> Value| #[trigger] all_true(out@, row)
                 == (all_true(earlier, row) && each_is(terms@, row, (at + 1) as nat, true)) by {

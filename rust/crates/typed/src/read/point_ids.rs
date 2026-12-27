@@ -12,16 +12,16 @@ use rtdb_value::lex;
 
 use crate::{filter::{Column, Compare, Filter, needs::{Needs, needed}}, key_walk, model::Value};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::filter::{leaf, meaning::{each_is, holds_value, lists, truth}, needs::meets};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
 /// A longer list of ids is read by its places instead.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]
 const MOST_IDS: usize = 4096;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// Two ids stand in the order of their bytes.
@@ -47,7 +47,7 @@ pub open spec fn holds_all_rows(terms: Seq<Filter>, ids: Seq<&Vec<u8>>, row: spe
 }
 
 /// The ids that a term names, where it is an equality or a membership over ids and names no more than a read looks up.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out matches Some(ids) ==> forall|row: spec_fn(Column) -> Value| #[trigger] holds_its_rows(*term, ids@, row),
 ))]
 #[allow(clippy::len_zero, reason = "The contract speaks of the length.")]
@@ -56,7 +56,7 @@ fn ids_of(term: &Filter) -> Option<Vec<&Vec<u8>>> {
     match needed(term) {
         Some((Column::Id, Needs::Equal(Value::Id(id)))) => {
             ids.push(id);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert forall|row: spec_fn(Column) -> Value| #[trigger] holds_its_rows(*term, ids@, row) by {
                     if let Value::Id(held) = row(Column::Id) {
@@ -73,7 +73,7 @@ fn ids_of(term: &Filter) -> Option<Vec<&Vec<u8>>> {
         Some((Column::Id, Needs::OneOf(values))) => {
             if values.len() == 0 || values.len() > MOST_IDS { return None; }
             let mut at = 0usize;
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+            #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
                 invariant
                     at <= values@.len(),
                     ids@.len() == at,
@@ -87,7 +87,7 @@ fn ids_of(term: &Filter) -> Option<Vec<&Vec<u8>>> {
                 }
                 at += 1;
             }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert forall|row: spec_fn(Column) -> Value| #[trigger] holds_its_rows(*term, ids@, row) by {
                     if let Value::Id(held) = row(Column::Id) {
@@ -109,7 +109,7 @@ fn ids_of(term: &Filter) -> Option<Vec<&Vec<u8>>> {
 }
 
 /// The id at which a term bounds the ids of its rows: from that id on (`least`), or below it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out matches Some(id) ==> forall|row: spec_fn(Column) -> Value|
         #[trigger] truth(*term, row) == Some(true) ==> (row(Column::Id) matches Value::Id(held) ==>
             (if least { !lex::before(held@, id@) } else { lex::before(held@, id@) })),
@@ -118,7 +118,7 @@ fn bound(term: &Filter, least: bool) -> Option<&Vec<u8>> {
     match needed(term) {
         Some((Column::Id, Needs::Compared(op, Value::Id(id)))) => {
             let fits = match op { Compare::Ge => least, Compare::Lt => !least, _ => false };
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 if fits {
                     assert forall|row: spec_fn(Column) -> Value| #[trigger] truth(*term, row) == Some(true) implies
@@ -137,12 +137,12 @@ fn bound(term: &Filter, least: bool) -> Option<&Vec<u8>> {
 
 /// The one id that the terms leave together: from an id on, and below that id followed by a zero byte. No other id lies
 /// between the two.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out matches Some(id) ==> forall|row: spec_fn(Column) -> Value| #[trigger] holds_all_rows(terms@, seq![id], row),
 ))]
 pub(crate) fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant at <= terms@.len(),
         decreases terms@.len() - at,
     ))]
@@ -150,7 +150,7 @@ pub(crate) fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
         if let Some(id) = bound(&terms[at], true) {
             let end = key_walk::after_row(id.as_slice());
             let mut other = 0usize;
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+            #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
                 invariant
                     at < terms@.len(), other <= terms@.len(), end@ == id@.push(0u8),
                     forall|row: spec_fn(Column) -> Value|
@@ -164,7 +164,7 @@ pub(crate) fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
                     None => false,
                 };
                 if closes {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(all(verus_keep_ghost, typed_area))]
                     proof! {
                         assert forall|row: spec_fn(Column) -> Value| #[trigger] holds_all_rows(terms@, seq![id], row) by {
                             if let Value::Id(held) = row(Column::Id) {
@@ -189,18 +189,18 @@ pub(crate) fn one_id(terms: &[Filter]) -> Option<&Vec<u8>> {
 
 /// The ids that the terms of a conjunction name together: those of its first term that names any, or the one id that two of
 /// its bounds leave. Each row that passes all terms has one of them.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out matches Some(ids) ==> forall|row: spec_fn(Column) -> Value| #[trigger] holds_all_rows(terms@, ids@, row),
 ))]
 pub(super) fn point_ids(terms: &[Filter]) -> Option<Vec<&Vec<u8>>> {
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant at <= terms@.len(),
         decreases terms@.len() - at,
     ))]
     while at < terms.len() {
         if let Some(ids) = ids_of(&terms[at]) {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert forall|row: spec_fn(Column) -> Value| #[trigger] holds_all_rows(terms@, ids@, row) by {
                     assert(holds_its_rows(terms@[at as int], ids@, row));
@@ -215,7 +215,7 @@ pub(super) fn point_ids(terms: &[Filter]) -> Option<Vec<&Vec<u8>>> {
     match one_id(terms) {
         Some(id) => {
             ids.push(id);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! { assert(ids@ =~= seq![id]); }
             Some(ids)
         }

@@ -9,6 +9,8 @@
     "rust/crates/typed/src/summary_witness.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--edition",
     "2024",
     "--no-external-by-default",
@@ -86,8 +88,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/query/tuple_expr/group_key.rs",
-          "find": "    let bytes: Vec<u8> = Vec::new();\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()",
-          "replace": "    let mut bytes: Vec<u8> = Vec::new();\n    bytes.push(0);\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()"
+          "find": "    let bytes: Vec<u8> = Vec::new();\n    #[cfg(all(verus_keep_ghost, typed_area))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()",
+          "replace": "    let mut bytes: Vec<u8> = Vec::new();\n    bytes.push(0);\n    #[cfg(all(verus_keep_ghost, typed_area))]\n    proof! {\n        assert(all_said_of(Seq::<Said>::empty()"
         }
       ],
       "expect": [

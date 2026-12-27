@@ -6,16 +6,16 @@
 use std::cmp::Ordering;
 
 use super::alike;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::unkeyed_order::well_kept;
 use crate::model::Value;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{leaf::settled, seek::term::ordered};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// The place of a value's kind. `Int64` and `Decimal` share one, because they compare by number across scales.
@@ -50,7 +50,7 @@ pub open spec fn order(left: Value, right: Value) -> Ordering {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == rank_of(*value)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == rank_of(*value)))]
 fn rank(value: &Value) -> i64 {
     match value {
         Value::Null => 0,
@@ -69,7 +69,7 @@ fn rank(value: &Value) -> i64 {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == ordered(left, right)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == ordered(left, right)))]
 pub(super) fn numbers(left: i64, right: i64) -> Ordering {
     if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }
 }
@@ -78,7 +78,7 @@ pub(super) fn numbers(left: i64, right: i64) -> Ordering {
 /// exact numeric rank and compare numerically across scales without rounding; floats follow `F64`'s binary64 total order
 /// (`-0 < +0 < +inf < NaN`); instants compare as their microseconds; two vectors,
 /// points, lists, structs or geometries have no order, and compare by their bytes, which gives a tie-break one answer.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires well_kept(*left), well_kept(*right),
     ensures out == order(*left, *right),
 ))]

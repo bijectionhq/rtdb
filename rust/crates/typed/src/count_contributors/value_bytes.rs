@@ -13,44 +13,44 @@
 use std::collections::BTreeMap;
 
 use rtdb_value::{big_endian, float_bits};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::{lex, signed_bytes, text_order::{texts_are_ordered, texts_compare_by_their_bytes}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}, utf8::{encode_utf8, encode_utf8_decode_utf8}};
 
 use super::frame::Frame;
 use crate::model::{F32, Value};
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const NULL: u8 = 0;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const BOOL: u8 = 1;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const INT64: u8 = 2;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const FLOAT64: u8 = 3;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const TIMESTAMP: u8 = 4;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const DECIMAL: u8 = 5;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const POINT: u8 = 6;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const UTF8: u8 = 7;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const BINARY: u8 = 8;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const ID: u8 = 9;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const GEOMETRY: u8 = 10;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const VECTOR: u8 = 11;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const LIST: u8 = 12;
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), vstd::prelude::verus_verify)]
 pub const STRUCT: u8 = 13;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 broadcast use {vstd::map::axiom_map_index_decreases, axiom_btree_map_decreases};
@@ -727,7 +727,7 @@ proof fn room_for_the_next_name(
 
 /// The bytes of the columns of a row, with one NaN: they tell apart what the order of [`Value`] tells apart. No reader opens
 /// them, so nesting has no bound here that a value reaches. Only bytes that no memory holds have no answer.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires columns_sound(*columns),
     ensures
         out is Some == room_fields(0, *columns, usize::MAX as nat, true),
@@ -738,7 +738,7 @@ pub(crate) fn shown_columns(columns: &BTreeMap<String, Value>) -> Option<Vec<u8>
     let mut frame = Frame::keeping();
     put_fields(&mut frame, columns, usize::MAX, true)?;
     let bytes = frame.into_bytes();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         let parts = choose|parts: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(parts, *columns, true) && fields_formed(parts)
             && bytes@ == Seq::<u8>::empty() + fields_block(parts);
@@ -748,7 +748,7 @@ pub(crate) fn shown_columns(columns: &BTreeMap<String, Value>) -> Option<Vec<u8>
 }
 
 /// The bytes of one value, with one NaN: they tell apart what the order of [`Value`] tells apart. No reader opens them.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires sound(*value),
     ensures
         out is Some == room(0, *value, usize::MAX as nat, true),
@@ -759,7 +759,7 @@ pub(crate) fn shown_value(value: &Value) -> Option<Vec<u8>> {
     let mut frame = Frame::keeping();
     put_value(&mut frame, value, usize::MAX, true)?;
     let bytes = frame.into_bytes();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         let said = choose|said: Said| #[trigger] means(said, *value, true) && formed(said)
             && bytes@ == Seq::<u8>::empty() + code(said);
@@ -768,7 +768,7 @@ pub(crate) fn shown_value(value: &Value) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires old(frame).exact(),
     ensures
         out is Some == (old(frame).used() + 1 <= u64::MAX),
@@ -776,12 +776,12 @@ pub(crate) fn shown_value(value: &Value) -> Option<Vec<u8>> {
 ))]
 pub(super) fn put_flag(frame: &mut Frame, set: bool) -> Option<()> {
     let flag = [if set { 1u8 } else { 0u8 }];
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(flag@ =~= seq![if set { 1u8 } else { 0u8 }]); }
     frame.put(&flag)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires old(frame).exact(),
     ensures
         out is Some == (old(frame).used() + 8 <= u64::MAX),
@@ -789,35 +789,35 @@ pub(super) fn put_flag(frame: &mut Frame, set: bool) -> Option<()> {
 ))]
 pub(super) fn put_count(frame: &mut Frame, count: usize) -> Option<()> { frame.put(&big_endian::encode(count as u64)) }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires old(frame).exact(),
     ensures
         out is Some == (old(frame).used() + 8 + bytes@.len() <= u64::MAX),
         out is Some ==> adds(*old(frame), *final(frame), block(bytes@)),
 ))]
 pub(super) fn put_bytes(frame: &mut Frame, bytes: &[u8]) -> Option<()> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost before = *frame; }
     put_count(frame, bytes.len())?;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost between = *frame; }
     frame.put(bytes)?;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { adds_both(before, between, *frame, counted(bytes@.len()), bytes@); }
     Some(())
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == shown64(bits, one_nan)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == shown64(bits, one_nan)))]
 fn number(bits: u64, one_nan: bool) -> u64 { if one_nan { float_bits::canonical(bits) } else { bits } }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == shown32(bits, one_nan)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == shown32(bits, one_nan)))]
 fn component(bits: u32, one_nan: bool) -> u32 {
     if one_nan && bits & 0x7fff_ffff > 0x7f80_0000 { 0x7fc0_0000 } else { bits }
 }
 
 /// The length and components of a vector, each in four bytes.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::spinoff_prover)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verifier::spinoff_prover)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires old(frame).exact(),
     ensures
         out is Some == (old(frame).used() + 8 + 4 * items@.len() <= u64::MAX),
@@ -827,18 +827,18 @@ fn component(bits: u32, one_nan: bool) -> u32 {
         },
 ))]
 fn put_vector(frame: &mut Frame, items: &[F32], one_nan: bool) -> Option<()> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost tagged = *frame; }
     put_count(frame, items.len())?;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! {
         let ghost numbers = Seq::new(items@.len(), |i: int| shown32(items@[i].raw(), one_nan));
         let ghost count = counted(items@.len());
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { assert(count + numbers_code(numbers, 0) =~= count); }
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             tagged == *old(frame),
             count == counted(items@.len()),
@@ -851,12 +851,12 @@ fn put_vector(frame: &mut Frame, items: &[F32], one_nan: bool) -> Option<()> {
         decreases items.len() - at,
     ))]
     while at < items.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost between = *frame; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! { numbers_take(numbers, at as nat); }
         frame.put(&big_endian::encode32(component(items[at].bits(), one_nan)))?;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             let (written, next) = (numbers_code(numbers, at as nat), big_endian::bytes32(numbers[at as int]));
             adds_both(tagged, between, *frame, count + written, next);
@@ -870,9 +870,9 @@ fn put_vector(frame: &mut Frame, items: &[F32], one_nan: bool) -> Option<()> {
 /// Append one value. Lists and structs may stand in one another `nesting` deep. `one_nan` writes every NaN as one, and
 /// otherwise each keeps its bits. A deeper value has no answer, nor has one for whose bytes the count has no room, and what
 /// the frame then holds means nothing. Every other value is written.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::spinoff_prover)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::rlimit(80))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verifier::spinoff_prover)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verifier::rlimit(80))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires old(frame).exact(), sound(*value),
     ensures
         out is Some == room(old(frame).used() as nat, *value, nesting as nat, one_nan),
@@ -896,20 +896,20 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         Value::List(_) => LIST,
         Value::Struct(_) => STRUCT,
     }];
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost before = *frame; let ghost kind = tag[0]; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(tag@ =~= seq![kind]);
         no_room_below_the_least(before.used() as nat, *value, nesting as nat, one_nan);
         if let Value::Decimal { unscaled, .. } = *value { signed_bytes::sixteen_bytes(unscaled); }
     }
     frame.put(&tag)?;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost tagged = *frame; }
     match value {
         Value::Null => {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 adds_nothing(tagged);
                 let word = Seq::<u8>::empty();
@@ -918,7 +918,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         }
         Value::Bool(flag) => {
             put_flag(frame, *flag)?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 let word = seq![if *flag { 1u8 } else { 0u8 }];
                 tag_and_rest(before, tagged, *frame, *value, nesting, one_nan, Said::Word { tag: kind, word }, kind, word);
@@ -926,7 +926,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         }
         Value::Int64(number) | Value::Timestamp(number) => {
             frame.put(&big_endian::encode(*number as u64))?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 let word = big_endian::bytes(*number as u64);
                 tag_and_rest(before, tagged, *frame, *value, nesting, one_nan, Said::Word { tag: kind, word }, kind, word);
@@ -934,7 +934,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         }
         Value::Float64(held) => {
             frame.put(&big_endian::encode(number(held.bits(), one_nan)))?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 let word = big_endian::bytes(shown64(held.raw(), one_nan));
                 tag_and_rest(before, tagged, *frame, *value, nesting, one_nan, Said::Word { tag: kind, word }, kind, word);
@@ -944,15 +944,15 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
             let digits = *unscaled as u128;
             let places = [*scale];
             frame.put(&places)?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof_decl! { let ghost scaled = *frame; }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! { assert(places@ =~= seq![*scale]); }
             frame.put(&big_endian::encode((digits >> 64) as u64))?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof_decl! { let ghost halved = *frame; }
             frame.put(&big_endian::encode(digits as u64))?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 adds_both(scaled, halved, *frame, big_endian::bytes((digits >> 64) as u64), big_endian::bytes(digits as u64));
                 adds_both(tagged, scaled, *frame, seq![*scale], signed_bytes::bytes(*unscaled));
@@ -962,10 +962,10 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         }
         Value::Point { lon, lat } => {
             frame.put(&big_endian::encode(number(lon.bits(), one_nan)))?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof_decl! { let ghost halved = *frame; }
             frame.put(&big_endian::encode(number(lat.bits(), one_nan)))?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 let (east, north) = (big_endian::bytes(shown64(lon.raw(), one_nan)), big_endian::bytes(shown64(lat.raw(), one_nan)));
                 adds_both(tagged, halved, *frame, east, north);
@@ -975,7 +975,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         Value::Utf8(text) => {
             let bytes = text.as_str().as_bytes();
             put_bytes(frame, bytes)?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert(bytes@ == encode_utf8(text@));
                 tag_and_rest(before, tagged, *frame, *value, nesting, one_nan, Said::Text { tag: kind, text: bytes@ }, kind, block(bytes@));
@@ -983,14 +983,14 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         }
         Value::Binary(bytes) | Value::Id(bytes) | Value::Geometry(bytes) => {
             put_bytes(frame, bytes.as_slice())?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 tag_and_rest(before, tagged, *frame, *value, nesting, one_nan, Said::Text { tag: kind, text: bytes@ }, kind, block(bytes@));
             }
         }
         Value::Vector(items) => {
             put_vector(frame, items.as_slice(), one_nan)?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 let numbers = Seq::new(items@.len(), |i: int| shown32(items[i].raw(), one_nan));
                 let rest = counted(items@.len()) + numbers_code(numbers, numbers.len());
@@ -1000,18 +1000,18 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         Value::List(items) => {
             let inner = nesting.checked_sub(1)?;
             put_count(frame, items.len())?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof_decl! {
                 let ghost count = counted(items@.len());
                 let ghost mut parts: Seq<Said> = Seq::empty();
             }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert(count + list_code(parts, 0) =~= count);
                 assert(decreases_to!(*value => *items));
             }
             let mut at: usize = 0;
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+            #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
                 invariant
                     *value == Value::List(*items),
                     decreases_to!(*value => *items),
@@ -1029,9 +1029,9 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
                 decreases items.len() - at,
             ))]
             while at < items.len() {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof_decl! { let ghost between = *frame; }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     assert(decreases_to!(*value => *items));
                     assert(decreases_to!(*items => items[at as int]));
@@ -1041,7 +1041,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
                     }
                 }
                 put_value(frame, &items[at], inner, one_nan)?;
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     let said = choose|said: Said| #[trigger] means(said, items[at as int], one_nan) && formed(said)
                         && adds(between, *frame, code(said));
@@ -1059,7 +1059,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
                 }
                 at += 1;
             }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 let rest = count + list_code(parts, parts.len());
                 assert(within(Said::List(parts), nesting as nat));
@@ -1068,7 +1068,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
         }
         Value::Struct(fields) => {
             let inner = nesting.checked_sub(1)?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 struct_columns_sound(*fields);
                 if room(before.used() as nat, *value, nesting as nat, one_nan) {
@@ -1076,7 +1076,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
                 }
             }
             put_fields(frame, fields, inner, one_nan)?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 let parts = choose|parts: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(parts, *fields, one_nan)
                     && fields_formed(parts) && adds(tagged, *frame, fields_block(parts));
@@ -1093,8 +1093,8 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
 }
 
 /// Append how many values stand under a name, and each behind its name.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::spinoff_prover)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verifier::spinoff_prover)]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires old(frame).exact(), columns_sound(*fields),
     ensures
         out is Some == room_fields(old(frame).used() as nat, *fields, nesting as nat, one_nan),
@@ -1102,21 +1102,21 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
     decreases *fields,
 ))]
 fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usize, one_nan: bool) -> Option<()> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { texts_are_ordered(); columns_map_inv(*fields); assert(btree_map_inv(fields)) by { reveal(map_inv); } }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost before = *frame; let ghost mut parts: Seq<(Seq<u8>, Said)> = Seq::empty(); }
     put_count(frame, fields.len())?;
     let entries = fields.iter();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost all = entries.remaining(); let ghost count = counted(all.len()); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         names_walk(all, *fields);
         assert(before.used() + 8 <= u64::MAX);
         assert(count + fields_code(parts, 0) =~= count);
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(iter =>
         invariant
             iter.seq() == all,
             walks(all, fields@),
@@ -1133,10 +1133,10 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
             adds(before, *frame, count + fields_code(parts, parts.len())),
     ))]
     for (name, value) in entries {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost started = *frame; }
         let text = name.as_str().as_bytes();
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert(all[iter.index@ as int] == (name, value));
             assert(text@ == encode_utf8(name@));
@@ -1145,9 +1145,9 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
             }
         }
         put_bytes(frame, text)?;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof_decl! { let ghost named = *frame; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert(fields@.contains_key(*name) && fields@[*name] == *value);
             column_is_sound(*fields, *name);
@@ -1155,7 +1155,7 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
             assert(decreases_to!(fields@ => fields@[*name]));
         }
         put_value(frame, value, nesting, one_nan)?;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             let said = choose|said: Said| #[trigger] means(said, *value, one_nan) && formed(said) && adds(named, *frame, code(said));
             what_was_written_is_within(named.used() as nat, said, *value, nesting as nat, one_nan);
@@ -1176,7 +1176,7 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
             parts = longer;
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(ascends(parts)) by {
             reveal(ascends);

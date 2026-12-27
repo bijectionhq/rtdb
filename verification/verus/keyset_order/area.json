@@ -7,6 +7,8 @@
     "rust/crates/typed/src/query/window.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default",
     "--verify-module",
     "keyset"

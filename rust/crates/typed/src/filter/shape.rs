@@ -12,11 +12,11 @@
 use std::cmp::Ordering;
 
 use super::{meaning::{is_null, named_ids}, needs::{Needs, conjuncts, needed}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::{leaf, meaning::{a_selected_row_has_a_named_id, lists, names, null, placed, truth}, needs::{all_true, meets}};
 use crate::filter::{Column, Filter, Keyset, KeysetSide, OrderKey};
 use crate::model::Value;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
 /// What a filter asks of a row, as far as an index can tell rows apart by it.
@@ -31,7 +31,7 @@ pub enum Asked<'f> {
     Anything,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 pub open spec fn holds_all(terms: Seq<(&Column, &Value)>, row: spec_fn(Column) -> Value) -> bool {
@@ -65,19 +65,19 @@ pub open spec fn fits(asked: Asked<'_>, row: spec_fn(Column) -> Value) -> bool {
 }
 
 /// The ids of the first term that names one, or no more than `most`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out matches Some(ids) ==>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out matches Some(ids) ==>
     forall|row: spec_fn(Column) -> Value| #[trigger] all_true(terms@, row) ==> has_id_of(ids@, row),
 ))]
 fn listed_ids<'f>(terms: &Vec<&'f Filter>, most: usize) -> Option<Vec<&'f Vec<u8>>> {
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant at <= terms@.len(),
         decreases terms@.len() - at,
     ))]
     while at < terms.len() {
         if let Some(ids) = named_ids(terms[at]) {
             if ids.len() == 1 || (ids.len() > 1 && ids.len() <= most) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     assert forall|row: spec_fn(Column) -> Value| #[trigger] all_true(terms@, row) implies has_id_of(ids@, row) by {
                         if let Value::Id(id) = row(Column::Id) {
@@ -97,13 +97,13 @@ fn listed_ids<'f>(terms: &Vec<&'f Filter>, most: usize) -> Option<Vec<&'f Vec<u8
 }
 
 /// The fields that equal a value, term by term.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
     forall|row: spec_fn(Column) -> Value| #[trigger] all_true(terms@, row) ==> holds_all(out@, row),
 ))]
 fn equalities<'f>(terms: &Vec<&'f Filter>) -> Vec<(&'f Column, &'f Value)> {
     let mut out: Vec<(&'f Column, &'f Value)> = Vec::new();
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             at <= terms@.len(),
             forall|row: spec_fn(Column) -> Value| #[trigger] all_true(terms@, row) ==> holds_all(out@, row),
@@ -113,10 +113,10 @@ fn equalities<'f>(terms: &Vec<&'f Filter>) -> Vec<(&'f Column, &'f Value)> {
         if let Some((column, Needs::Equal(value))) = needed(terms[at]) {
             let indexed = matches!(column, Column::Field(_)) && !is_null(value);
             if indexed {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof_decl! { let ghost earlier = out@; }
                 out.push((column, value));
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(all(verus_keep_ghost, typed_area))]
                 proof! {
                     assert forall|row: spec_fn(Column) -> Value| #[trigger] all_true(terms@, row) implies holds_all(out@, row) by {
                         assert(truth(*terms@[at as int], row) == Some(true));
@@ -139,7 +139,7 @@ fn equalities<'f>(terms: &Vec<&'f Filter>) -> Vec<(&'f Column, &'f Value)> {
 
 /// The stretch of the first of the orders that the filter names a position in. `by` compares two orders, and `beside` two
 /// positions of one order: it only picks the tighter bound.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires
         forall|a: &Vec<OrderKey>, b: &Vec<OrderKey>| #[trigger] by.requires((a, b)),
         forall|a: &Vec<OrderKey>, b: &Vec<OrderKey>| #[trigger] by.ensures((a, b), Ordering::Equal) ==> *a == *b,
@@ -152,7 +152,7 @@ fn stretch<'f, By: Fn(&Vec<OrderKey>, &Vec<OrderKey>) -> Ordering, Beside: Fn(&V
 ) -> Option<(&'f Vec<OrderKey>, Option<&'f Keyset>, Option<&'f Keyset>)> {
     let mut held: Option<(&'f Vec<OrderKey>, Option<&'f Keyset>, Option<&'f Keyset>)> = None;
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             at <= terms@.len(),
             forall|a: &Vec<OrderKey>, b: &Vec<OrderKey>| #[trigger] by.requires((a, b)),
@@ -164,7 +164,7 @@ fn stretch<'f, By: Fn(&Vec<OrderKey>, &Vec<OrderKey>) -> Ordering, Beside: Fn(&V
     ))]
     while at < terms.len() {
         if let Filter::Keyset { order, key, side } = terms[at] {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert forall|row: spec_fn(Column) -> Value| #[trigger] all_true(terms@, row)
                     implies truth(*terms@[at as int], row) == Some(true) by {}
@@ -198,7 +198,7 @@ fn stretch<'f, By: Fn(&Vec<OrderKey>, &Vec<OrderKey>) -> Ordering, Beside: Fn(&V
 
 /// Reads off the filter what an index files it under: its ids, if it names one or no more than `most`, and otherwise the
 /// fields that equal a value, and otherwise a stretch of an order.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires
         forall|a: &Vec<OrderKey>, b: &Vec<OrderKey>| #[trigger] by.requires((a, b)),
         forall|a: &Vec<OrderKey>, b: &Vec<OrderKey>| #[trigger] by.ensures((a, b), Ordering::Equal) ==> *a == *b,
@@ -209,7 +209,7 @@ pub(super) fn asked<By: Fn(&Vec<OrderKey>, &Vec<OrderKey>) -> Ordering, Beside: 
     filter: &Filter, most: usize, by: By, beside: Beside,
 ) -> Asked<'_> {
     let terms = conjuncts(filter);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|row: spec_fn(Column) -> Value| #[trigger] truth(*filter, row) == Some(true) implies all_true(terms@, row) by {}
     }

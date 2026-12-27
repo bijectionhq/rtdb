@@ -1,6 +1,8 @@
 {
   "summary": "The bytes a decision commitment hashes. Production's encoder writes exactly the layout of the salt, the request digest, the framed receipt key and the outcome, part for part, with every list after its length, typed values included, and the commitment is the hash of exactly those bytes. The link area decision_encoding equates that layout with the Lean grammar RTDB.Transaction.DecisionEncoding, which binds every field.",
   "flags": [
+    "--cfg",
+    "typed_area",
     "--edition",
     "2024",
     "--no-external-by-default",

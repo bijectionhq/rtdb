@@ -5,6 +5,8 @@
     "rust/crates/fold-persisted/src/persisted/visible.rs"
   ],
   "flags": [
+    "--cfg",
+    "typed_area",
     "--no-external-by-default",
     "--triggers-mode",
     "silent"

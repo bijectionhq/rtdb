@@ -12,16 +12,16 @@
 use crate::filter::{Column, Compare, Filter};
 use crate::model::Value;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{read::point_ids::ids_compare, filter::{leaf, meaning::{all_of, connectives, each_is, one_more, truth}}, key_walk::leads, seek::term::admits};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::{lex, place::row_key_spec};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// A slice of the cursor's own row that starts at `from` comes after the cursor. A cursor without a start is behind the row.
@@ -86,12 +86,12 @@ proof fn a_term_joins(terms: Vec<Filter>, more: Vec<Filter>, term: Filter, row: 
 
 /// Whether the keys up to the cursor can be told by a bound on ids: the query is over one place, the cursor's own (`named`),
 /// and no slice of the cursor's row comes after the cursor.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures out == (places == 1 && named && forall|from: i64| !#[trigger] later_slice(start, from)),
 ))]
 pub(super) fn ids_tell_how_far(places: usize, named: bool, start: Option<i64>) -> bool {
     let whole = match start { Some(at) => at == i64::MAX, None => true };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         if !whole { assert(later_slice(start, i64::MAX)); }
     }
@@ -99,20 +99,20 @@ pub(super) fn ids_tell_how_far(places: usize, named: bool, start: Option<i64>) -
 }
 
 /// `filter`, and besides that only the keys which a page met that ended at the row `id` of its one place.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     ensures
         forall|row: spec_fn(Column) -> Value| (row(Column::Id) matches Value::Id(held) ==>
             ((#[trigger] truth(out, row) == Some(true)) == (kept(filter, row) && !leads(descending, id@, held@)))),
 ))]
 pub(super) fn through(filter: Option<Filter>, id: Vec<u8>, descending: bool) -> Filter {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost asked = filter; let ghost end = id; }
     let bound = Filter::Compare {
         column: Column::Id, op: if descending { Compare::Ge } else { Compare::Le }, value: Value::Id(id),
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost last = bound; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|row: spec_fn(Column) -> Value| (row(Column::Id) matches Value::Id(held) ==>
             ((#[trigger] truth(last, row) == Some(true)) == !leads(descending, end@, held@))) by {
@@ -124,10 +124,10 @@ pub(super) fn through(filter: Option<Filter>, id: Vec<u8>, descending: bool) -> 
         Some(Filter::And(terms)) => terms,
         Some(term) => {
             let mut one: Vec<Filter> = Vec::new();
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof_decl! { let ghost none = one; let ghost first = term; }
             one.push(term);
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(all(verus_keep_ghost, typed_area))]
             proof! {
                 assert forall|row: spec_fn(Column) -> Value|
                     (#[trigger] truth(Filter::And(one), row) == Some(true)) == (truth(first, row) == Some(true)) by {
@@ -138,15 +138,15 @@ pub(super) fn through(filter: Option<Filter>, id: Vec<u8>, descending: bool) -> 
             one
         }
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost before = terms; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|row: spec_fn(Column) -> Value|
             (#[trigger] truth(Filter::And(before), row) == Some(true)) == kept(asked, row) by {}
     }
     terms.push(bound);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert forall|row: spec_fn(Column) -> Value| (row(Column::Id) matches Value::Id(held) ==>
             ((#[trigger] truth(Filter::And(terms), row) == Some(true))

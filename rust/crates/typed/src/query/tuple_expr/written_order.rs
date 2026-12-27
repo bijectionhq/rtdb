@@ -16,16 +16,16 @@ use std::cmp::Ordering;
 
 use rtdb_value::{extremum, truth::Order};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::{unkeyed_order::well_kept, value_order::order};
 use super::value_order::{compare_values, numbers};
 use crate::model::Value;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::seek::term::ordered;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// Whether the value is of a type that has an order.
@@ -60,7 +60,7 @@ pub open spec fn over(value: Value, held: Option<Value>, minimum: bool) -> bool 
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == form_of(*value)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == form_of(*value)))]
 fn form(value: &Value) -> i64 {
     match value {
         Value::Decimal { scale, .. } => i64::from(*scale),
@@ -69,7 +69,7 @@ fn form(value: &Value) -> i64 {
 }
 
 /// The order of two values, and of two that tie the one with fewer places first.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires well_kept(*left), well_kept(*right),
     ensures out == written(*left, *right),
 ))]
@@ -81,12 +81,12 @@ pub fn compare_written(left: &Value, right: &Value) -> Ordering {
 }
 
 /// A value was asked for its place among others, and its type has no order.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
+#[cfg_attr(not(typed_area), derive(Clone, Copy, Debug, Eq, PartialEq))]
 pub struct NoOrder {
     pub kind: &'static str,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(typed_area))]
 impl std::fmt::Display for NoOrder {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(out, "MIN, MAX and ORDER BY ask which value comes first, and a {} has no order. Name one of its fields, or a \
@@ -94,7 +94,7 @@ impl std::fmt::Display for NoOrder {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(typed_area))]
 impl NoOrder {
     pub fn into_anomaly(self) -> rtdb_value::error::Anomaly {
         rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, self.to_string())
@@ -102,7 +102,7 @@ impl NoOrder {
 }
 
 /// Refuses a value of a type that has no order.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == is_ordered(*value)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out is Ok == is_ordered(*value)))]
 pub fn in_order(value: &Value) -> Result<(), NoOrder> {
     let kind = match value {
         Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)
@@ -118,7 +118,7 @@ pub fn in_order(value: &Value) -> Result<(), NoOrder> {
 
 /// Whether MIN (`minimum`) or MAX shows `value` instead of what it holds. Refuses a value that has no order, also as the
 /// first one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires well_kept(*value), held matches Some(held) ==> well_kept(*held),
     ensures
         out is Ok == is_ordered(*value),
@@ -138,7 +138,7 @@ pub fn takes_over(value: &Value, held: Option<&Value>, minimum: bool) -> Result<
 }
 
 /// [`takes_over`] of MIN for a value that is known to tie with the one held, as two values of one group's key do.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires order(*value, *held) == Ordering::Equal,
     ensures out == over(*value, Some(*held), true),
 ))]

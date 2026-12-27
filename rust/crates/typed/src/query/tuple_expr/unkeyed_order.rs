@@ -10,16 +10,16 @@
 use std::cmp::Ordering;
 
 use rtdb_value::lex_native;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::byte_order_keys::byte_order;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::count_contributors::value_bytes::{Said, code, formed, means, one_reading, room, sound};
 use crate::{count_contributors::shown_value, model::Value};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// Whether the maps in a value were built by the order of their names.
@@ -60,13 +60,13 @@ proof fn what_was_written_is_shown(value: Value, bytes: Seq<u8>)
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires well_kept(*left), well_kept(*right),
     ensures out == unkeyed_order(*left, *right),
 ))]
 pub(super) fn unkeyed(left: &Value, right: &Value) -> Ordering {
     let (one, other) = (shown_value(left), shown_value(right));
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         if one is Some { what_was_written_is_shown(*left, one->0@); }
         if other is Some { what_was_written_is_shown(*right, other->0@); }

@@ -12,14 +12,14 @@
 use std::cmp::Ordering;
 
 use rtdb_value::{algebra::cut, lex};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
 use crate::{key_walk, primary_order::primary_cmp};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use crate::{key_walk::leads, primary_order::{Coordinate, precedes_in}};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 pub type KeyBytes<T> = spec_fn(T) -> Seq<u8>;
@@ -99,10 +99,10 @@ proof fn total_key_projects<T, K: Fn(&T) -> Vec<u8>>(key: K)
 }
 
 /// Whether the rows of a batch, each by its key and the start of its slice, stand in the order of the page and none twice.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == walked(reverse, rows@)))]
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures out == walked(reverse, rows@)))]
 pub(super) fn in_walk(reverse: bool, rows: &[(&[u8], i64)]) -> bool {
     let mut next = 1;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             1 <= next, next <= rows@.len() || rows@.len() == 0,
             forall|i: int, j: int| 0 <= i < j < next && j < rows@.len() ==>
@@ -113,7 +113,7 @@ pub(super) fn in_walk(reverse: bool, rows: &[(&[u8], i64)]) -> bool {
         let (key, from) = rows[next - 1];
         let (after, start) = rows[next];
         let follows = matches!(primary_cmp(reverse, key, from, (after, Some(start))), Ordering::Less);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(all(verus_keep_ghost, typed_area))]
         proof! {
             assert(follows == precedes_in(reverse, stand(rows@[next - 1]), stand(rows@[next as int])));
             if follows {
@@ -133,7 +133,7 @@ pub(super) fn in_walk(reverse: bool, rows: &[(&[u8], i64)]) -> bool {
 
 /// The staged rows that a window takes, and those that it leaves to the next one. The window ends at `end`, which it holds
 /// where it is `whole`. Both parts keep the ascending order of `rows`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires total_key(key),
     ensures
         (if reverse { out.1@ + out.0@ } else { out.0@ + out.1@ }) == rows@,
@@ -145,13 +145,13 @@ pub(super) fn in_walk(reverse: bool, rows: &[(&[u8], i64)]) -> bool {
 pub(super) fn split_staged<'a, T, K: Fn(&T) -> Vec<u8>>(
     rows: &'a [T], reverse: bool, end: &[u8], whole: bool, key: K,
 ) -> (&'a [T], &'a [T]) {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost of = key_of(key); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! { total_key_projects(key); }
     // The rows of the first part, which a descending walk meets last.
     let first = {
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+        #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
             ensures out == (taken(reverse, end@, whole, of(*row)) != reverse)
         ))]
         |row: &T| -> bool {
@@ -161,9 +161,9 @@ pub(super) fn split_staged<'a, T, K: Fn(&T) -> Vec<u8>>(
             takes != reverse
         }
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_decl! { let ghost leading = |row: T| taken(reverse, end@, whole, of(row)) != reverse; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         if ascending(rows@, of) {
             assert forall|i: int, j: int| 0 <= i < j < rows@.len() && leading(#[trigger] rows@[j]) implies
@@ -173,11 +173,11 @@ pub(super) fn split_staged<'a, T, K: Fn(&T) -> Vec<u8>>(
             assert(cut::descends(rows@, leading, 0, rows@.len() as int));
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof_with! { Ghost(leading) }
     let at = cut::partition_point(rows, first);
     let (low, high) = rows.split_at(at);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(low@ + high@ =~= rows@);
         if ascending(rows@, of) {

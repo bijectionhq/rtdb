@@ -7,17 +7,17 @@
 
 use rtdb_value::decimal_order::reduced;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use super::{alike::number, value_order::order};
 use crate::model::Value;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_value::decimal_order::{reduced_form, ten_to};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use std::cmp::Ordering;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, typed_area))]
 verus! {
 
 /// A decimal stands for itself only where no integer of 64 bits and no shorter decimal is the same number.
@@ -34,14 +34,14 @@ pub open spec fn is_form(value: Value) -> bool {
 /// The one form of an exact number: an integer where the value is one that `Int64` holds, and otherwise the decimal
 /// with no trailing zero. Two exact numbers have the same form exactly where [`super::compare_values`] ties them. Every
 /// other value is its own form.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out => ensures
     is_form(out),
     number(value) is None ==> out == value,
     number(value) is Some ==> number(out) is Some && order(value, out) == Ordering::Equal,
 ))]
 #[allow(clippy::cast_possible_truncation, reason = "The bounds of `Int64` are checked first.")]
 pub fn number_form(value: Value) -> Value {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(all(verus_keep_ghost, typed_area))]
     proof! {
         assert(ten_to(0) == 1);
         if let Value::Int64(whole) = value { assert(whole * ten_to(0) == whole) by (nonlinear_arith) requires ten_to(0) == 1; }
