@@ -24,7 +24,7 @@ BANDS = {
     'Index': 'catalog dues erase-ledger fold-core fold-persisted row-deadline-store row-deadlines',
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
-    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer',
+    'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index',
     'Database serving': 'database adapter-feeds typed-memory embedded',
     'Write resolution': 'resolve',
     'Control plane': 'cell-records cell-registers seal-history cell-bridge cell-membership cell-due cell head-look cell-ingress cell-custody',
@@ -88,6 +88,7 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
+    'writer-index': 'tx',
     'cell-custody': 'cell cell-membership cell-registers',
     'client-api': 'typed-model',  # Typed requests and replies.
     'cell-ingress': 'cell-membership',
@@ -123,7 +124,7 @@ USES = {
     'store-fs': 'blob',
     'erasure': 'file-rewrite gc',  # It carries out what collection decides.
     'maintenance': 'file-rewrite tx',  # It derives the sections of the typed tables with the derivation of the write path.
-    'writer': 'maintenance restore-plan tx typed-engine',  # Its read index scope and the adoption of bindings are judged there.
+    'writer': 'writer-index maintenance restore-plan tx typed-engine',  # Its read index scope and the adoption of bindings are judged there.
     'sql': 'lang plan',  # It plans a query of another language through the port of `plan`.
     'xtql': 'lang plan',
     'plan': 'lang',
@@ -189,6 +190,7 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - PROTOC
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
+    ('rtdb-writer-index', 'rtdb-writer'): 'The staging directory acts on supplied pages and owns no writer seat.',
     ('rtdb-cell-custody', 'rtdb-cell-ingress'): 'Custody implements pool ports and has no client listener.',
     ('rtdb-cell-ingress', 'rtdb-cell'): 'The ingress takes routed members and authenticated channels without control authority.',
     ('rtdb-adapter-api', 'rtdb-session'): 'The adapter API owns wire contracts and has no serving dependencies.',

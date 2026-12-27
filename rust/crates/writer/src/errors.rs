@@ -57,7 +57,6 @@ pub const PIN_REQUEST_REFUSED: Code = public::KEY_CONFLICT.named("rtdb.writer/pi
 /// refused, definitely, and its pins settle as that refusal does.
 pub const PIN_REQUEST_OUTSIDE_FENCE: Code =
     public::OUT_OF_WINDOW.named("rtdb.writer/pin-request-outside-fence");
-pub const STAGING_EXHAUSTED: Code = public::STAGING_EXHAUSTED.named("rtdb.writer/staging-exhausted");
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));
 /// A claim's boundary root did not publish, which keeps the sealed segments below it and their keys: it pages through

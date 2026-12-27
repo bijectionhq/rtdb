@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "the Home append cutoff includes the held and proposed deadlines": "(?s)pub\\(crate\\) async fn stage_lease_cutoff\\(.*?let previous = self\\.leaf\\(root, &entry_key\\(id, address\\)\\)\\.await\\?;\\s*Ok\\(previous\\.and_then\\(\\|part\\| part\\.lease_until\\)\\.map_or\\(until, \\|previous\\| previous\\.min\\(until\\)\\)\\)"
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "a renewal installs only a later deadline, and only at the digest the owner holds (SHARD-v2 R71)": "if previous\\.lease_until\\.is_some_and\\(\\|held\\| until <= held\\) \\{ return Ok\\(\\(staged, None\\)\\); \\}\\s*if expected != Some\\(previous\\.digest\\)"
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "no part is staged without an admitted lease, so none is held without an end": "let until = match body\\.stage_lease\\(\\) \\{\\s*Some\\(StageLease::Admitted \\{ until, witnessed_upper \\}\\) if witnessed_upper < until => until,\\s*_ => return Err\\([\\s\\S]*?part\\.lease_until = Some\\(until\\);\\s*let empty = BTreeSet::new\\(\\);"
@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "a Publish takes the earliest deadline of every part and refuses a mix of leased and unleased parts (SHARD-v2 R71)": "let earliest = parts\\.values\\(\\)\\.filter_map\\(\\|part\\| part\\.lease_until\\)\\.min\\(\\);\\s*if earliest\\.is_some\\(\\) && parts\\.values\\(\\)\\.any\\(\\|part\\| part\\.lease_until\\.is_none\\(\\)\\) \\{\\s*return Err\\(moved\\(PublicationMoveCause::Lease\\)\\);"
@@ -122,7 +122,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "a discarded part gives back its charge and its custody once": "(?s)async fn discard_lapsed\\(.*?if is_over\\(StagingPartRef::decode\\(&row\\.value\\)\\?\\.lease_until\\) \\{.*?async fn close_publications\\(.*?self\\.remove_leaves\\(root, retired\\.iter\\(\\).*?async fn remove_leaves<.*?if !keys\\.insert\\(key\\) \\{ return Err\\(.*?let edit = self\\.edit\\(\\s*root, keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\), custody\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\),\\s*remaining, "

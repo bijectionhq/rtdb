@@ -140,7 +140,7 @@ A larger decision is refused `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
 
 What is left:
 
-- **The writer still holds the staging directory**, and nothing outside its own tests fills it: `rtdb_writer::publication`, `rtdb_tx::publication`, the staging root and payloads of `rtdb-fold-persisted`, their entry in the reclaim ledger, and the error kinds `PublicationMoved`, `PublicationAbandoned`, `StagedErased` and `StagedRestored`, which the adapter tells as a plain `Conflict`. It is stored in heads, checkpoints and log frames, so it leaves in a cut of its own that resets the databases.
+- **The writer still holds the staging directory**, and nothing outside its own tests fills it: `rtdb_writer_index::publication`, `rtdb_tx::publication`, the staging root and payloads of `rtdb-fold-persisted`, their entry in the reclaim ledger, and the error kinds `PublicationMoved`, `PublicationAbandoned`, `StagedErased` and `StagedRestored`, which the adapter tells as a plain `Conflict`. It is stored in heads, checkpoints and log frames, so it leaves in a cut of its own that resets the databases.
 - **A batch above `SUBMIT_BATCH` has to become two.** Only the staging stock and the log record limited the parts of a publication together.
 - **`rtdb-client` sends a batch as it is** ([client.md](client.md)). The hosted adapter shares the session, queue and reply admission with it. These paths are unverified.
 

@@ -215,7 +215,7 @@ async fn an_interest_ends_when_it_is_withdrawn_and_when_its_row_goes() {
 
 #[tokio::test]
 async fn staged_interest_edits_settle_only_at_publish() {
-    use crate::publication::PublicationAdmission;
+    use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 
     let cell = Cell::new();

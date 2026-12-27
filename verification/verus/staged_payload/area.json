@@ -15,8 +15,8 @@
     "rust/crates/fold-persisted/src/history/staging/body.rs",
     "rust/crates/fold-persisted/src/history/staging/fold_set.rs",
     "rust/crates/cow-tree/src/cow_page.rs",
-    "rust/crates/writer/src/publication/directory.rs",
-    "rust/crates/writer/src/publication.rs",
+    "rust/crates/writer-index/src/publication/directory.rs",
+    "rust/crates/writer-index/src/publication.rs",
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
   "required_functions": {
@@ -65,8 +65,8 @@
     "proof::smallest_width": "verification/verus/staged_payload/proof.rs",
     "proof::renew_extension": "verification/verus/staged_payload/proof.rs",
     "proof::extension_presence": "verification/verus/staged_payload/proof.rs",
-    "proof::balance::permits": "rust/crates/writer/src/publication/balance.rs",
-    "proof::balance::revise": "rust/crates/writer/src/publication/balance.rs",
+    "proof::balance::permits": "rust/crates/writer-index/src/publication/balance.rs",
+    "proof::balance::revise": "rust/crates/writer-index/src/publication/balance.rs",
     "proof::contribution": "verification/verus/staged_payload/proof.rs",
     "proof::settlement": "verification/verus/staged_payload/proof.rs",
     "proof::balance_witness": "verification/verus/staged_payload/proof.rs",
@@ -75,9 +75,9 @@
     "proof::varint::fits": "rust/crates/scalar/src/varint.rs",
     "proof::varint::width": "rust/crates/scalar/src/varint.rs",
     "proof::varint::encoded_len": "rust/crates/scalar/src/varint.rs",
-    "proof::balance::retire": "rust/crates/writer/src/publication/balance.rs",
-    "proof::balance::nonnegative": "rust/crates/writer/src/publication/balance.rs",
-    "proof::balance::prefix_cost": "rust/crates/writer/src/publication/balance.rs"
+    "proof::balance::retire": "rust/crates/writer-index/src/publication/balance.rs",
+    "proof::balance::nonnegative": "rust/crates/writer-index/src/publication/balance.rs",
+    "proof::balance::prefix_cost": "rust/crates/writer-index/src/publication/balance.rs"
   },
   "controls": {
     "copy_at_the_database_mark": {
@@ -577,14 +577,14 @@
       "defect": "Admission permits overspending under an unchanged limit.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "next <= used || next <= limit",
           "replace": "next <= used || next - used <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "permits",
           "category": "postcondition not satisfied"
         }
@@ -594,14 +594,14 @@
       "defect": "A lower limit blocks releases.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "next <= used || next <= limit",
           "replace": "next <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "permits",
           "category": "postcondition not satisfied"
         }
@@ -611,14 +611,14 @@
       "defect": "A mutation charges both versions of a part.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "used.checked_sub(held)",
           "replace": "used.checked_sub(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "revise",
           "category": "postcondition not satisfied"
         }
@@ -628,14 +628,14 @@
       "defect": "Replacements discard their own stock.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "remaining.checked_add(replacement)",
           "replace": "remaining.checked_add(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "revise",
           "category": "postcondition not satisfied"
         }
@@ -645,14 +645,14 @@
       "defect": "The order point ignores the shared limit.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "if !permits(used, next, limit)",
           "replace": "if !permits(used, next, u64::MAX)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "revise",
           "category": "postcondition not satisfied"
         }
@@ -662,14 +662,14 @@
       "defect": "An overdrawn held contribution becomes an ordinary stock refusal.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "return Err(Refusal::Overdrawn)",
           "replace": "return Err(Refusal::Exhausted)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "revise",
           "category": "postcondition not satisfied"
         }
@@ -747,19 +747,19 @@
       "defect": "Retirement reports what it released as what is left.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "    Some(remaining)\n}",
           "replace": "    Some(used - remaining)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "retire",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "retire",
           "category": "possible arithmetic underflow/overflow"
         }
@@ -769,14 +769,14 @@
       "defect": "A retired part gives nothing back.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "find": "revise(remaining, charges[next], 0, 0)",
           "replace": "revise(remaining, 0, 0, 0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/balance.rs",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
           "function": "retire",
           "category": "invariant not satisfied at end of loop body"
         }

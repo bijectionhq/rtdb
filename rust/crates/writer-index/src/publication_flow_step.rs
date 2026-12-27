@@ -1,7 +1,7 @@
 //! Pure Verus-verified staging custody, lease-discard, publication-key, and order-time
 //! decisions for `writer/src/pipeline/writer/publication.rs`.
 //!
-//! `verification/verus/w11_awmhc_steps` mounts this file and `rust/crates/writer` verifies it in place.
+//! `verification/verus/w11_awmhc_steps` mounts this file and `rust/crates/writer-index` verifies it in place.
 
 #![allow(unexpected_cfgs)]
 

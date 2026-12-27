@@ -366,7 +366,7 @@ impl Authority {
                 let facts = self.db_log.record_facts();
                 let (record, sections) = (&write.entry.record, write.sections());
                 Box::pin(async {
-                    crate::index_stages::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
+                    rtdb_writer_index::index_stages::arm_index_stages(reporter.as_ref(), db, record, sections, facts).await
                 })
                 .await
                 .map_err(AttemptError::Local)?;

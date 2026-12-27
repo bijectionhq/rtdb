@@ -13,7 +13,7 @@
     "rust/crates/recovery-proof/src/issuer_chain.rs",
     "rust/crates/dr-recovery/src/family_head/recovery.rs",
     "rust/crates/dr-recovery/src/family_head/recovery/shipped.rs",
-    "rust/crates/writer/src/publication/directory.rs"
+    "rust/crates/writer-index/src/publication/directory.rs"
   ],
   "flags": [
     "--edition",
@@ -143,21 +143,21 @@
     "proof::recovery_step::refusal_is_integrity": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::bucket_family_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::restore_member_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
-    "proof::directory_step::part_name_len_valid": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::release_slot_prefix_tag": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::release_slot_named_bytes": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::release_scan_end_len": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::release_disposition_is_abandon": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::release_retirement_key_len": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::retirement_limit_positive": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::publish_body_bytes_step": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::publish_memory_reserve_bytes": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::restore_released_step": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::restore_balance_matches": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::retirement_primary_offset_valid": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::release_fact_nonzero": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::directory_holds_parts": "rust/crates/writer/src/publication/directory_step.rs",
-    "proof::directory_step::release_disposition_ordinal": "rust/crates/writer/src/publication/directory_step.rs",
+    "proof::directory_step::part_name_len_valid": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::release_slot_prefix_tag": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::release_slot_named_bytes": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::release_scan_end_len": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::release_disposition_is_abandon": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::release_retirement_key_len": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::retirement_limit_positive": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::publish_body_bytes_step": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::publish_memory_reserve_bytes": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::restore_released_step": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::restore_balance_matches": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::retirement_primary_offset_valid": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::release_fact_nonzero": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::directory_holds_parts": "rust/crates/writer-index/src/publication/directory_step.rs",
+    "proof::directory_step::release_disposition_ordinal": "rust/crates/writer-index/src/publication/directory_step.rs",
     "proof::laws::recovery_certificate_wire_bounds_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::oidc_status_bounds_and_device_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::subject_pool_and_placement_sound": "verification/verus/w12_aigabw_steps/laws.rs",
@@ -2146,14 +2146,14 @@
       "defect": "part_name_len_valid admits empty part names.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn part_name_len_valid(len: usize, max_len: usize) -> bool {\n    len > 0 && len <= max_len\n}",
           "replace": "pub fn part_name_len_valid(len: usize, max_len: usize) -> bool {\n    len <= max_len\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "part_name_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -2163,14 +2163,14 @@
       "defect": "release_slot_prefix_tag swaps Abandon (0) and Discard (1).",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn release_slot_prefix_tag(is_abandon: bool) -> u8 {\n    if is_abandon { 0 } else { 1 }\n}",
           "replace": "pub fn release_slot_prefix_tag(is_abandon: bool) -> u8 {\n    if is_abandon { 1 } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_slot_prefix_tag",
           "category": "postcondition not satisfied"
         }
@@ -2180,14 +2180,14 @@
       "defect": "release_slot_named_bytes drops digest bytes on Discard slot.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn release_slot_named_bytes(is_abandon: bool, digest_bytes: usize) -> usize {\n    if is_abandon { 0 } else { digest_bytes }\n}",
           "replace": "pub fn release_slot_named_bytes(is_abandon: bool, digest_bytes: usize) -> usize {\n    0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_slot_named_bytes",
           "category": "postcondition not satisfied"
         }
@@ -2197,14 +2197,14 @@
       "defect": "release_scan_end_len omits the 9-byte suffix length.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "    match prefix_len.checked_add(named_bytes) {\n        Some(base) => base.checked_add(9),\n        None => None,\n    }",
           "replace": "    prefix_len.checked_add(named_bytes)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_scan_end_len",
           "category": "postcondition not satisfied"
         }
@@ -2214,14 +2214,14 @@
       "defect": "release_disposition_is_abandon inverts Abandon classification.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn release_disposition_is_abandon(is_abandoned: bool) -> bool {\n    is_abandoned\n}",
           "replace": "pub fn release_disposition_is_abandon(is_abandoned: bool) -> bool {\n    !is_abandoned\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_disposition_is_abandon",
           "category": "postcondition not satisfied"
         }
@@ -2231,14 +2231,14 @@
       "defect": "release_retirement_key_len adds 8 instead of 9.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn release_retirement_key_len(primary_len: usize) -> Option<usize> {\n    primary_len.checked_add(9)\n}",
           "replace": "pub fn release_retirement_key_len(primary_len: usize) -> Option<usize> {\n    primary_len.checked_add(8)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_retirement_key_len",
           "category": "postcondition not satisfied"
         }
@@ -2248,14 +2248,14 @@
       "defect": "retirement_limit_positive admits 0 batch limit.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn retirement_limit_positive(limit: usize) -> bool {\n    limit > 0\n}",
           "replace": "pub fn retirement_limit_positive(limit: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "retirement_limit_positive",
           "category": "postcondition not satisfied"
         }
@@ -2265,14 +2265,14 @@
       "defect": "publish_body_bytes_step drops part_bytes.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn publish_body_bytes_step(used: usize, part_bytes: usize) -> Option<usize> {\n    used.checked_add(part_bytes)\n}",
           "replace": "pub fn publish_body_bytes_step(used: usize, part_bytes: usize) -> Option<usize> {\n    Some(used)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "publish_body_bytes_step",
           "category": "postcondition not satisfied"
         }
@@ -2282,14 +2282,14 @@
       "defect": "publish_memory_reserve_bytes multiplies by 2 instead of 4.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn publish_memory_reserve_bytes(total_body_bytes: usize) -> Option<usize> {\n    total_body_bytes.checked_mul(4)\n}",
           "replace": "pub fn publish_memory_reserve_bytes(total_body_bytes: usize) -> Option<usize> {\n    total_body_bytes.checked_mul(2)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "publish_memory_reserve_bytes",
           "category": "postcondition not satisfied"
         }
@@ -2299,14 +2299,14 @@
       "defect": "restore_released_step drops released bytes.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn restore_released_step(total: u64, released: u64) -> Option<u64> {\n    total.checked_add(released)\n}",
           "replace": "pub fn restore_released_step(total: u64, released: u64) -> Option<u64> {\n    Some(total)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "restore_released_step",
           "category": "postcondition not satisfied"
         }
@@ -2316,14 +2316,14 @@
       "defect": "restore_balance_matches accepts under-accounted restore balance.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn restore_balance_matches(released_total: u64, charged_bytes: u64) -> bool {\n    released_total == charged_bytes\n}",
           "replace": "pub fn restore_balance_matches(released_total: u64, charged_bytes: u64) -> bool {\n    released_total <= charged_bytes\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "restore_balance_matches",
           "category": "postcondition not satisfied"
         }
@@ -2333,14 +2333,14 @@
       "defect": "retirement_primary_offset_valid admits 8-byte key.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn retirement_primary_offset_valid(index_key_len: usize) -> bool {\n    index_key_len >= 9\n}",
           "replace": "pub fn retirement_primary_offset_valid(index_key_len: usize) -> bool {\n    index_key_len >= 8\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "retirement_primary_offset_valid",
           "category": "postcondition not satisfied"
         }
@@ -2350,14 +2350,14 @@
       "defect": "release_fact_nonzero admits 0 released bytes.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn release_fact_nonzero(released_bytes: u64) -> bool {\n    released_bytes > 0\n}",
           "replace": "pub fn release_fact_nonzero(released_bytes: u64) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_fact_nonzero",
           "category": "postcondition not satisfied"
         }
@@ -2367,14 +2367,14 @@
       "defect": "directory_holds_parts reports empty directory as holding parts.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "pub fn directory_holds_parts(part_count: usize) -> bool {\n    part_count > 0\n}",
           "replace": "pub fn directory_holds_parts(part_count: usize) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "directory_holds_parts",
           "category": "postcondition not satisfied"
         }
@@ -2384,14 +2384,14 @@
       "defect": "release_disposition_ordinal maps Lapsed to 2 instead of 3.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "find": "        DispositionTag::Lapsed => 3,\n",
           "replace": "        DispositionTag::Lapsed => 2,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
           "function": "release_disposition_ordinal",
           "category": "postcondition not satisfied"
         }

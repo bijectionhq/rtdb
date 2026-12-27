@@ -26,7 +26,7 @@ mod address;
 
 use address as publication;
 
-#[path = "../../../rust/crates/writer/src/publication/stock.rs"]
+#[path = "../../../rust/crates/writer-index/src/publication/stock.rs"]
 mod stock;
 
 #[path = "../../../rust/crates/value/src/key_id/stored.rs"]

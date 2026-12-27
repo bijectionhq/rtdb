@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 /// The leases of every staged index that `head` defines at `cut`, live or not: each stands until its expiry ran. They hold no
 /// row of the application.
-pub(crate) async fn standing_index_stages(
+pub async fn standing_index_stages(
     head: &rtdb_fold_persisted::HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
     memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>, cut: rtdb_value::coord::TimedCut,
 ) -> Result<Vec<rtdb_domain::typed_tables::IndexStageExpiry>> {
@@ -28,7 +28,7 @@ pub(crate) async fn standing_index_stages(
 }
 
 /// Arms leases before the append carrying them can become durable.
-pub(crate) async fn arm_index_stages(
+pub async fn arm_index_stages(
     reporter: &dyn DueReporter, database: Uuid,
     record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
     facts: &dyn rtdb_format::log_record::RecordFacts,

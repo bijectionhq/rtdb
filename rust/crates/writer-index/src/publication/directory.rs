@@ -20,7 +20,7 @@ use super::{
     directory_step::{self, DispositionTag},
     stock::part_charge,
 };
-use crate::pipeline::writer::publication_step::release_stands;
+use crate::publication_step::release_stands;
 
 pub struct Directory<'a> {
     pages: &'a dyn StagedPageStore,
@@ -35,7 +35,7 @@ pub struct StagedPart {
 }
 
 /// The stored form of `part`. Refuses a part that its bytes would not answer.
-pub(crate) fn stored_body(part: Part) -> Result<StoredPartBody> {
+pub fn stored_body(part: Part) -> Result<StoredPartBody> {
     StoredPartBody::seal(part).map_err(|_| invalid("The bytes of a staged part do not answer the part"))
 }
 
@@ -44,11 +44,11 @@ pub struct PreparedStagePart {
     body: StoredPartBody,
     /// What a new leaf commits to its body under. A retry of the same body keeps the held leaf and its salt.
     salt: [u8; 32],
-    pub(crate) unchanged_prefix: Option<StagedUnchangedPrefix>,
+    unchanged_prefix: Option<StagedUnchangedPrefix>,
     decision_fold_set: Option<StagedFoldSet>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl PreparedStagePart {
     /// `part` with its admitted lease, or with one until [`Self::HELD_UNTIL`].
     fn held(part: Part, salt: [u8; 32]) -> Self {
@@ -60,7 +60,7 @@ impl PreparedStagePart {
     const HELD_UNTIL: Timestamp = Timestamp(30_000_000);
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl From<Part> for PreparedStagePart {
     fn from(part: Part) -> Self { Self::held(part, [6; 32]) }
 }
@@ -69,6 +69,10 @@ impl PreparedStagePart {
     /// `salt` is drawn at random for this call and never derived from the part, whose erased body it hides.
     pub fn new(body: StoredPartBody, salt: [u8; 32]) -> Self {
         Self { body, salt, unchanged_prefix: None, decision_fold_set: None }
+    }
+
+    pub fn with_unchanged_prefix(self, unchanged_prefix: Option<StagedUnchangedPrefix>) -> Self {
+        Self { unchanged_prefix, ..self }
     }
 
     /// Use the owner's held predecessor of the attach grant, including its folded closure copies.
@@ -81,14 +85,14 @@ impl PreparedStagePart {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum ReleaseSlot {
+pub enum ReleaseSlot {
     /// What the caller abandoned.
     Abandon,
     /// What a lapse, an erase or a restore took.
     Discard,
 }
 
-pub(crate) fn release_refusal(release: StagingRelease) -> Anomaly {
+pub fn release_refusal(release: StagingRelease) -> Anomaly {
     let position = release.position;
     let released_bytes = release.released_bytes.get();
     let tag = match release.disposition {
@@ -112,7 +116,7 @@ impl<'a> Directory<'a> {
     }
 
     /// The strict append bound for a Stage whose lease ends at `until` is the earlier of the held and proposed deadlines.
-    pub(crate) async fn stage_lease_cutoff(
+    pub async fn stage_lease_cutoff(
         &self, root: &StagingRoot, id: &PublicationId, address: &PartKey, until: Timestamp,
     ) -> Result<Timestamp> {
         let previous = self.leaf(root, &entry_key(id, address)).await?;
@@ -195,7 +199,7 @@ impl<'a> Directory<'a> {
         Ok((StagedPart { part: digest, manifest: manifest(parts) }, Some(edit)))
     }
 
-    pub(crate) async fn abandon(
+    pub async fn abandon(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, position: u64, decided_at: Timestamp,
     ) -> Result<(u64, StagingRootEdit)> {
         let parts = self.require_manifest(root, id, expected).await?;
@@ -208,7 +212,7 @@ impl<'a> Directory<'a> {
     }
 
     /// The newest release of `id` in `slot` that stands, whatever manifest it names.
-    pub(crate) async fn release_for(
+    pub async fn release_for(
         &self, head: &DbHead, id: &PublicationId, slot: ReleaseSlot, retention: std::time::Duration,
     ) -> Result<Option<StagingRelease>> {
         let Some(ledger) = head.staging_root().release_ledger() else { return Ok(None); };
@@ -264,7 +268,7 @@ impl<'a> Directory<'a> {
 
     /// Retires a bounded prefix strictly below the durable History floor.
     /// A release still inside its retry window stops retirement at its position.
-    pub(crate) async fn retire_releases_before(
+    pub async fn retire_releases_before(
         &self, head: &DbHead, floor: u64, retention: std::time::Duration, limit: usize,
     ) -> Result<Option<StagingRootEdit>> {
         let root = head.staging_root();
@@ -311,7 +315,7 @@ impl<'a> Directory<'a> {
 
     /// The edit that takes out every publication with a part whose lease is over, closes its key, and gives back the bytes.
     /// `None` where there is none. No Publish can take such a publication any more, so its other parts go with it.
-    pub(crate) async fn discard_lapsed(
+    pub async fn discard_lapsed(
         &self, root: &StagingRoot, position: u64, decided_at: Timestamp, is_over: impl Fn(Option<Timestamp>) -> bool + Send + Sync,
     ) -> Result<Option<(u64, StagingRootEdit)>> {
         let Some(directory) = root.directory() else { return Ok(None); };
@@ -452,7 +456,7 @@ impl<'a> Directory<'a> {
     }
 
     /// Whether any part of `id` is staged here.
-    pub(crate) async fn holds(&self, root: &StagingRoot, id: &PublicationId) -> Result<bool> {
+    pub async fn holds(&self, root: &StagingRoot, id: &PublicationId) -> Result<bool> {
         Ok(directory_step::directory_holds_parts(self.entries(root, id).await?.len()))
     }
 
@@ -477,7 +481,7 @@ impl<'a> Directory<'a> {
 
     /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root. The other
     /// parts of a publication that carries a closed unit go with it, since no Publish may apply them without the erased one.
-    pub(crate) async fn settle_erased_units(
+    pub async fn settle_erased_units(
         &self, predecessor: &StagingRoot, root: &StagingRoot, closed: &BTreeSet<KeyId>,
         position: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
@@ -503,7 +507,7 @@ impl<'a> Directory<'a> {
     }
 
     /// Clears pending stock at the restore marker and records each released manifest under that marker.
-    pub(crate) async fn settle_restore(
+    pub async fn settle_restore(
         &self, root: &StagingRoot, marker: u64, cap: u64, decided_at: Timestamp,
     ) -> Result<Option<StagingRootEdit>> {
         let Some(directory) = root.directory() else { return Ok(None); };

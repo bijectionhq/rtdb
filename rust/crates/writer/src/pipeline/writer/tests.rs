@@ -496,7 +496,7 @@ async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
     let ended = writer.stage_publication_part(admission, &id(4), key(), None, part(30_000_000), 4096).await.unwrap();
     let room = writer.head().meta.staging_root().charged_bytes();
     let full = writer.stage_publication_part(admission, &id(5), key(), None, part(35_000_000), room).await.unwrap_err();
-    assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED, "a part that can still be published keeps its room");
+    assert_eq!(full.code, rtdb_writer_index::errors::STAGING_EXHAUSTED, "a part that can still be published keeps its room");
 
     cell.at(60_000_000);
     writer.stage_publication_part(admission, &id(5), key(), None, part(80_000_000), room).await.unwrap();
@@ -511,7 +511,7 @@ async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
     writer.flush_writer().flush().await.unwrap();
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0, "a flush gives the room back too");
 
-    let unleased = crate::publication::stored_body(Part::new(Vec::new(), Vec::new()).unwrap()).unwrap();
+    let unleased = rtdb_writer_index::publication::directory::stored_body(Part::new(Vec::new(), Vec::new()).unwrap()).unwrap();
     let refused = writer.stage_stored_part(admission, &id(6), key(), None, unleased, 4096, &DecisionScope::unrestricted())
         .await.unwrap_err();
     assert!(refused.is(&Kind::Incorrect(IncorrectKind::Invalid)) && refused.to_string().contains("must have a lease"), "{refused}");
@@ -1004,7 +1004,7 @@ async fn recorded_publish_window_refusal_closes_stage_even_when_the_prepared_roo
     let held = head.meta.staging_root().clone();
     let units = part.validate_stage(head.snapshot(), other.cell).unwrap();
     let pages = writer.publication_pages().await.unwrap();
-    let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+    let directory = rtdb_writer_index::publication::directory::Directory::new(&pages, &writer.options.memory);
     let (_, edit) = directory.stage(&held, &id, other, None, part.clone(), 8192).await.unwrap();
     let edit = edit.unwrap();
     pages.finish().await.unwrap();
@@ -1104,7 +1104,7 @@ async fn publication_commands_require_the_seated_writer_binding() {
     let overstock = PartKey { cell: PartCell::HOME, name: vec![4, 5] };
     assert_eq!(
         handle.stage_publication_part(admission, id.clone(), overstock, None, part.clone(), DecisionScope::unrestricted()).await.unwrap_err().code,
-        crate::errors::STAGING_EXHAUSTED,
+        rtdb_writer_index::errors::STAGING_EXHAUSTED,
     );
     let staged = stage(admission).await.unwrap();
     let publish = |admission| handle.publish_publication(admission, id.clone(), staged.manifest,
@@ -1151,7 +1151,7 @@ async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_ro
     let until = writer.longest_lease().await;
     let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, manifest: [0; 32], lease_until: until, lease_cutoff: until };
     let refused = writer.commit_staging_root(admission, &id, stage.clone(), install(2047)).await.unwrap_err();
-    assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
+    assert_eq!(refused.code, rtdb_writer_index::errors::STAGING_EXHAUSTED);
     assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
     writer.commit_staging_root(admission, &id, stage.clone(), install(2048)).await.unwrap();
     assert_eq!(writer.head().meta.staging_root(), &next);
@@ -1286,7 +1286,7 @@ async fn a_stage_overtaken_by_an_ancestors_erase_uploads_no_payload() {
         let units = part.validate_stage(head.snapshot(), key.cell).unwrap();
         member.require_staging_units_open(&units).await.unwrap();
         let pages = member.publication_pages().await.unwrap();
-        let (staged, edit) = crate::publication::Directory::new(&pages, &member.options.memory)
+        let (staged, edit) = rtdb_writer_index::publication::directory::Directory::new(&pages, &member.options.memory)
             .stage(&held, &id, key.clone(), None, part.clone(), 4096).await.unwrap();
 
         let store = cell.units();
@@ -1631,7 +1631,7 @@ async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
     let units = part.validate_stage(writer.head().snapshot(), part_key.cell).unwrap();
     writer.require_staging_units_open(&units).await.unwrap();
     let pages = writer.publication_pages().await.unwrap();
-    let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+    let directory = rtdb_writer_index::publication::directory::Directory::new(&pages, &writer.options.memory);
     let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096).await.unwrap();
     pages.finish().await.unwrap();
     let erase = GuardedWrite::adapter(id.principal, Submit {

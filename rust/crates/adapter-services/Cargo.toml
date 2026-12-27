@@ -69,6 +69,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-writer-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-cell-due.workspace = true
 rtdb-record-payload.workspace = true

@@ -34,7 +34,7 @@ use crate::{
     ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, RecordedHeadRestore, RecordedRestore, Restored,
     Roll, SeatGrant,
 };
-use crate::publication::StagedPart;
+use rtdb_writer_index::publication::directory::StagedPart;
 
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
@@ -822,7 +822,7 @@ impl WriterHandle {
         part: Part, visibility: DecisionScope,
     ) -> Result<StagedPart> {
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
-        let body = crate::publication::stored_body(part)?.with_looked_up(Arc::clone(&looked_up));
+        let body = rtdb_writer_index::publication::directory::stored_body(part)?.with_looked_up(Arc::clone(&looked_up));
         let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));
         loop {
             let mut applied = self.watch_applied();
@@ -988,12 +988,12 @@ impl WriterHandle {
         Ok(self.call_control(WriterControl::AppliedHead).await?.frontier())
     }
 
-    /// The leases of every staged index that the applied head defines ([`crate::index_stages::standing_index_stages`]).
+    /// The leases of every staged index that the applied head defines ([`rtdb_writer_index::index_stages::standing_index_stages`]).
     pub async fn applied_index_stages(
         &self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Vec<rtdb_domain::typed_tables::IndexStageExpiry>> {
         let head = self.call_control(WriterControl::AppliedHead).await?;
-        crate::index_stages::standing_index_stages(&head, buffers, memory, head.cut()).await
+        rtdb_writer_index::index_stages::standing_index_stages(&head, buffers, memory, head.cut()).await
     }
 
     /// Whether the applied head can hold a row that expires. It reads no row.

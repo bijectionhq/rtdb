@@ -32,7 +32,7 @@ mod extensions;
 #[path = "../../../rust/crates/fold-persisted/src/history/staging/fold_evidence.rs"]
 mod fold_evidence;
 
-#[path = "../../../rust/crates/writer/src/publication/balance.rs"]
+#[path = "../../../rust/crates/writer-index/src/publication/balance.rs"]
 mod balance;
 
 use balance::{amount, nonnegative};

@@ -1729,7 +1729,7 @@ impl Forks<'_> {
             basis: rtdb_value::coord::Cut::new(options.database.into_bytes(), position.0), system_time: cap,
         };
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
-        for expiry in crate::index_stages::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
+        for expiry in rtdb_writer_index::index_stages::standing_index_stages(&head, &self.database.buffers, &options.memory, cut).await? {
             reporter.arm_index_stage_expiry(options.database, expiry).await?;
         }
         Ok(())

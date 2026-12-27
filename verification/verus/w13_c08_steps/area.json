@@ -72,7 +72,7 @@
     "proof::due_step::hold_close_scope": "rust/crates/attachment/src/due/due_step.rs",
     "proof::due_step::firing_time": "rust/crates/attachment/src/due/due_step.rs",
     "proof::due_step::merge_entry": "rust/crates/attachment/src/due/due_step.rs",
-    "proof::registry_step::registry_needed": "rust/crates/writer/src/index_stages/registry_step.rs",
+    "proof::registry_step::registry_needed": "rust/crates/writer-index/src/index_stages/registry_step.rs",
     "proof::due_step::pool_level": "rust/crates/attachment/src/due/due_step.rs",
     "proof::due_step::cover": "rust/crates/attachment/src/due/due_step.rs",
     "proof::due_step::seal_position": "rust/crates/attachment/src/due/due_step.rs",
@@ -1047,14 +1047,14 @@
       "defect": "Skips the staged registry when it only exists in the live head.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/index_stages/registry_step.rs",
+          "file": "rust/crates/writer-index/src/index_stages/registry_step.rs",
           "find": "    catalog || live\n}",
           "replace": "    catalog && live\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/index_stages/registry_step.rs",
+          "file": "rust/crates/writer-index/src/index_stages/registry_step.rs",
           "function": "registry_needed",
           "category": "postcondition not satisfied"
         }

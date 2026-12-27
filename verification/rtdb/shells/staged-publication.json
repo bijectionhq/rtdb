@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "stage and publish address the exact publication and keyed cell part": "(?s)self\\.entries_for_key\\(root, id\\.receipt_key\\(\\)\\.as_bytes\\(\\)\\)\\.await.*?let range = staging_range\\(key\\);.*?let \\(receipt_key, address\\) = parse_entry\\(&row\\.key\\)\\?;\\s*if receipt_key != key \\{ return Err\\(invalid\\(.*?fn entry_key\\(id: &PublicationId, address: &PartKey\\) -> Vec<u8> \\{\\s*address\\.encode_entry\\(id\\.receipt_key\\(\\)\\)\\s*\\}.*?fn parse_entry\\(key: &\\[u8\\]\\).*?publication::parse_entry\\(key, rtdb_typed_model::model::MAX_KEY_BYTES\\)",
@@ -185,10 +185,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer/publication.rs"
+        "rust/crates/writer-index/src/pages.rs"
       ],
       "require": {
-        "a tail claim protects each stage allocation before its sealed upload": "(?s)records\\.claim_log_tail\\(self\\.database, self\\.next, std::slice::from_ref\\(&key\\)\\)\\.await\\?;.*?self\\.output\\.store\\.put_unit"
+        "a tail claim protects each stage allocation before its sealed upload": "(?s)records\\.claim_log_tail\\(self\\.database, self\\.next, std::slice::from_ref\\(&key\\)\\)\\.await\\?;.*?self\\.output\\.put_unit"
       }
     },
     {
@@ -214,7 +214,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "Publish rechecks every opened part's cell range before preparing settlement": "(?s)let placements = PublicationPlacements::new\\(&submit\\);\\s*for \\(address, part\\) in entries\\.keys\\(\\)\\.zip\\(&parts\\) \\{\\s*part\\.validate_publish_cell\\(snapshot, address\\.cell, &placements\\)\\.map_err\\(\\|_\\| moved\\(PublicationMoveCause::Placement\\)\\)\\?;\\s*\\}\\s*let \\(_, settlement\\) = self\\.remove",
@@ -306,10 +306,17 @@
     },
     {
       "paths": [
+        "rust/crates/writer-index/src/pages.rs"
+      ],
+      "require": {
+        "protected payload keys are registered before uploading sealed pages": "(?s)if let Some\\(units\\) = protected \\{\\s*let seal = self\\.keys\\.assign\\(&key\\)\\.await\\?\\.seal;\\s*records\\.claim_staged_payload\\(\\s*self\\.database, StagedPayloadKey \\{ address, epoch: self\\.epoch, seal, units: units\\.clone\\(\\) \\},\\s*\\)\\.await\\?;\\s*self\\.payloads\\.lock\\(\\)\\.unwrap_or_else\\(PoisonError::into_inner\\)\\.push\\(\\(UnitName::new\\(key\\)\\?,\\s*bytes\\)\\);\\s*return\\s*Ok\\(address\\);\\s*\\}\\s*self\\.output\\.put_unit"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "protected payload keys are registered before uploading sealed pages": "(?s)if let Some\\(units\\) = protected \\{\\s*let seal = self\\.output\\.keys\\.assign\\(&key\\)\\.await\\?\\.seal;\\s*records\\.claim_staged_payload\\(\\s*self\\.database, StagedPayloadKey \\{ address, epoch: self\\.epoch, seal, units: units\\.clone\\(\\) \\},\\s*\\)\\.await\\?;\\s*self\\.payloads\\.lock\\(\\)\\.unwrap_or_else\\(PoisonError::into_inner\\)\\.push\\(\\(UnitName::new\\(key\\)\\?,\\s*bytes\\)\\);\\s*return\\s*Ok\\(address\\);\\s*\\}\\s*self\\.output\\.store\\.put_unit",
         "a failure of a publication is told as final only as the verified step says": "fn heard<T>\\([^\\n]*\\n\\s*result\\.map_or_else\\(\\|error\\| failed\\(error\\.effect\\(\\), error\\), Outcome::Done\\)\\s*\\}\\s*fn release_lookup_failure\\([^\\n]*\\n\\s*let write = after_release_lookup\\(&error\\.kind\\);\\s*error\\.with_write\\(write\\)\\s*\\}[\\s\\S]{0,120}?fn publish_order_failure\\([^\\n]*\\n\\s*let rechecked = \\[crate::errors::WORKLOAD_GRANT, rtdb_tx_contract::errors::RESERVATION_EXPIRED, rtdb_tx_contract::errors::RESERVATION_INVALID\\]\\s*\\.contains\\(&error\\.code\\);\\s*let write = after_order\\(&error\\.kind, rechecked\\);\\s*error\\.with_write\\(write\\)\\s*\\}",
         "only a settled root can release an unheld staged payload at or below the writer epoch": "(?s)held = Some\\(root\\.protected_payloads\\(&reader\\)\\.await\\?\\);.*?if !lets_payload_go\\(payload\\.epoch, epoch, held\\.as_ref\\(\\)\\.is_none_or\\(\\|held\\| held\\.contains\\(&payload\\.address\\)\\)\\) \\{\\s*continue;\\s*\\}.*?if payload\\.seal\\.lineage != lineage \\{\\s*return Err\\(.*?records\\.retire_staged_payload\\(database, payload, time\\)\\.await\\?;.*?let\\ authority\\ =\\ self\\.flush_read\\(\\)\\.settled_authority\\(\\)\\?\\.ok_or_else\\(no_writer\\)\\?;\\s*let _ = self\\.flush_read\\(\\)\\.policy_head\\(authority\\)\\.await\\?;\\s*let time = self\\.keeper_time_source\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let root = self\\.require_prefix\\(\\)\\?\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\)\\.clone\\(\\);\\s*retire_unheld_payloads\\(&self\\.store, self\\.options\\.database, authority\\.epoch\\.0, self\\.options\\.units\\.lineage\\(\\), &root, &time\\)",
         "an erased staged part is removed from the ordered root before puncture": "(?s)let root = tx\\.staging_settlement\\(\\)\\.map_or\\(predecessor, \\|edit\\| &edit\\.next\\);.*?directory\\.settle_erased_units\\(predecessor, root, &units, write\\.version\\.0, tx\\.census_moment\\(\\)\\)\\.await\\?.*?pages\\.finish\\(\\)\\.await\\?;.*?write\\.decision = Some\\(writer\\.pipeline\\.settle_erased_staging\\(write\\.version\\.0, decision, edit\\)\\?\\);"
@@ -348,12 +355,12 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Protected Stage carries the database mark and lineage mask in its fold set": "if !publication_flow_step::attach_stage_lineage\\(units\\.is_empty\\(\\)\\) \\{\\s*Ok\\(crate::publication::PreparedStagePart::new\\(body, salt\\)\\)\\s*\\} else \\{\\s*let lineage = self.erasure_reader.reading\\(\\).ok_or_else\\(no_writer\\)\\?.mark\\(\\).clone\\(\\);\\s*let mark = lineage.newest\\(\\*self.options.database.as_bytes\\(\\)\\);\\s*let closures = std::iter::empty\\(\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(body, salt, closures, mark, lineage\\)\\s*\\}\\s*\\}(?s:.*?)let mut prepared = self\\.prepare_stage_body\\(body, &staged_units\\)\\?;"
+        "Protected Stage carries the database mark and lineage mask in its fold set": "if !publication_flow_step::attach_stage_lineage\\(units\\.is_empty\\(\\)\\) \\{\\s*Ok\\(rtdb_writer_index::publication::directory::PreparedStagePart::new\\(body, salt\\)\\)\\s*\\} else \\{\\s*let lineage = self.erasure_reader.reading\\(\\).ok_or_else\\(no_writer\\)\\?.mark\\(\\).clone\\(\\);\\s*let mark = lineage.newest\\(\\*self.options.database.as_bytes\\(\\)\\);\\s*let closures = std::iter::empty\\(\\);\\s*rtdb_writer_index::publication::directory::PreparedStagePart::at_attach_grant\\(body, salt, closures, mark, lineage\\)\\s*\\}\\s*\\}(?s:.*?)let mut prepared = self\\.prepare_stage_body\\(body, &staged_units\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "the part descriptor authenticates and charges its decision fold set": "(?s)StagingPartRef::charge_extensions\\(\\s*body_bytes, !units\\.is_empty\\(\\), unchanged_prefix\\.as_ref\\(\\), decision_fold_set\\.as_ref\\(\\), true,\\s*\\)\\.ok_or_else\\(exhausted\\)\\?;.*?part\\.decision_fold_set = decision_fold_set;.*?value: part\\.encode\\(\\)"
@@ -457,7 +464,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "release replay skips positions undone by restore and applies the shared receipt expiry": "(?s)let position = !u64::from_be_bytes\\(suffix\\);\\s*if !release_stands\\(by_caller, head\\.undone_restore\\(position\\)\\.is_some\\(\\)\\) \\{ return Ok\\(true\\); \\}.*?if found\\.is_none_or\\(\\|newest\\| newest\\.position < release\\.position\\) \\{ found = Some\\(release\\); \\}\\s*// [^\\n]*\\s*Ok\\(named != 0\\)\\s*\\}\\)\\.await\\?;\\s*if let Some\\(release\\) = found \\{\\s*rtdb_tx::transact::require_retained_staging_release\\(release, retention, head\\.witnessed_lower\\(\\)\\)\\?;\\s*\\}\\s*Ok\\(found\\)"
@@ -521,7 +528,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication/directory.rs"
+        "rust/crates/writer-index/src/publication/directory.rs"
       ],
       "require": {
         "staging release retirement scans a bounded prefix strictly below the History floor": "(?s)rtdb_cow_tree::visit\\(self\\.pages, ledger, vec!\\[RELEASE_RETIREMENT\\]\\.\\.release_retirement_key\\(floor, &\\[\\]\\),.*?Ok\\(candidates\\.len\\(\\) < limit\\)",

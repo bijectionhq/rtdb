@@ -7,20 +7,20 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::publication_step::lets_payload_go": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-    "proof::publication_step::may_lease": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-    "proof::publication_step::within_longest": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-    "proof::publication_step::lapse": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::lets_payload_go": "rust/crates/writer-index/src/publication_step.rs",
+    "proof::publication_step::may_lease": "rust/crates/writer-index/src/publication_step.rs",
+    "proof::publication_step::within_longest": "rust/crates/writer-index/src/publication_step.rs",
+    "proof::publication_step::lapse": "rust/crates/writer-index/src/publication_step.rs",
     "proof::laws::a_named_payload_stays": "verification/verus/publication_step/laws.rs",
     "proof::laws::a_recorded_lapse_stays": "verification/verus/publication_step/laws.rs",
-    "proof::publication_step::is_over": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::is_over": "rust/crates/writer-index/src/publication_step.rs",
     "proof::laws::a_discarded_part_is_published_by_nobody": "verification/verus/publication_step/laws.rs",
     "proof::laws::a_part_that_can_be_published_stays": "verification/verus/publication_step/laws.rs",
-    "proof::publication_step::key_answer": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-    "proof::publication_step::release_stands": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::key_answer": "rust/crates/writer-index/src/publication_step.rs",
+    "proof::publication_step::release_stands": "rust/crates/writer-index/src/publication_step.rs",
     "proof::laws::a_publication_has_every_part_or_none": "verification/verus/publication_step/laws.rs",
     "proof::laws::a_key_that_lost_a_part_stays_closed": "verification/verus/publication_step/laws.rs",
-    "proof::publication_step::closed_for": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::closed_for": "rust/crates/writer-index/src/publication_step.rs",
     "proof::laws::no_live_stage_outlives_the_closing": "verification/verus/publication_step/laws.rs"
   },
   "controls": {
@@ -28,14 +28,14 @@
       "defect": "The key of a payload that the root names is retired.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "-> bool { epoch <= through && !named }",
           "replace": "-> bool { epoch <= through }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "lets_payload_go",
           "category": "postcondition not satisfied"
         }
@@ -45,14 +45,14 @@
       "defect": "A stage gets a lease that may be over already.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "{ live && within_longest(until, earliest) }",
           "replace": "{ within_longest(until, earliest) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "may_lease",
           "category": "postcondition not satisfied"
         }
@@ -62,14 +62,14 @@
       "defect": "Near the end of the time range every lease is refused.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "earliest > i64::MAX - LONGEST_LEASE || until",
           "replace": "earliest <= i64::MAX - LONGEST_LEASE && until"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "within_longest",
           "category": "postcondition not satisfied"
         }
@@ -79,14 +79,14 @@
       "defect": "A lease still counts at the very time that it ends.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "    if at < cutoff {\n",
           "replace": "    if at <= cutoff {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "lapse",
           "category": "postcondition not satisfied"
         }
@@ -96,12 +96,12 @@
       "defect": "Code and contract let the payload of a later writer go.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "out == (epoch <= through && !named)",
           "replace": "out == !named"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "-> bool { epoch <= through && !named }",
           "replace": "-> bool { !named }"
         }
@@ -118,12 +118,12 @@
       "defect": "Code and contract say that the log holds every lapse.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "at >= cutoff && ordered >= cutoff,",
           "replace": "at >= cutoff,"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "} else if ordered < cutoff {",
           "replace": "} else if false {"
         }
@@ -140,14 +140,14 @@
       "defect": "Every leased part is discarded, also one that can still be published.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "Some(end) => end <= earliest,",
           "replace": "Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "is_over",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "A part whose lease ended exactly now stays.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "Some(end) => end <= earliest,",
           "replace": "Some(end) => end < earliest,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "is_over",
           "category": "postcondition not satisfied"
         }
@@ -174,12 +174,12 @@
       "defect": "Code and contract discard every leased part.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "(until matches Some(end) && end <= earliest)",
           "replace": "(until is Some)"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "Some(end) => end <= earliest,",
           "replace": "Some(_) => true,"
         }
@@ -201,14 +201,14 @@
       "defect": "A key whose parts were discarded answers as open to every other manifest.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "        Some(release) => if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },",
           "replace": "        Some(release) => if !release.by_caller && !release.same { KeyAnswer::Open } else if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "key_answer",
           "category": "postcondition not satisfied"
         }
@@ -218,14 +218,14 @@
       "defect": "A restore undoes the release of a discard as it undoes an Abandon.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "-> bool { !by_caller || !undone }",
           "replace": "-> bool { !undone }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "release_stands",
           "category": "postcondition not satisfied"
         }
@@ -235,12 +235,12 @@
       "defect": "Code and contract let a key that lost a part take others.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "    out is Open <==> released is None,",
           "replace": "    out is Open <==> (released matches Some(release) ==> !release.by_caller && !release.same),"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "        Some(release) => if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },",
           "replace": "        Some(release) => if !release.by_caller && !release.same { KeyAnswer::Open } else if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },"
         }
@@ -262,12 +262,12 @@
       "defect": "Code and contract let a restore undo every release.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "ensures out == !(by_caller && undone)",
           "replace": "ensures out == !undone"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "-> bool { !by_caller || !undone }",
           "replace": "-> bool { !undone }"
         }
@@ -284,14 +284,14 @@
       "defect": "A closed key opens again after the receipt window, also when a Stage before the closing still has a lease.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "if window < longest { longest } else { window }",
           "replace": "if window < longest { window } else { window }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "function": "closed_for",
           "category": "postcondition not satisfied"
         }
@@ -301,12 +301,12 @@
       "defect": "Code and contract keep a closed key only for the receipt window.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "    out >= LONGEST_LEASE,\n    out == window || out == LONGEST_LEASE,",
           "replace": "    out == window,"
         },
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
           "find": "if window < longest { longest } else { window }",
           "replace": "window"
         }

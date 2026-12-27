@@ -56,7 +56,7 @@ proof fn prefix_cost(charges: Seq<u64>, n: int)
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (next - used <= available(used, limit)),
 ))]
-pub(crate) fn permits(used: u64, next: u64, limit: u64) -> bool {
+pub fn permits(used: u64, next: u64, limit: u64) -> bool {
     next <= used || next <= limit
 }
 

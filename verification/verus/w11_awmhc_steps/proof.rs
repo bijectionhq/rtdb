@@ -15,7 +15,7 @@ pub mod status_step;
 #[path = "../../../rust/crates/history/src/history_pin_step.rs"]
 pub mod history_pin_step;
 
-#[path = "../../../rust/crates/writer/src/pipeline/writer/publication_flow_step.rs"]
+#[path = "../../../rust/crates/writer-index/src/publication_flow_step.rs"]
 pub mod publication_flow_step;
 
 #[path = "../../../rust/crates/writer/src/speculation/speculation_step.rs"]

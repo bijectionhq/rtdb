@@ -5544,8 +5544,8 @@ rust/crates/writer/src/pipeline/writer/plan_step.rs	rust/crates/writer	kernel	24
 rust/crates/writer/src/pipeline/writer/ports.rs	rust/crates/writer	kernel+test	168	0	0	0	0	1	0	161	3	3	0	0	-
 rust/crates/writer/src/pipeline/writer/ports/ports_step.rs	rust/crates/writer	kernel	13	9	0	0	0	0	0	0	0	4	9	0	w10_wte_steps
 rust/crates/writer/src/pipeline/writer/publication.rs	rust/crates/writer	kernel+test	51	0	0	2	0	2	0	44	2	1	0	0	-
-rust/crates/writer/src/pipeline/writer/publication_flow_step.rs	rust/crates/writer	kernel	16	16	0	0	0	0	0	0	0	0	16	0	w11_awmhc_steps
-rust/crates/writer/src/pipeline/writer/publication_step.rs	rust/crates/writer	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	publication_step
+rust/crates/writer-index/src/publication_flow_step.rs	rust/crates/writer	kernel	16	16	0	0	0	0	0	0	0	0	16	0	w11_awmhc_steps
+rust/crates/writer-index/src/publication_step.rs	rust/crates/writer	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	publication_step
 rust/crates/writer/src/pipeline/writer/publication_told.rs	rust/crates/writer	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	publication_told
 rust/crates/writer/src/pipeline/writer/publication_turn.rs	rust/crates/writer	kernel	11	10	0	0	0	0	0	0	0	1	10	0	publication_turn
 rust/crates/writer/src/pipeline/writer/publish_run.rs	rust/crates/writer	kernel	6	2	0	0	0	0	0	0	0	4	1	0	publish_run
@@ -5593,10 +5593,10 @@ rust/crates/writer/src/pipeline/writer/turns/tests.rs	rust/crates/writer	test	13
 rust/crates/writer/src/pipeline/writer/upkeep_step.rs	rust/crates/writer	kernel+test	6	3	0	0	0	0	0	0	2	1	3	0	writer_upkeep
 rust/crates/writer/src/pipeline/writer/witness_time.rs	rust/crates/writer	kernel+test	5	0	3	0	0	0	0	0	1	1	3	0	-
 rust/crates/writer/src/policy.rs	rust/crates/writer	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
-rust/crates/writer/src/publication/balance.rs	rust/crates/writer	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	staged_payload
-rust/crates/writer/src/publication/directory.rs	rust/crates/writer	kernel+test	69	0	0	2	0	0	0	49	17	1	0	0	-
-rust/crates/writer/src/publication/directory_step.rs	rust/crates/writer	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w12_aigabw_steps
-rust/crates/writer/src/publication/stock.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	retry_identity
+rust/crates/writer-index/src/publication/balance.rs	rust/crates/writer	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	staged_payload
+rust/crates/writer-index/src/publication/directory.rs	rust/crates/writer	kernel+test	69	0	0	2	0	0	0	49	17	1	0	0	-
+rust/crates/writer-index/src/publication/directory_step.rs	rust/crates/writer	kernel	16	15	0	0	0	0	0	0	0	1	15	0	w12_aigabw_steps
+rust/crates/writer-index/src/publication/stock.rs	rust/crates/writer	kernel	1	1	0	0	0	0	0	0	0	0	1	0	retry_identity
 rust/crates/writer/src/reclaim.rs	rust/crates/writer	kernel+test	9	0	0	0	0	2	0	3	3	1	0	0	-
 rust/crates/writer/src/record_protection.rs	rust/crates/writer	kernel+test	23	0	0	1	0	0	0	18	4	0	0	0	-
 rust/crates/writer/src/record_protection_step.rs	rust/crates/writer	kernel+test	12	3	3	0	0	0	0	0	5	1	6	0	w21_c01_steps

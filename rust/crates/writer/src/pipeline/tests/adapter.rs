@@ -642,7 +642,7 @@ async fn a_global_and_a_counter_settlement_need_read_and_write_over_every_label(
 #[tokio::test]
 async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     use std::{num::NonZeroU64, sync::Mutex};
-    use crate::publication::PublicationAdmission;
+    use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::fence::{
         FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceRefusal, FenceValue, FenceWrite, LineageStamp,
@@ -4148,7 +4148,7 @@ async fn a_restored_ticket_replays_its_surviving_receipt_without_spending_a_turn
 
 #[tokio::test]
 async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
-    use crate::publication::PublicationAdmission;
+    use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::generation_floor::GenerationLease;
     use rtdb_value::key_id::GenerationUnit;
@@ -4183,7 +4183,7 @@ async fn publish_judges_generations_at_decision_and_replays_without_a_lease() {
 /// its decision was staged. The frame header commits the decision the body records, so the record opens again.
 #[tokio::test]
 async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
-    use crate::publication::PublicationAdmission;
+    use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 
     let cell = Cell::new();
@@ -4214,7 +4214,7 @@ async fn an_erase_that_releases_a_staged_part_signs_the_evidence_it_records() {
 #[tokio::test]
 async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_expiry() {
     use std::num::NonZeroU64;
-    use crate::publication::PublicationAdmission;
+    use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::{
         reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn},
@@ -10223,7 +10223,7 @@ async fn a_write_with_more_units_to_look_up_than_places_is_decided() {
 /// open one.
 #[tokio::test]
 async fn a_stage_judges_the_right_to_a_row_before_its_units() {
-    use crate::publication::PublicationAdmission;
+    use rtdb_writer_index::publication::PublicationAdmission;
     use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
     use rtdb_typed_model::{model::{PLACE, TableDef, TableName}, submit::PutRow};
     use rtdb_domain::scope::{ScopeGrant, ScopeFilter, ScopeTagColumn};
@@ -10254,7 +10254,7 @@ async fn a_stage_judges_the_right_to_a_row_before_its_units() {
         };
         let part = Part::new(Vec::new(), vec![adapter::Mutation::Put { table: table.clone(), row }]).unwrap();
         let lease = rtdb_tx::publication::StageLease::Requested { until: root.longest_lease().await };
-        let body = crate::publication::stored_body(part.with_stage_lease(Some(lease))).unwrap();
+        let body = rtdb_writer_index::publication::directory::stored_body(part.with_stage_lease(Some(lease))).unwrap();
         answers.push(root.stage_stored_part(admission, &id, PartKey { cell: PartCell::HOME, name: b"part".to_vec() }, None, body, 8192, &team).await);
     }
     let [own, closed, open, admitted]: [_; 4] = answers.try_into().unwrap();

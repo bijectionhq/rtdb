@@ -122834,7 +122834,6 @@
         "rtdb_writer::image_export::export_step::scan_from": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::export_step::tenure_of": "rust/crates/writer/src/image_export/export_step.rs",
         "rtdb_writer::image_export::export_step::time_after": "rust/crates/writer/src/image_export/export_step.rs",
-        "rtdb_writer::index_stages::registry_step::registry_needed": "rust/crates/writer/src/index_stages/registry_step.rs",
         "rtdb_writer::opener::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
         "rtdb_writer::opener::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
@@ -123634,31 +123633,6 @@
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_status_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::masks_use_live_snapshot": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::region_exposure_versions": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::attach_stage_lineage": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::check_stage_rights": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::commit_staging_root_noop": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::discard_over_skipped": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::discard_released_any": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::earlier_decision_is_writer": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::erased_units_empty": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::fenced_epoch_below": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::install_stage_retire_on_erased": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::payload_page_needs_root_load": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::publication_database_matches": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::publication_holds_payloads": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::publication_key_len_valid": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::publication_order_decision_time": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::publish_retry_again": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::restore_edit_needs_finish": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_flow_step::retire_releases_skipped": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::closed_for": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::is_over": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::key_answer": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::lapse": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::lets_payload_go": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::may_lease": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::release_stands": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
-        "rtdb_writer::pipeline::writer::publication_step::within_longest": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
         "rtdb_writer::pipeline::writer::publication_told::after_order": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
         "rtdb_writer::pipeline::writer::publication_told::after_release_lookup": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
         "rtdb_writer::pipeline::writer::publication_told::failed": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
@@ -123921,27 +123895,6 @@
         "rtdb_writer::pipeline::writer::writer_w32_step::is_crowded": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::is_successor": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
         "rtdb_writer::pipeline::writer::writer_w32_step::shipment_end": "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs",
-        "rtdb_writer::publication::balance::nonnegative": "rust/crates/writer/src/publication/balance.rs",
-        "rtdb_writer::publication::balance::permits": "rust/crates/writer/src/publication/balance.rs",
-        "rtdb_writer::publication::balance::prefix_cost": "rust/crates/writer/src/publication/balance.rs",
-        "rtdb_writer::publication::balance::retire": "rust/crates/writer/src/publication/balance.rs",
-        "rtdb_writer::publication::balance::revise": "rust/crates/writer/src/publication/balance.rs",
-        "rtdb_writer::publication::directory_step::directory_holds_parts": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::part_name_len_valid": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::publish_body_bytes_step": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::publish_memory_reserve_bytes": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::release_disposition_is_abandon": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::release_disposition_ordinal": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::release_fact_nonzero": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::release_retirement_key_len": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::release_scan_end_len": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::release_slot_named_bytes": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::release_slot_prefix_tag": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::restore_balance_matches": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::restore_released_step": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::retirement_limit_positive": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::directory_step::retirement_primary_offset_valid": "rust/crates/writer/src/publication/directory_step.rs",
-        "rtdb_writer::publication::stock::part_charge": "rust/crates/writer/src/publication/stock.rs",
         "rtdb_writer::reclaim::reclaim_step::record": "rust/crates/writer/src/reclaim_step.rs",
         "rtdb_writer::record_protection::record_protection_step::checked_opening": "rust/crates/writer/src/record_protection_step.rs",
         "rtdb_writer::record_protection::record_protection_step::hex_digit": "rust/crates/writer/src/record_protection_step.rs",
@@ -124977,111 +124930,6 @@
           "find": "pub fn preload_own_ledgers_eligible(depth: u32, has_lost: bool) -> bool {\n    depth == 0 && !has_lost\n}",
           "replace": "pub fn preload_own_ledgers_eligible(depth: u32, has_lost: bool) -> bool {\n    depth == 0\n}"
         },
-        "w11_publication_flow_step_commit_staging_root_noop_inverts": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::commit_staging_root_noop",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn commit_staging_root_noop(same_root: bool) -> bool {\n    same_root\n}",
-          "replace": "pub fn commit_staging_root_noop(same_root: bool) -> bool {\n    !same_root\n}",
-          "defect": "commit_staging_root_noop appends unchanged roots."
-        },
-        "w11_publication_flow_step_discard_over_skipped_ignores_leaves_lapses": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::discard_over_skipped",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn discard_over_skipped(leaves_lapses: bool, has_directory: bool) -> bool {\n    leaves_lapses || !has_directory\n}",
-          "replace": "pub fn discard_over_skipped(leaves_lapses: bool, has_directory: bool) -> bool {\n    !has_directory\n}",
-          "defect": "discard_over_skipped discards even when writer leaves lapses."
-        },
-        "w11_publication_flow_step_discard_released_any_ignores_one": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::discard_released_any",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn discard_released_any(released: u64) -> bool {\n    released != 0\n}",
-          "replace": "pub fn discard_released_any(released: u64) -> bool {\n    released > 1\n}",
-          "defect": "discard_released_any returns false when 1 byte released."
-        },
-        "w11_publication_flow_step_earlier_decision_is_writer_inverts": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::earlier_decision_is_writer",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn earlier_decision_is_writer(is_writer: bool) -> bool {\n    is_writer\n}",
-          "replace": "pub fn earlier_decision_is_writer(is_writer: bool) -> bool {\n    !is_writer\n}",
-          "defect": "earlier_decision_is_writer accepts non-writer seats for earlier decisions."
-        },
-        "w11_publication_flow_step_erased_units_empty_treats_one_empty": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::erased_units_empty",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn erased_units_empty(units_len: usize) -> bool {\n    units_len == 0\n}",
-          "replace": "pub fn erased_units_empty(units_len: usize) -> bool {\n    units_len <= 1\n}",
-          "defect": "erased_units_empty treats 1 closed unit as empty."
-        },
-        "w11_publication_flow_step_fenced_epoch_below_returns_same_epoch": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::fenced_epoch_below",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn fenced_epoch_below(hot_epoch: u64) -> Option<u64> {\n    hot_epoch.checked_sub(1)\n}",
-          "replace": "pub fn fenced_epoch_below(hot_epoch: u64) -> Option<u64> {\n    if hot_epoch == 0 { None } else { Some(hot_epoch) }\n}",
-          "defect": "fenced_epoch_below returns hot_epoch instead of hot_epoch - 1."
-        },
-        "w11_publication_flow_step_install_stage_retire_on_erased_inverts": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::install_stage_retire_on_erased",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn install_stage_retire_on_erased(is_err_erased_unit: bool) -> bool {\n    is_err_erased_unit\n}",
-          "replace": "pub fn install_stage_retire_on_erased(is_err_erased_unit: bool) -> bool {\n    !is_err_erased_unit\n}",
-          "defect": "install_stage_retire_on_erased skips retirement on erased unit."
-        },
-        "w11_publication_flow_step_payload_page_needs_root_load_loads_empty_page": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::payload_page_needs_root_load",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn payload_page_needs_root_load(has_held: bool, page_empty: bool) -> bool {\n    !has_held && !page_empty\n}",
-          "replace": "pub fn payload_page_needs_root_load(has_held: bool, page_empty: bool) -> bool {\n    !has_held\n}",
-          "defect": "payload_page_needs_root_load loads root on empty pages."
-        },
-        "w11_publication_flow_step_publication_database_matches_ignores_head": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::publication_database_matches",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn publication_database_matches(id_matches_writer: bool, id_matches_head: bool) -> bool {\n    id_matches_writer && id_matches_head\n}",
-          "replace": "pub fn publication_database_matches(id_matches_writer: bool, id_matches_head: bool) -> bool {\n    id_matches_writer\n}",
-          "defect": "publication_database_matches ignores head log id."
-        },
-        "w11_publication_flow_step_publication_holds_payloads_always_false": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::publication_holds_payloads",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn publication_holds_payloads(payload_count: usize) -> bool {\n    payload_count > 0\n}",
-          "replace": "pub fn publication_holds_payloads(payload_count: usize) -> bool {\n    false\n}",
-          "defect": "publication_holds_payloads ignores buffered protected payloads."
-        },
-        "w11_publication_flow_step_publication_key_len_valid_allows_short_key": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::publication_key_len_valid",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn publication_key_len_valid(len: usize) -> bool {\n    len >= MIN_PUBLICATION_KEY_BYTES && len <= MAX_PUBLICATION_KEY_BYTES\n}",
-          "replace": "pub fn publication_key_len_valid(len: usize) -> bool {\n    len <= MAX_PUBLICATION_KEY_BYTES\n}",
-          "defect": "publication_key_len_valid accepts keys shorter than 16 bytes."
-        },
-        "w11_publication_flow_step_publication_order_decision_time_picks_min": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::publication_order_decision_time",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn publication_order_decision_time(assigned: i64, order_time: i64) -> i64 {\n    if assigned >= order_time { assigned } else { order_time }\n}",
-          "replace": "pub fn publication_order_decision_time(assigned: i64, order_time: i64) -> i64 {\n    if assigned <= order_time { assigned } else { order_time }\n}",
-          "defect": "publication_order_decision_time picks min instead of max."
-        },
-        "w11_publication_flow_step_publish_retry_again_drops_probe_retired": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::publish_retry_again",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "    is_descendant_unread || is_probe_retired || is_proposal_expired",
-          "replace": "    is_descendant_unread || is_proposal_expired",
-          "defect": "publish_retry_again ignores BindingProbeRetired."
-        },
-        "w11_publication_flow_step_restore_edit_needs_finish_inverts": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::restore_edit_needs_finish",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn restore_edit_needs_finish(has_edit: bool) -> bool {\n    has_edit\n}",
-          "replace": "pub fn restore_edit_needs_finish(has_edit: bool) -> bool {\n    !has_edit\n}",
-          "defect": "restore_edit_needs_finish skips finishing a restore staging edit."
-        },
-        "w11_publication_flow_step_retire_releases_skipped_ignores_unsettled": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::retire_releases_skipped",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": ") -> bool {\n    leaves_lapses || !has_ledger || !settled_for_flush\n}",
-          "replace": ") -> bool {\n    leaves_lapses || !has_ledger\n}",
-          "defect": "retire_releases_skipped retires even when not settled for flush."
-        },
         "w11_speculation_step_append_room_available_allows_at_max": {
           "function": "rtdb_writer::speculation::speculation_step::append_room_available",
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -125194,111 +125042,6 @@
           "replace": "pub fn speculative_prefix_fits(prefix_len: usize, current_len: usize, lowbit: usize) -> bool {\n    prefix_len <= current_len && current_len - prefix_len <= lowbit\n}",
           "defect": "speculative_prefix_fits allows diff == lowbit."
         },
-        "w12_directory_step_directory_holds_parts_always_true": {
-          "function": "rtdb_writer::publication::directory_step::directory_holds_parts",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn directory_holds_parts(part_count: usize) -> bool {\n    part_count > 0\n}",
-          "replace": "pub fn directory_holds_parts(part_count: usize) -> bool {\n    true\n}",
-          "defect": "directory_holds_parts reports empty directory as holding parts."
-        },
-        "w12_directory_step_part_name_len_valid_allows_empty": {
-          "function": "rtdb_writer::publication::directory_step::part_name_len_valid",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn part_name_len_valid(len: usize, max_len: usize) -> bool {\n    len > 0 && len <= max_len\n}",
-          "replace": "pub fn part_name_len_valid(len: usize, max_len: usize) -> bool {\n    len <= max_len\n}",
-          "defect": "part_name_len_valid admits empty part names."
-        },
-        "w12_directory_step_publish_body_bytes_step_ignores_part": {
-          "function": "rtdb_writer::publication::directory_step::publish_body_bytes_step",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn publish_body_bytes_step(used: usize, part_bytes: usize) -> Option<usize> {\n    used.checked_add(part_bytes)\n}",
-          "replace": "pub fn publish_body_bytes_step(used: usize, part_bytes: usize) -> Option<usize> {\n    Some(used)\n}",
-          "defect": "publish_body_bytes_step drops part_bytes."
-        },
-        "w12_directory_step_publish_memory_reserve_bytes_multiplies_by_2": {
-          "function": "rtdb_writer::publication::directory_step::publish_memory_reserve_bytes",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn publish_memory_reserve_bytes(total_body_bytes: usize) -> Option<usize> {\n    total_body_bytes.checked_mul(4)\n}",
-          "replace": "pub fn publish_memory_reserve_bytes(total_body_bytes: usize) -> Option<usize> {\n    total_body_bytes.checked_mul(2)\n}",
-          "defect": "publish_memory_reserve_bytes multiplies by 2 instead of 4."
-        },
-        "w12_directory_step_release_disposition_is_abandon_inverts": {
-          "function": "rtdb_writer::publication::directory_step::release_disposition_is_abandon",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn release_disposition_is_abandon(is_abandoned: bool) -> bool {\n    is_abandoned\n}",
-          "replace": "pub fn release_disposition_is_abandon(is_abandoned: bool) -> bool {\n    !is_abandoned\n}",
-          "defect": "release_disposition_is_abandon inverts Abandon classification."
-        },
-        "w12_directory_step_release_disposition_ordinal_swaps_lapsed": {
-          "function": "rtdb_writer::publication::directory_step::release_disposition_ordinal",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "        DispositionTag::Lapsed => 3,\n",
-          "replace": "        DispositionTag::Lapsed => 2,\n",
-          "defect": "release_disposition_ordinal maps Lapsed to 2 instead of 3."
-        },
-        "w12_directory_step_release_fact_nonzero_allows_zero": {
-          "function": "rtdb_writer::publication::directory_step::release_fact_nonzero",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn release_fact_nonzero(released_bytes: u64) -> bool {\n    released_bytes > 0\n}",
-          "replace": "pub fn release_fact_nonzero(released_bytes: u64) -> bool {\n    true\n}",
-          "defect": "release_fact_nonzero admits 0 released bytes."
-        },
-        "w12_directory_step_release_retirement_key_len_adds_8": {
-          "function": "rtdb_writer::publication::directory_step::release_retirement_key_len",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn release_retirement_key_len(primary_len: usize) -> Option<usize> {\n    primary_len.checked_add(9)\n}",
-          "replace": "pub fn release_retirement_key_len(primary_len: usize) -> Option<usize> {\n    primary_len.checked_add(8)\n}",
-          "defect": "release_retirement_key_len adds 8 instead of 9."
-        },
-        "w12_directory_step_release_scan_end_len_drops_header": {
-          "function": "rtdb_writer::publication::directory_step::release_scan_end_len",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "    match prefix_len.checked_add(named_bytes) {\n        Some(base) => base.checked_add(9),\n        None => None,\n    }",
-          "replace": "    prefix_len.checked_add(named_bytes)",
-          "defect": "release_scan_end_len omits the 9-byte suffix length."
-        },
-        "w12_directory_step_release_slot_named_bytes_always_zero": {
-          "function": "rtdb_writer::publication::directory_step::release_slot_named_bytes",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn release_slot_named_bytes(is_abandon: bool, digest_bytes: usize) -> usize {\n    if is_abandon { 0 } else { digest_bytes }\n}",
-          "replace": "pub fn release_slot_named_bytes(is_abandon: bool, digest_bytes: usize) -> usize {\n    0\n}",
-          "defect": "release_slot_named_bytes drops digest bytes on Discard slot."
-        },
-        "w12_directory_step_release_slot_prefix_tag_swaps_tags": {
-          "function": "rtdb_writer::publication::directory_step::release_slot_prefix_tag",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn release_slot_prefix_tag(is_abandon: bool) -> u8 {\n    if is_abandon { 0 } else { 1 }\n}",
-          "replace": "pub fn release_slot_prefix_tag(is_abandon: bool) -> u8 {\n    if is_abandon { 1 } else { 0 }\n}",
-          "defect": "release_slot_prefix_tag swaps Abandon (0) and Discard (1)."
-        },
-        "w12_directory_step_restore_balance_matches_uses_le": {
-          "function": "rtdb_writer::publication::directory_step::restore_balance_matches",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn restore_balance_matches(released_total: u64, charged_bytes: u64) -> bool {\n    released_total == charged_bytes\n}",
-          "replace": "pub fn restore_balance_matches(released_total: u64, charged_bytes: u64) -> bool {\n    released_total <= charged_bytes\n}",
-          "defect": "restore_balance_matches accepts under-accounted restore balance."
-        },
-        "w12_directory_step_restore_released_step_ignores_released": {
-          "function": "rtdb_writer::publication::directory_step::restore_released_step",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn restore_released_step(total: u64, released: u64) -> Option<u64> {\n    total.checked_add(released)\n}",
-          "replace": "pub fn restore_released_step(total: u64, released: u64) -> Option<u64> {\n    Some(total)\n}",
-          "defect": "restore_released_step drops released bytes."
-        },
-        "w12_directory_step_retirement_limit_positive_allows_zero": {
-          "function": "rtdb_writer::publication::directory_step::retirement_limit_positive",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn retirement_limit_positive(limit: usize) -> bool {\n    limit > 0\n}",
-          "replace": "pub fn retirement_limit_positive(limit: usize) -> bool {\n    true\n}",
-          "defect": "retirement_limit_positive admits 0 batch limit."
-        },
-        "w12_directory_step_retirement_primary_offset_valid_allows_8": {
-          "function": "rtdb_writer::publication::directory_step::retirement_primary_offset_valid",
-          "file": "rust/crates/writer/src/publication/directory_step.rs",
-          "find": "pub fn retirement_primary_offset_valid(index_key_len: usize) -> bool {\n    index_key_len >= 9\n}",
-          "replace": "pub fn retirement_primary_offset_valid(index_key_len: usize) -> bool {\n    index_key_len >= 8\n}",
-          "defect": "retirement_primary_offset_valid admits 8-byte key."
-        },
         "w13_c08_append_step_capture_matches": {
           "function": "rtdb_writer::pipeline::writer::append::append_step::capture_matches",
           "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
@@ -125358,12 +125101,6 @@
           "file": "rust/crates/writer/src/pipeline/writer/append/append_step.rs",
           "find": "    at == last\n}",
           "replace": "    at <= last\n}"
-        },
-        "w13_c08_due_step_registry_needed": {
-          "function": "rtdb_writer::index_stages::registry_step::registry_needed",
-          "file": "rust/crates/writer/src/index_stages/registry_step.rs",
-          "find": "    catalog || live\n}",
-          "replace": "    catalog && live\n}"
         },
         "w14_c03_fork_bitemporal_cut": {
           "function": "rtdb_writer::pipeline::fork::fork_step::bitemporal_cut",
@@ -128107,13 +127844,6 @@
           "replace": "if !batchable { Arrival::Queue } else if idle",
           "defect": "Queues a non-batchable submission behind earlier in-flight writes."
         },
-        "writer_attach_stage_lineage": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::attach_stage_lineage",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "    !empty\n}",
-          "replace": "    empty\n}",
-          "defect": "Stores a part with protected units without its lineage mark."
-        },
         "writer_batch_take_grant": {
           "function": "rtdb_writer::pipeline::sequencer::Batch::take_grant",
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
@@ -128164,13 +127894,6 @@
           "find": "if quorum && evidence.is_none() {",
           "replace": "if quorum && !replayed && evidence.is_none() {",
           "defect": "Permit replay without the requested quorum evidence."
-        },
-        "writer_check_stage_rights": {
-          "function": "rtdb_writer::pipeline::writer::publication_flow_step::check_stage_rights",
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "    !(empty || unrestricted)",
-          "replace": "    !empty",
-          "defect": "Rechecks rights even when every label is writable."
         },
         "writer_complete_attempt_wrong_result": {
           "function": "rtdb_writer::pipeline::writer::decisions::resolution_step::complete_attempt",
@@ -147400,6 +147123,290 @@
           "file": "rust/crates/cell-custody/src/logkeeper_logs_w42_step.rs",
           "find": "    remaining_ns != 0\n",
           "replace": "    remaining_ns > 1\n"
+        }
+      }
+    },
+    "rust/crates/writer-index": {
+      "areas_only": [],
+      "required": {
+        "rtdb_writer_index::index_stages::registry_step::registry_needed": "rust/crates/writer-index/src/index_stages/registry_step.rs",
+        "rtdb_writer_index::publication_flow_step::attach_stage_lineage": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::check_stage_rights": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::commit_staging_root_noop": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::discard_over_skipped": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::discard_released_any": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::earlier_decision_is_writer": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::erased_units_empty": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::fenced_epoch_below": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::install_stage_retire_on_erased": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::payload_page_needs_root_load": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::publication_database_matches": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::publication_holds_payloads": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::publication_key_len_valid": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::publication_order_decision_time": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::publish_retry_again": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::restore_edit_needs_finish": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_flow_step::retire_releases_skipped": "rust/crates/writer-index/src/publication_flow_step.rs",
+        "rtdb_writer_index::publication_step::closed_for": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication_step::is_over": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication_step::key_answer": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication_step::lapse": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication_step::lets_payload_go": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication_step::may_lease": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication_step::release_stands": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication_step::within_longest": "rust/crates/writer-index/src/publication_step.rs",
+        "rtdb_writer_index::publication::balance::nonnegative": "rust/crates/writer-index/src/publication/balance.rs",
+        "rtdb_writer_index::publication::balance::permits": "rust/crates/writer-index/src/publication/balance.rs",
+        "rtdb_writer_index::publication::balance::prefix_cost": "rust/crates/writer-index/src/publication/balance.rs",
+        "rtdb_writer_index::publication::balance::retire": "rust/crates/writer-index/src/publication/balance.rs",
+        "rtdb_writer_index::publication::balance::revise": "rust/crates/writer-index/src/publication/balance.rs",
+        "rtdb_writer_index::publication::directory_step::directory_holds_parts": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::part_name_len_valid": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::publish_body_bytes_step": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::publish_memory_reserve_bytes": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::release_disposition_is_abandon": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::release_disposition_ordinal": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::release_fact_nonzero": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::release_retirement_key_len": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::release_scan_end_len": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::release_slot_named_bytes": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::release_slot_prefix_tag": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::restore_balance_matches": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::restore_released_step": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::retirement_limit_positive": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::directory_step::retirement_primary_offset_valid": "rust/crates/writer-index/src/publication/directory_step.rs",
+        "rtdb_writer_index::publication::stock::part_charge": "rust/crates/writer-index/src/publication/stock.rs"
+      },
+      "controls": {
+        "w11_publication_flow_step_commit_staging_root_noop_inverts": {
+          "function": "rtdb_writer_index::publication_flow_step::commit_staging_root_noop",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn commit_staging_root_noop(same_root: bool) -> bool {\n    same_root\n}",
+          "replace": "pub fn commit_staging_root_noop(same_root: bool) -> bool {\n    !same_root\n}",
+          "defect": "commit_staging_root_noop appends unchanged roots."
+        },
+        "w11_publication_flow_step_discard_over_skipped_ignores_leaves_lapses": {
+          "function": "rtdb_writer_index::publication_flow_step::discard_over_skipped",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn discard_over_skipped(leaves_lapses: bool, has_directory: bool) -> bool {\n    leaves_lapses || !has_directory\n}",
+          "replace": "pub fn discard_over_skipped(leaves_lapses: bool, has_directory: bool) -> bool {\n    !has_directory\n}",
+          "defect": "discard_over_skipped discards even when writer leaves lapses."
+        },
+        "w11_publication_flow_step_discard_released_any_ignores_one": {
+          "function": "rtdb_writer_index::publication_flow_step::discard_released_any",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn discard_released_any(released: u64) -> bool {\n    released != 0\n}",
+          "replace": "pub fn discard_released_any(released: u64) -> bool {\n    released > 1\n}",
+          "defect": "discard_released_any returns false when 1 byte released."
+        },
+        "w11_publication_flow_step_earlier_decision_is_writer_inverts": {
+          "function": "rtdb_writer_index::publication_flow_step::earlier_decision_is_writer",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn earlier_decision_is_writer(is_writer: bool) -> bool {\n    is_writer\n}",
+          "replace": "pub fn earlier_decision_is_writer(is_writer: bool) -> bool {\n    !is_writer\n}",
+          "defect": "earlier_decision_is_writer accepts non-writer seats for earlier decisions."
+        },
+        "w11_publication_flow_step_erased_units_empty_treats_one_empty": {
+          "function": "rtdb_writer_index::publication_flow_step::erased_units_empty",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn erased_units_empty(units_len: usize) -> bool {\n    units_len == 0\n}",
+          "replace": "pub fn erased_units_empty(units_len: usize) -> bool {\n    units_len <= 1\n}",
+          "defect": "erased_units_empty treats 1 closed unit as empty."
+        },
+        "w11_publication_flow_step_fenced_epoch_below_returns_same_epoch": {
+          "function": "rtdb_writer_index::publication_flow_step::fenced_epoch_below",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn fenced_epoch_below(hot_epoch: u64) -> Option<u64> {\n    hot_epoch.checked_sub(1)\n}",
+          "replace": "pub fn fenced_epoch_below(hot_epoch: u64) -> Option<u64> {\n    if hot_epoch == 0 { None } else { Some(hot_epoch) }\n}",
+          "defect": "fenced_epoch_below returns hot_epoch instead of hot_epoch - 1."
+        },
+        "w11_publication_flow_step_install_stage_retire_on_erased_inverts": {
+          "function": "rtdb_writer_index::publication_flow_step::install_stage_retire_on_erased",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn install_stage_retire_on_erased(is_err_erased_unit: bool) -> bool {\n    is_err_erased_unit\n}",
+          "replace": "pub fn install_stage_retire_on_erased(is_err_erased_unit: bool) -> bool {\n    !is_err_erased_unit\n}",
+          "defect": "install_stage_retire_on_erased skips retirement on erased unit."
+        },
+        "w11_publication_flow_step_payload_page_needs_root_load_loads_empty_page": {
+          "function": "rtdb_writer_index::publication_flow_step::payload_page_needs_root_load",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn payload_page_needs_root_load(has_held: bool, page_empty: bool) -> bool {\n    !has_held && !page_empty\n}",
+          "replace": "pub fn payload_page_needs_root_load(has_held: bool, page_empty: bool) -> bool {\n    !has_held\n}",
+          "defect": "payload_page_needs_root_load loads root on empty pages."
+        },
+        "w11_publication_flow_step_publication_database_matches_ignores_head": {
+          "function": "rtdb_writer_index::publication_flow_step::publication_database_matches",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn publication_database_matches(id_matches_writer: bool, id_matches_head: bool) -> bool {\n    id_matches_writer && id_matches_head\n}",
+          "replace": "pub fn publication_database_matches(id_matches_writer: bool, id_matches_head: bool) -> bool {\n    id_matches_writer\n}",
+          "defect": "publication_database_matches ignores head log id."
+        },
+        "w11_publication_flow_step_publication_holds_payloads_always_false": {
+          "function": "rtdb_writer_index::publication_flow_step::publication_holds_payloads",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn publication_holds_payloads(payload_count: usize) -> bool {\n    payload_count > 0\n}",
+          "replace": "pub fn publication_holds_payloads(payload_count: usize) -> bool {\n    false\n}",
+          "defect": "publication_holds_payloads ignores buffered protected payloads."
+        },
+        "w11_publication_flow_step_publication_key_len_valid_allows_short_key": {
+          "function": "rtdb_writer_index::publication_flow_step::publication_key_len_valid",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn publication_key_len_valid(len: usize) -> bool {\n    len >= MIN_PUBLICATION_KEY_BYTES && len <= MAX_PUBLICATION_KEY_BYTES\n}",
+          "replace": "pub fn publication_key_len_valid(len: usize) -> bool {\n    len <= MAX_PUBLICATION_KEY_BYTES\n}",
+          "defect": "publication_key_len_valid accepts keys shorter than 16 bytes."
+        },
+        "w11_publication_flow_step_publication_order_decision_time_picks_min": {
+          "function": "rtdb_writer_index::publication_flow_step::publication_order_decision_time",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn publication_order_decision_time(assigned: i64, order_time: i64) -> i64 {\n    if assigned >= order_time { assigned } else { order_time }\n}",
+          "replace": "pub fn publication_order_decision_time(assigned: i64, order_time: i64) -> i64 {\n    if assigned <= order_time { assigned } else { order_time }\n}",
+          "defect": "publication_order_decision_time picks min instead of max."
+        },
+        "w11_publication_flow_step_publish_retry_again_drops_probe_retired": {
+          "function": "rtdb_writer_index::publication_flow_step::publish_retry_again",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "    is_descendant_unread || is_probe_retired || is_proposal_expired",
+          "replace": "    is_descendant_unread || is_proposal_expired",
+          "defect": "publish_retry_again ignores BindingProbeRetired."
+        },
+        "w11_publication_flow_step_restore_edit_needs_finish_inverts": {
+          "function": "rtdb_writer_index::publication_flow_step::restore_edit_needs_finish",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "pub fn restore_edit_needs_finish(has_edit: bool) -> bool {\n    has_edit\n}",
+          "replace": "pub fn restore_edit_needs_finish(has_edit: bool) -> bool {\n    !has_edit\n}",
+          "defect": "restore_edit_needs_finish skips finishing a restore staging edit."
+        },
+        "w11_publication_flow_step_retire_releases_skipped_ignores_unsettled": {
+          "function": "rtdb_writer_index::publication_flow_step::retire_releases_skipped",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": ") -> bool {\n    leaves_lapses || !has_ledger || !settled_for_flush\n}",
+          "replace": ") -> bool {\n    leaves_lapses || !has_ledger\n}",
+          "defect": "retire_releases_skipped retires even when not settled for flush."
+        },
+        "w12_directory_step_directory_holds_parts_always_true": {
+          "function": "rtdb_writer_index::publication::directory_step::directory_holds_parts",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn directory_holds_parts(part_count: usize) -> bool {\n    part_count > 0\n}",
+          "replace": "pub fn directory_holds_parts(part_count: usize) -> bool {\n    true\n}",
+          "defect": "directory_holds_parts reports empty directory as holding parts."
+        },
+        "w12_directory_step_part_name_len_valid_allows_empty": {
+          "function": "rtdb_writer_index::publication::directory_step::part_name_len_valid",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn part_name_len_valid(len: usize, max_len: usize) -> bool {\n    len > 0 && len <= max_len\n}",
+          "replace": "pub fn part_name_len_valid(len: usize, max_len: usize) -> bool {\n    len <= max_len\n}",
+          "defect": "part_name_len_valid admits empty part names."
+        },
+        "w12_directory_step_publish_body_bytes_step_ignores_part": {
+          "function": "rtdb_writer_index::publication::directory_step::publish_body_bytes_step",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn publish_body_bytes_step(used: usize, part_bytes: usize) -> Option<usize> {\n    used.checked_add(part_bytes)\n}",
+          "replace": "pub fn publish_body_bytes_step(used: usize, part_bytes: usize) -> Option<usize> {\n    Some(used)\n}",
+          "defect": "publish_body_bytes_step drops part_bytes."
+        },
+        "w12_directory_step_publish_memory_reserve_bytes_multiplies_by_2": {
+          "function": "rtdb_writer_index::publication::directory_step::publish_memory_reserve_bytes",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn publish_memory_reserve_bytes(total_body_bytes: usize) -> Option<usize> {\n    total_body_bytes.checked_mul(4)\n}",
+          "replace": "pub fn publish_memory_reserve_bytes(total_body_bytes: usize) -> Option<usize> {\n    total_body_bytes.checked_mul(2)\n}",
+          "defect": "publish_memory_reserve_bytes multiplies by 2 instead of 4."
+        },
+        "w12_directory_step_release_disposition_is_abandon_inverts": {
+          "function": "rtdb_writer_index::publication::directory_step::release_disposition_is_abandon",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn release_disposition_is_abandon(is_abandoned: bool) -> bool {\n    is_abandoned\n}",
+          "replace": "pub fn release_disposition_is_abandon(is_abandoned: bool) -> bool {\n    !is_abandoned\n}",
+          "defect": "release_disposition_is_abandon inverts Abandon classification."
+        },
+        "w12_directory_step_release_disposition_ordinal_swaps_lapsed": {
+          "function": "rtdb_writer_index::publication::directory_step::release_disposition_ordinal",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "        DispositionTag::Lapsed => 3,\n",
+          "replace": "        DispositionTag::Lapsed => 2,\n",
+          "defect": "release_disposition_ordinal maps Lapsed to 2 instead of 3."
+        },
+        "w12_directory_step_release_fact_nonzero_allows_zero": {
+          "function": "rtdb_writer_index::publication::directory_step::release_fact_nonzero",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn release_fact_nonzero(released_bytes: u64) -> bool {\n    released_bytes > 0\n}",
+          "replace": "pub fn release_fact_nonzero(released_bytes: u64) -> bool {\n    true\n}",
+          "defect": "release_fact_nonzero admits 0 released bytes."
+        },
+        "w12_directory_step_release_retirement_key_len_adds_8": {
+          "function": "rtdb_writer_index::publication::directory_step::release_retirement_key_len",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn release_retirement_key_len(primary_len: usize) -> Option<usize> {\n    primary_len.checked_add(9)\n}",
+          "replace": "pub fn release_retirement_key_len(primary_len: usize) -> Option<usize> {\n    primary_len.checked_add(8)\n}",
+          "defect": "release_retirement_key_len adds 8 instead of 9."
+        },
+        "w12_directory_step_release_scan_end_len_drops_header": {
+          "function": "rtdb_writer_index::publication::directory_step::release_scan_end_len",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "    match prefix_len.checked_add(named_bytes) {\n        Some(base) => base.checked_add(9),\n        None => None,\n    }",
+          "replace": "    prefix_len.checked_add(named_bytes)",
+          "defect": "release_scan_end_len omits the 9-byte suffix length."
+        },
+        "w12_directory_step_release_slot_named_bytes_always_zero": {
+          "function": "rtdb_writer_index::publication::directory_step::release_slot_named_bytes",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn release_slot_named_bytes(is_abandon: bool, digest_bytes: usize) -> usize {\n    if is_abandon { 0 } else { digest_bytes }\n}",
+          "replace": "pub fn release_slot_named_bytes(is_abandon: bool, digest_bytes: usize) -> usize {\n    0\n}",
+          "defect": "release_slot_named_bytes drops digest bytes on Discard slot."
+        },
+        "w12_directory_step_release_slot_prefix_tag_swaps_tags": {
+          "function": "rtdb_writer_index::publication::directory_step::release_slot_prefix_tag",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn release_slot_prefix_tag(is_abandon: bool) -> u8 {\n    if is_abandon { 0 } else { 1 }\n}",
+          "replace": "pub fn release_slot_prefix_tag(is_abandon: bool) -> u8 {\n    if is_abandon { 1 } else { 0 }\n}",
+          "defect": "release_slot_prefix_tag swaps Abandon (0) and Discard (1)."
+        },
+        "w12_directory_step_restore_balance_matches_uses_le": {
+          "function": "rtdb_writer_index::publication::directory_step::restore_balance_matches",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn restore_balance_matches(released_total: u64, charged_bytes: u64) -> bool {\n    released_total == charged_bytes\n}",
+          "replace": "pub fn restore_balance_matches(released_total: u64, charged_bytes: u64) -> bool {\n    released_total <= charged_bytes\n}",
+          "defect": "restore_balance_matches accepts under-accounted restore balance."
+        },
+        "w12_directory_step_restore_released_step_ignores_released": {
+          "function": "rtdb_writer_index::publication::directory_step::restore_released_step",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn restore_released_step(total: u64, released: u64) -> Option<u64> {\n    total.checked_add(released)\n}",
+          "replace": "pub fn restore_released_step(total: u64, released: u64) -> Option<u64> {\n    Some(total)\n}",
+          "defect": "restore_released_step drops released bytes."
+        },
+        "w12_directory_step_retirement_limit_positive_allows_zero": {
+          "function": "rtdb_writer_index::publication::directory_step::retirement_limit_positive",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn retirement_limit_positive(limit: usize) -> bool {\n    limit > 0\n}",
+          "replace": "pub fn retirement_limit_positive(limit: usize) -> bool {\n    true\n}",
+          "defect": "retirement_limit_positive admits 0 batch limit."
+        },
+        "w12_directory_step_retirement_primary_offset_valid_allows_8": {
+          "function": "rtdb_writer_index::publication::directory_step::retirement_primary_offset_valid",
+          "file": "rust/crates/writer-index/src/publication/directory_step.rs",
+          "find": "pub fn retirement_primary_offset_valid(index_key_len: usize) -> bool {\n    index_key_len >= 9\n}",
+          "replace": "pub fn retirement_primary_offset_valid(index_key_len: usize) -> bool {\n    index_key_len >= 8\n}",
+          "defect": "retirement_primary_offset_valid admits 8-byte key."
+        },
+        "w13_c08_due_step_registry_needed": {
+          "function": "rtdb_writer_index::index_stages::registry_step::registry_needed",
+          "file": "rust/crates/writer-index/src/index_stages/registry_step.rs",
+          "find": "    catalog || live\n}",
+          "replace": "    catalog && live\n}"
+        },
+        "writer_attach_stage_lineage": {
+          "function": "rtdb_writer_index::publication_flow_step::attach_stage_lineage",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "    !empty\n}",
+          "replace": "    empty\n}",
+          "defect": "Stores a part with protected units without its lineage mark."
+        },
+        "writer_check_stage_rights": {
+          "function": "rtdb_writer_index::publication_flow_step::check_stage_rights",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
+          "find": "    !(empty || unrestricted)",
+          "replace": "    !empty",
+          "defect": "Rechecks rights even when every label is writable."
         }
       }
     }

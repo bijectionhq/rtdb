@@ -11,9 +11,10 @@ verify = true
 
 [features]
 test-support = ["rtdb-tx/test-support"]
-verus = ["rtdb-fork-staging/verus", "rtdb-attachment/verus", "logkeeper-contract/verus", "logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-dues/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-recovery-proof/verus", "rtdb-restore-plan/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-tx-contract/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
+verus = ["rtdb-writer-index/verus", "rtdb-fork-staging/verus", "rtdb-attachment/verus", "logkeeper-contract/verus", "logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-dr-recovery/verus", "rtdb-dues/verus", "rtdb-effects/verus", "rtdb-erase-ledger/verus", "rtdb-fold-core/verus", "rtdb-fold-persisted/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-ipc/verus", "rtdb-log/verus", "rtdb-reclaim-ledger/verus", "rtdb-recovery-proof/verus", "rtdb-restore-plan/verus", "rtdb-store/verus", "rtdb-tx/verus", "rtdb-tx-contract/verus", "rtdb-typed-engine/verus", "rtdb-typed-model/verus", "rtdb-value/verus", "rtdb-frame-evidence/verus"]
 
 [dependencies]
+rtdb-writer-index.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-buggify.workspace = true
 rtdb-attachment.workspace = true
@@ -47,7 +48,6 @@ bytes.workspace = true
 ciborium.workspace = true
 futures.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-cow-tree.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
@@ -72,6 +72,8 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+rtdb-cow-tree.workspace = true
+rtdb-writer-index = { workspace = true, features = ["test-support"] }
 rtdb-served.workspace = true
 rtdb-erase-ledger = { workspace = true, features = ["test-support"] }
 rtdb-catalog = { workspace = true, features = ["test-support"] }

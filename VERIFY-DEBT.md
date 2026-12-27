@@ -11931,3 +11931,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - refactor(cell): bind keeper and key custody outside the authority (unverified)
   Run `cargo test --locked -p rtdb-cell-custody`, `cargo test --locked -p rtdb-cell disposal`, `cargo test --locked -p rtdb-log scoped_head` and `cargo test --locked -p rtdb-host --features sim --test cell`.
   Verify the key-home and keeper proof areas, evidence reader, release passes, host simulation features and lockfile.
+
+- refactor(writer): isolate index leases and publication staging (unverified)
+  Run `cargo test --locked -p rtdb-writer-index`, `cargo test --locked -p rtdb-writer staging`, `cargo test --locked -p rtdb-writer publication` and `cargo test --locked -p rtdb-adapter-services status`.
+  Verify the directory, staging allocation and publication proof areas and their shell bindings.

@@ -3691,6 +3691,7 @@ dependencies = [
  "rtdb-value",
  "rtdb-wire",
  "rtdb-writer",
+ "rtdb-writer-index",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
@@ -6902,6 +6903,7 @@ dependencies = [
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
+ "rtdb-writer-index",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6911,6 +6913,33 @@ dependencies = [
  "uuid",
  "zeroize",
  "zstd 0.13.6",
+]
+
+[[package]]
+name = "rtdb-writer-index"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-cow-tree",
+ "rtdb-domain",
+ "rtdb-dues",
+ "rtdb-fold-core",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-history",
+ "rtdb-index",
+ "rtdb-keys",
+ "rtdb-log",
+ "rtdb-reclaim-ledger",
+ "rtdb-tx",
+ "rtdb-typed-model",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

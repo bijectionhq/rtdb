@@ -24,7 +24,7 @@ pub mod fired_dues_step;
 #[path = "../../../rust/crates/recovery-proof/src/recovery_step.rs"]
 pub mod recovery_step;
 
-#[path = "../../../rust/crates/writer/src/publication/directory_step.rs"]
+#[path = "../../../rust/crates/writer-index/src/publication/directory_step.rs"]
 pub mod directory_step;
 
 mod laws;

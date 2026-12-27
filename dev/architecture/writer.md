@@ -701,7 +701,7 @@ A recovery that goes on failing is told: `recovery/lasting.rs` counts `rtdb_reco
 ### Staged publication
 
 No RPC reaches Stage, Publish or Abandon any more. The queue and the directory below stand until [their own cut](bijection-boundary-endgame.md#one-submit-for-every-batch).
-`rtdb_writer::publication::Directory` prepares an immutable staging root with keyed part references, unit custody and a stock balance.
+`rtdb_writer_index::publication::directory::Directory` prepares an immutable staging root with keyed part references, unit custody and a stock balance.
 A Stage compares the expected digest at the named placement cell range and part name under its authenticated publication key.
 The directory charges the canonical part address, body and retained metadata, admitting only the increase against available staging stock.
 The writer checks the publication key at the install predecessor and orders an exact `StagingRootEdit` that installs the new root and balance together.

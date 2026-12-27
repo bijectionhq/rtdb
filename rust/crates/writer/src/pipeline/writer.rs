@@ -31,10 +31,6 @@ mod maintenance_authority;
 mod ports;
 mod publication;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod publication_flow_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod publication_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication_told;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publish_run;
@@ -143,7 +139,7 @@ use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommi
 use rtdb_fold_persisted::router_rows::{decode_generation, router_row_id};
 use rtdb_index::generation::{router_generations_table, router_models_table};
 use crate::speculation::{DecisionSnapshot, PreResolved, SnapshotMark, SpeculationDecision, SpeculativeHead, UnpublishedDecision, unread_status};
-use crate::publication::PublicationAdmission;
+use rtdb_writer_index::publication::PublicationAdmission;
 use rtdb_typed_model::submit::Decided;
 use super::adapter_submit::not_seat;
 use super::grant::scope_step;

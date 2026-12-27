@@ -12,7 +12,7 @@ mod rows_step;
 mod append_step;
 #[path = "../../../rust/crates/attachment/src/due/due_step.rs"]
 mod due_step;
-#[path = "../../../rust/crates/writer/src/index_stages/registry_step.rs"]
+#[path = "../../../rust/crates/writer-index/src/index_stages/registry_step.rs"]
 mod registry_step;
 
 mod laws;

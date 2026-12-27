@@ -1,39 +1,25 @@
 use rtdb_value::error::public;
-use std::{collections::BTreeSet, convert::Infallible, sync::{Arc, Mutex, PoisonError}};
+use std::{collections::BTreeSet, convert::Infallible, sync::Arc};
 
-use bytes::Bytes;
 use logkeeper_contract::Lsn;
-use rtdb_blob::key::ObjectKey;
-use rtdb_cow_tree::{AllocatedPageStore, PageReader, StagedPageStore, cow_page::{PageDescriptor, RootRef}};
+use rtdb_writer_index::pages::PublicationPages;
 use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, StagingRelease, StagingRoot, StagingRootEdit};
-use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
-use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_domain::admission::WriteAdmission;
 use rtdb_effects::plan::{Outcome, drive, lent};
-use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, key_id::ProtectedUnits}};
+use {rtdb_domain::admission::client_tag::ClientAdmissionTag, rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName}};
 use uuid::Uuid;
 
-use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
+use rtdb_writer_index::publication::{balance::permits, directory::{Directory, ReleaseSlot, release_refusal}};
 
-use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
+use super::super::receipt_evidence::{ReceiptsNow, Recorded};
 use super::abandon_run;
-use super::publication_flow_step;
-use super::publication_step::{KeyAnswer, Lapse, Released, closed_for, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
+use rtdb_writer_index::publication_flow_step;
+use rtdb_writer_index::publication_step::{KeyAnswer, Lapse, Released, closed_for, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionScope, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
-
-/// Passive page allocation during one ordered edit of the staging root.
-pub(super) struct PublicationPages {
-    reader: Arc<UnitStore>,
-    output: Publication,
-    allocator: ObjectAllocator,
-    database: Uuid,
-    epoch: u64,
-    next: Lsn,
-    /// The protected payloads whose custody is recorded and whose bytes wait for [`Self::finish`].
-    payloads: Mutex<Vec<(UnitName, Bytes)>>,
-}
 
 /// Retire only allocations absent from the installed Home staging root and claimed through this epoch.
 /// The custody owner brackets each settled payload with witnessed lease writes before removing it.
@@ -94,15 +80,10 @@ impl WriterCore {
     /// names the pages is appended, so its own claim protects nothing more and only has to end.
     async fn publication_pages_under(&self, authority: super::super::AppendAuthority, next: Lsn) -> Result<PublicationPages> {
         let expires = self.flush_read().upload_lease_expires().await?;
-        Ok(PublicationPages {
-            reader: Arc::clone(&self.store),
-            output: self.flush_read().publications_at_head(authority, expires)?.publication(),
-            allocator: self.store.object_allocator()?,
-            database: self.options.database,
-            epoch: authority.epoch.0,
-            next,
-            payloads: Mutex::default(),
-        })
+        let output = self.flush_read().publications_at_head(authority, expires)?.publication();
+        PublicationPages::new(
+            Arc::clone(&self.store), output.store, output.keys, self.options.database, authority.epoch.0, next,
+        )
     }
 
     pub(super) async fn settle_erased_staging(
@@ -138,63 +119,6 @@ impl WriterCore {
             pages.finish().await?;
         }
         Ok(edit)
-    }
-}
-
-impl PublicationPages {
-    /// Uploads the protected payloads, then names every page of this edit in its keyring.
-    pub(super) async fn finish(&self) -> Result<()> {
-        let payloads = std::mem::take(&mut *self.payloads.lock().unwrap_or_else(PoisonError::into_inner));
-        for (name, bytes) in payloads {
-            self.output.store.put_unit(&name, &rtdb_value::page_layout::FIXED, bytes).await?;
-        }
-        Ok(self.output.keys.publish().await?)
-    }
-
-    fn holds_payloads(&self) -> bool {
-        publication_flow_step::publication_holds_payloads(self.payloads.lock().unwrap_or_else(PoisonError::into_inner).len())
-    }
-
-    async fn upload(&self, descriptor: PageDescriptor, bytes: Bytes, protected: Option<&ProtectedUnits>) -> Result<PhysicalObjectName> {
-        descriptor.validate()?;
-        let address = self.allocator.allocate()?;
-        let key = ObjectKey::new(address.to_string())?;
-        let records = CollectionRecords::new(&self.reader);
-        // The next uncheckpointed position protects the allocation across a lost append acknowledgement or writer change.
-        records.claim_log_tail(self.database, self.next, std::slice::from_ref(&key)).await?;
-        if let Some(units) = protected {
-            let seal = self.output.keys.assign(&key).await?.seal;
-            records.claim_staged_payload(
-                self.database, StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() },
-            ).await?;
-            self.payloads.lock().unwrap_or_else(PoisonError::into_inner).push((UnitName::new(key)?, bytes));
-            return Ok(address);
-        }
-        self.output.store.put_unit(&UnitName::new(key)?, &rtdb_value::page_layout::FIXED, bytes).await?;
-        Ok(address)
-    }
-}
-
-#[async_trait::async_trait]
-impl PageReader for PublicationPages {
-    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
-        StagingPageReader::new(&self.reader).get_page(page).await
-    }
-}
-
-#[async_trait::async_trait]
-impl AllocatedPageStore for PublicationPages {
-    async fn put_allocated(&self, descriptor: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
-        self.upload(descriptor, bytes, None).await
-    }
-}
-
-#[async_trait::async_trait]
-impl StagedPageStore for PublicationPages {
-    async fn put_staged_payload(
-        &self, descriptor: PageDescriptor, bytes: Bytes, units: &ProtectedUnits,
-    ) -> Result<PhysicalObjectName> {
-        self.upload(descriptor, bytes, Some(units)).await
     }
 }
 
@@ -239,10 +163,10 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
         staging_limit: u64, visibility: &DecisionScope,
-    ) -> Result<crate::publication::StagedPart> {
+    ) -> Result<rtdb_writer_index::publication::directory::StagedPart> {
         let staged = self.stage_within_room(admission, id, key.clone(), expected, body.clone(), staging_limit, visibility).await;
         match staged {
-            Err(full) if full.code.is_one_of(&[crate::errors::STAGING_EXHAUSTED]) => {
+            Err(full) if full.code.is_one_of(&[rtdb_writer_index::errors::STAGING_EXHAUSTED]) => {
                 if !self.discard_lapsed_parts().await { return Err(full); }
                 self.stage_within_room(admission, id, key, expected, body, staging_limit, visibility).await
             }
@@ -274,7 +198,7 @@ impl WriterCore {
         let pages = self.publication_pages().await?;
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
         let directory = Directory::new(&pages, &self.options.memory);
-        let position = self.require_prefix()?.stream.version(pages.next)?.0;
+        let position = self.require_prefix()?.stream.version(pages.next_position())?.0;
         let over = directory.discard_lapsed(&root, position, at, |until| is_over(until.map(|until| until.0), witnessed.lower().0)).await?;
         let Some((released, edit)) = over else { return Ok(0) };
         pages.finish().await?;
@@ -337,17 +261,17 @@ impl WriterCore {
 
     fn prepare_stage_body(
         &self, body: rtdb_tx::publication::StoredPartBody, units: &rtdb_tx::publication::StageUnits,
-    ) -> Result<crate::publication::PreparedStagePart> {
+    ) -> Result<rtdb_writer_index::publication::directory::PreparedStagePart> {
         // Whoever knows the salt can test guesses of an erased body, so it is drawn at random and never derived from it.
         let mut salt = [0; 32];
         self.buffers.object_store().keys().entropy().fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
         if !publication_flow_step::attach_stage_lineage(units.is_empty()) {
-            Ok(crate::publication::PreparedStagePart::new(body, salt))
+            Ok(rtdb_writer_index::publication::directory::PreparedStagePart::new(body, salt))
         } else {
             let lineage = self.erasure_reader.reading().ok_or_else(no_writer)?.mark().clone();
             let mark = lineage.newest(*self.options.database.as_bytes());
             let closures = std::iter::empty();
-            crate::publication::PreparedStagePart::at_attach_grant(body, salt, closures, mark, lineage)
+            rtdb_writer_index::publication::directory::PreparedStagePart::at_attach_grant(body, salt, closures, mark, lineage)
         }
     }
 
@@ -355,7 +279,7 @@ impl WriterCore {
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
         staging_limit: u64, visibility: &DecisionScope,
-    ) -> Result<crate::publication::StagedPart> {
+    ) -> Result<rtdb_writer_index::publication::directory::StagedPart> {
         let (body, until) = self.admit_stage_lease(admission, id, body).await?;
         let part = body.part();
         let head = self.applied_head()?;
@@ -366,12 +290,11 @@ impl WriterCore {
         self.require_open_key(id, None).await?;
         let unchanged_prefix = self.stage_guard_prefix(part).await?;
         let pages = self.publication_pages().await?;
-        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
+        let directory = rtdb_writer_index::publication::directory::Directory::new(&pages, &self.options.memory);
         let meta = &self.require_prefix()?.transactions.head().meta;
         let predecessor = meta.staging_root().clone();
         let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, until).await?;
-        let mut prepared = self.prepare_stage_body(body, &staged_units)?;
-        prepared.unchanged_prefix = unchanged_prefix;
+        let prepared = self.prepare_stage_body(body, &staged_units)?.with_unchanged_prefix(unchanged_prefix);
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;
         let edit = edit.unwrap_or_else(|| StagingRootEdit::new(predecessor.clone(), predecessor));
         let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, manifest: staged.manifest, lease_until: until, lease_cutoff };
@@ -387,7 +310,7 @@ impl WriterCore {
     #[cfg(test)]
     pub(in crate::pipeline) async fn longest_lease(&self) -> Timestamp {
         let witnessed = self.seat.phase.writer().unwrap().keeper_time.witness().await.unwrap();
-        Timestamp(witnessed.lower().0 + super::publication_step::LONGEST_LEASE)
+        Timestamp(witnessed.lower().0 + rtdb_writer_index::publication_step::LONGEST_LEASE)
     }
 
     /// Stages `part`, under the longest lease if it asks for none.
@@ -395,12 +318,12 @@ impl WriterCore {
     pub(in crate::pipeline) async fn stage_publication_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part, staging_limit: u64,
-    ) -> Result<crate::publication::StagedPart> {
+    ) -> Result<rtdb_writer_index::publication::directory::StagedPart> {
         let part = if part.stage_lease().is_some() { part } else {
             let until = self.longest_lease().await;
             part.with_stage_lease(Some(rtdb_tx::publication::StageLease::Requested { until }))
         };
-        self.stage_stored_part(admission, id, key, expected, crate::publication::stored_body(part)?, staging_limit,
+        self.stage_stored_part(admission, id, key, expected, rtdb_writer_index::publication::directory::stored_body(part)?, staging_limit,
             &DecisionScope::unrestricted()).await
     }
 
@@ -493,7 +416,7 @@ impl WriterCore {
         let meta = &self.require_prefix()?.transactions.head().meta;
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
         let at = self.publication_decision_time(witnessed.upper())?;
-        let position = self.require_prefix()?.stream.version(pages.next)?.0;
+        let position = self.require_prefix()?.stream.version(pages.next_position())?.0;
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
         pages.finish().await?;
         self.commit_staging_root(admission, id, edit.at_stage_decision(at, None)?, StagingRootInstall::Abandon).await?;
@@ -674,7 +597,7 @@ impl WriterCore {
         self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;
         let pages = self.publication_pages().await.map_err(Anomaly::with_prior_use_unknown)?;
         self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
-        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
+        let directory = rtdb_writer_index::publication::directory::Directory::new(&pages, &self.options.memory);
         let read = self.erasure_reader.require_reading().map_err(Anomaly::with_prior_use_unknown)?;
         let current = self.require_prefix().map_err(Anomaly::with_prior_use_unknown)?.transactions.head().with_lineage_erasures(Arc::clone(read.erasures()));
         let current = looked_up.as_ref().map_or_else(|| current.clone(), |own| current.asking(own));
@@ -693,7 +616,7 @@ impl WriterCore {
     }
 
     async fn build_publish_request(
-        &self, directory: &crate::publication::Directory<'_>,
+        &self, directory: &rtdb_writer_index::publication::directory::Directory<'_>,
         current: &rtdb_tx::transact::HeadState, call: &PublishCall<'_>, terms: PublishTerms,
     ) -> Result<GuardedWrite> {
         let &PublishCall { admission, id, manifest, tail, within, custody_edep, ref client_admission_tag, .. } = call;
@@ -818,7 +741,7 @@ impl WriterCore {
         }
         let charged = current.charged_bytes();
         if !permits(charged, edit.next.charged_bytes(), staging_limit) {
-            return Err(Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
+            return Err(Anomaly::from_code(rtdb_writer_index::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
         }
         let edit = self.finalize_staging_edit(edit, install).await?;
         if publication_flow_step::commit_staging_root_noop(edit.predecessor == edit.next) { return Ok(()); }

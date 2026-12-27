@@ -99,21 +99,21 @@
     "proof::history_pin_step::holding_pins_has_entries": "rust/crates/history/src/history_pin_step.rs",
     "proof::history_pin_step::cursor_window_notice_micros": "rust/crates/history/src/history_pin_step.rs",
     "proof::history_pin_step::closed_pins_prune_needed": "rust/crates/history/src/history_pin_step.rs",
-    "proof::publication_flow_step::payload_page_needs_root_load": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::publication_holds_payloads": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::fenced_epoch_below": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::erased_units_empty": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::discard_released_any": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::discard_over_skipped": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::restore_edit_needs_finish": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::install_stage_retire_on_erased": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::publish_retry_again": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::retire_releases_skipped": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::publication_key_len_valid": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::publication_database_matches": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::publication_order_decision_time": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::commit_staging_root_noop": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::earlier_decision_is_writer": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+    "proof::publication_flow_step::payload_page_needs_root_load": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::publication_holds_payloads": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::fenced_epoch_below": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::erased_units_empty": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::discard_released_any": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::discard_over_skipped": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::restore_edit_needs_finish": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::install_stage_retire_on_erased": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::publish_retry_again": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::retire_releases_skipped": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::publication_key_len_valid": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::publication_database_matches": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::publication_order_decision_time": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::commit_staging_root_noop": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::earlier_decision_is_writer": "rust/crates/writer-index/src/publication_flow_step.rs",
     "proof::speculation_step::effective_max_in_flight": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::snapshot_is_live": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::prefetch_frame_position": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -165,8 +165,8 @@
     "proof::speculation_step::rebind_window": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::rebind_snapshot": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::rebound_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
-    "proof::publication_flow_step::attach_stage_lineage": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::check_stage_rights": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs"
+    "proof::publication_flow_step::attach_stage_lineage": "rust/crates/writer-index/src/publication_flow_step.rs",
+    "proof::publication_flow_step::check_stage_rights": "rust/crates/writer-index/src/publication_flow_step.rs"
   },
   "controls": {
     "a_foreign_parent_sees_the_fork": {
@@ -1431,14 +1431,14 @@
       "defect": "payload_page_needs_root_load loads root on empty pages.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn payload_page_needs_root_load(has_held: bool, page_empty: bool) -> bool {\n    !has_held && !page_empty\n}",
           "replace": "pub fn payload_page_needs_root_load(has_held: bool, page_empty: bool) -> bool {\n    !has_held\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "payload_page_needs_root_load",
           "category": "postcondition not satisfied"
         }
@@ -1448,14 +1448,14 @@
       "defect": "publication_holds_payloads ignores buffered protected payloads.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn publication_holds_payloads(payload_count: usize) -> bool {\n    payload_count > 0\n}",
           "replace": "pub fn publication_holds_payloads(payload_count: usize) -> bool {\n    false\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "publication_holds_payloads",
           "category": "postcondition not satisfied"
         }
@@ -1465,14 +1465,14 @@
       "defect": "fenced_epoch_below returns hot_epoch instead of hot_epoch - 1.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn fenced_epoch_below(hot_epoch: u64) -> Option<u64> {\n    hot_epoch.checked_sub(1)\n}",
           "replace": "pub fn fenced_epoch_below(hot_epoch: u64) -> Option<u64> {\n    if hot_epoch == 0 { None } else { Some(hot_epoch) }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "fenced_epoch_below",
           "category": "postcondition not satisfied"
         }
@@ -1482,14 +1482,14 @@
       "defect": "erased_units_empty treats 1 closed unit as empty.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn erased_units_empty(units_len: usize) -> bool {\n    units_len == 0\n}",
           "replace": "pub fn erased_units_empty(units_len: usize) -> bool {\n    units_len <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "erased_units_empty",
           "category": "postcondition not satisfied"
         }
@@ -1499,14 +1499,14 @@
       "defect": "discard_released_any returns false when 1 byte released.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn discard_released_any(released: u64) -> bool {\n    released != 0\n}",
           "replace": "pub fn discard_released_any(released: u64) -> bool {\n    released > 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "discard_released_any",
           "category": "postcondition not satisfied"
         }
@@ -1516,14 +1516,14 @@
       "defect": "discard_over_skipped discards even when writer leaves lapses.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn discard_over_skipped(leaves_lapses: bool, has_directory: bool) -> bool {\n    leaves_lapses || !has_directory\n}",
           "replace": "pub fn discard_over_skipped(leaves_lapses: bool, has_directory: bool) -> bool {\n    !has_directory\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "discard_over_skipped",
           "category": "postcondition not satisfied"
         }
@@ -1533,14 +1533,14 @@
       "defect": "restore_edit_needs_finish skips finishing a restore staging edit.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn restore_edit_needs_finish(has_edit: bool) -> bool {\n    has_edit\n}",
           "replace": "pub fn restore_edit_needs_finish(has_edit: bool) -> bool {\n    !has_edit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "restore_edit_needs_finish",
           "category": "postcondition not satisfied"
         }
@@ -1550,14 +1550,14 @@
       "defect": "install_stage_retire_on_erased skips retirement on erased unit.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn install_stage_retire_on_erased(is_err_erased_unit: bool) -> bool {\n    is_err_erased_unit\n}",
           "replace": "pub fn install_stage_retire_on_erased(is_err_erased_unit: bool) -> bool {\n    !is_err_erased_unit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "install_stage_retire_on_erased",
           "category": "postcondition not satisfied"
         }
@@ -1567,14 +1567,14 @@
       "defect": "publish_retry_again ignores BindingProbeRetired.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "    is_descendant_unread || is_probe_retired || is_proposal_expired",
           "replace": "    is_descendant_unread || is_proposal_expired"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "publish_retry_again",
           "category": "postcondition not satisfied"
         }
@@ -1584,14 +1584,14 @@
       "defect": "retire_releases_skipped retires even when not settled for flush.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": ") -> bool {\n    leaves_lapses || !has_ledger || !settled_for_flush\n}",
           "replace": ") -> bool {\n    leaves_lapses || !has_ledger\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "retire_releases_skipped",
           "category": "postcondition not satisfied"
         }
@@ -1601,14 +1601,14 @@
       "defect": "publication_key_len_valid accepts keys shorter than 16 bytes.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn publication_key_len_valid(len: usize) -> bool {\n    len >= MIN_PUBLICATION_KEY_BYTES && len <= MAX_PUBLICATION_KEY_BYTES\n}",
           "replace": "pub fn publication_key_len_valid(len: usize) -> bool {\n    len <= MAX_PUBLICATION_KEY_BYTES\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "publication_key_len_valid",
           "category": "postcondition not satisfied"
         }
@@ -1618,14 +1618,14 @@
       "defect": "publication_database_matches ignores head log id.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn publication_database_matches(id_matches_writer: bool, id_matches_head: bool) -> bool {\n    id_matches_writer && id_matches_head\n}",
           "replace": "pub fn publication_database_matches(id_matches_writer: bool, id_matches_head: bool) -> bool {\n    id_matches_writer\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "publication_database_matches",
           "category": "postcondition not satisfied"
         }
@@ -1635,14 +1635,14 @@
       "defect": "publication_order_decision_time picks min instead of max.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn publication_order_decision_time(assigned: i64, order_time: i64) -> i64 {\n    if assigned >= order_time { assigned } else { order_time }\n}",
           "replace": "pub fn publication_order_decision_time(assigned: i64, order_time: i64) -> i64 {\n    if assigned <= order_time { assigned } else { order_time }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "publication_order_decision_time",
           "category": "postcondition not satisfied"
         }
@@ -1652,14 +1652,14 @@
       "defect": "commit_staging_root_noop appends unchanged roots.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn commit_staging_root_noop(same_root: bool) -> bool {\n    same_root\n}",
           "replace": "pub fn commit_staging_root_noop(same_root: bool) -> bool {\n    !same_root\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "commit_staging_root_noop",
           "category": "postcondition not satisfied"
         }
@@ -1669,14 +1669,14 @@
       "defect": "earlier_decision_is_writer accepts non-writer seats for earlier decisions.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "pub fn earlier_decision_is_writer(is_writer: bool) -> bool {\n    is_writer\n}",
           "replace": "pub fn earlier_decision_is_writer(is_writer: bool) -> bool {\n    !is_writer\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "earlier_decision_is_writer",
           "category": "postcondition not satisfied"
         }
@@ -2434,14 +2434,14 @@
       "defect": "Stores a part with protected units without its lineage mark.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "    !empty\n}",
           "replace": "    empty\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "attach_stage_lineage",
           "category": "postcondition not satisfied"
         }
@@ -2451,14 +2451,14 @@
       "defect": "Rechecks rights even when every label is writable.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "find": "    !(empty || unrestricted)",
           "replace": "    !empty"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
+          "file": "rust/crates/writer-index/src/publication_flow_step.rs",
           "function": "check_stage_rights",
           "category": "postcondition not satisfied"
         }

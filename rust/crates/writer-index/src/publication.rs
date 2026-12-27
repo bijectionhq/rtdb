@@ -4,15 +4,12 @@ use rtdb_typed_model::submit::{AdapterWriter, SubmitGrant};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod balance;
-mod directory;
+pub mod balance;
+pub mod directory;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod directory_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stock;
-pub(crate) use balance::permits;
-pub use directory::{Directory, PreparedStagePart, StagedPart};
-pub(crate) use directory::{ReleaseSlot, release_refusal, stored_body};
 
 /// Writer binding and scoped grant established by the adapter before enqueueing an operation.
 #[derive(Clone, Copy, Debug)]

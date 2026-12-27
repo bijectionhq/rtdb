@@ -2588,7 +2588,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   - `RetryIdentity` ↔ `rtdb_domain::retry_identity::RetryIdentity`
   - Wire codec ↔ `rtdb_adapter_api::typed::{retry_key_to_wire, retry_key_from_wire}`, `rtdb_native_api::transact::{encode_retry_key, decode_retry_key}`, `rtdb_adapter_server::protocol::fields::retry_identity`
   - Ledger admission ↔ `rtdb_tx::ledger::{validate_key, admit_key}`
-  - Publication directory parsing ↔ `rtdb_writer::publication::directory::{parse_entry, accumulate_release, settle_restore}`
+  - Publication directory parsing ↔ `rtdb_writer_index::publication::directory::{parse_entry, accumulate_release, settle_restore}`
 - negative controls (each must fail):
   1. Accept leading byte `0x01..=0x7F` in `RetryIdentity::decode_ledger_bytes` as `Perpetual`: breaks disjointness and reintroduces raw-byte lifetime aliasing.
   2. Mask bit 7 of a 32-byte digest (`digest[0] &= 0x7F`) in `PerpetualIdentity::from_digest` or `RetryIdentity::derived`: collides digests differing only in MSB.

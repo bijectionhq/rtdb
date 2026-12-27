@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/writer/src/pipeline/writer/publication_step.rs"]
+#[path = "../../../rust/crates/writer-index/src/publication_step.rs"]
 mod publication_step;
 
 mod laws;
