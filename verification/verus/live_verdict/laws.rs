@@ -1,4 +1,4 @@
-// What a caller of the live verdict may rely on (`rtdb_tx::transact::LiveWitness`).
+// What a caller of the live verdict may rely on (`rtdb_tx_contract::premises::LiveWitness`).
 use crate::live_verdict::{cause, judged, Observed, Verdict};
 use vstd::prelude::*;
 

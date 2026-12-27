@@ -206,7 +206,7 @@ Restore segment operations have a database-bound read view on the same keeper an
 Resume reopens the preparation under the exact envelope's digest.
 Annex-only writes use the ordinary handle.
 A lost CAS reads back the head and returns its refusal, allowing an ordinary caller to reprepare only after checking an annex-only move on the same logical seal.
-A seal whose reply was lost is settled by the head read after it, never answered as a refusal: `rtdb_cell::decide::after_unknown_seal` resends only from the expected version and counts an End as landed only at the next version when the head records its ending.
+A seal whose reply was lost is settled by the head read after it, never answered as a refusal: `rtdb_log::terminal::LogEnding::settle_unknown` resends only from the expected version and counts an End as landed only at the next version when the head records its ending.
 `rtdb_cell::lifecycle::pool_heads::seal_end` is the one End settlement for drops, terminal decisions, splits and declared losses, and accepts a landed End only when the head selects the envelope it sent.
 Writer reseal refuses Busy after sixteen annex-only displacements without installing a successor and keeps the writer only when no fence or genesis request was sent.
 RTDB stages each Park cut create-only within the database's tagged preparation object, at an address bound to the predecessor, root, position, chain, annex and Restore input.
@@ -851,7 +851,7 @@ Over `n` records from an empty boundary the loop inspects at most `2n` vector en
 The vector uses one word per live cap and may retain unused allocation from an earlier step.
 This sparse representation does not attain the dense worst-case bit bound.
 
-A [page verifier](../../rust/crates/adapter-services/src/protocol/seal_evidence/chain_page.rs) returns `More(next)` only on progress.
+A [page verifier](../../rust/crates/frame-evidence/src/chain_page.rs) returns `More(next)` only on progress.
 Use `next.marker()` as `from_marker` and `RestoreChainStart::Continue(next)` to check the reply.
 This binds the database and carries the order and cap obligations over the page break.
 A bare `FromMarker` starts a fresh query.

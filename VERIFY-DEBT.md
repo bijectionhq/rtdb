@@ -941,6 +941,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - tidy(storage): track inspection and key destruction cutovers (unverified) — Run `dev/check-static.sh`, `cargo test --locked -p rtdb-adapter-api` and `cargo test --locked -p rtdb-erasure`. Verify fresh stores expose only the current read, retention and erase certificate surfaces.
 
+- docs(verification): point storage and replay evidence at current owners (unverified) — Run `dev/check-static.sh` and recheck the system time harness and the affected Lean commentary against the next proof inventory.
+
 - tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.
 
 - refactor(value): separate behavioral kinds from public refusal codes (unverified)

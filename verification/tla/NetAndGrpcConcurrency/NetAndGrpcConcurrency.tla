@@ -5,7 +5,6 @@
 \* rust/crates/net (lib.rs, listen.rs, tcp.rs, tls/mod.rs),
 \* rust/crates/grpc (admission.rs, deadline.rs, egress.rs, request_body.rs,
 \*   router.rs, server.rs),
-\* rust/crates/delivery (delivery.rs),
 \* rust/crates/flight-sql (messages.rs, server.rs, service.rs, state.rs),
 \* rust/crates/outbound (aws.rs, connection_pool.rs, http_client.rs, http_stream.rs),
 \* rust/crates/native-api (grpc/session_service.rs).

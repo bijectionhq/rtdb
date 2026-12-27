@@ -7,7 +7,7 @@ It records facts from the source and its history, and is not legal advice.
 
 ## Origin of the tag
 
-RTDB once vendored Bijection source under `rust/vendor/bijection*`.
+RTDB once vendored Bijection source in the former Rust vendor tree.
 Its `LICENSE.md` was the Functional Source License 1.1 with the Apache 2.0 future license, and its notice read "Copyright 2026 Convex, Inc.".
 Commit `d80a056e88` moved the ranking module of the `affinity` crate into `rtdb-types` as `affinity.rs`, kept its SPDX line, and added the FSL term to the manifest of `rtdb-types`.
 Commits `fbb48fe10f` and `6ba6ba73f2` split `rtdb-types` into `rtdb-value` and `rtdb-budget`, and each took the whole license expression.
@@ -34,12 +34,12 @@ The history of Bijection includes the history of Convex, and no Convex code was 
 
 `rust/crates/domain/src/rendezvous.rs` now names MPL-2.0 in its SPDX line.
 Its `score` and `rank` functions and one test follow `affinity.rs`.
-In Bijection, `992fae210cf` (2026-10-18, Sacha Ichbiah) first wrote the score, its order and that test, in `crates/funrun/src/pool.rs`.
+In Bijection, `992fae210cf` (2026-10-18, Sacha Ichbiah) first wrote the score, its order and that test, in the Bijection funrun crate’s `src/pool.rs`.
 The same author had created that file in `393d909a6fa` (2026-10-15), and `10d040f2354` moved the ranking to the `affinity` crate.
 Convex's tree at `30fb40c2820` (2026-11-13), an upstream commit later than the first two, has no rendezvous hashing.
 `rendezvous/prefix.rs` and `rendezvous_step.rs` were taken out of it later, in RTDB.
 
-`rust/crates/value/src/codec.rs` shares 116 of its 282 compared lines, mostly specifications, with `crates/value/src/digest/image.rs` and `restore.rs` in Bijection.
+`rust/crates/value/src/codec.rs` shares 116 of its 282 compared lines, mostly specifications, with the value crate’s `src/digest/image.rs` and `restore.rs` in Bijection.
 Bijection had them on 2026-12-22 (`c5bea7d1e9a`), and RTDB on 2026-12-23 (`d6c76aa80b`).
 Both commits have the same author, and the names of the shared traits and types do not occur in Convex's tree at `30fb40c2820`.
 `format_tag.rs` also matches Bijection, but RTDB committed it first.
@@ -52,7 +52,7 @@ The license expression of `rtdb-value` has never named it.
 
 ## Outside the four crates
 
-`rtdb-geometry` was adopted from `rust/vendor/bijection-geometry` in `b595329549`.
+`rtdb-geometry` was adopted from the vendored Bijection geometry crate in `b595329549`.
 About 4,400 of its distinct lines still match that tree.
 It declares `license.workspace = true` and carries no FSL or Convex notice.
 

@@ -47,7 +47,7 @@ Git trees at the freeze pin all descriptor source bytes.
 | --- | --- |
 | `rust/crates/history/proto` | `556fcbce88de51e69e66e5489e2f809c38ebfad9` |
 | `rust/crates/fold-persisted/proto` | `96436e7b200b8c04afb47b40fe78c6092e4c6b61` |
-| `rust/crates/tx/proto` | `3aaa223359d06f7eb67b1d4337b559a68f1f1d3d` |
+| Transaction protos at the baseline revision (now `rust/crates/tx-contract/proto`) | `3aaa223359d06f7eb67b1d4337b559a68f1f1d3d` |
 | `rust/crates/format/proto` | `f153dc5b48800f413b634c38efa28aa819838629` |
 
 `TxBatch` closes over `rows.proto`, `outcome.proto`, `owner_counters.proto`, the fence descriptors, and the full `registers.proto` closure.

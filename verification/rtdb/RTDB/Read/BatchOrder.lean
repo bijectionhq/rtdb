@@ -13,7 +13,7 @@ too. So the last write that covers an instant is the only one to report it
 mirror that applies the reports holds what a read after the batch holds
 (`reports_give_the_state_after`).
 
-`covers` is that of `rtdb_database::feeds::batch_order`, linked by the area
+`covers` is that of `rtdb_adapter_feeds::feeds::batch_order`, linked by the area
 `batch_order`. The Rust contract of `superseded` is the `any` below. That
 `BatchOrder::after` hands it exactly the writes with a greater precedence, in a
 batch whose precedences are distinct, uses a sort and a `partition_point` over

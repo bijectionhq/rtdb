@@ -192,7 +192,7 @@ The initial SNI selects the client DNS endpoint and contributes to member rankin
 The ingress authenticates the target member and reuses bounded upstream HTTP/2 channels across clients.
 Protected replies install the target's delivery cutoff on the client socket before forwarding the response.
 The public pgwire listener accepts only the PostgreSQL ALPN and uses the pool name from SNI.
-Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the pool's `pgwire` field in `rtdb-cell`, wave 46 P4): off, the node runs no pgwire service, its engine settings name no `pgwire` section, its client front never negotiates ALPN `postgresql`, and a client offering both protocols speaks Flight SQL.
+Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy_config::Pgwire::{Served, Off}`, the pool's `pgwire` field in `rtdb-cell`, wave 46 P4): off, the node runs no pgwire service, its engine settings name no `pgwire` section, its client front never negotiates ALPN `postgresql`, and a client offering both protocols speaks Flight SQL.
 
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
 It retains the invitation while the head is suspended, wakes a Cold serving database, and settles an invitation for an ended database.

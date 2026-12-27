@@ -5,7 +5,7 @@ contract at which no registered control must fail, and writes one for it: a text
 must refuse it and the category of the diagnostic. It reads source and registries. It compiles and proves nothing.
 
 RTDB and Logkeeper carry the same `gen_controls.py`, `gen_controls_selftest.py` and guide. Keep the copies
-identical. Only Logkeeper has a `verification/verus/run.py`, and its rules on names and counts follow from that file.
+identical. Only Logkeeper has a `run.py` in its Verus directory, and its rules on names and counts follow from that file.
 
 ```sh
 python3 verification/gen_controls.py --file <rs_path>          # what the file's decisions still lack

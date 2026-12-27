@@ -4,22 +4,6 @@
 
 Spec: [storage.allium](../../spec/storage.allium) · Lean namespace: `RTDB.Storage` · Crates: `rtdb-blob`, `rtdb-format`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3`, `rtdb-aws-dr`.
 
-## Installed host attachments
-
-An [attachment](../../rust/crates/typed-memory/src/durable/decisions/attachment.rs) shares the local keeper barrier with typed writers and reserves a distinct installation domain.
-It is an exclusive, passive writer for an independently addressed store whose owner supplies an opaque checkpoint and the ordered, already-decided effects after it.
-A host can place its family image and metadata in one such record.
-Two independent journals do not provide a joint commit.
-Reopening checks the root ordinal and requires replay of the entire held suffix in order before admitting a write.
-The writer holds the keeper answer guard through the lifetime of cached state, releasing it only for exclusive replay and publication.
-A failed replay or failure to reacquire the guard stops the handle.
-Discard the detached candidate if any record fails the host decoder.
-A replacement covers exactly the current end and increments the generation without consuming a decision.
-The selected objects must remain readable.
-A missing or invalid held object stops recovery, and a partial staging write is never selected.
-An uncertain append or replacement requires reopening.
-The local keeper limits each stored object, including framing, to 256 MiB.
-
 ## Registered maintenance
 
 The [maintenance driver](../../rust/crates/embedded/src/maintenance.rs) takes a single turn on the caller's task.
@@ -1248,75 +1232,6 @@ and birth. A checkpoint or takeover preserves that identity. A copied memory
 image cannot supply it. `LocalFamily::observe_source`
 holds a shared guard over the admitted member until publication returns.
 
-A [portable derivation](../../rust/crates/derivation/src/checkpoint.rs)
-checkpoints the predecessor with the opaque application image. Incremental
-replacement requires the exact predecessor and retains its dependencies.
-A host can reconcile an idle journal without decoding the image. Retirement
-publishes a tombstone with the predecessor digest and observation position.
-The [portable lifecycle](../../rust/crates/derivation/src/lifecycle.rs) owns a single
-[inventory](../../rust/crates/derivation/src/custody.rs) that binds
-the database, writer, source birth and each destination birth. A keeper
-identifies an attachment. The custodian authenticates an external birth and
-its authoritative head. A locator routes work and can move only with the
-original destination and no unresolved attempt. An empty reservation is
-dormant. Cancellation requires that exact unused destination under exclusive
-custody. A missing file proves nothing.
-
-Admit the publisher before entering the source guard. While holding current
-release authority, record the operation, predecessor and proposed successor
-before the conditional write. The publisher touches only the inventory and
-destination during that callback. Reopen after uncertainty, exclude further
-sends and observe the destination. Only the exact predecessor or the next
-generation with the prepared digest can settle. A different head, skipped
-generation or different birth leaves the obligation unresolved.
-
-A linked erase invalidates coverage even at a stationary position. A live
-acknowledgement never releases custody. Release requires the exact receipt
-of a custodian-verified terminal outcome. RTDB persists a fair cursor and
-up to 1 KiB of opaque progress per route. Failed and partial visits advance
-the cursor without acknowledging coverage. The host sets the cadence and
-budget. A typed rejection persists with the debt until the next accepted
-visit. Within a source birth, closure membership grows monotonically.
-A [closure index](../../rust/crates/derivation/src/closure.rs) binds a revision
-to that lineage. A page inspects at most 256 dependencies and resumes
-after the last examined ID even if none were closed.
-
-For multi-object publication, persist Staging under the writer lock
-before creating any object. Record only the absent object identities
-in operation order, then prepare when all are durable. Every admitted
-route reserves space for sixteen distinct 32-byte identities. A provider
-can choose a smaller limit for its own format. A predecessor after
-a stopped attempt requires durable abandonment and cleanup under the
-same operation, including any temporary selection file. Only a cleaned
-receipt permits reuse. A selected successor keeps ordinary publication
-debt. A single atomic journal checkpoint can prepare directly.
-
-The [embedded registry](../../rust/crates/typed-memory/src/durable/derivation.rs) holds the keeper lease, reads source coverage and checkpoints the same lifecycle state that a hosted custodian persists.
-Both writers use private candidates and durably select the encoded inventory before acting on a transition.
-An ambiguous inventory write requires reopening that inventory.
-Keep its attempt ordinal even when no routes remain.
-Reusing a proposal after cleanup consumes a fresh ordinal.
-Each operation binds the source, destination, predecessor, successor and ordered list of exclusively owned objects.
-Neither a repeated stage nor an atomic prepare can take over an unresolved operation.
-For a selected staged head, authenticate its exact revision, finish its private staging and settle with the selected operation.
-
-A published predecessor still owes live denials while its successor owes cleanup.
-After a failed cleanup the next maintenance turn visits the live head if its coverage is outstanding.
-An interrupted destruction persists the returned cursor and typed rejection together.
-The live turn cannot release the destination while cleanup remains.
-An abandoned operation keeps its own refusal, and cleaning it preserves the predecessor's progress and coverage.
-Selection of a new head starts fresh live coverage.
-
-A [journal source](../../rust/crates/derivation/src/checkpoint.rs) holds
-publication authority across capture, checkpoint selection and synchronous
-delivery. The portable journal checks the predecessor and proposal before
-sending. If authority ends after the journal selects the image, retain
-the exact physical expectation for settlement. A bare observation supplies
-no such authority.
-
-The fresh `RTDBIDX6` image admits at most 4096 routes of up to
-16 KiB within 8 MiB including reserved room for progress and settlement.
-
 The [simulated journal medium](../../rust/crates/local-log/src/sim_fs.rs) owns
 inodes, torn WAL tails, rename and directory barriers and handle revocation.
 A host can supply a writer lease and deterministic incarnation source to
@@ -1337,15 +1252,6 @@ Each reconstructed image must fit the supplied limit and be smaller than 4 GiB m
 The stream provides neither authentication nor rollback protection against replacement of a whole file.
 It confers no database identity, retention lease or hosted authority.
 
-
-### Attachment admission and recovery
-
-The [attachment journal](../../rust/crates/typed-memory/src/durable/decisions/attachment.rs) admits a decision only when the body and the next complete framed checkpoint each fit the keeper.
-The host supplies the exact encoded size or an upper bound including all retained application material.
-An uncertain append or replacement yields the original keeper expectation.
-Reopen and replay before settling that expectation against the installation and incarnation.
-Retired evidence leaves the physical outcome undecided.
-Settlement never releases a logical reply.
 
 ## Instant-series value pages
 

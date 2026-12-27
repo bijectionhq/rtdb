@@ -460,12 +460,6 @@ If the chain lapses, the handle and its interests end.
 Control admits the chain of every hosted Create and Attach itself, after a host relays it (`LifecycleDesk::require_placed_caller`).
 So a data node orders only as a caller whose live chain it holds.
 The chain alone cannot say what the client asked for, and for a Create and an inherited Attach that stays open until the leaf expires ([client consent](placement-consent-proposal.md)).
-A fresh-audience Attach closes it.
-The client signs a `rtdb_trust::copy_publication::CopyPublication` statement with the key its chain names, over the exact cell, child, fork retry key, parent database, position, time, effective child feed key, name, fresh audience and explicit ceilings.
-It sends the signed statement with that key's SubjectPublicKeyInfo in `AttachRequest.fresh_publication_consent`.
-Control opens it against the source and feed key of the recorded child.
-The hosting adapter relays both in `rtdb-cell`'s `CopyExportProof`, and `LifecycleDesk::copy_export` opens the consent against the requested publication before it admits the chain for the signing key.
-
 
 ## Opaque scope isolation
 

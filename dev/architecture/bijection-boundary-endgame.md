@@ -179,12 +179,12 @@ Not every word that sounds like Bijection is Bijection's. These stay.
 
 ## The custody modules
 
-`rtdb-derivation` is not storage. It is what a custodian of derived copies decides, and it moves to Bijection's `crates/custody` with its proofs.
+`rtdb-derivation` is not storage. It is what a custodian of derived copies decides, and it moves to Bijection’s custody crate with its proofs.
 
 | Module | What it decides |
 | --- | --- |
 | `custody`, `lifecycle` | Which copies exist, where they are, and what each still owes to an erasure. |
-| `publication` | The conditional register that excludes two publications of one database from each other. It stood in `rtdb_history::archive::publication`. |
+| `publication` | The conditional register that excludes two publications of one database from each other. The former history archive owned this register. |
 | `checkpoint`, `population` | The image of one derived copy, and the projected rows that it maintains. |
 | `closure` | How a copy learns which erasures it has to follow. |
 | `archive` | The portable objects of a point-in-time archive. |

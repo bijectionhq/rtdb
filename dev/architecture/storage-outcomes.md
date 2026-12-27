@@ -3,7 +3,7 @@
 What RTDB promises to a caller about one request, where the caller knows none of RTDB's error kinds.
 RTDB says what happened to the request, and mechanically why.
 Whether a person should wait, sign in, correct something or call an operator is the caller's to decide, and so are its texts and its retry schedule.
-In Bijection that is `crates/outcome`.
+Bijection uses its outcome crate.
 
 ## The four classes
 

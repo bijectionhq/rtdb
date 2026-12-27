@@ -73,7 +73,7 @@ Family keys, wrapping keys and bucket generations still need both, because a rec
   2. A follower that lists the notes, settles each path with `Change::Keep` and then deletes the note. The oldest note is the measure for the limit.
   3. `SegmentKeys::create_segment_key` takes that answer. The key that wraps it stays settled in both.
   4. The start without the second bucket, as described below.
-  5. The proofs of the turn (`verification/verus/key_turn`) get the new answer. "Every success is in both" becomes "every destruction is in both".
+  5. The proofs of the turn in Logkeeper’s `key_turn` proof area get the new answer. "Every success is in both" becomes "every destruction is in both".
 
 **(c) A Cell without a recovery region.**
 The small form keeps two buckets and puts the second into the serving region, so the key home stays as it is.

@@ -8,7 +8,7 @@ set_option autoImplicit false
 A copy under a legal hold is readable until its release or until an erase that wins over holds, through every step of the
 history of its database.
 
-Such an erase names the held unit of a person beside the person's own unit (`rtdb_value::key_id::held_unit`), and a copy
+Such an erase names the held unit of a person beside the person's own unit, and a copy
 carries the held unit of every person of its source. It removes the copies that stand and lets no later erase make one, so
 `an_erase_that_wins_leaves_no_copy` in either order. An erase that names a person's own unit alone is a `commit` here: it
 leaves each copy to its hold.
@@ -159,7 +159,7 @@ abbrev Open (s : State) (hold : Nat) (people : List Nat) : Prop := hold ∉ s.re
 /-- Whether an erase under a hold copies a source, given with its people. -/
 def State.unwon (s : State) (source : Nat × List Nat) : Bool := source.2.all (fun person => decide (person ∉ s.won))
 
-/-- The sources that carry one of the units `on`: `rtdb_typed_model::erase::hold_cover::covered` by `Hold::covers`. A person stands for
+/-- The sources that carry one of the units `on`: the coverage relation of the retired hold model. A person stands for
 a unit here, the own unit of a held row included. So does a record that the hold names by its table and id (`Hold::rows`): its
 versions alone carry that unit. -/
 def under (on : List Nat) (sources : List (Nat × List Nat)) : List (Nat × List Nat) :=

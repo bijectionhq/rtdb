@@ -1,5 +1,5 @@
 //! One interval has one result in a qualifier, whether it comes as an interval or as the text of one.
-//! `lang/src/interval_cast.rs` reads both into days and nanoseconds and gives them to one function, which cuts the
+//! `rust/crates/lang/src/interval_cast.rs` reads both into days and nanoseconds and gives them to one function, which cuts the
 //! nanoseconds and carries full days over (`day_carry::carried`). These laws are about that result.
 
 use crate::cut_tick::{cut_of, Cut};

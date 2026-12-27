@@ -1501,7 +1501,7 @@ No shared descriptor source changed in S3E.
 - `certified-read-index` · a certified replica read admits the live floor and family closure and must apply and select its exact cut · `rust/crates/database/src/serving.rs`
 - `cut-coordinate-ports` · receipt and restore project a version through the writer's stream map · `rust/crates/writer/src/pipeline/cut_evidence.rs`
 - `due-coordinates` · fired discovery returns the owner of the verified slot (R82) · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `edep-wire-cutover` · D5 admits only matching cut and dependency openings · `rust/crates/adapter-api/src/evidence/edep.rs`
+- `edep-wire-cutover` · D5 admits only matching cut and dependency openings · retired with dependency openings
 - `erased-units` · local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12) moves to local member resolution uses ordered apply and marks the result (R56 K12) · `rust/crates/writer/src/pipeline/erasure.rs`
   The scoped derived-erase branch is GONE-WITH-MECHANISM.
   The local pending-erase loop, ordered apply, stage discard and ledger mark stay bound.
@@ -1582,7 +1582,7 @@ No shared descriptor source changed in S3E.
 - `owner-page-mark` · the aligned writer resumes at or above the durable Mark floor · `rust/crates/writer/src/pipeline/seat.rs`
 - `read-reply-edep` · R103 a refused point read has already observed its cut and mask · `rust/crates/adapter-feeds/src/feeds/adapter_read.rs`
 - `read-reply-edep` · R103 census status and page carry the admitted maximum · `rust/crates/adapter-services/src/data/service.rs`
-- `read-reply-edep` · R103 embedded census pages and refusals use the same report · `rust/crates/typed-memory/src/memory/place_census.rs`
+- `read-reply-edep` · R103 embedded census pages and refusals use the same report · retired with the place census
 - `receipt-handoff` · the receipt flag is not encoded, so every record a log holds decodes it clear · `rust/crates/tx/src/transact/outcome.rs`
 - `restore-scales` · floor projection compares the requested version against the applied version frontier · `rust/crates/writer/src/pipeline/fork.rs`
 - `restore-scales` · the writer signs the inherited version of its authenticated cold birth · `rust/crates/writer/src/pipeline/seat.rs`
@@ -2456,7 +2456,7 @@ New shell `fence-actor.json` binds the one derivation (`Principal::fence_actor`)
 
 ## One shared fence actor derivation (`tidy(fence)`, lane fence-actor)
 
-The fence-purpose digest moves into the free function `rtdb_auth::fence_actor_digest`, which `Principal::fence_actor` calls with its own stable actor, so a later operator read can share it.
+The fence-purpose digest moves into the former auth helper `fence_actor_digest`, which `Principal::fence_actor` calls with its own stable actor, so a later operator read can share it.
 The forced swap's actor parse moves into `protocol::fences::operator_actor`.
 Every rebound law keeps its strength.
 

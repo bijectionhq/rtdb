@@ -7,7 +7,7 @@ import Logkeeper.Settlement
 A process that reads a segment before its end is recorded keeps, for that
 segment, the written record of its highest claim (`Settlement.Frontier.served`,
 Rust `rtdb_log::served::ledger::ServedTail`). Since Phase 21 the claims live in a
-log of the reader's own (`rtdb_log::served::journal::ServedLog`), whose records
+log of the reader's own (`rtdb_served::served::journal::ServedLog`), whose records
 are `Claim p`, `Kept e` and `Revoked f` (Rust `ServedRecord`). The reader's
 state is the Fold of those records: `servedRun` is `Fold.machine step`, and
 the incident feed is that Fold's incidents.
