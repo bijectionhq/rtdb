@@ -114957,6 +114957,7 @@
         "rtdb_typed::read::answer_step::is_narrowed": "rust/crates/typed/src/read/answer_step.rs",
         "rtdb_typed::read::answer_step::may_order": "rust/crates/typed/src/read/answer_step.rs",
         "rtdb_typed::read::answer_step::points_at_fact": "rust/crates/typed/src/read/answer_step.rs",
+        "rtdb_typed::read::answer_step::registry_matches": "rust/crates/typed/src/read/answer_step.rs",
         "rtdb_typed::read::answer_step::reported": "rust/crates/typed/src/read/answer_step.rs",
         "rtdb_typed::read::answer_step::required_cells": "rust/crates/typed/src/read/answer_step.rs",
         "rtdb_typed::read::answer_step::router_fits": "rust/crates/typed/src/read/answer_step.rs",
@@ -114991,6 +114992,7 @@
         "rtdb_typed::read::bound_step::ranks_without_router": "rust/crates/typed/src/read/bound_step.rs",
         "rtdb_typed::read::bound_step::read_entries": "rust/crates/typed/src/read/bound_step.rs",
         "rtdb_typed::read::bound_step::reports_parts": "rust/crates/typed/src/read/bound_step.rs",
+        "rtdb_typed::read::bound_step::unit_exhausted": "rust/crates/typed/src/read/bound_step.rs",
         "rtdb_typed::read::empty_range::occupied::first_occupied": "rust/crates/typed/src/read/empty_range/occupied.rs",
         "rtdb_typed::read::empty_range::occupied::first_version": "rust/crates/typed/src/read/empty_range/occupied.rs",
         "rtdb_typed::read::empty_range::occupied::scope_permits": "rust/crates/typed/src/read/empty_range/occupied.rs",
@@ -125327,6 +125329,18 @@
           "file": "rust/crates/typed/src/judge/told.rs",
           "find": "table: self.tables.holds(table), row: self.rows.holds(row) })",
           "replace": "table: false, row: self.rows.holds(row) })"
+        },
+        "typed_unit_exhausted": {
+          "function": "rtdb_typed::read::bound_step::unit_exhausted",
+          "file": "rust/crates/typed/src/read/bound_step.rs",
+          "find": "    keys < wanted\n}",
+          "replace": "    keys <= wanted\n}"
+        },
+        "typed_registry_matches": {
+          "function": "rtdb_typed::read::answer_step::registry_matches",
+          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "find": "same_section && columns == arity",
+          "replace": "same_section"
         }
       }
     },

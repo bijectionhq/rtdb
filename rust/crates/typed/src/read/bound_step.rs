@@ -93,3 +93,9 @@ pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {
 pub(super) fn read_entries(before: u64, after: u64) -> bool {
     after > before
 }
+
+/// A short batch of distinct row keys ends the current place, even if filtering hid every row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (keys >= wanted)))]
+pub(super) fn unit_exhausted(keys: usize, wanted: usize) -> bool {
+    keys < wanted
+}

@@ -38692,6 +38692,7 @@ rust/crates/typed/src/planning.rs	dp_relax_step	shell	thin planning shell delega
 rust/crates/typed/src/planning.rs	effective_fanout_milli	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	expected_multiplier_milli	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	expected_multiplier_nonempty	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
+rust/crates/typed/src/planning.rs	fast_path_rejection	shell	translates algebra refusal variants into planner receipt reasons without repeating the admission check
 rust/crates/typed/src/planning.rs	finish_ordered_scan	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	fold_candidate_provenance	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
 rust/crates/typed/src/planning.rs	from	shell	thin planning shell delegating pure join/scan/group/rank/stats decisions to verified planning_step
@@ -39569,6 +39570,7 @@ rust/crates/typed/src/read.rs	aggregate_answer	shell	thin guard or option-projec
 rust/crates/typed/src/read.rs	aggregate_ranges	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed/src/read.rs	aligned_binary_page	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed/src/read.rs	answer	shell	thin projection, arithmetic or adapter shell within ceiling 8
+rust/crates/typed/src/read.rs	append	shell	groups matching slices by row key, reports examined work and hands each key below is_full to push
 rust/crates/typed/src/read.rs	applied_version	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed/src/read.rs	attach_memberships	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/read.rs	charge	shell	thin guard or option-projection shell delegating decisions to verified rules
@@ -39596,6 +39598,7 @@ rust/crates/typed/src/read.rs	held_entries	shell	copies the entries of each rang
 rust/crates/typed/src/read.rs	held_key_bytes	shell	sums the bytes of a key by select_step::together
 rust/crates/typed/src/read.rs	held_range_bytes	shell	range_bytes decides; reads the capacity of both ends
 rust/crates/typed/src/read.rs	index_entries	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/read.rs	index_families	shell	indexes decoded member values by family and ordered key for reuse across intervals
 rust/crates/typed/src/read.rs	indexed_members	shell	uses table access from the scope to fetch admitted registry versions, charges the resulting members and records their places
 rust/crates/typed/src/read.rs	indexed_places	shell	Projects the entries of the place index to their places.
 rust/crates/typed/src/read.rs	invalid_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -39635,6 +39638,7 @@ rust/crates/typed/src/read.rs	point_ids_for	shell	passes the placed row and clos
 rust/crates/typed/src/read.rs	point_keys	shell	delegates point-key admission to read_step::admits_point_key_query and point_ids
 rust/crates/typed/src/read.rs	primary_is_restricted	shell	reads the first place window only without a point set and forwards both observations to restricts_primary
 rust/crates/typed/src/read.rs	project_nearest_left	shell	projects each row of the left page
+rust/crates/typed/src/read.rs	push	shell	charges a complete key through page_takes and appends projected slices in valid-start order
 rust/crates/typed/src/read.rs	query_posting	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed/src/read.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	range_footprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -39651,12 +39655,17 @@ rust/crates/typed/src/read.rs	record_expiry_instant	shell	thin guard or option-p
 rust/crates/typed/src/read.rs	record_refused	shell	Joins the work of the parts of a refused read; reports_parts decides whether it is told.
 rust/crates/typed/src/read.rs	record_work	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	recorded_cut	shell	Projects the cut of a recorded ranking boundary.
+rust/crates/typed/src/read.rs	registry_columns	shell	supplies ordered index width and section identity to registry_matches
+rust/crates/typed/src/read.rs	registry_row	shell	restricts rows to the registry place, valid window via overlaps and scope via admits
+rust/crates/typed/src/read.rs	replay_fusion	shell	supplies staged rows and each component answer to fuse_rank_bounded at the recorded cut
 rust/crates/typed/src/read.rs	replay_ordered	shell	thin guard or option-projection shell delegating decisions to verified rules
+rust/crates/typed/src/read.rs	replay_ranked	shell	dispatches recorded reads to the text, vector or shared-selection fusion operator
 rust/crates/typed/src/read.rs	require_membership_table	shell	names the refusal of read_step::check_membership_table
 rust/crates/typed/src/read.rs	require_point_groups	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed/src/read.rs	resolve_place_set	shell	thin collection traversal shell over bounded entries
 rust/crates/typed/src/read.rs	restricted_expiry	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	resume	shell	builds the cursor that a proved resume mode names
+rust/crates/typed/src/read.rs	resume_unit_ranges	shell	advances every posting range past the cursor with key_walk::after and retains the open ranges
 rust/crates/typed/src/read.rs	ring_candidates	shell	Collects the versions that meet the probe ring and have no staged edit.
 rust/crates/typed/src/read.rs	routers	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	row_answer	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -39695,8 +39704,11 @@ rust/crates/typed/src/read.rs	table	shell	thin variant projection or dispatch sh
 rust/crates/typed/src/read.rs	table_admission	shell	Builds the table predicate from access_flags and the declared lifetime.
 rust/crates/typed/src/read.rs	table_allow_cost_alternatives	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed/src/read.rs	table_scan_properties	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	take_family	shell	removes ordered entries in the requested nonempty half-open interval from the family cache
+rust/crates/typed/src/read.rs	take_members	shell	looks up the retained projection, indexes repeated destinations by family and drains requested members through take_family
 rust/crates/typed/src/read.rs	text_statistics	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed/src/read.rs	text_statistics_label	shell	thin constructor or default accessor returning a fixed structural value
+rust/crates/typed/src/read.rs	unit_page	shell	walks unit ranges with key_walk and stops at unit_exhausted or a page refusal
 rust/crates/typed/src/read.rs	unit_point_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	unit_points	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	unit_ranges	shell	Reads the places of a unit from the index and keeps those that its predicate admits.
@@ -39732,6 +39744,7 @@ rust/crates/typed/src/read/answer_charge.rs	ranked	shell	forwards checked footpr
 rust/crates/typed/src/read/answer_charge.rs	ranked_page	shell	walks the ranked rows and charges each through checked_row_page_bytes
 rust/crates/typed/src/read/answer_charge.rs	row_payload	shell	Dispatches row-bearing answers to the ordered, section, ranked, joined or fused charge path.
 rust/crates/typed/src/read/answer_charge.rs	rows_payload	shell	Forwards each adapter row image to the page ledger.
+rust/crates/typed/src/read/answer_charge.rs	section	shell	passes the section cursor charge from section_bytes to the answer ledger
 rust/crates/typed/src/read/answer_charge.rs	section_fragment	shell	Applies the section continuation charge before walking its aggregate.
 rust/crates/typed/src/read/answer_charge.rs	summary_payload	shell	Dispatches non-row answers to their checked logical charges.
 rust/crates/typed/src/read/answer_charge.rs	vector_report	shell	charges the size of the served vector report through AnswerCharge::hold
@@ -40193,6 +40206,7 @@ rust/crates/typed/src/seek.rs	row_ranges	shell	thin seek shell delegating pure i
 rust/crates/typed/src/seek.rs	sought_posting	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	spatial_filter	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	split_changes_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed/src/seek.rs	suffix	shell	supplies the storage suffix of each built-in index for of and named
 rust/crates/typed/src/seek.rs	suffix_access	shell	ordered_page and is_restricted decide; names the order and the index of the page
 rust/crates/typed/src/seek.rs	term_discharged	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed/src/seek.rs	unit_entries	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step

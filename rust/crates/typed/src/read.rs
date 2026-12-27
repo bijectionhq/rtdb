@@ -673,53 +673,74 @@ async fn unit_page<S: SectionSource>(
     let wanted = read_w29_step::page_lookahead(limit);
     let tests = crate::filter::SpatialTests::new(&query.predicate).map_err(invalid_predicate)?;
     let mut ranges = unit_ranges(source, &query.predicate, unit, destinations, budget).await?;
-    if let Some(after) = after.as_ref().and_then(crate::query::unit_page_key) {
-        let cursor = unit.entry(after);
-        for range in &mut ranges { *range = key_walk::after(false, std::mem::take(range), &cursor, false); }
-        ranges.retain(|range| key_walk::open(&range.0, &range.1));
-    }
-    let mut page = Vec::new();
-    let mut page_bytes = max_page_bytes.map(PageBytes::new);
-    let mut emitted = 0;
-    let mut last = None;
+    resume_unit_ranges(&mut ranges, unit, after.as_ref());
+    let mut page = UnitPage { rows: Vec::new(), bytes: max_page_bytes.map(PageBytes::new), emitted: 0, last: None };
     for mut unread in ranges {
         loop {
             let entries = source.keys(KeyIndex::Units, &query.predicate.table, vec![unread.clone()], Some(wanted), budget).await?;
             let keys: BTreeSet<_> = entries.iter().filter_map(|entry| index::unit_row(entry)).collect();
-            let exhausted = keys.len() < wanted;
+            let exhausted = bound_step::unit_exhausted(keys.len(), wanted);
             let keys: BTreeSet<_> = keys.into_iter().take(wanted).collect();
             let Some(next) = keys.last() else { break; };
             unread = key_walk::after(false, unread, &unit.entry(next), false);
-
             let hydrated = unit_point_rows(source, defined, &query.predicate, keys, destinations, budget).await?;
-            let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();
-            for (_, (row, origin)) in hydrated {
-                if tests.check(&row)? {
-                    rows.entry(row.key()).or_default().push((row, origin));
-                }
-            }
-            for (key, mut slices) in rows {
-                if let Some(work) = &mut work { work.examined(slices.len() as u64, true); }
-                if bound_step::is_full(emitted, limit) {
-                    return Ok(Answer::Rows { rows: page, resume: last });
-                }
-                let next_resume = Keyset(vec![TypedValue::Binary(key)]);
-                if let Some(bytes) = &mut page_bytes {
-                    let row_bytes = slices.iter()
-                        .try_fold(0u64, |sum, (row, _)| sum.checked_add(crate::query::checked_projected_hit_bytes(row, project)?));
-                    if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_resume))? {
-                        return Ok(Answer::Rows { rows: page, resume: last });
-                    }
-                }
-                slices.sort_unstable_by_key(|(row, _)| row.valid.from);
-                page.extend(slices.into_iter().map(|(row, origin)| (project.apply(row), origin)));
-                last = Some(next_resume);
-                emitted += 1;
+            if !page.append(hydrated, &tests, project, limit, work.as_deref_mut())? {
+                return Ok(Answer::Rows { rows: page.rows, resume: page.last });
             }
             if exhausted { break; }
         }
     }
-    Ok(Answer::Rows { rows: page, resume: None })
+    Ok(Answer::Rows { rows: page.rows, resume: None })
+}
+
+fn resume_unit_ranges(ranges: &mut Vec<KeyRange>, unit: &Posting, after: Option<&Keyset>) {
+    if let Some(after) = after.and_then(crate::query::unit_page_key) {
+        let cursor = unit.entry(after);
+        for range in ranges.iter_mut() { *range = key_walk::after(false, std::mem::take(range), &cursor, false); }
+        ranges.retain(|range| key_walk::open(&range.0, &range.1));
+    }
+}
+
+/// All valid slices of one key enter a page together and spend one row slot.
+struct UnitPage {
+    rows: Vec<AdapterRow>,
+    bytes: Option<PageBytes>,
+    emitted: usize,
+    last: Option<Keyset>,
+}
+
+impl UnitPage {
+    fn append(
+        &mut self, hydrated: Vec<(VersionId, AdapterRow)>, tests: &crate::filter::SpatialTests<'_>, project: &Projection, limit: usize,
+        mut work: Option<&mut QueryWork>,
+    ) -> Result<bool> {
+        let mut rows = BTreeMap::<_, Vec<AdapterRow>>::new();
+        for (_, (row, origin)) in hydrated {
+            if tests.check(&row)? {
+                rows.entry(row.key()).or_default().push((row, origin));
+            }
+        }
+        for (key, slices) in rows {
+            if let Some(work) = &mut work { work.examined(slices.len() as u64, true); }
+            if bound_step::is_full(self.emitted, limit) { return Ok(false); }
+            if !self.push(key, slices, project)? { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    fn push(&mut self, key: Vec<u8>, mut slices: Vec<AdapterRow>, project: &Projection) -> Result<bool> {
+        let next = Keyset(vec![TypedValue::Binary(key)]);
+        if let Some(bytes) = &mut self.bytes {
+            let row_bytes = slices.iter()
+                .try_fold(0u64, |sum, (row, _)| sum.checked_add(crate::query::checked_projected_hit_bytes(row, project)?));
+            if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next))? { return Ok(false); }
+        }
+        slices.sort_unstable_by_key(|(row, _)| row.valid.from);
+        self.rows.extend(slices.into_iter().map(|(row, origin)| (project.apply(row), origin)));
+        self.last = Some(next);
+        self.emitted += 1;
+        Ok(true)
+    }
 }
 
 /// The entries of an ordered index in `ranges`, held no further than `reach`.
@@ -927,37 +948,55 @@ impl RegistryReplay {
         let families = match slot {
             Some(std::collections::btree_map::Entry::Occupied(entry)) => entry.into_mut(),
             vacant => {
-                let columns = def.indexes.iter().find_map(|index| {
-                    let IndexKind::Ordered { columns } = &index.kind else { return None; };
-                    (columns.len() == membership.arity
-                        && section_key(def, &index.name, generation).as_ref() == Some(&membership.section)).then_some(columns)
-                }).ok_or_else(|| invalid_predicate("No retained membership section"))?;
-                let keys = rows.filter(|row| row.place == membership.place
-                    && membership.valid.is_none_or(|window| row.valid.from < window.to && row.valid.to.is_none_or(|end| end > window.from))
-                    && access.admits(visibility.and_then(|column| row.scope_label(column))))
+                let columns = registry_columns(def, generation, membership)?;
+                let keys = rows.filter(|row| registry_row(row, membership, access, visibility))
                     .filter_map(|row| index::ordered_row_key(columns, row));
                 let Some(entry) = vacant else {
                     return Ok(keys.filter_map(|key| membership.member(&key)).collect());
                 };
                 let families = entry.or_default();
-                for key in keys {
-                    let Some(member) = rtdb_index_witness::witness::ordered_member_value(&key, membership.member_column) else { continue };
-                    families.entry(family_of(&member).to_vec()).or_default().insert(key, member);
-                }
+                index_families(families, keys, membership.member_column);
                 families
             }
         };
-        let mut members = BTreeSet::new();
-        if let Some(keys) = families.get_mut(&membership.family) {
-            let (lo, hi) = &membership.range;
-            if lo < hi {
-                use std::ops::Bound::{Excluded, Included};
-                let selected = keys.extract_if((Included(lo), Excluded(hi)), |_, _| true);
-                members.extend(selected.map(|(_, member)| member));
-            }
-        }
-        Ok(members)
+        Ok(take_family(families, membership))
     }
+}
+
+fn registry_columns<'a>(def: &'a TableDef, generation: u64, membership: &MembershipRange) -> Result<&'a [String]> {
+    def.indexes.iter().find_map(|index| {
+        let IndexKind::Ordered { columns } = &index.kind else { return None; };
+        let same = section_key(def, &index.name, generation).as_ref() == Some(&membership.section);
+        answer_step::registry_matches(membership.arity, columns.len(), same).then_some(columns.as_slice())
+    }).ok_or_else(|| invalid_predicate("No retained membership section"))
+}
+
+fn registry_row(row: &Row, membership: &MembershipRange, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+    row.place == membership.place
+        && membership.valid.is_none_or(|window| crate::filter::instants::overlaps(
+            row.valid.from, row.valid.to, window.from, Some(window.to),
+        ))
+        && access.admits(visibility.and_then(|column| row.scope_label(column)))
+}
+
+fn index_families(families: &mut MembersByFamily, keys: impl Iterator<Item = Vec<u8>>, column: usize) {
+    for key in keys {
+        let Some(member) = rtdb_index_witness::witness::ordered_member_value(&key, column) else { continue };
+        families.entry(family_of(&member).to_vec()).or_default().insert(key, member);
+    }
+}
+
+fn take_family(families: &mut MembersByFamily, membership: &MembershipRange) -> BTreeSet<Vec<u8>> {
+    use std::ops::Bound::{Excluded, Included};
+    let mut members = BTreeSet::new();
+    if let Some(keys) = families.get_mut(&membership.family) {
+        let (lo, hi) = &membership.range;
+        if lo < hi {
+            let selected = keys.extract_if((Included(lo), Excluded(hi)), |_, _| true);
+            members.extend(selected.map(|(_, member)| member));
+        }
+    }
+    members
 }
 
 async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Timestamp) -> Result<Described> {
@@ -3630,22 +3669,30 @@ pub(crate) async fn replay_ranked<S: RankedPageSource>(
         Shape::Text { .. } => text_page(source, boundary, defined, query, places, budget, access, &additions, None, None).await,
         Shape::Vector { .. } => vector_page(source, boundary, defined, query, places, budget, access, &additions, None, None).await,
         Shape::Fuse { .. } if query.shares_fuse_selection() => {
-            let mut answers = Vec::new();
-            for component in query.fuse_queries().ok_or_else(crate::query::other_shape)? {
-                let staged: Vec<_> = admitted_staged_rows(&component.staged, cut.system_time, access, visibility).collect();
-                answers.push(match component.shape {
-                    Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
-                    Shape::Spatial { .. } => spatial_answer(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
-                    Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
-                    _ => return Err(crate::query::other_shape()),
-                });
-            }
-            query.fuse_rank_bounded(cut, None, |table: &TableName, index: &str| {
-                (*table == defined.def.table).then(|| vector_column(&defined.def, index)).flatten()
-            }, &answers, None, |_, name| defined.def.column(name).is_some_and(|field| field.nullable), budget)
+            replay_fusion(source, cut, defined, query, places, budget, (access, visibility)).await
         }
         _ => Err(invalid_predicate("The observation does not name a signed ranked read")),
     }
+}
+
+async fn replay_fusion<S: RankedPageSource>(
+    source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+    (access, visibility): (RowAccess<'_>, Option<&str>),
+) -> Result<Answer<AdapterRow>> {
+    let boundary = RankBoundary::Recorded(cut);
+    let mut answers = Vec::new();
+    for component in query.fuse_queries().ok_or_else(crate::query::other_shape)? {
+        let staged: Vec<_> = admitted_staged_rows(&component.staged, cut.system_time, access, visibility).collect();
+        answers.push(match component.shape {
+            Shape::Text { .. } => text_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
+            Shape::Spatial { .. } => spatial_answer(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
+            Shape::Vector { .. } => vector_page(source, boundary, defined, &component, places, budget, access, &staged, None, None).await?,
+            _ => return Err(crate::query::other_shape()),
+        });
+    }
+    query.fuse_rank_bounded(cut, None, |table: &TableName, index: &str| {
+        (*table == defined.def.table).then(|| vector_column(&defined.def, index)).flatten()
+    }, &answers, None, |_, name| defined.def.column(name).is_some_and(|field| field.nullable), budget)
 }
 
 #[derive(Clone, Copy)]

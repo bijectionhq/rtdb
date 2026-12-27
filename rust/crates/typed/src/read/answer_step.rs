@@ -132,3 +132,10 @@ pub(super) fn reported(candidates: usize) -> u16 {
 pub(super) fn may_order(unit: bool, unstaged: bool, expiry: bool) -> bool {
     !unit && unstaged && !expiry
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (arity == columns && same_section),
+))]
+pub(super) fn registry_matches(arity: usize, columns: usize, same_section: bool) -> bool {
+    same_section && columns == arity
+}

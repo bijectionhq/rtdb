@@ -86,7 +86,8 @@
     "proof::laws::a_resume_rests_on_one_head": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::an_open_page_asks_for_a_row": "verification/verus/w16_c06_steps/laws.rs",
     "proof::laws::a_strict_page_stops_at_its_end": "verification/verus/w16_c06_steps/laws.rs",
-    "proof::laws::a_first_window_is_kept": "verification/verus/w16_c06_steps/laws.rs"
+    "proof::laws::a_first_window_is_kept": "verification/verus/w16_c06_steps/laws.rs",
+    "proof::answer_step::registry_matches": "rust/crates/typed/src/read/answer_step.rs"
   },
   "controls": {
     "w16_c06_units_carried": {
@@ -1105,6 +1106,23 @@
         {
           "file": "rust/crates/typed/src/read/answer_step.rs",
           "function": "may_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_registry_matches": {
+      "defect": "Replays a retained section against another key width.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "find": "same_section && columns == arity",
+          "replace": "same_section"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/answer_step.rs",
+          "function": "registry_matches",
           "category": "postcondition not satisfied"
         }
       ]
