@@ -875,6 +875,12 @@
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/delivery/src/delivery.rs::a_relayed_answer_past_its_keeper_deadline_is_refused_whatever_the_wall_clock_says"
     },
+    "rust/crates/effects/src/task.rs::capture": {
+      "test": "rust/crates/effects/src/task.rs::a_request_from_outside_the_single_thread_executor_runs_on_the_opening_runtime"
+    },
+    "rust/crates/effects/src/task.rs::start": {
+      "test": "rust/crates/effects/src/task.rs::dropping_a_group_cancels_even_unpolled_work"
+    },
     "rust/crates/effects/src/task.rs::spawn": {
       "test": "rust/crates/effects/src/task.rs::dropping_a_join_handle_does_not_cancel_its_task"
     },
