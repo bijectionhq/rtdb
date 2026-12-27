@@ -57,6 +57,14 @@ pub(super) enum Cause {
     Other,
 }
 
+/// A current serving scope makes Gone retryable at that scope.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if current_scope { Cause::Unavailable } else { Cause::Gone },
+))]
+pub(super) fn gone(current_scope: bool) -> Cause {
+    if current_scope { Cause::Unavailable } else { Cause::Gone }
+}
+
 /// Only an ordinary admitted limit can supply the reader with a page bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

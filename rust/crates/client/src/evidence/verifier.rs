@@ -389,6 +389,7 @@ mod tests {
         }
         for different in [
             FailoverRegion { loss: [8; 16], ..order.clone() },
+            FailoverRegion { lost_cell: CellName::try_from("other".to_owned()).unwrap(), ..order.clone() },
             FailoverRegion { lost: DATABASE, ..order.clone() },
             FailoverRegion { replacement: DATABASE, ..order.clone() },
         ] {

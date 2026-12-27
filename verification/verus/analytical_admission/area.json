@@ -301,12 +301,12 @@
       ]
     },
     "moved_loses_selection": {
-      "defect": "A database that moved to another pool becomes unavailable at the requested cut.",
+      "defect": "A route failure such as a move is mistaken for a lost selection.",
       "mutate": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "Cause::Moved => ReadError::Transient(\"moved\"),",
-          "replace": "Cause::Moved => ReadError::SelectionUnavailable,"
+          "find": "Cause::Unavailable => ReadError::Transient(\"unavailable\"),",
+          "replace": "Cause::Unavailable => ReadError::SelectionUnavailable,"
         }
       ],
       "expect": [
