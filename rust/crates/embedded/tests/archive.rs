@@ -7,16 +7,16 @@ use common::*;
 use rtdb_client_api::{Database, Decision, archive::{
     Advance, ArchiveError, ArchiveHandle, ArchiveJournal, ArchiveScope, ArchivedEdit, JournalState, Publication, inspect_journal,
 }};
-use rtdb_embedded::{Directory, DirectoryJournal, EmbeddedDatabase, Session};
+use rtdb_embedded::{Bound, Directory, DirectoryJournal, EmbeddedDatabase};
 use rtdb_typed::{model::{TableDef, Value}, submit::Mutation};
 use rtdb_value::{coord::Version, scope::ScopeFilter};
 
 const COPY: [u8; 16] = [3; 16];
 
-fn open() -> (tempfile::TempDir, Session, ArchiveHandle) {
+fn open() -> (tempfile::TempDir, EmbeddedDatabase<Bound>, ArchiveHandle) {
     let parent = tempfile::tempdir().unwrap();
     let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
-    let session = Session::new(database, PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
     let archive = ArchiveHandle::new(Arc::new(session.with_authority(PRINCIPAL, ScopeFilter::Unrestricted)));
     (parent, session, archive)
 }
@@ -27,7 +27,7 @@ fn define_lasting() -> Mutation {
     Mutation::Define(TableDef { expires: false, ..def })
 }
 
-fn commit(session: &Session, tag: u8, ops: Vec<Mutation>) -> Version {
+fn commit(session: &EmbeddedDatabase<Bound>, tag: u8, ops: Vec<Mutation>) -> Version {
     match wait(session.submit(&request(tag, ops))) {
         Ok(Decision::Applied(applied)) => applied.head.cut.through,
         other => panic!("{other:?}"),

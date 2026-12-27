@@ -10439,6 +10439,7 @@ rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
 rust/crates/embedded/src/session.rs	answer	shell	reads under the lock and packs the answers; session_step names the cut, and only a recorded read wakes followers
 rust/crates/embedded/src/session.rs	asked	shell	names each place of a read for session_step
 rust/crates/embedded/src/session.rs	basis_ahead	shell	names one refusal
+rust/crates/embedded/src/session.rs	bind	shell	reads the identity of the database and opens its lock and its wake
 rust/crates/embedded/src/session.rs	changes	shell	waits for a turn between two looks at the changes
 rust/crates/embedded/src/session.rs	continued	shell	decodes the continuation where start gives one
 rust/crates/embedded/src/session.rs	cut_commit	shell	takes the version from a cursor that stands inside a commit
@@ -10448,7 +10449,6 @@ rust/crates/embedded/src/session.rs	first_page	shell	reads on until page_end end
 rust/crates/embedded/src/session.rs	followed	shell	takes a snapshot under the lock and looks for the first page in it
 rust/crates/embedded/src/session.rs	join	shell	puts the rest of a commit behind its first part
 rust/crates/embedded/src/session.rs	kind_of	shell	names the kind of each fault
-rust/crates/embedded/src/session.rs	new	shell	reads the identity of the database and opens its lock and its wake
 rust/crates/embedded/src/session.rs	pin	shell	runs one turn that pins the feed
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
 rust/crates/embedded/src/session.rs	read	shell	hands the request to answer

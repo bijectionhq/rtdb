@@ -10,17 +10,17 @@ use rtdb_typed::replication::observation::PublicationSource;
 use rtdb_typed_memory::durable::decisions::AttachmentJournal;
 use rtdb_value::scope::ScopeFilter;
 
-use crate::{Directory, Session, inline::run_inline};
+use crate::{Bound, Directory, EmbeddedDatabase, inline::run_inline};
 
 #[async_trait]
-impl ArchiveSource for Session {
+impl ArchiveSource for EmbeddedDatabase<Bound> {
     /// The database is held until `deliver` returns, so nothing commits, erases or takes the log over in between.
     async fn capture(&self, request: ArchiveRequest, deliver: Delivery<'_>) -> Result<(), ArchiveError> {
         self.observe(&request, deliver)
     }
 }
 
-impl Session {
+impl EmbeddedDatabase<Bound> {
     fn observe(&self, request: &ArchiveRequest, deliver: Delivery<'_>) -> Result<(), ArchiveError> {
         if *self.scope() != ScopeFilter::Unrestricted { return Err(ArchiveError::GrantRevoked); }
         self.held(|database| {

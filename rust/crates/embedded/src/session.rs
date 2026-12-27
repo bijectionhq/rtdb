@@ -28,14 +28,15 @@ use self::session_step::{Asked, Fault, PageEnd, Start};
 
 mod session_step;
 
-/// The database under one authority. Every handle that [`Self::with_authority`] makes shares it.
+/// A [`Standalone`](crate::Standalone) database under one authority, which answers [`Database`]. [`EmbeddedDatabase::bind`] makes the
+/// first handle, and every one that [`EmbeddedDatabase::with_authority`] makes shares the database.
 ///
 /// A call works on the caller's thread, inside a runtime too, and holds the database for that long. Only [`Database::changes`]
 /// waits, and it holds nothing while it does.
 ///
-/// A database in a directory also keeps itself up: a thread of the session opens it again in place after an uncertain write and
+/// A database in a directory also keeps itself up: a thread of its own opens it again in place after an uncertain write and
 /// runs its checkpoints while nobody waits. It ends with the last handle. A simulated database does nothing by itself.
-pub struct Session {
+pub struct Bound {
     shared: Arc<Shared>,
     principal: Digest,
     scope: ScopeFilter,
@@ -48,7 +49,7 @@ struct Shared {
     core: Arc<Core>,
 }
 
-/// What the upkeep shares with the sessions.
+/// What the upkeep shares with the handles.
 struct Core {
     database: Mutex<EmbeddedDatabase>,
     /// Told after each turn that can have committed. A waiter looks at the database again, so the notice carries nothing.
@@ -64,12 +65,12 @@ impl Core {
     }
 }
 
-impl Session {
-    /// `principal` and `scope` are what the host has established about the caller.
-    pub fn new(database: EmbeddedDatabase, principal: Digest, scope: ScopeFilter) -> io::Result<Self> {
-        let id = database.cut()?.basis.database_id();
-        let alone = database.keeps_itself_up();
-        let core = Arc::new(Core { database: Mutex::new(database), turned: watch::Sender::new(()) });
+impl EmbeddedDatabase {
+    /// The database for one caller. `principal` and `scope` are what the host has established about the caller.
+    pub fn bind(self, principal: Digest, scope: ScopeFilter) -> io::Result<EmbeddedDatabase<Bound>> {
+        let id = self.cut()?.basis.database_id();
+        let alone = self.keeps_itself_up();
+        let core = Arc::new(Core { database: Mutex::new(self), turned: watch::Sender::new(()) });
         let upkeep = if alone {
             let core = core.clone();
             let upkeep = Upkeep::start(move || core.keep_up())?;
@@ -80,32 +81,34 @@ impl Session {
             None
         };
         let shared = Shared { upkeep, id: DatabaseId(id), core };
-        Ok(Self { shared: Arc::new(shared), principal, scope })
+        Ok(EmbeddedDatabase { owner: Bound { shared: Arc::new(shared), principal, scope } })
     }
+}
 
+impl EmbeddedDatabase<Bound> {
     /// The same database for another caller.
     pub fn with_authority(&self, principal: Digest, scope: ScopeFilter) -> Self {
-        Self { shared: self.shared.clone(), principal, scope }
+        Self { owner: Bound { shared: self.owner.shared.clone(), principal, scope } }
     }
 
     /// Runs the host's own work on the database, such as a sweep or a checkpoint, and then wakes who follows it.
     pub fn turn<T>(&self, work: impl FnOnce(&mut EmbeddedDatabase) -> T) -> T {
-        let done = work(&mut self.shared.core.database.lock());
-        self.shared.core.turned.send_replace(());
-        if let Some(upkeep) = &self.shared.upkeep { upkeep.wake(); }
+        let done = work(&mut self.owner.shared.core.database.lock());
+        self.owner.shared.core.turned.send_replace(());
+        if let Some(upkeep) = &self.owner.shared.upkeep { upkeep.wake(); }
         done
     }
 
-    pub(crate) fn scope(&self) -> &ScopeFilter { &self.scope }
+    pub(crate) fn scope(&self) -> &ScopeFilter { &self.owner.scope }
 
     /// Looks at the database without waking who follows it.
-    pub(crate) fn held<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> T) -> T { look(&self.shared.core.database.lock()) }
+    pub(crate) fn held<T>(&self, look: impl FnOnce(&EmbeddedDatabase) -> T) -> T { look(&self.owner.shared.core.database.lock()) }
 
     fn decide(&self, request: &Submit) -> Result<Decision, SubmitError> {
-        require_log(self.shared.id, request)?;
-        let visibility = self.scope.clone().for_decision();
+        require_log(self.owner.shared.id, request)?;
+        let visibility = self.owner.scope.clone().for_decision();
         // A decided erase whose physical part was interrupted is still decided, and the next turn goes on with it.
-        let decided = self.turn(|database| database.submit(request, self.principal, &visibility)).map_err(undelivered)?;
+        let decided = self.turn(|database| database.submit(request, self.owner.principal, &visibility)).map_err(undelivered)?;
         Decision::of(decided.outcome)
     }
 
@@ -119,14 +122,14 @@ impl Session {
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
             let epochs = epochs(database, request.expect_epochs.as_ref(), asked)?;
-            let read = run_inline(database.read(&queries, session_step::exact(asked), &self.scope, usize::MAX, options, None))
+            let read = run_inline(database.read(&queries, session_step::exact(asked), &self.owner.scope, usize::MAX, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;
             Ok::<_, Anomaly>((read, epochs))
         };
         // Only a recorded answer is written, so no other read wakes a follower.
-        let (read, epochs) = if request.record { self.turn(read) } else { read(&mut self.shared.core.database.lock()) }?;
+        let (read, epochs) = if request.record { self.turn(read) } else { read(&mut self.owner.shared.core.database.lock()) }?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
             cut: read.cut,
@@ -145,11 +148,11 @@ impl Session {
     fn join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> {
         if request.verify { return Err(uncertified()); }
         let asked = asked(request.at);
-        let mut database = self.shared.core.database.lock();
+        let mut database = self.owner.shared.core.database.lock();
         database.resume().map_err(storage)?;
         require_reached(&database, session_step::least(asked))?;
         let epochs = epochs(&database, request.expect_epochs.as_ref(), asked)?;
-        let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.scope, stood: None };
+        let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.owner.scope, stood: None };
         let answer = run_inline(read_join(&mut pages, &request.join, Account::default()))
             .map_err(|suspended| unavailable(&suspended.to_string()))??;
         let (cut, order_time) = pages.stood.ok_or_else(|| broken("A join read no page"))?;
@@ -159,11 +162,11 @@ impl Session {
     /// What follows the cursor now, or `None` if nothing does.
     fn followed(&self, follow: &Follow) -> Result<Option<Feed>, Anomaly> {
         let snapshot = {
-            let mut database = self.shared.core.database.lock();
+            let mut database = self.owner.shared.core.database.lock();
             database.resume().map_err(storage)?;
             database.snapshot().map_err(storage)?
         };
-        first_page(&snapshot, follow, &self.scope)
+        first_page(&snapshot, follow, &self.owner.scope)
     }
 }
 
@@ -321,8 +324,8 @@ fn kind_of(fault: Fault) -> Kind {
 }
 
 #[async_trait]
-impl Database for Session {
-    fn id(&self) -> DatabaseId { self.shared.id }
+impl Database for EmbeddedDatabase<Bound> {
+    fn id(&self) -> DatabaseId { self.owner.shared.id }
 
     async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError> { self.decide(request) }
 
@@ -331,7 +334,7 @@ impl Database for Session {
     async fn query_join(&self, request: &JoinRequest) -> Result<JoinedPage, Anomaly> { self.join(request) }
 
     async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly> {
-        let mut turned = self.shared.core.turned.subscribe();
+        let mut turned = self.owner.shared.core.turned.subscribe();
         loop {
             // Before the look, so that a turn during it is not missed.
             turned.mark_unchanged();
@@ -342,12 +345,12 @@ impl Database for Session {
 
     async fn pin(&self, pin: Pin) -> Result<TimedCut, Anomaly> {
         let Pin { id: client_id, after, until, class } = pin;
-        let request = FeedPinRequest { database: self.shared.id, client_id, after, until, class };
-        self.turn(|database| database.pin_feed(request, &self.principal, PinTerms::default())).map_err(unsettled)?
+        let request = FeedPinRequest { database: self.owner.shared.id, client_id, after, until, class };
+        self.turn(|database| database.pin_feed(request, &self.owner.principal, PinTerms::default())).map_err(unsettled)?
     }
 
     async fn unpin(&self, id: u64) -> Result<(), Anomaly> {
-        self.turn(|database| database.release_feed_pin(id, &self.principal)).map_err(unsettled)?
+        self.turn(|database| database.release_feed_pin(id, &self.owner.principal)).map_err(unsettled)?
     }
 
     async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly> {
@@ -356,7 +359,7 @@ impl Database for Session {
 
     /// The time that the log goes by. It goes on from the last signed time where the host's clock jumped.
     async fn witnessed_time(&self) -> Result<Timestamp, Anomaly> {
-        let mut database = self.shared.core.database.lock();
+        let mut database = self.owner.shared.core.database.lock();
         database.resume().map_err(storage)?;
         Ok(database.clock().map_err(storage)?.now)
     }
@@ -367,8 +370,8 @@ impl Database for Session {
 }
 
 #[async_trait]
-impl SchemaHost for Session {
-    fn draw(&self) -> Result<[u8; 16], Anomaly> { self.held(EmbeddedDatabase::draw).map_err(storage) }
+impl SchemaHost for EmbeddedDatabase<Bound> {
+    fn draw(&self) -> Result<[u8; 16], Anomaly> { self.held(|database| database.draw()).map_err(storage) }
 
     async fn pause(&self, _: Awaited, _: Duration) -> bool { false }
 }

@@ -5,7 +5,7 @@
 //! host projection to a group-capable writer. [`Linked`] publishes a whole
 //! family and its projection under one directory barrier. Each uses the
 //! existing typed judge and recovery fold in `rtdb-typed-memory`.
-//! [`Session`] answers the interface that `rtdb-client` answers for a hosted database.
+//! [`EmbeddedDatabase::bind`] puts one under an authority. It then answers the interface that `rtdb-client` answers for a hosted database.
 //! It also lends its archive, and [`DirectoryJournal`] keeps the image of a copy.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
@@ -52,7 +52,7 @@ pub use rtdb_effects::journal::JournalDirectory;
 use rtdb_history::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
 #[cfg(feature = "sim")]
 pub use simulation::{Idle, Simulation};
-pub use session::Session;
+pub use session::Bound;
 pub use site::AlreadyOpen;
 
 /// A directory that one log owns.

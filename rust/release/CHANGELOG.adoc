@@ -199,7 +199,7 @@ The stored census has a new form, so a database of an earlier build does not ope
 === One interface for an embedded and a hosted database
 
 `rtdb-client-api` declares `Database`: submit, settle, read, follow changes, pin, raise the floor and retire a scope.
-`rtdb_embedded::Session` answers it from a directory, and the new crate `rtdb-client` from a cell over `rtdb.data.v1`.
+`rtdb_embedded::EmbeddedDatabase` answers it from a directory, once `bind` has put it under an authority, and the new crate `rtdb-client` from a cell over `rtdb.data.v1`.
 The hosted client owns its connections, the second copy of a slow exact read, the order of submissions that meet, the change feed and the retries.
 `dev/architecture/client.md` states what both promise and where they differ.
 

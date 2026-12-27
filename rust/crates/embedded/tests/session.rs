@@ -2,7 +2,7 @@
 use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
 use rtdb_client_api::{ChangeEvent, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest};
-use rtdb_embedded::{EmbeddedDatabase, Session};
+use rtdb_embedded::{Bound, EmbeddedDatabase};
 use rtdb_history::history_pin::PinClass;
 use rtdb_typed::{
     changes::ChangeAction,
@@ -21,13 +21,13 @@ use rtdb_value::{coord::{DatabaseId, Version}, epochs::{EpochExpectation, EpochM
 mod common;
 use common::*;
 
-fn open() -> (tempfile::TempDir, Session) {
+fn open() -> (tempfile::TempDir, EmbeddedDatabase<Bound>) {
     let parent = tempfile::tempdir().unwrap();
     let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
-    (parent, Session::new(database, PRINCIPAL, ScopeFilter::Unrestricted).unwrap())
+    (parent, database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap())
 }
 
-fn commit(session: &Session, tag: u8, ops: Vec<Mutation>) -> Version {
+fn commit(session: &EmbeddedDatabase<Bound>, tag: u8, ops: Vec<Mutation>) -> Version {
     match wait(session.submit(&request(tag, ops))) {
         Ok(Decision::Applied(applied)) => applied.head.cut.through,
         other => panic!("{other:?}"),
@@ -45,7 +45,7 @@ fn notes(at: ReadAt) -> ReadRequest {
     ReadRequest { at, asks: vec![query.into()], ..Default::default() }
 }
 
-fn count(session: &Session, at: ReadAt) -> usize {
+fn count(session: &EmbeddedDatabase<Bound>, at: ReadAt) -> usize {
     match &wait(session.read(&notes(at))).unwrap().answers[0].answer {
         Answer::Rows { rows, .. } => rows.len(),
         other => panic!("{other:?}"),
@@ -75,7 +75,7 @@ fn the_witnessed_time_is_that_of_the_log() {
     let parent = tempfile::tempdir().unwrap();
     let dial = Dial::at(START);
     let database = EmbeddedDatabase::open_local(parent.path().join("db"), at(&dial)).unwrap();
-    let session = Session::new(database, PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
     let first = wait(session.witnessed_time()).unwrap();
     assert!(first >= Timestamp(START));
     dial.set(START - HOUR);
@@ -156,7 +156,7 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
         Mutation::Put { table: table(), row }
     };
     let text = |text: &str| Value::Utf8(text.into());
-    let held = |session: &Session, at, view: &ViewDef, scope: Vec<Value>| {
+    let held = |session: &EmbeddedDatabase<Bound>, at, view: &ViewDef, scope: Vec<Value>| {
         let selected = notes(at).asks.remove(0).query.predicate;
         let request = ViewRequest { at, view: view.clone(), selected, scope, expect_epochs: None, verify: false };
         wait(session.read_view(&request)).unwrap().content
@@ -176,7 +176,7 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
     commit(&session, 2, vec![sized(2, "b", 1), sized(4, "c", 9)]);
     drop(session);
     let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
-    let session = Session::new(database, PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
+    let session = database.bind(PRINCIPAL, ScopeFilter::Unrestricted).unwrap();
 
     for (at, a, b, distinct, first) in [
         (ReadAt::Exact(before), sum(3, 18), sum(1, 9), texts(&[("a", 3), ("b", 1)]), vec![2, 3]),

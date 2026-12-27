@@ -329,7 +329,7 @@ impl EmbeddedDatabase {
     ///
     /// The host has nothing to repair, now or later. An opening recovers what a crash left. A write whose outcome is uncertain
     /// is settled by opening the log again in place, and is then answered. A checkpoint that is due runs before the next
-    /// write, or under a [`Session`](crate::Session) while nobody waits.
+    /// write, or [bound](crate::Bound) while nobody waits.
     pub fn open(dir: impl AsRef<Path>, key: [u8; 32]) -> Result<Self, OpenError> {
         Self::open_local(dir, EmbeddedConfig::of_key(key))
     }

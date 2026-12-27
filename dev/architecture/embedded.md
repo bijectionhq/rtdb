@@ -8,13 +8,13 @@ The installed family profile admits 128 MiB images. The opaque journal limits ea
 
 ## The interface
 
-`Session` answers `rtdb_client_api::Database`, the interface that `rtdb-client` answers for a hosted database. [The client chapter](client.md) states what both promise.
-A session is the database under one principal and one scope filter, and `with_authority` gives another caller its own.
+`EmbeddedDatabase::bind` puts a standalone database under an authority. It then answers `rtdb_client_api::Database`, the interface that `rtdb-client` answers for a hosted database. [The client chapter](client.md) states what both promise.
+A bound handle is the database under one principal and one scope filter, and `with_authority` gives another caller its own.
 A call works on the caller's thread and holds the database for that long.
 Only `changes` waits, and it holds nothing while it does: each turn that can have committed wakes it, and it looks again.
-Work that the host does on the database itself, such as a sweep or a checkpoint, goes through `Session::turn`, so that followers hear of it.
+Work that the host does on the database itself, such as a sweep or a checkpoint, goes through `EmbeddedDatabase::turn`, so that followers hear of it.
 
-A session with an unrestricted scope also lends its [archive](client.md#archives-and-replication): it holds the database while the custodian of a copy publishes.
+A handle with an unrestricted scope also lends its [archive](client.md#archives-and-replication): it holds the database while the custodian of a copy publishes.
 `DirectoryJournal` keeps the private image of one derived copy in a directory of its own, sealed under its own key.
 [`Simulation::stepped`](../../rust/crates/embedded/src/simulation.rs) runs the log on one thread and on the host's clock, so that `rtdb-sim` repeats a run from its seed.
 
@@ -69,9 +69,9 @@ An answer that is still being delivered holds the directory, so an opening in pl
 Calls through a shared reference, such as `cut` and `snapshot`, never open anything.
 
 A checkpoint that is due runs before the next submission.
-Under a `Session` over a directory the [upkeep](../../rust/crates/embedded/src/upkeep.rs) runs it earlier: one thread, woken by the turns of the database, that also opens a stopped database again.
+In a bound database over a directory the [upkeep](../../rust/crates/embedded/src/upkeep.rs) runs it earlier: one thread, woken by the turns of the database, that also opens a stopped database again.
 It sleeps while nothing is owed, and tries failed work again after a pause of one second that doubles up to one minute.
-Dropping the last session waits for it.
+Dropping the last handle waits for it.
 A simulated database has no such thread, so its host keeps the schedule.
 The linked and the registered modes keep their host's own settlement, because their projection is the host's.
 

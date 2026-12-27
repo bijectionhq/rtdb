@@ -1,7 +1,7 @@
 # The database interface and its hosted client
 
 `rtdb-client-api` declares `Database`, what a caller can ask of one RTDB database.
-`rtdb-embedded` answers it with `Session`, from a directory of the process.
+`rtdb-embedded` answers it with `EmbeddedDatabase`, from a directory of the process, once `EmbeddedDatabase::bind` has put it under an authority.
 `rtdb-client` answers it with `HostedDatabase`, from a cell over `rtdb.data.v1`.
 An application is written against the interface and chooses the database when it starts.
 
@@ -388,7 +388,7 @@ The callback calls neither the source nor its handle again.
 
 Only an unrestricted authority reads an archive.
 
-- The embedded `Session` answers under its own lock. `DirectoryJournal` keeps the image of a copy in a directory of its own.
+- The embedded database answers under its own lock. `DirectoryJournal` keeps the image of a copy in a directory of its own.
 
 ## The simulated database
 

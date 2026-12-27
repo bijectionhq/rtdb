@@ -5,7 +5,7 @@ use bijection_effects::Entropy;
 use logkeeper_keeper::{SimDiskFaults, SimDiskStats};
 use parking_lot::Mutex;
 use rtdb_effects::deterministic::{DEFAULT_EPOCH, Seed, SeededEntropy};
-use rtdb_embedded::{EmbeddedConfig, EmbeddedDatabase, Lifetime, LocalMemory, NodePorts, OpenError, Session, Simulation, WhenAbsent};
+use rtdb_embedded::{Bound, EmbeddedConfig, EmbeddedDatabase, Lifetime, LocalMemory, NodePorts, OpenError, Simulation, WhenAbsent};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Kind, UnavailableKind}, scope::ScopeFilter, timestamp::Timestamp};
 use tokio::sync::watch;
 
@@ -114,7 +114,7 @@ pub(crate) struct Machine {
 
 struct State {
     /// `None` while the database is down.
-    running: Option<Session>,
+    running: Option<EmbeddedDatabase<Bound>>,
     faults: FaultProfile,
     cut: bool,
     trace: EffectTrace,
@@ -146,7 +146,7 @@ impl Machine {
     }
 
     /// Runs `work` on the database and takes what it did to the disk and the clock into account.
-    fn worked<T>(&self, state: &mut State, work: impl FnOnce(&Session) -> T) -> Result<(T, Option<u64>, DiskActivity), Lost> {
+    fn worked<T>(&self, state: &mut State, work: impl FnOnce(&EmbeddedDatabase<Bound>) -> T) -> Result<(T, Option<u64>, DiskActivity), Lost> {
         let session = state.running.as_ref().ok_or(Lost::Unreachable)?;
         let before = self.activity();
         let done = work(session);
@@ -165,7 +165,7 @@ impl Machine {
     }
 
     /// One call over the link. `work` never waits, and it is over when this returns.
-    pub(crate) fn call<T>(&self, call: Call, work: impl FnOnce(&Session) -> T) -> Result<T, Lost> {
+    pub(crate) fn call<T>(&self, call: Call, work: impl FnOnce(&EmbeddedDatabase<Bound>) -> T) -> Result<T, Lost> {
         let mut state = self.state.lock();
         let state = &mut *state;
         self.clock.advance(self.call_time);
@@ -208,7 +208,7 @@ impl Machine {
     }
 
     /// Looks for something to follow. A look that finds nothing is no effect, as nobody says how often a follower looks.
-    pub(crate) fn follow<T>(&self, look: impl FnOnce(&Session) -> Option<T>) -> Result<Option<T>, Lost> {
+    pub(crate) fn follow<T>(&self, look: impl FnOnce(&EmbeddedDatabase<Bound>) -> Option<T>) -> Result<Option<T>, Lost> {
         let mut state = self.state.lock();
         let state = &mut *state;
         let session = state.running.as_ref().filter(|_| !state.cut).ok_or(Lost::Unreachable)?;
@@ -219,10 +219,10 @@ impl Machine {
         Ok(Some(found))
     }
 
-    fn open(&self, when_absent: WhenAbsent) -> Result<Session, SimError> {
+    fn open(&self, when_absent: WhenAbsent) -> Result<EmbeddedDatabase<Bound>, SimError> {
         let config = EmbeddedConfig { when_absent, ..self.config.clone() };
         let database = EmbeddedDatabase::open_memory(&self.simulation, config)?;
-        Ok(Session::new(database, OWNER, ScopeFilter::Unrestricted)?)
+        Ok(database.bind(OWNER, ScopeFilter::Unrestricted)?)
     }
 
     fn set_disk(&self, faults: SimDiskFaults) { self.simulation.memory().disk().set_faults(faults); }
