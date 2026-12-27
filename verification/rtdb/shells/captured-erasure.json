@@ -255,7 +255,7 @@
         "rust/crates/database/src/read_files.rs"
       ],
       "require": {
-        "point histories project under the declaration at the admitted cut": "reads\\.project_point_redactions\\(\\|table\\| scope\\.for_table\\(crate::visibility::scope_column_at_cut\\(head, table, cut\\.basis\\)\\.is_some\\(\\)\\)\\);"
+        "point histories project under the declaration at the admitted cut": "reads\\.project_point_redactions\\(\\|table\\| scope\\.for_table\\(crate::scope_filter::scope_column_at_cut\\(head, table, cut\\.basis\\)\\.is_some\\(\\)\\)\\);"
       }
     },
     {

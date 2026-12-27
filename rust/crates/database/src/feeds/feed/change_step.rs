@@ -69,7 +69,7 @@ pub(super) fn asked(selection: Option<bool>) -> bool {
     selection is None ==> out == !system,
     selection matches Some(named) ==> out == named,
 ))]
-pub(super) fn follows(selection: Option<bool>, system: bool) -> bool {
+pub(crate) fn follows(selection: Option<bool>, system: bool) -> bool {
     match selection { Some(named) => named, None => !system }
 }
 

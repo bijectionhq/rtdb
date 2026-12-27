@@ -2,6 +2,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_order;
 mod feed;
+pub(crate) use feed::follows;
 mod adapter_read;
 mod join_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

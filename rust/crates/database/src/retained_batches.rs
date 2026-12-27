@@ -105,27 +105,51 @@ pub async fn read_applied_batches(
     let window = Window {
         after,
         upper,
-        from: if batch_step::starts_at_birth(after) { Timestamp::MIN } else { storage.batch_time(head, after).await? },
-        through: match storage.recorded_time(head, upper).await? {
-            None if !batch_step::reads_batch_time(upper, current.basis.position()) => Timestamp::MIN,
-            Some(time) => time,
-            None => storage.batch_time(head, upper).await?,
-        },
+        from: start_time(head, storage, after).await?,
+        through: end_time(head, storage, upper).await?,
     };
-    let tables = if tables.is_empty() {
-        head.fold().snapshot().tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
-    } else {
-        tables.iter().cloned().collect()
-    };
+    let tables = feed_tables(head, tables);
     let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
     rtdb_fold_persisted::read::check_erasure_pending(head.fold(), from.basis, &tables).await?;
     let snapshot = read_capture::read(head.fold(), current, &tables).await?;
     let snapshot = snapshot.engine_read();
-    let erased = snapshot.lineage_erasures();
     let mut admission = ReadBudget::bounded(memory, CHANGE_READ_BYTES)?;
+    let placed = retained_writes(head, storage, memory, snapshot, tables, window, &mut admission).await?;
+    group_writes(head, storage, placed, &mut admission).await
+}
+
+async fn start_time(head: &CapturedHead, storage: &DatabaseFiles, after: u64) -> Result<Timestamp> {
+    if batch_step::starts_at_birth(after) { Ok(Timestamp::MIN) } else { storage.batch_time(head, after).await }
+}
+
+async fn end_time(head: &CapturedHead, storage: &DatabaseFiles, upper: u64) -> Result<Timestamp> {
+    match storage.recorded_time(head, upper).await? {
+        None if !batch_step::reads_batch_time(upper, head.cut().basis.position()) => Ok(Timestamp::MIN),
+        Some(time) => Ok(time),
+        None => storage.batch_time(head, upper).await,
+    }
+}
+
+fn feed_tables(head: &CapturedHead, tables: &BTreeSet<TableRef>) -> Vec<TableRef> {
+    if tables.is_empty() {
+        head.fold().snapshot().tables().into_iter()
+            .filter(|table| crate::feeds::follows(None, table.schema == time_map::SCHEMA))
+            .collect()
+    } else {
+        tables.iter().cloned().collect()
+    }
+}
+
+type PlacedWrite = (u64, TableRef, StoredEvent);
+
+async fn retained_writes(
+    head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>,
+    snapshot: &rtdb_fold_persisted::read::Read, tables: Vec<TableRef>, window: Window, admission: &mut ReadBudget,
+) -> Result<Vec<PlacedWrite>> {
+    let erased = snapshot.lineage_erasures();
     let cancellation = CancellationToken::new();
-    let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
-    let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
+    let mut placed = Vec::new();
+    let mut unplaced = Vec::new();
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
             let Some(event) = rtdb_fold_persisted::erasure::masked_stored_event(erased, &table, event) else { return Ok(()) };
@@ -143,24 +167,39 @@ pub async fn read_applied_batches(
             }
             Ok(())
         };
-        for segment in snapshot.iter_segments(&table) {
-            for row in segment.ordered_events()? {
-                keep(row.source.event()?)?;
-            }
-        }
-        let Some(entry) = snapshot.table_entry(&table) else { continue };
-        // An offloaded historical run still holds writes of the positions it covers: a feed resuming before it reads it too.
-        let cold = rtdb_fold_persisted::persisted::load_cold_tries_covering(
-            snapshot, storage.engine_files(), memory, &table, Version(window.after), Version(window.upper),
-        ).await?;
-        let mut tries = snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper))?;
-        tries.extend(&cold);
-        for trie in tries {
-            storage.visit_full_trie_events(memory, &cancellation, &entry.slug, trie, |events| {
-                visit_file_writes(trie, events, &mut keep)
-            }).await?;
+        visit_table_writes(snapshot, storage, memory, &table, &window, &cancellation, &mut keep).await?;
+    }
+    place_by_time(head, storage, unplaced, &mut placed).await?;
+    Ok(placed)
+}
+
+async fn visit_table_writes(
+    snapshot: &rtdb_fold_persisted::read::Read, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>,
+    table: &TableRef, window: &Window, cancellation: &CancellationToken, mut keep: impl FnMut(StoredEvent) -> Result<()>,
+) -> Result<()> {
+    for segment in snapshot.iter_segments(table) {
+        for row in segment.ordered_events()? {
+            keep(row.source.event()?)?;
         }
     }
+    let Some(entry) = snapshot.table_entry(table) else { return Ok(()) };
+    // An offloaded historical run still holds writes of the positions it covers: a feed resuming before it reads it too.
+    let cold = rtdb_fold_persisted::persisted::load_cold_tries_covering(
+        snapshot, storage.engine_files(), memory, table, Version(window.after), Version(window.upper),
+    ).await?;
+    let mut tries = snapshot.trie_entries_covering(table, Version(window.after), Version(window.upper))?;
+    tries.extend(&cold);
+    for trie in tries {
+        storage.visit_full_trie_events(memory, cancellation, &entry.slug, trie, |events| {
+            visit_file_writes(trie, events, &mut keep)
+        }).await?;
+    }
+    Ok(())
+}
+
+async fn place_by_time(
+    head: &CapturedHead, storage: &DatabaseFiles, unplaced: Vec<(TableRef, StoredEvent)>, placed: &mut Vec<PlacedWrite>,
+) -> Result<()> {
     // A surviving event without a recorded position uses History to find the batch at its unique system time.
     let mut placements = BTreeMap::<Timestamp, u64>::new();
     for (table, event) in unplaced {
@@ -174,13 +213,19 @@ pub async fn read_applied_batches(
         };
         placed.push((position, table, event));
     }
-    let ids = identities(head.fold(), storage, &placed, &mut admission).await?;
+    Ok(())
+}
+
+async fn group_writes(
+    head: &CapturedHead, storage: &DatabaseFiles, placed: Vec<PlacedWrite>, admission: &mut ReadBudget,
+) -> Result<Vec<AppliedBatch>> {
+    let ids = identities(head.fold(), storage, &placed, admission).await?;
     let mut by_batch = BTreeMap::<u64, Vec<BatchWrite>>::new();
     for (position, table, event) in placed {
         let Some(Some(id)) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };
         by_batch.entry(position).or_default().push(BatchWrite { table, id, event });
     }
-    let cuts = batch_cuts(head.fold(), storage, by_batch.keys().copied(), &mut admission).await?;
+    let cuts = batch_cuts(head.fold(), storage, by_batch.keys().copied(), admission).await?;
     by_batch.into_iter().map(|(position, writes)| {
         let &(cut, previous) = cuts.get(&position).ok_or_else(|| crate::errors::broken_read("A retained batch has no cut"))?;
         Ok(AppliedBatch { cut, previous, writes })

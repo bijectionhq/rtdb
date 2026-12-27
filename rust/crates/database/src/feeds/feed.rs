@@ -1,6 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod change_step;
 pub use change_step::ChangeImages;
+pub(crate) use change_step::follows;
 use change_step::DropNotice;
 
 use rtdb_domain::scope::{ScopeGrant, ScopeFilter, RowAccess};

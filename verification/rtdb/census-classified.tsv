@@ -10262,12 +10262,20 @@ rust/crates/database/src/retained_batches.rs	bound	shell	Asks the captured fold 
 rust/crates/database/src/retained_batches.rs	check_resume	shell	delegates resume validation to the folded metadata
 rust/crates/database/src/retained_batches.rs	coverage	shell	Translates the fold's restore coverage to the corresponding optional marker.
 rust/crates/database/src/retained_batches.rs	decoded_id	shell	Projects the document's _id through owned_entity_id with its decode result intact.
+rust/crates/database/src/retained_batches.rs	end_time	shell	Reads the recorded clock and consults reads_batch_time for a missing upper clock.
 rust/crates/database/src/retained_batches.rs	event_bytes	shell	Projects the retained document or delete payload and entity key lengths into event_charge.
+rust/crates/database/src/retained_batches.rs	feed_tables	shell	Expands an empty table selection from the snapshot excluding the time map schema, otherwise copies the named tables.
+rust/crates/database/src/retained_batches.rs	group_writes	shell	Groups writes with resolved entity identities by position and attaches the corresponding pair from batch_cuts.
 rust/crates/database/src/retained_batches.rs	identities	shell	Folds retain_id per table and entity, reads only unresolved keys and takes the first retained name in newest-first history.
 rust/crates/database/src/retained_batches.rs	interval	shell	Asks Interval for the readable interval and maps told_restore to the refusal on a rejected interval.
+rust/crates/database/src/retained_batches.rs	place_by_time	shell	Looks up each missing position in batch history once per timestamp.
+rust/crates/database/src/retained_batches.rs	read_applied_batches	shell	Opens the retained_upper window at the captured cut after resume and pending-erasure checks, then groups its admitted writes.
 rust/crates/database/src/retained_batches.rs	recorded_position	shell	Projects the written basis and transaction number into recorded_version.
 rust/crates/database/src/retained_batches.rs	restore	shell	Asks the same captured fold for the restore marker at the cursor.
+rust/crates/database/src/retained_batches.rs	retained_writes	shell	Applies masked_stored_event and LinePoint::in_window before charging each write and resolving missing positions.
+rust/crates/database/src/retained_batches.rs	start_time	shell	Uses starts_at_birth to select the minimum timestamp or read the cursor clock.
 rust/crates/database/src/retained_batches.rs	visit_file_writes	shell	Decodes each row and forwards the events retained by the trie fork cap to the supplied visitor.
+rust/crates/database/src/retained_batches.rs	visit_table_writes	shell	Visits the live segments and both resident and cold tries covering the same position window.
 rust/crates/database/src/scope_filter.rs	admit_scoped	shell	Projects the admitted cut, applies refuse_before_floor and passes the raw read and projected basis together to check_hold.
 rust/crates/database/src/scope_filter.rs	check_hold	shell	scope_filter_step::sought_publication decides whether a publication is read; the fold judges the hold
 rust/crates/database/src/scope_filter.rs	declared_rule	shell	scope_filter_step::row_rule decides; reads the declaration at the cut
