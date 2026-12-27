@@ -13,7 +13,7 @@ use rtdb_arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F64, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
+use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
 use rtdb_typed::read::arrow_rows;
 use rtdb_typed::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use rtdb_wire::status::Status;

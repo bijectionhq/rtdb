@@ -14,7 +14,7 @@ use rtdb_adapter_api::{data::v1 as proto, requirement::REQUIRE_HEADER, status, t
 use rtdb_arrow_ipc::reader::StreamReader;
 use rtdb_client_api::{AnalyticalReader, ArrowPage, ArrowScan, Database, Fetched};
 use rtdb_typed::filter::Keyset;
-use rtdb_value::{coord::Version, error::Anomaly};
+use rtdb_value::error::Anomaly;
 use tonic::metadata::MetadataValue;
 
 use crate::{HostedDatabase, answers::{self, malformed}, connections::Lane, hedge::Copied};
