@@ -9,7 +9,7 @@ use rtdb_typed_model::{
 };
 use rtdb_value::coord::{DatabaseId, LogId};
 
-use super::{Adapter, Result, submit::SubmitTerminal, typed, wire};
+use super::{Adapter, Result, rules, submit::SubmitTerminal, typed, wire};
 use crate::{Batch, Decision};
 use wire::{query_work::AccessPath, Reason};
 
@@ -35,47 +35,46 @@ impl Adapter {
             writer_epoch, queries, report_work, wait_millis: 10_000, ..Default::default()
         };
         for report_work in [true, false] {
-            let request = self.request(read(vec![count(&table)?], report_work));
-            let reply = self.data.read(request).await?.into_inner().message().await?.ok_or("the read stream was empty")?;
-            let Some(wire::read_reply::Outcome::Page(page)) = reply.outcome else { return Err("expected a read page".into()) };
-            match (report_work, page.work.as_slice()) {
-                (true, [work]) if work.access() == AccessPath::PlaceSeek && work.rows_examined == 2
-                    && work.rows_returned == 0 && work.submit.is_none()
-                    && work.plan.as_ref().and_then(|plan| typed::work::plan_receipt_from_wire(plan).ok()).is_some_and(|plan| {
-                        plan.domain == rtdb_typed_model::planning::PlanDomain::Scan
-                            && plan.chosen == rtdb_typed_model::planning::PhysicalStrategy::PlaceScan
-                    }) => {}
-                (false, []) => {}
-                (_, work) => return Err(format!("unexpected read work {work:?}").into()),
-            }
+            let page = self.read_page(read(vec![count(&table)?], report_work)).await?;
+            Self::read_reports(report_work, &page.work)?;
         }
         let missing = TableName::new("app", &format!("work_missing_{}", self.scope.simple())).ok_or("an invalid table name")?;
         for report_work in [true, false] {
             let refusal = self.read_refusal(read(vec![count(&table)?, count(&missing)?], report_work)).await?;
-            if !matches!(&refusal.reason(), Some(Reason::UnknownTable(unknown)) if unknown.table == Some(typed::table_to_wire(&missing))) {
-                return Err(format!("expected the missing table's refusal, received {refusal:?}").into());
+            Self::missing_reports(report_work, &missing, &refusal)?;
+        }
+        Ok(())
+    }
+
+    fn read_reports(requested: bool, reports: &[wire::QueryWork]) -> Result<()> {
+        use rtdb_typed_model::planning::{PhysicalStrategy, PlanDomain};
+        if !rules::work_count(requested, 1, reports.len()) {
+            return Err(format!("unexpected read work {reports:?}").into());
+        }
+        for work in reports {
+            let plan = typed::work::plan_receipt_from_wire(work.plan.as_ref().ok_or("missing count plan")?)?;
+            if !rules::count_work(work.access() == AccessPath::PlaceSeek, work.rows_examined, work.rows_returned,
+                work.submit.is_some(), plan.domain == PlanDomain::Scan, plan.chosen == PhysicalStrategy::PlaceScan) {
+                return Err(format!("unexpected read work {work:?}").into());
             }
-            let expected = if report_work { 2 } else { 0 };
-            if refusal.work.len() != expected
-                || refusal.work.iter().any(|work| {
-                    work.access() != AccessPath::NoAccess
-                        || work.rows_examined != 0
-                        || work.rows_returned != 0
-                        || work.plan.is_some()
-                        || work.join.is_some()
-                        || work.submit.is_some()
-                })
-            {
-                return Err(format!("unexpected refusal work {:?}", refusal.work).into());
-            }
+        }
+        Ok(())
+    }
+
+    fn missing_reports(requested: bool, missing: &TableName, refusal: &wire::Refusal) -> Result<()> {
+        if !matches!(refusal.reason(), Some(Reason::UnknownTable(unknown)) if unknown.table == Some(typed::table_to_wire(missing))) {
+            return Err(format!("expected the missing table's refusal, received {refusal:?}").into());
+        }
+        if !rules::work_count(requested, 2, refusal.work.len()) || !refusal.work.iter().all(|work|
+            rules::no_work(work.access() == AccessPath::NoAccess, work.rows_examined, work.rows_returned,
+                work.plan.is_some(), work.join.is_some(), work.submit.is_some())) {
+            return Err(format!("unexpected refusal work {:?}", refusal.work).into());
         }
         Ok(())
     }
 
     /// An unwitnessed read at a named position gives the same count, presents nothing and carries its seal only when asked.
     pub(super) async fn unwitnessed_read(&mut self) -> Result<()> {
-        use wire::read_footprint::Dependency;
-
         let table = self.work_table().await?;
         let query = typed::query_to_wire(&Query {
             predicate: Predicate {
@@ -90,24 +89,31 @@ impl Adapter {
         let witnessed = self.read_page(head.clone()).await?;
         let position = witnessed.cut.as_ref().ok_or("the read page lacks its cut")?.told().map_err(|refused| refused.to_string())?.position;
         let named = wire::ReadRequest { selector: Some(wire::read_request::Selector::At(position)), ..head };
-        for (request, sealed) in [
-            (named.clone(), true),
-            (wire::ReadRequest { unwitnessed: true, ..named.clone() }, false),
-            (wire::ReadRequest { unwitnessed: true, require_cut_evidence: true, ..named.clone() }, true),
+        for request in [
+            named.clone(),
+            wire::ReadRequest { unwitnessed: true, ..named.clone() },
+            wire::ReadRequest { unwitnessed: true, require_cut_evidence: true, ..named.clone() },
         ] {
             let unwitnessed = request.unwitnessed;
+            let sealed = rules::sealed(unwitnessed, request.require_cut_evidence);
             let page = self.read_page(request).await?;
             assert_eq!(page.evidence.is_some(), sealed);
-            let ([answer], [expected]) = (page.answers.as_slice(), witnessed.answers.as_slice()) else {
-                return Err("expected one read answer".into());
-            };
-            assert_eq!(answer.answer, expected.answer);
-            assert!(answer.recorded_answer.is_empty() && answer.answer_recipe.is_empty());
-            assert!(answer.summary_footprint.iter().all(|footprint|
-                matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
+            Self::same_count(&page, &witnessed, unwitnessed)?;
         }
         let refusal = self.read_refusal(wire::ReadRequest { unwitnessed: true, record_answers: true, ..named }).await?;
         assert!(matches!(refusal.reason(), Some(Reason::InvalidRequest(_))), "received {refusal:?}");
+        Ok(())
+    }
+
+    fn same_count(page: &wire::ReadPage, witnessed: &wire::ReadPage, unwitnessed: bool) -> Result<()> {
+        use wire::read_footprint::Dependency;
+        let ([answer], [expected]) = (page.answers.as_slice(), witnessed.answers.as_slice()) else {
+            return Err("expected one read answer".into());
+        };
+        assert_eq!(answer.answer, expected.answer);
+        assert!(answer.recorded_answer.is_empty() && answer.answer_recipe.is_empty());
+        assert!(answer.summary_footprint.iter().all(|footprint|
+            matches!(footprint.dependency, Some(Dependency::Unwitnessed(_))) == unwitnessed));
         Ok(())
     }
 
@@ -144,7 +150,7 @@ impl Adapter {
         let rest = answer(self, &JoinQuery { skip: 3, ..query.clone() }).await?;
         assert_eq!((begun.rows.len(), begun.more, rest.rows.len(), rest.more), (3, true, 1, false));
         let rows: Vec<_> = begun.rows.into_iter().chain(rest.rows).collect();
-        assert!(rows.is_sorted_by(|one, next| (&next[1], &one[0]) < (&one[1], &next[0])));
+        assert!(rows.is_sorted_by(|one, next| rules::join_order(next[1] < one[1], next[1] == one[1], one[0] < next[0])));
 
         let counted = JoinQuery { output: JoinOutput::Groups { by: vec![id(0)], measures: vec![JoinMeasure::Count] }, order: vec![], ..query };
         let groups = answer(self, &counted).await?;
@@ -191,16 +197,19 @@ impl Adapter {
             let Some(wire::submit_reply::Outcome::Refusal(refusal)) = reply.outcome else {
                 return Err(format!("expected the guard's refusal, received {reply:?}").into());
             };
-            if !matches!(&refusal.reason(), Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0)) {
-                return Err(format!("expected the absent guard to fail, received {refusal:?}").into());
-            }
-            match (report_work, refusal.work.as_slice()) {
-                (true, [work]) if work.access == 0 && work.rows_examined == 0 && work.rows_returned == 0
-                    && work.plan.is_none()
-                    && work.submit.as_ref().is_some_and(|submit| submit.guard_checks >= 1) => {}
-                (false, []) => {}
-                (_, work) => return Err(format!("unexpected submit work {work:?}").into()),
-            }
+            Self::submit_reports(report_work, &refusal)?;
+        }
+        Ok(())
+    }
+
+    fn submit_reports(requested: bool, refusal: &wire::Refusal) -> Result<()> {
+        if !matches!(refusal.reason(), Some(Reason::AssertFailed(failed)) if failed.guard_index == Some(0)) {
+            return Err(format!("expected the absent guard to fail, received {refusal:?}").into());
+        }
+        if !rules::work_count(requested, 1, refusal.work.len()) || !refusal.work.iter().all(|work|
+            rules::guard_work(work.access, work.rows_examined, work.rows_returned, work.plan.is_some(),
+                work.submit.as_ref().map(|submit| submit.guard_checks))) {
+            return Err(format!("unexpected submit work {:?}", refusal.work).into());
         }
         Ok(())
     }

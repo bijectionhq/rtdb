@@ -4,7 +4,9 @@
     "rust/crates/conformance/src/lib.rs",
     "rust/crates/conformance/src/refusal.rs",
     "rust/crates/conformance/src/adapter/submit.rs",
-    "rust/crates/conformance/src/adapter.rs"
+    "rust/crates/conformance/src/adapter.rs",
+    "rust/crates/conformance/src/adapter/work.rs",
+    "rust/crates/conformance/src/adapter/read_limits.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -31,7 +33,14 @@
     "proof::rules::single_page": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::same_table": "rust/crates/conformance/src/adapter/rules.rs",
     "proof::rules::coverage": "rust/crates/conformance/src/adapter/rules.rs",
-    "proof::rules::delay": "rust/crates/conformance/src/adapter/rules.rs"
+    "proof::rules::delay": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::work_count": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::count_work": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::no_work": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::guard_work": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::sealed": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::join_order": "rust/crates/conformance/src/adapter/rules.rs",
+    "proof::rules::byte_refusal": "rust/crates/conformance/src/adapter/rules.rs"
   },
   "controls": {
     "conformance_checks_writes_fence": {
@@ -404,6 +413,125 @@
         {
           "file": "rust/crates/conformance/src/adapter/rules.rs",
           "function": "delay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_work_count": {
+      "defect": "Accepts a missing report for a requested query.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "count == queries",
+          "replace": "count <= queries"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "work_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_count_work": {
+      "defect": "Allows a plan that did not choose a place scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "seek && scan && place",
+          "replace": "seek && scan"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "count_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_no_work": {
+      "defect": "Overlooks join work in a refused query.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "!(plan || join || submit)",
+          "replace": "!(plan || submit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "no_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_guard_work": {
+      "defect": "Rejects a single guard check.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "guards.unwrap_or(0) >= 1",
+          "replace": "guards.unwrap_or(0) >= 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "guard_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_sealed": {
+      "defect": "Drops explicit cut evidence on an unwitnessed read.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "if unwitnessed { requested }",
+          "replace": "if unwitnessed { false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "sealed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_join_order": {
+      "defect": "Ignores ascending left ids on a tied right id.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "if tied { ascending || descending }",
+          "replace": "if tied { descending }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "join_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_checks_byte_refusal": {
+      "defect": "Accepts a smaller budget than the advertised limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "find": "kind && n == budget",
+          "replace": "kind && n <= budget"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/adapter/rules.rs",
+          "function": "byte_refusal",
           "category": "postcondition not satisfied"
         }
       ]

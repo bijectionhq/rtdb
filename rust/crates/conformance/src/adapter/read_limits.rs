@@ -3,7 +3,7 @@ use prost::Message;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
 use rtdb_typed_model::model::MAX_KEY_BYTES;
 
-use super::{Adapter, Result, wire};
+use super::{Adapter, Result, rules, wire};
 use wire::{Refusal, Reason, refusal::{Effect, LimitKind}};
 
 impl Adapter {
@@ -19,7 +19,7 @@ impl Adapter {
         let refusal = self.read_refusal(oversized).await?;
         assert_eq!(refusal.effect(), Effect::NotApplied);
         assert!(matches!(refusal.reason(), Some(Reason::LimitExceeded(limit))
-            if limit.kind() == LimitKind::ReadRequestBytes && limit.limit == Some(READ_ENVELOPE_BYTES as u64)));
+            if rules::byte_refusal(limit.kind() == LimitKind::ReadRequestBytes, limit.limit, READ_ENVELOPE_BYTES as u64)));
         Ok(())
     }
 

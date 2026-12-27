@@ -125,3 +125,53 @@ pub(super) fn delay(target: i64, now: i64) -> Option<u64> {
     let remaining = target.saturating_sub(now);
     if remaining < 0 { None } else { Some(remaining as u64) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> count == if requested { queries } else { 0usize },
+))]
+pub(super) fn work_count(requested: bool, queries: usize, count: usize) -> bool {
+    if requested { count == queries } else { count == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> seek && examined == 2 && returned == 0 && !submit && scan && place,
+))]
+pub(super) fn count_work(seek: bool, examined: u64, returned: u64, submit: bool, scan: bool, place: bool) -> bool {
+    seek && scan && place && !submit && examined == 2 && returned == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> no_access && examined == 0 && returned == 0 && !plan && !join && !submit,
+))]
+pub(super) fn no_work(no_access: bool, examined: u64, returned: u64, plan: bool, join: bool, submit: bool) -> bool {
+    no_access && examined == 0 && returned == 0 && !(plan || join || submit)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> access == 0 && examined == 0 && returned == 0 && !plan
+        && match guards { Some(n) => n > 0, None => false },
+))]
+pub(super) fn guard_work(access: i32, examined: u64, returned: u64, plan: bool, guards: Option<u64>) -> bool {
+    access == 0 && examined == 0 && returned == 0 && !plan && guards.unwrap_or(0) >= 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !unwitnessed || requested,
+))]
+pub(super) fn sealed(unwitnessed: bool, requested: bool) -> bool {
+    if unwitnessed { requested } else { true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> descending || (tied && ascending),
+))]
+pub(super) fn join_order(descending: bool, tied: bool, ascending: bool) -> bool {
+    if tied { ascending || descending } else { descending }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> kind && limit == Some(budget),
+))]
+pub(super) fn byte_refusal(kind: bool, limit: Option<u64>, budget: u64) -> bool {
+    match limit { Some(n) => kind && n == budget, None => false }
+}
