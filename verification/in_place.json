@@ -101437,7 +101437,10 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs",
         "rtdb_sql::expression::call_step::truth_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::infix_step::regex_flags_step": "rust/crates/sql/src/infix_step.rs",
-        "rtdb_sql::expression::expression_step::occurrence_step": "rust/crates/sql/src/expression/expression_step.rs"
+        "rtdb_sql::expression::expression_step::occurrence_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::expression_step::catalog_step": "rust/crates/sql/src/expression/expression_step.rs",
+        "rtdb_sql::expression::call_step::bare_step": "rust/crates/sql/src/expression/call_step.rs",
+        "rtdb_sql::expression::call_step::arity_step": "rust/crates/sql/src/expression/call_step.rs"
       },
       "controls": {
         "session_promotes_read_only": {
@@ -102759,6 +102762,24 @@
           "file": "rust/crates/sql/src/expression/expression_step.rs",
           "find": "if over { window } else { aggregate }",
           "replace": "if over { aggregate } else { window }"
+        },
+        "sql_catalog_expr_becomes_index": {
+          "function": "rtdb_sql::expression::expression_step::catalog_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if name == \"pg_get_expr\" { return CatalogName::GetExpr; }",
+          "replace": "if name == \"pg_get_expr\" { return CatalogName::IndexDef; }"
+        },
+        "sql_bare_now_accepts_catalog": {
+          "function": "rtdb_sql::expression::call_step::bare_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "return Some((B::CurrentTimestamp, false));",
+          "replace": "return Some((B::CurrentTimestamp, true));"
+        },
+        "sql_distance_arity_unchecked": {
+          "function": "rtdb_sql::expression::call_step::arity_step",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "ScalarName::Builtin(B::CosineDistance) => ArityCheck::Distance",
+          "replace": "ScalarName::Builtin(B::CosineDistance) => ArityCheck::Catalog"
         }
       }
     },

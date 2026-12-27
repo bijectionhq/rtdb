@@ -673,3 +673,20 @@ fn exact_sum_cast_survives_additional_input_types() {
         assert_eq!(sum_widens(second, both), Mixed);
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "pg_get_userbyid"@ { CatalogName::UserById }
+        else if name@ == "pg_get_indexdef"@ { CatalogName::IndexDef }
+        else if name@ == "pg_get_expr"@ { CatalogName::GetExpr }
+        else if name@ == "pg_advisory_unlock_all"@ { CatalogName::UnlockAll }
+        else if name@ == "_pg_expandarray"@ { CatalogName::ExpandArray }
+        else { CatalogName::Other },
+))]
+pub(super) fn catalog_step(name: &str) -> CatalogName {
+    if name == "pg_get_userbyid" { return CatalogName::UserById; }
+    if name == "pg_get_indexdef" { return CatalogName::IndexDef; }
+    if name == "pg_get_expr" { return CatalogName::GetExpr; }
+    if name == "pg_advisory_unlock_all" { return CatalogName::UnlockAll; }
+    if name == "_pg_expandarray" { return CatalogName::ExpandArray; }
+    CatalogName::Other
+}

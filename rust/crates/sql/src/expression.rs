@@ -33,7 +33,7 @@ mod lowering_step;
 mod sum_step;
 use lowering_step::{Fraction, FractionVerdict, Operand, OperandVerdict, OrdinaryAggregate};
 use expression_step::{
-    self as step, AggregateCall, AggregateForm, CatalogAnswer, CatalogName, EffectDemand,
+    self as step, AggregateCall, AggregateForm, CatalogAnswer, EffectDemand,
     Quantifier, SleepAnswer, SumInputs,
 };
 
@@ -110,6 +110,58 @@ fn is_test(expr: Expr, test: ast::IsTest) -> Expr {
         TruthTest::Unknown => UnaryOp::IsUnknown,
     };
     with_negation(Expr::unary(op, expr), negated)
+}
+
+fn concat_value(id: B, args: Vec<Expr>) -> Result<Expr> {
+    let parts = args.into_iter().map(|arg| {
+        Ok(Expr::Coalesce(vec![
+            call(B::SqlStr, vec![arg])?,
+            Expr::Literal(Value::Utf8(String::new())),
+        ]))
+    }).collect::<Result<Vec<_>>>()?;
+    match <[Expr; 1]>::try_from(parts) {
+        Ok([only]) => Ok(only),
+        Err(parts) => call(id, parts),
+    }
+}
+
+fn range_bins_value(id: B, args: Vec<Expr>) -> Result<Expr> {
+    let mut args = args.into_iter();
+    let (Some(stride), Some(period)) = (args.next(), args.next()) else {
+        return Err(error("RANGE_BINS requires a stride and a period"));
+    };
+    let lower = call(B::Lower, vec![period.clone()])?;
+    let upper = call(B::Upper, vec![period])?;
+    call(id, call_step::range_arguments(stride, lower, upper, args.next()))
+}
+
+fn mod_value(id: B, args: Vec<Expr>) -> Result<Expr> {
+    match <[Expr; 2]>::try_from(args) {
+        Ok([left, right]) => {
+            let (left, right) = arithmetic_operands(left, right)?;
+            call(id, vec![left, right])
+        }
+        Err(args) => call(id, args),
+    }
+}
+
+fn literal_guard(candidate: &Expr) -> Option<bool> {
+    match candidate {
+        Expr::Literal(Value::Bool(value)) => Some(*value),
+        Expr::Literal(Value::Null) => Some(false),
+        _ => None,
+    }
+}
+
+fn argument_usage(scalar: &ScalarName, args: &[ast::CallArg], units: bool) -> Result<step::ArgumentUse> {
+    let interval = matches!(args.first(),
+        Some(ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::Interval { .. }), .. }))
+    );
+    Ok(match call_step::scalar_inputs(scalar.builtin(), units, interval) {
+        ScalarInputs::InvalidUnits => return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH")),
+        ScalarInputs::InvalidStride => return Err(error("Temporal bin functions require an interval literal stride")),
+        ScalarInputs::Bind(usage) => usage,
+    })
 }
 
 fn scalar_unit<'a>(
@@ -728,41 +780,51 @@ impl ExpressionBinder<'_, '_> {
         rtdb_plan::bind_clock_timezone(bound, self.state.cast_timezone)
     }
 
+    fn typed_literal(&mut self, data_type: &ast::DataType, value: &str, value_span: Span) -> Result<Expr> {
+        use crate::literal_admission::TemporalLiteralKind as Temporal;
+        Ok(match data_type {
+            ast::DataType::Date => {
+                Expr::Literal(self.state.literals.temporal(value_span, Temporal::Date, value))
+            }
+            ast::DataType::Timestamp { precision: None, is_timestamptz: false, .. } => {
+                Expr::Literal(self.state.literals.temporal(value_span, Temporal::Timestamp, value))
+            }
+            ast::DataType::Time { precision: None, with_time_zone: false } => {
+                let admitted = self.state.literals.temporal(value_span, Temporal::Time, value);
+                Expr::cast_target(Expr::Literal(admitted), self.cast_target(data_type)?)
+            }
+            other => self.scalar_literal(other, value)?,
+        })
+    }
+
+    fn scalar_literal(&self, data_type: &ast::DataType, value: &str) -> Result<Expr> {
+        Ok(match data_type {
+            ast::DataType::Uuid => Expr::cast_target(
+                Expr::Literal(Value::Utf8(value.to_owned())),
+                self.cast_target(data_type)?,
+            ),
+            ast::DataType::Uri => {
+                rtdb_value::uri::UriParts::parse(value).map_err(|failure| {
+                    error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null")))
+                })?;
+                Expr::Literal(Value::Uri(value.to_owned()))
+            }
+            ast::DataType::Keyword => {
+                Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::parse(value)?))
+            }
+            ast::DataType::Duration(None) => Expr::DurationLiteral(
+                rtdb_value::temporal_text::DurationLiteral::parse(value).map_err(|message| {
+                    error(format!("Cannot parse duration: {value} - failed with message {message}"))
+                })?,
+            ),
+            other => return Err(grammar_rejected(format!("Typed string literal {other:?}"))),
+        })
+    }
+
     fn literal_value(&mut self, lit: &ast::Literal) -> Result<Expr> {
         Ok(match lit {
             ast::Literal::TypedString { data_type, value, value_span } => {
-                use crate::literal_admission::TemporalLiteralKind as Temporal;
-                match data_type {
-                    ast::DataType::Date => {
-                        Expr::Literal(self.state.literals.temporal(*value_span, Temporal::Date, value))
-                    }
-                    ast::DataType::Timestamp { precision: None, is_timestamptz: false, .. } => {
-                        Expr::Literal(self.state.literals.temporal(*value_span, Temporal::Timestamp, value))
-                    }
-                    ast::DataType::Time { precision: None, with_time_zone: false } => {
-                        let admitted = self.state.literals.temporal(*value_span, Temporal::Time, value);
-                        Expr::cast_target(Expr::Literal(admitted), self.cast_target(data_type)?)
-                    }
-                    ast::DataType::Uuid => Expr::cast_target(
-                        Expr::Literal(Value::Utf8(value.clone())),
-                        self.cast_target(data_type)?,
-                    ),
-                    ast::DataType::Uri => {
-                        rtdb_value::uri::UriParts::parse(value).map_err(|failure| {
-                            error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null")))
-                        })?;
-                        Expr::Literal(Value::Uri(value.clone()))
-                    }
-                    ast::DataType::Keyword => {
-                        Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::parse(value)?))
-                    }
-                    ast::DataType::Duration(None) => Expr::DurationLiteral(
-                        rtdb_value::temporal_text::DurationLiteral::parse(value).map_err(|message| {
-                            error(format!("Cannot parse duration: {value} - failed with message {message}"))
-                        })?,
-                    ),
-                    other => return Err(grammar_rejected(format!("Typed string literal {other:?}"))),
-                }
+                self.typed_literal(data_type, value, *value_span)?
             }
             ast::Literal::Interval {
                 value,
@@ -798,12 +860,7 @@ impl ExpressionBinder<'_, '_> {
             .iter()
             .map(|(cond, result)| {
                 let candidate = self.expr_bound(cond, input, replacements)?;
-                let literal = match &candidate {
-                    Expr::Literal(Value::Bool(value)) => Some(*value),
-                    Expr::Literal(Value::Null) => Some(false),
-                    _ => None,
-                };
-                let (demand, remaining) = step::case_arm(can_reach, operand.is_some(), literal);
+                let (demand, remaining) = step::case_arm(can_reach, operand.is_some(), literal_guard(&candidate));
                 can_reach = remaining;
                 Ok((
                     if operand.is_some() {
@@ -832,14 +889,7 @@ impl ExpressionBinder<'_, '_> {
         &mut self, scalar: &ScalarName, args: &[ast::CallArg], units: bool,
         input: &mut ExpressionInput<'_>, replacements: &Replacements, demand: EffectDemand,
     ) -> Result<Vec<Expr>> {
-        let interval = matches!(args.first(),
-            Some(ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::Interval { .. }), .. }))
-        );
-        let usage = match call_step::scalar_inputs(scalar.builtin(), units, interval) {
-            ScalarInputs::InvalidUnits => return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH")),
-            ScalarInputs::InvalidStride => return Err(error("Temporal bin functions require an interval literal stride")),
-            ScalarInputs::Bind(usage) => usage,
-        };
+        let usage = argument_usage(scalar, args, units)?;
         let mut can_reach = true;
         args
             .iter()
@@ -866,37 +916,12 @@ impl ExpressionBinder<'_, '_> {
     fn builtin_value(&self, id: B, args: Vec<Expr>) -> Result<Expr> {
         use call_step::BuiltinForm;
         match call_step::builtin_form(id, self.setting_metadata) {
-            BuiltinForm::Concat => {
-                let parts = args.into_iter().map(|arg| {
-                    Ok(Expr::Coalesce(vec![
-                        call(B::SqlStr, vec![arg])?,
-                        Expr::Literal(Value::Utf8(String::new())),
-                    ]))
-                }).collect::<Result<Vec<_>>>()?;
-                match <[Expr; 1]>::try_from(parts) {
-                    Ok([only]) => Ok(only),
-                    Err(parts) => call(id, parts),
-                }
-            }
+            BuiltinForm::Concat => concat_value(id, args),
             BuiltinForm::Coalesce => Ok(Expr::Coalesce(args)),
-            BuiltinForm::Mod => match <[Expr; 2]>::try_from(args) {
-                Ok([left, right]) => {
-                    let (left, right) = arithmetic_operands(left, right)?;
-                    call(id, vec![left, right])
-                }
-                Err(args) => call(id, args),
-            },
+            BuiltinForm::Mod => mod_value(id, args),
             BuiltinForm::Nullif => nullif(args),
             BuiltinForm::Overlaps => crate::period::overlaps(args),
-            BuiltinForm::RangeBins => {
-                let mut args = args.into_iter();
-                let (Some(stride), Some(period)) = (args.next(), args.next()) else {
-                    return Err(error("RANGE_BINS requires a stride and a period"));
-                };
-                let lower = call(B::Lower, vec![period.clone()])?;
-                let upper = call(B::Upper, vec![period])?;
-                call(id, call_step::range_arguments(stride, lower, upper, args.next()))
-            }
+            BuiltinForm::RangeBins => range_bins_value(id, args),
             BuiltinForm::Setting => setting_call(sql_rule(id), args),
             BuiltinForm::Function => call(sql_rule(id), args),
         }
@@ -1165,30 +1190,29 @@ fn trunc_field(expression: &ast::Expr) -> Result<String> {
     Err(error("DATE_TRUNC requires a precision keyword or character string literal"))
 }
 
-/// The input of an SQL SUM. Decimals together with integers become one DECIMAL that holds every digit of both.
-/// Where no DECIMAL of at most 64 digits does, the SUM refuses the input.
-fn exact_sum_input(input: Expr) -> Expr {
+fn sum_inputs(ty: LogicalType) -> Option<(SumInputs, ScalarType)> {
     use rtdb_value::logical::ScalarType as S;
     let mut common: Option<(SumInputs, S)> = None;
-    for leg in &input.data_type().legs() {
+    for leg in &ty.legs() {
         let scalar = match leg {
             LogicalType::Null => continue,
             LogicalType::Scalar(scalar) => scalar,
-            _ => return input,
+            _ => return None,
         };
-        let Some(inputs) = sum_step::include_scalar(common.as_ref().map(|(seen, _)| *seen), scalar) else {
-            return input;
-        };
+        let inputs = sum_step::include_scalar(common.as_ref().map(|(seen, _)| *seen), scalar)?;
         let promoted = match common {
             None => scalar.clone(),
-            Some((_, prior)) => {
-                let Some(promoted) = rtdb_lang::promote_scalar(&prior, scalar) else { return input };
-                promoted
-            }
+            Some((_, prior)) => rtdb_lang::promote_scalar(&prior, scalar)?,
         };
         common = Some((inputs, promoted));
     }
-    let Some((inputs, promoted)) = common else { return input };
+    common
+}
+
+/// The input of an SQL SUM. Decimals together with integers become one DECIMAL that holds every digit of both.
+/// Where no DECIMAL of at most 64 digits does, the SUM refuses the input.
+fn exact_sum_input(input: Expr) -> Expr {
+    let Some((inputs, promoted)) = sum_inputs(input.data_type()) else { return input };
     if let Some((precision, scale)) = sum_step::cast_shape(inputs, &promoted)
         && let Ok(target) = CastTarget::decimal(Some(precision.into()), Some(scale.into()))
     {
@@ -1216,21 +1240,17 @@ fn sum_type(output: LogicalType) -> LogicalType {
 }
 
 pub(crate) fn bare_scalar_name(name: &rtdb_plan::Identifier, parts: usize) -> Option<B> {
-    let (function, catalog) = match name.text.to_ascii_lowercase().as_str() {
-        "current_catalog" | "current_database" => (B::CurrentDatabase, true),
-        "current_user" => (B::CurrentUser, true),
-        "current_schema" => (B::CurrentSchema, true),
-        "current_timestamp" | "now" => (B::CurrentTimestamp, false),
-        "current_date" => (B::CurrentDate, false),
-        "current_time" => (B::CurrentTime, false),
-        "current_timezone" => (B::CurrentTimezone, false),
-        "localtimestamp" | "local_timestamp" => (B::LocalTimestamp, false),
-        "localtime" | "local_time" => (B::LocalTime, false),
-        "localdate" | "local_date" => (B::LocalDate, false),
-        "snapshot_token" => (B::SnapshotToken, false),
-        _ => return None,
-    };
+    let (function, catalog) = call_step::bare_step(&name.text.to_ascii_lowercase())?;
     step::bare_name_ok(name.quoted, parts, catalog).then_some(function)
+}
+
+fn catalog_arguments(args: Option<&[ast::CallArg]>) -> (bool, bool) {
+    let wildcard = args.is_some_and(|args| args.iter().any(|arg| matches!(arg, ast::CallArg::Wildcard)));
+    let column = matches!(
+        args,
+        Some([ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_), .. })])
+    );
+    (wildcard, column)
 }
 
 fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg]>) -> Result<Option<Expr>> {
@@ -1238,20 +1258,8 @@ fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg
         return Ok(None);
     };
     let name = last.normalized();
-    let function = match name.as_str() {
-        "pg_get_userbyid" => CatalogName::UserById,
-        "pg_get_indexdef" => CatalogName::IndexDef,
-        "pg_get_expr" => CatalogName::GetExpr,
-        // Advisory locks cannot be taken here, so none is left to give up.
-        "pg_advisory_unlock_all" => CatalogName::UnlockAll,
-        "_pg_expandarray" => CatalogName::ExpandArray,
-        _ => CatalogName::Other,
-    };
-    let wildcard = args.is_some_and(|args| args.iter().any(|arg| matches!(arg, ast::CallArg::Wildcard)));
-    let column = matches!(
-        args,
-        Some([ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Ident(_) | ast::ExprKind::CompoundIdent(_), .. })])
-    );
+    let function = step::catalog_step(&name);
+    let (wildcard, column) = catalog_arguments(args);
     match step::constant_written(function, last.quoted, names.len(), args.map(<[_]>::len), wildcard, column) {
         CatalogAnswer::Unresolved => Ok(None),
         CatalogAnswer::Invalid => Err(error(format!("Invalid arguments to {name}"))),
@@ -1310,31 +1318,21 @@ impl ScalarName {
         }
     }
 
+    fn check_arity(&self, count: usize, rule: ScalarArity, failure: fn(&str) -> Anomaly) -> Result<()> {
+        if accepts_arity(rule, count) { Ok(()) } else { Err(failure(self.spelling())) }
+    }
+
     fn validate_arity(&self, count: usize) -> Result<()> {
-        let name = self.spelling();
-        match self {
-            Self::Series(_) if !accepts_arity(ScalarArity::TwoOrThree, count) => {
-                Err(error(format!("Function {name} requires two or three arguments")))
-            }
-            Self::PgSleep | Self::PgSleepFor if !accepts_arity(ScalarArity::Unary, count) => {
-                Err(error(format!("Function {name} requires one argument")))
-            }
-            Self::Series(_) | Self::PgSleep | Self::PgSleepFor => Ok(()),
-            Self::Builtin(id) => match id {
-                B::RangeBins if !accepts_arity(ScalarArity::TwoOrThree, count) => {
-                    Err(error("RANGE_BINS requires a stride, period and optional origin"))
-                }
-                B::RegexpReplace if !accepts_arity(ScalarArity::RegexpReplace, count) => {
-                    Err(grammar_rejected("REGEXP_REPLACE argument count"))
-                }
-                B::PeriodOverlaps => Ok(()),
-                B::Coalesce if !accepts_arity(ScalarArity::Nonempty, count) => Err(grammar_rejected("COALESCE with no arguments")),
-                B::CosineDistance if !accepts_arity(ScalarArity::Binary, count) => Err(error("COSINE_DISTANCE requires two arguments")),
-                B::Concat | B::Str | B::Least | B::Greatest if !accepts_arity(ScalarArity::Nonempty, count) => {
-                    Err(error(format!("Function {name} arity mismatch: expected at least 1 argument")))
-                }
-                _ => Ok(()),
-            },
+        use call_step::ArityCheck;
+        match call_step::arity_step(self) {
+            ArityCheck::Series => self.check_arity(count, ScalarArity::TwoOrThree, |name| error(format!("Function {name} requires two or three arguments"))),
+            ArityCheck::Sleep => self.check_arity(count, ScalarArity::Unary, |name| error(format!("Function {name} requires one argument"))),
+            ArityCheck::RangeBins => self.check_arity(count, ScalarArity::TwoOrThree, |_| error("RANGE_BINS requires a stride, period and optional origin")),
+            ArityCheck::RegexpReplace => self.check_arity(count, ScalarArity::RegexpReplace, |_| grammar_rejected("REGEXP_REPLACE argument count")),
+            ArityCheck::Coalesce => self.check_arity(count, ScalarArity::Nonempty, |_| grammar_rejected("COALESCE with no arguments")),
+            ArityCheck::Distance => self.check_arity(count, ScalarArity::Binary, |_| error("COSINE_DISTANCE requires two arguments")),
+            ArityCheck::Nonempty => self.check_arity(count, ScalarArity::Nonempty, |name| error(format!("Function {name} arity mismatch: expected at least 1 argument"))),
+            ArityCheck::Catalog => Ok(()),
         }
     }
 }
@@ -1362,6 +1360,23 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
     Ok(name)
 }
 
+fn validate_date_trunc(args: &[ast::CallArg]) -> Result<()> {
+    if !accepts_arity(ScalarArity::TwoOrThree, args.len()) {
+        return Err(error("DATE_TRUNC requires two or three arguments"));
+    }
+    let Some(ast::CallArg::Expr(field)) = args.first() else {
+        return Err(error("Invalid DATE_TRUNC field"));
+    };
+    trunc_field(field)?;
+    let zone = args.get(2).map(|arg| matches!(
+        arg, ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::String(_)), .. })
+    ));
+    if !lowering_step::zone_fits(zone) {
+        return Err(error("DATE_TRUNC timezone requires a character string literal"));
+    }
+    Ok(())
+}
+
 fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
     let is_precision = |e: &ast::Expr| {
         matches!(
@@ -1377,19 +1392,7 @@ fn validate_temporal_function(name: B, args: &[ast::CallArg]) -> Result<()> {
             }
         }
         B::DateTrunc => {
-            if !accepts_arity(ScalarArity::TwoOrThree, args.len()) {
-                return Err(error("DATE_TRUNC requires two or three arguments"));
-            }
-            let Some(ast::CallArg::Expr(field)) = args.first() else {
-                return Err(error("Invalid DATE_TRUNC field"));
-            };
-            trunc_field(field)?;
-            let zone = args.get(2).map(|arg| matches!(
-                arg, ast::CallArg::Expr(ast::Expr { kind: ast::ExprKind::Literal(ast::Literal::String(_)), .. })
-            ));
-            if !lowering_step::zone_fits(zone) {
-                return Err(error("DATE_TRUNC timezone requires a character string literal"));
-            }
+            validate_date_trunc(args)?;
         }
         _ => {}
     }
@@ -1671,54 +1674,68 @@ pub(crate) fn reject_ambiguous_columns(expr: &ast::Expr, schema: &Schema) -> Res
 
 pub(crate) fn children(expr: &ast::Expr) -> Vec<&ast::Expr> {
     match &expr.kind {
-        ast::ExprKind::Nested(e)
-        | ast::ExprKind::Unary { expr: e, .. }
-        | ast::ExprKind::Cast { expr: e, .. }
-        | ast::ExprKind::IsTest { expr: e, .. }
-        | ast::ExprKind::Extract { expr: e, .. }
-        | ast::ExprKind::FieldAccess { expr: e, .. }
-        | ast::ExprKind::InSubquery { expr: e, .. } => vec![e],
-        ast::ExprKind::Binary { left, right, .. }
-        | ast::ExprKind::Quantified { left, right, .. }
-        | ast::ExprKind::IsDistinctFrom { left, right, .. }
-        | ast::ExprKind::PeriodPredicate { left, right, .. }
-        | ast::ExprKind::AtTimeZone { expr: left, zone: right }
-        | ast::ExprKind::Position { needle: left, haystack: right, .. }
-        | ast::ExprKind::Subscript { expr: left, index: right }
-        | ast::ExprKind::Period { from: left, to: right } => vec![left, right],
-        ast::ExprKind::Between { expr, low, high, .. } => vec![expr, low, high],
-        ast::ExprKind::InList { expr, list, .. } => std::iter::once(expr.as_ref()).chain(list).collect(),
-        ast::ExprKind::Like { expr, pattern, escape, .. } => {
-            step::pattern_children(expr.as_ref(), pattern.as_ref(), step::PatternOption::Escape(escape.as_deref()))
-        }
-        ast::ExprKind::LikeRegex { expr, pattern, flag, .. } => {
-            step::pattern_children(expr.as_ref(), pattern.as_ref(), step::PatternOption::Flag(flag.as_deref()))
-        }
-        ast::ExprKind::Case { operand, branches, otherwise } => operand
+        K::Nested(e)
+        | K::Unary { expr: e, .. }
+        | K::Cast { expr: e, .. }
+        | K::IsTest { expr: e, .. }
+        | K::Extract { expr: e, .. }
+        | K::FieldAccess { expr: e, .. }
+        | K::InSubquery { expr: e, .. } => vec![e],
+        K::Binary { left, right, .. }
+        | K::Quantified { left, right, .. }
+        | K::IsDistinctFrom { left, right, .. }
+        | K::PeriodPredicate { left, right, .. }
+        | K::AtTimeZone { expr: left, zone: right }
+        | K::Position { needle: left, haystack: right, .. }
+        | K::Subscript { expr: left, index: right }
+        | K::Period { from: left, to: right } => vec![left, right],
+        K::Between { expr, low, high, .. } => vec![expr, low, high],
+        K::InList { expr, list, .. } => std::iter::once(expr.as_ref()).chain(list).collect(),
+        K::Like { .. } | K::LikeRegex { .. } | K::Case { .. } | K::Call { .. } | K::Array(_) | K::Tuple(_)
+        | K::Record(_) | K::Substring { .. } | K::Overlay { .. } | K::Trim { .. }
+        | K::Literal(_) | K::BinaryString { .. } | K::Ident(_)
+        | K::CompoundIdent(_) | K::Parameter { .. } | K::Niladic(_)
+        | K::ArraySubquery(_) | K::Subquery(_) | K::Exists { .. }
+        | K::NestOne(_) | K::NestMany(_) => variable_children(&expr.kind),
+    }
+}
+
+fn variable_children(kind: &K) -> Vec<&ast::Expr> {
+    match kind {
+        K::Case { operand, branches, otherwise } => operand
             .as_deref()
             .into_iter()
             .chain(branches.iter().flat_map(|(c, r)| [c, r]))
             .chain(otherwise.as_deref())
             .collect(),
-        ast::ExprKind::Call { args, .. } => args
+        K::Call { args, .. } => args
             .iter()
             .filter_map(|arg| match arg {
                 ast::CallArg::Expr(expr) => Some(expr),
                 ast::CallArg::Wildcard => None,
             })
             .collect(),
-        ast::ExprKind::Array(items) | ast::ExprKind::Tuple(items) => items.iter().collect(),
-        ast::ExprKind::Record(fields) => fields.iter().map(|(_, v)| v).collect(),
-        ast::ExprKind::Substring { expr, from, length, .. } => {
+        K::Array(items) | K::Tuple(items) => items.iter().collect(),
+        K::Record(fields) => fields.iter().map(|(_, v)| v).collect(),
+        other => string_children(other),
+    }
+}
+
+fn string_children(kind: &K) -> Vec<&ast::Expr> {
+    match kind {
+        K::Like { expr, pattern, escape, .. } => {
+            step::pattern_children(expr.as_ref(), pattern.as_ref(), step::PatternOption::Escape(escape.as_deref()))
+        }
+        K::LikeRegex { expr, pattern, flag, .. } => {
+            step::pattern_children(expr.as_ref(), pattern.as_ref(), step::PatternOption::Flag(flag.as_deref()))
+        }
+        K::Substring { expr, from, length, .. } => {
             std::iter::once(expr.as_ref()).chain(from.as_deref()).chain(length.as_deref()).collect()
         }
-        ast::ExprKind::Overlay { expr, placing, from, length, .. } => {
+        K::Overlay { expr, placing, from, length, .. } => {
             [expr.as_ref(), placing.as_ref(), from.as_ref()].into_iter().chain(length.as_deref()).collect()
         }
-        ast::ExprKind::Trim { chars, expr, .. } => std::iter::once(expr.as_ref()).chain(chars.as_deref()).collect(),
-        ast::ExprKind::Literal(_) | ast::ExprKind::BinaryString { .. } | ast::ExprKind::Ident(_)
-        | ast::ExprKind::CompoundIdent(_) | ast::ExprKind::Parameter { .. } | ast::ExprKind::Niladic(_)
-        | ast::ExprKind::ArraySubquery(_) | ast::ExprKind::Subquery(_) | ast::ExprKind::Exists { .. }
-        | ast::ExprKind::NestOne(_) | ast::ExprKind::NestMany(_) => Vec::new(),
+        K::Trim { chars, expr, .. } => std::iter::once(expr.as_ref()).chain(chars.as_deref()).collect(),
+        _ => Vec::new(),
     }
 }

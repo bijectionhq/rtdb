@@ -552,3 +552,73 @@ fn negative_null_has_a_direct_operator_but_negative_unknown_needs_not() {
     assert!(matches!(truth_step(IsTest::NotNull), (TruthTest::NotNull, false)));
     assert!(matches!(truth_step(IsTest::NotUnknown), (TruthTest::Unknown, true)));
 }
+
+/// The second component permits a catalog qualifier on a bare name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == "current_catalog"@ || name@ == "current_database"@ { Some((B::CurrentDatabase, true)) }
+        else if name@ == "current_user"@ { Some((B::CurrentUser, true)) }
+        else if name@ == "current_schema"@ { Some((B::CurrentSchema, true)) }
+        else if name@ == "current_timestamp"@ || name@ == "now"@ { Some((B::CurrentTimestamp, false)) }
+        else if name@ == "current_date"@ { Some((B::CurrentDate, false)) }
+        else if name@ == "current_time"@ { Some((B::CurrentTime, false)) }
+        else if name@ == "current_timezone"@ { Some((B::CurrentTimezone, false)) }
+        else if name@ == "localtimestamp"@ || name@ == "local_timestamp"@ { Some((B::LocalTimestamp, false)) }
+        else if name@ == "localtime"@ || name@ == "local_time"@ { Some((B::LocalTime, false)) }
+        else if name@ == "localdate"@ || name@ == "local_date"@ { Some((B::LocalDate, false)) }
+        else if name@ == "snapshot_token"@ { Some((B::SnapshotToken, false)) }
+        else { None },
+))]
+pub(super) fn bare_step(name: &str) -> Option<(B, bool)> {
+    if name == "current_catalog" || name == "current_database" { return Some((B::CurrentDatabase, true)); }
+    if name == "current_user" { return Some((B::CurrentUser, true)); }
+    if name == "current_schema" { return Some((B::CurrentSchema, true)); }
+    if name == "current_timestamp" || name == "now" { return Some((B::CurrentTimestamp, false)); }
+    if name == "current_date" { return Some((B::CurrentDate, false)); }
+    if name == "current_time" { return Some((B::CurrentTime, false)); }
+    if name == "current_timezone" { return Some((B::CurrentTimezone, false)); }
+    if name == "localtimestamp" || name == "local_timestamp" { return Some((B::LocalTimestamp, false)); }
+    if name == "localtime" || name == "local_time" { return Some((B::LocalTime, false)); }
+    if name == "localdate" || name == "local_date" { return Some((B::LocalDate, false)); }
+    if name == "snapshot_token" { return Some((B::SnapshotToken, false)); }
+    None
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ArityCheck { Series, Sleep, RangeBins, RegexpReplace, Coalesce, Distance, Nonempty, Catalog }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match *name {
+        ScalarName::Series(_) => ArityCheck::Series,
+        ScalarName::PgSleep | ScalarName::PgSleepFor => ArityCheck::Sleep,
+        ScalarName::Builtin(id) => match id {
+            B::RangeBins => ArityCheck::RangeBins,
+            B::RegexpReplace => ArityCheck::RegexpReplace,
+            B::Coalesce => ArityCheck::Coalesce,
+            B::CosineDistance => ArityCheck::Distance,
+            B::Concat | B::Str | B::Least | B::Greatest => ArityCheck::Nonempty,
+            _ => ArityCheck::Catalog,
+        },
+    },
+))]
+pub(super) fn arity_step(name: &ScalarName) -> ArityCheck {
+    match name {
+        ScalarName::Series(_) => ArityCheck::Series,
+        ScalarName::PgSleep | ScalarName::PgSleepFor => ArityCheck::Sleep,
+        ScalarName::Builtin(B::RangeBins) => ArityCheck::RangeBins,
+        ScalarName::Builtin(B::RegexpReplace) => ArityCheck::RegexpReplace,
+        ScalarName::Builtin(B::Coalesce) => ArityCheck::Coalesce,
+        ScalarName::Builtin(B::CosineDistance) => ArityCheck::Distance,
+        ScalarName::Builtin(B::Concat | B::Str | B::Least | B::Greatest) => ArityCheck::Nonempty,
+        ScalarName::Builtin(_) => ArityCheck::Catalog,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn aliases_keep_qualification_and_arity_restrictions() {
+    assert_eq!(bare_step("current_catalog"), Some((B::CurrentDatabase, true)));
+    assert_eq!(bare_step("now"), Some((B::CurrentTimestamp, false)));
+    assert_eq!(bare_step("no_such_function"), None);
+    assert!(matches!(arity_step(&ScalarName::Builtin(B::CosineDistance)), ArityCheck::Distance));
+    assert!(matches!(arity_step(&ScalarName::Builtin(B::PeriodOverlaps)), ArityCheck::Catalog));
+}
