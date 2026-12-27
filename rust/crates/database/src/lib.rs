@@ -29,7 +29,6 @@ pub mod read_selector;
 pub mod read_tokens;
 pub mod retained_batches;
 pub mod transaction;
-pub mod visibility;
 
 mod adapter;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
