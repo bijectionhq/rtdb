@@ -3797,12 +3797,13 @@ class ControlPlaneShellTests(ShellCase):
             shell, "control checks the exact invitation and retained drop record before cleanup",
             retained, ("if self.0.control_records().dropped(pool, db).await?.is_none() {",),
         )
-        owner = "if !claim.is_some_and(|claim| claim.node == *node && owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)) {"
+        owner = ("let shard = disposal_step::claimed_shard(claim.map(|claim| (claim.node == *node, claim.shard)));\n"
+                 "        if !shard.is_some_and(|shard| owners.ranks_first(pool, node, &shard.rank_key(pool), now)) {")
         self.check_rejected_replacements(
             shell, "control disposes only for the node holding the invitation's claim from a due shard it ranks first for",
-            owner, (owner.replace("claim.node == *node && ", ""),
-                    owner.replace("owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)", "true"),
-                    owner.replace("!claim.is_some_and", "claim.is_none_or"),
+            owner, (owner.replace("claim.node == *node", "true"),
+                    owner.replace("owners.ranks_first(pool, node, &shard.rank_key(pool), now)", "true"),
+                    owner.replace("!shard.is_some_and", "shard.is_none_or"),
                     "if false {"),
         )
         self.check_rejected_replacements(

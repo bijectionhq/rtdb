@@ -5490,30 +5490,40 @@ rust/crates/cell/src/decide/continued.rs	point_of	shell	names the durable point 
 rust/crates/cell/src/decide/continued.rs	read	shell	reads the root of the last checkpoint back, if there is one
 rust/crates/cell/src/decide/quiet_window.rs	admit	shell	rate_inflated supplies the longest wait and loss_budget_fits judges it against ACT_TIMEOUT before mapping refusal
 rust/crates/cell/src/disposal.rs	answered	shell	forwards the unexpected keeper answer to incident reporting
+rust/crates/cell/src/disposal.rs	claimed_database	shell	reads the invitation for the invited database and asks the shard owners to rank only the requester returned by claimed_shard
 rust/crates/cell/src/disposal.rs	collect_drop_record	shell	checks expiry and witnessed time before arming cleanup and removing the drop
 rust/crates/cell/src/disposal.rs	deferrals	shell	stores the verified deferral count and clears it on progress
+rust/crates/cell/src/disposal.rs	delete_evidence	shell	looks up the database placement and passes the last head to log evidence deletion
 rust/crates/cell/src/disposal.rs	destroyed_store_answered	shell	increments the incident counter and reports the answering keeper
 rust/crates/cell/src/disposal.rs	destroyed_store_answers	shell	reads the incident counter
 rust/crates/cell/src/disposal.rs	disposal_retry	shell	maps the collection outcome to the bounded retry time
 rust/crates/cell/src/disposal.rs	dispose_name	shell	executes the name action against the sampled route and binding
 rust/crates/cell/src/disposal.rs	dispose_step	shell	supplies the drop order to collection and schedules the resulting retry
 rust/crates/cell/src/disposal.rs	drop_proven	shell	reads head evidence and delegates to registers_next
+rust/crates/cell/src/disposal.rs	end_proven	shell	joins the terminal predecessor and LogEnded observation with the recorded database end or the result of forgotten
 rust/crates/cell/src/disposal.rs	ended_branch	shell	projects the end of a branch from a drop statement
+rust/crates/cell/src/disposal.rs	fire_register_disposal	shell	obtains the claimed database, checks drop retention and dispatches register or evidence cleanup according to drop_proven
 rust/crates/cell/src/disposal.rs	forget_disposed_dues	shell	clears only the database markers that end with disposal
 rust/crates/cell/src/disposal.rs	forget_disposed_registers	shell	clears the disposed seals and markers while retaining the disposal timer
 rust/crates/cell/src/disposal.rs	forget_name_route	shell	forgets the sampled route before removing its name binding
 rust/crates/cell/src/disposal.rs	forget_unselected_terminal_evidence	shell	lists terminal evidence and deletes only unselected keys
+rust/crates/cell/src/disposal.rs	forgotten	shell	reads terminal then name absence as needed and passes both observations to already_forgotten
+rust/crates/cell/src/disposal.rs	get	shell	parses a bucket key relative to the register prefix and maps read failures into the register port
+rust/crates/cell/src/disposal.rs	head	shell	reads the placed slot, passes through unborn fences and fetches selected drop evidence for a dropped head of the owning group
 rust/crates/cell/src/disposal.rs	keep_late_birth	shell	checks the unbound timer before arming late birth
 rust/crates/cell/src/disposal.rs	name_cleanup	shell	projects route and name identity into the cleanup decision
 rust/crates/cell/src/disposal.rs	names_as_its_own	shell	reads the name and passes its binding to still_names
 rust/crates/cell/src/disposal.rs	new	shell	assembles the disposal service from its handles
 rust/crates/cell/src/disposal.rs	of	shell	reads a branch ruling and reports an unavailable original
+rust/crates/cell/src/disposal.rs	ordered_holds	shell	projects the stored and selected drop and serializes only a statement admitted by clears_family
 rust/crates/cell/src/disposal.rs	page_unfinished_drop	shell	pages collection with the recorded deadline or an unknown deadline
 rust/crates/cell/src/disposal.rs	publish	shell	rereads the selected end before forwarding erasure publication
 rust/crates/cell/src/disposal.rs	published_held_tail	shell	checks drop publication before certifying the held tail
+rust/crates/cell/src/disposal.rs	put_if	shell	implements the read-only evidence port with a denied put for every key
 rust/crates/cell/src/disposal.rs	read	shell	reads the selected envelope and durable drop and passes both to ruled_drop
 rust/crates/cell/src/disposal.rs	ruled_drop	shell	projects the stored ruling and fence for the listed database
 rust/crates/cell/src/disposal.rs	ruling	shell	splits the digest of a family statement into the halves that reclaim compares
+rust/crates/cell/src/disposal.rs	selected_drop	shell	reads the selected envelope and projects its named or unbound record, with no record for fork discard
 rust/crates/cell/src/disposal.rs	statement	shell	reads one record and takes its statement; open callees: destroyed_keeper_store (cell-records/src/records/keeper_release.rs)
 rust/crates/cell/src/disposal.rs	unwritten_fork	shell	reads the birth of the child; disposal_step::unwritten_fork decides, and only then the same child register is read for a root of its own, with either read error propagated
 rust/crates/cell/src/due_signing.rs	denial	shell	projects the denied operation and object of a key-home error

@@ -12,5 +12,12 @@
     "find": "out == (forked && end == 0)",
     "replace": "out == (end == 0)",
     "theorem": "link_unwritten_fork"
+  },
+  {
+    "name": "a_target_only_drop_clears_relatives",
+    "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "find": "out == (selected && same_database && covers)",
+    "replace": "out == (selected && same_database)",
+    "theorem": "link_clears_family"
   }
 ]

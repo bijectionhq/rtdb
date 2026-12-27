@@ -93,4 +93,16 @@ theorem a_loss_successor_never_skips_coverage (registered : Bool) (last : Nat) :
 theorem an_end_at_the_cut_of_the_parent_is_not_unwritten (registered : Bool) (cut : Nat) (positive : 0 < cut) :
     ¬ skipsCoverage true registered cut := fun skips => Nat.ne_of_gt positive skips.1.2
 
+/-- A relative may rely only on the statement selected by the end for this database and covering its family. -/
+def clearsFamily (selected sameDatabase covers : Bool) : Prop :=
+  selected = true ∧ sameDatabase = true ∧ covers = true
+
+theorem a_target_only_order_cannot_clear_a_relative (selected sameDatabase : Bool) :
+    ¬ clearsFamily selected sameDatabase false := by
+  simp [clearsFamily]
+
+theorem clearance_requires_the_selected_database (selected sameDatabase covers : Bool)
+    (cleared : clearsFamily selected sameDatabase covers) : selected = true ∧ sameDatabase = true :=
+  ⟨cleared.1, cleared.2.1⟩
+
 end RTDB.Cell.ForkList

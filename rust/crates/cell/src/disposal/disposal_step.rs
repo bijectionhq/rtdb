@@ -118,3 +118,40 @@ pub(crate) fn name_action<T>(ours: bool, retiring: Option<T>) -> NameAction<T> {
         None => NameAction::MarkRetiring,
     }
 }
+
+/// A statement clears family holds only for the exact order selected by the end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (selected && same_database && covers),
+))]
+// lean-link: fork_disposal = RTDB.Cell.ForkList.clearsFamily
+pub(crate) fn clears_family(selected: bool, same_database: bool, covers: bool) -> bool {
+    selected && same_database && covers
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if disposal && same_pool { db } else { None },
+))]
+pub(super) fn invited<D>(db: Option<D>, disposal: bool, same_pool: bool) -> Option<D> {
+    if same_pool && disposal { db } else { None }
+}
+
+/// Rank is queried only for a claim by the requesting node.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match claim {
+        Some((true, shard)) => out == Some(shard),
+        _ => out == None,
+    },
+))]
+pub(super) fn claimed_shard<S>(claim: Option<(bool, S)>) -> Option<S> {
+    match claim {
+        Some((same_node, shard)) if same_node => Some(shard),
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (ended && terminal_gone && name_gone),
+))]
+pub(super) fn already_forgotten(ended: bool, terminal_gone: bool, name_gone: bool) -> bool {
+    ended && terminal_gone && name_gone
+}

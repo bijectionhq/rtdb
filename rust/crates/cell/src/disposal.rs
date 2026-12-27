@@ -95,23 +95,17 @@ enum SelectedOrder {
 /// about a relative or an unreadable range. A statement about another database than `dropped` was
 /// refused with its order, and here it is unknown as well. The writer epoch is the one that the drop was accepted under.
 fn ordered_holds(dropped: Db, stored: Option<&DropRecord>, selected: &SelectedOrder) -> OrderedHolds {
-    let Some(stored) = stored.filter(|stored| match selected {
-        SelectedOrder::Record(record) => record == *stored,
-        SelectedOrder::Unnamed | SelectedOrder::Discard => false,
-    }) else {
+    let (Some(stored), SelectedOrder::Record(record)) = (stored, selected) else {
         return OrderedHolds::Unknown;
     };
-    match &stored.basis {
-        // The drop of the root is judged for the whole family, and a descendant waits for that judgement as any branch does.
-        DropBasis::Unbound | DropBasis::Family { .. } => OrderedHolds::Unknown,
-        DropBasis::Ordered(statement) if statement.dropped != dropped || !statement.evidence().covers_family_member() => OrderedHolds::Unknown,
-        DropBasis::Ordered(statement) => match serde_json::to_string(statement) {
-            Ok(decision) => OrderedHolds::Clear {
-                decision, listed: Some(statement.listed.0.as_u128()), ended: ended_branch(statement),
-                writer_epoch: stored.origin.scope_epoch, ruling: ruling(statement),
-            },
-            Err(_) => OrderedHolds::Unknown,
-        },
+    let DropBasis::Ordered(statement) = &stored.basis else { return OrderedHolds::Unknown };
+    if !disposal_step::clears_family(record == stored, statement.dropped == dropped, statement.evidence().covers_family_member()) {
+        return OrderedHolds::Unknown;
+    }
+    let Ok(decision) = serde_json::to_string(statement) else { return OrderedHolds::Unknown };
+    OrderedHolds::Clear {
+        decision, listed: Some(statement.listed.0.as_u128()), ended: ended_branch(statement),
+        writer_epoch: stored.origin.scope_epoch, ruling: ruling(statement),
     }
 }
 
@@ -687,6 +681,24 @@ pub(crate) struct DisposalRequester<'a> {
 pub(crate) struct RegisterDisposer<'a>(pub(crate) &'a DueStore);
 
 impl RegisterDisposer<'_> {
+    async fn claimed_database(
+        &self, pool: &Pool, node: &NodeId, owners: &dyn PoolShardOwners, now: Millis, key: &str,
+    ) -> Result<Db> {
+        let marker = DueMarker::parse(key)?;
+        let db = disposal_step::invited(marker.db(), marker.kind == DueKind::RegisterDisposal, marker.pool == *pool)
+            .ok_or_else(|| rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL, "The invitation is outside the sender's pool"))?;
+        let claim = match self.0.timers().invitation(&marker).await? {
+            Invitation::Absent => None,
+            Invitation::Armed { claim } => claim,
+        };
+        let shard = disposal_step::claimed_shard(claim.map(|claim| (claim.node == *node, claim.shard)));
+        if !shard.is_some_and(|shard| owners.ranks_first(pool, node, &shard.rank_key(pool), now)) {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_NOT_OWNER,
+                format!("{node} holds no claim on {key} from a due shard of {pool} it owns")));
+        }
+        Ok(db)
+    }
+
     /// The control process's side of register disposal (Pass C §3.6, T45): a node's role cannot delete the cell-scope
     /// route, name index and name binding, so the node that claimed a `register_disposal` invitation asks the control
     /// process, whose role can.
@@ -705,17 +717,7 @@ impl RegisterDisposer<'_> {
         now: Millis, key: &str,
     ) -> Result<()> {
         let DisposalRequester { pool, node } = *requester;
-        let marker = DueMarker::parse(key)?;
-        let db = marker.db().filter(|_| marker.kind == DueKind::RegisterDisposal && marker.pool == *pool)
-            .ok_or_else(|| rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL, "The invitation is outside the sender's pool"))?;
-        let claim = match self.0.timers().invitation(&marker).await? {
-            Invitation::Absent => None,
-            Invitation::Armed { claim } => claim,
-        };
-        if !claim.is_some_and(|claim| claim.node == *node && owners.ranks_first(pool, node, &claim.shard.rank_key(pool), now)) {
-            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_NOT_OWNER,
-                format!("{node} holds no claim on {key} from a due shard of {pool} it owns")));
-        }
+        let db = self.claimed_database(pool, node, owners, now, key).await?;
         if self.0.control_records().dropped(pool, db).await?.is_some() {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_PENDING, "The database's drop record is still retained"));
         }
@@ -766,13 +768,17 @@ impl RegisterDisposer<'_> {
             }
             Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => {
                 let end = matches!(head.value, Head::Ended { .. });
-                let forgotten = end
-                    && self.0.directory().shared().terminals().terminal(cell, db).await?.is_none()
-                    && self.0.control_records().named(cell, db).await?.is_none();
+                let forgotten = self.forgotten(cell, db, end).await?;
                 Ok((HeadProof::Unended { end, forgotten }, selected_predecessor, None))
             }
             Err(error) => Err(error),
         }
+    }
+
+    async fn forgotten(&self, cell: &Cell, db: Db, ended: bool) -> Result<bool> {
+        let terminal_gone = ended && self.0.directory().shared().terminals().terminal(cell, db).await?.is_none();
+        let name_gone = terminal_gone && self.0.control_records().named(cell, db).await?.is_none();
+        Ok(disposal_step::already_forgotten(ended, terminal_gone, name_gone))
     }
 
     /// Disposes the registers of `db`, proven dropped in `pool`: its name, route, fork and timer registers in `pool` and in

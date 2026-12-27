@@ -12256,10 +12256,14 @@
         "rtdb_cell::decide::terminal_step::expected_time_holds": "rust/crates/cell/src/decide/terminal_step.rs",
         "rtdb_cell::decide::terminal_step::forks_at": "rust/crates/cell/src/decide/terminal_step.rs",
         "rtdb_cell::disposal::disposal_step::after_retention": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::already_forgotten": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::backoff_factor": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::cap_delay": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::clears_family": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::claimed_shard": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::expiry_wait": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::increment_deferrals": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::disposal::disposal_step::invited": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::name_action": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::remaining_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::resume_now": "rust/crates/cell/src/disposal/disposal_step.rs",
@@ -13681,6 +13685,30 @@
           "file": "rust/crates/cell/src/control/balancer/balancer_step.rs",
           "find": "elapsed >= 0 && elapsed < 20_000",
           "replace": "elapsed >= 0 && elapsed <= 20_000"
+        },
+        "cell_disposal_step_clears_family": {
+          "function": "rtdb_cell::disposal::disposal_step::clears_family",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    selected && same_database && covers\n",
+          "replace": "    selected && covers\n"
+        },
+        "cell_disposal_step_invited": {
+          "function": "rtdb_cell::disposal::disposal_step::invited",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "if same_pool && disposal { db }",
+          "replace": "if disposal { db }"
+        },
+        "cell_disposal_step_claimed_shard": {
+          "function": "rtdb_cell::disposal::disposal_step::claimed_shard",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "if same_node => Some(shard)",
+          "replace": "if !same_node => Some(shard)"
+        },
+        "cell_disposal_step_already_forgotten": {
+          "function": "rtdb_cell::disposal::disposal_step::already_forgotten",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    ended && terminal_gone && name_gone\n",
+          "replace": "    ended && terminal_gone\n"
         },
         "cell_due_ties_stop": {
           "function": "rtdb_cell::passes::cadence::Cadence::priority",
