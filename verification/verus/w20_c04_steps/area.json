@@ -4,8 +4,7 @@
     "rust/crates/sql/src/expression/sum_step.rs",
     "rust/crates/sql/src/expression.rs",
     "rust/crates/blob/src/read_lease.rs",
-    "rust/crates/database/src/retained_batches.rs",
-    "rust/crates/row-deadlines/src/member.rs"
+    "rust/crates/database/src/retained_batches.rs"
   ],
   "flags": [
     "--edition",
@@ -60,11 +59,6 @@
     "proof::line_point::recorded_version": "rust/crates/database/src/feeds/line_point.rs",
     "proof::batch_step::told_restore": "rust/crates/database/src/retained_batches/batch_step.rs",
     "proof::batch_step::event_charge": "rust/crates/database/src/retained_batches/batch_step.rs",
-    "proof::member_step::guards_layout": "rust/crates/row-deadlines/src/member/member_step.rs",
-    "proof::member_step::gated_start": "rust/crates/row-deadlines/src/member/member_step.rs",
-    "proof::member_step::takes_member": "rust/crates/row-deadlines/src/member/member_step.rs",
-    "proof::member_step::wakes": "rust/crates/row-deadlines/src/member/member_step.rs",
-    "proof::member_step::append_part": "rust/crates/row-deadlines/src/member/member_step.rs",
     "proof::laws::a_passed_projection_comes_back": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_null_demand_reaches_no_effect": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_sum_ignores_the_order_of_types": "verification/verus/w20_c04_steps/laws.rs",
@@ -75,9 +69,7 @@
     "proof::laws::a_later_clock_leaves_no_more": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_longer_window_ends_no_earlier": "verification/verus/w20_c04_steps/laws.rs",
     "proof::laws::a_batch_lies_after_the_position_before_it": "verification/verus/w20_c04_steps/laws.rs",
-    "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs",
-    "proof::laws::a_member_key_keeps_every_prefix": "verification/verus/w20_c04_steps/laws.rs",
-    "proof::laws::a_keyed_enrollment_takes_no_bare_consume": "verification/verus/w20_c04_steps/laws.rs"
+    "proof::laws::a_larger_document_is_charged_no_less": "verification/verus/w20_c04_steps/laws.rs"
   },
   "controls": {
     "sql_scalar_modifier_masks_aggregate": {
@@ -761,91 +753,6 @@
         {
           "file": "rust/crates/blob/src/read_lease/lease_step.rs",
           "function": "ends_sooner",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c04_member_guards_layout": {
-      "defect": "Takes a guard of another layout.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "find": "    guarded == generation\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "function": "guards_layout",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c04_member_gated_start": {
-      "defect": "Starts a lane anew while its wake waits.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "find": "None => if waits { GatedStart::Lost } else { GatedStart::Enrollment },",
-          "replace": "None => GatedStart::Enrollment,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "function": "gated_start",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c04_member_takes_member": {
-      "defect": "Takes a place outside the enrollment.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "find": "        Some(admitted) => !keyed && admitted,\n",
-          "replace": "        Some(admitted) => !keyed,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "function": "takes_member",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c04_member_wakes": {
-      "defect": "Consumes another event.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "find": "        Some(same) => same,\n",
-          "replace": "        Some(same) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "function": "wakes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w20_c04_member_append_part": {
-      "defect": "Adds a byte that is no part of the key.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "find": "        key.push(part[i]);\n        i += 1;\n    }\n",
-          "replace": "        key.push(part[i]);\n        i += 1;\n    }\n    key.push(0);\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/member/member_step.rs",
-          "function": "append_part",
           "category": "postcondition not satisfied"
         }
       ]

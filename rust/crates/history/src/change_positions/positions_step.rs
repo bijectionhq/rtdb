@@ -23,10 +23,6 @@ pub(crate) open spec fn added(count: usize) -> usize {
 pub(crate) open spec fn left(count: usize) -> Option<usize> {
     if count <= 1 { None } else { Some((count - 1) as usize) }
 }
-
-pub(crate) open spec fn latest<P>(found: Option<P>, newest: Option<P>) -> Option<P> {
-    match found { Some(position) => Some(position), None => newest }
-}
 }
 
 /// One prefix for each radix-16 digit, and the one that holds every place.
@@ -76,13 +72,5 @@ pub(crate) fn passed(beyond: Option<bool>) -> bool {
     match beyond {
         Some(past) => past,
         None => false,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == latest(found, newest)))]
-pub(crate) fn newer<P>(found: Option<P>, newest: Option<P>) -> Option<P> {
-    match found {
-        Some(position) => Some(position),
-        None => newest,
     }
 }

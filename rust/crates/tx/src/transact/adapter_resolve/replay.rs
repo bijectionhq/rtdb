@@ -144,12 +144,6 @@ pub(in crate::transact) fn check_record(
     let meta = &view.meta;
     if meta.placed() { return Err(rtdb_format::log_record::extension_unsupported()); }
     let (Some(frame), Some(frame_bytes)) = (tx.submit_frame()?, &tx.adapter_frame) else {
-        if tx.receipt.sources_retired() {
-            let request = tx.decoded_request()?;
-            check_typed_identity(tx, request, head)?;
-            // No bound was judged, so no arm is kept.
-            if request.submission().is_none_or(|submission| submission.answered != Answered::Refused) { return Err(invalid_record()); }
-        }
         return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
             || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
@@ -1284,7 +1278,7 @@ pub(super) fn check_bound_put(
     }
 }
 
-/// A firing refusal has no SubmitFrame, but what its record keeps of the request still binds its slot and digest.
+/// What a record keeps of its request binds the slot and the digest.
 fn check_typed_identity(tx: &ResolvedTransact, request: &Recorded, head: Cut) -> Result<()> {
     let submission = request.submission().ok_or_else(invalid_record)?;
     if super::receipt_admission::check_seat(head, &submission.principal, &submission.submit, &request.key).is_err()

@@ -40,8 +40,6 @@ pub(crate) enum Decision<'v> {
 /// What a typed judgment knows of the record it decided, beyond the record itself: transient, never encoded.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TypedArtifacts {
-    /// The arm whose writes the record commits; `None` for a recorded refusal.
-    pub(crate) selected: Option<rtdb_typed::submit::Branch>,
     /// The publication intent its receipt row retains ([`GuardedWrite::retained_publication_intent`]).
     pub(crate) publication_intent: Option<[u8; 32]>,
 }
@@ -53,7 +51,7 @@ fn session_resolution(request: &GuardedWrite) -> bool {
 }
 
 pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision<'v>> {
-    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head, firing } = input;
+    let Input { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head } = input;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
     }
@@ -74,11 +72,8 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         return adapter_resolve::resolve_adapter(view, vacant, adapter_resolve::AdapterResolve {
             request, position, time, census_moment, witnessed_lower, witnessed_upper, now,
             canonical_request, typed_places, counter_epoch, answer_replays,
-            committed_fence_head, legal_erasure_bound, firing,
+            committed_fence_head, legal_erasure_bound,
         });
-    }
-    if firing.is_some() {
-        return Err(invalid_record());
     }
     let vacant = match stored {
         Slot::Taken(retained) => {
@@ -168,7 +163,7 @@ pub(crate) fn decide_request<'v>(view: &View<'v>, input: Input<'_>, adapter_rece
         receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, census_moment,
         request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?),
-        adapter_frame: None, write_admission: None, wakeup_retirements: None,
+        adapter_frame: None, write_admission: None,
         opened: super::opened::Opened::requested(&canonical_request), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })

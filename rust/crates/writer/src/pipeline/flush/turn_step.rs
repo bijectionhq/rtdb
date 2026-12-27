@@ -6,14 +6,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether retention looks for the history that wakeups hold. A placed database keeps its lanes elsewhere.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (index && slots && !placed),
-))]
-pub(super) fn reads_held_history(index: bool, slots: bool, placed: bool) -> bool {
-    index && slots && !placed
-}
-
 /// Whether the erase ledgers are read for a prepared cut. One that is already overtaken needs no such read.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (stands && basis_matches),

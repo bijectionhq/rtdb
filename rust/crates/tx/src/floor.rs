@@ -15,6 +15,6 @@ pub struct FloorRaise {
     pub floor: RestorableFloor,
     /// What held the raise below `requested`, if anything did.
     pub clamp: Option<FloorClamp>,
-    /// The pins that hold below `requested`, where one of them is what clamped the raise. `None` where only a wakeup lane is.
+    /// The pins that hold below `requested`, where one of them is what clamped the raise.
     pub pins: Option<HoldingPins>,
 }

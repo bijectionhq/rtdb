@@ -120,7 +120,7 @@ mod rows;
 mod whole_change;
 mod staged;
 
-pub(super) use deadlines::cancelled_deadlines;
+pub(super) use deadlines::{cancelled_deadlines, emptied_rows};
 pub(super) use expiry::{expired_event, verify_expiry_transfers};
 use deadlines::{AskedRow, asked_row, deadline_ranges, erase_names_row, held_deadlines};
 use expiry::{expired_put, expiry_group, expiring_rows};

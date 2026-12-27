@@ -40,7 +40,6 @@ use crate::protocol::decode::data::{
 };
 use bijection_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, FeedPinRequest};
-use rtdb_typed::changes::WriterChangeCursor;
 use rtdb_value::coord::{DatabaseId, Version};
 
 use crate::protocol::{
@@ -49,7 +48,7 @@ use crate::protocol::{
     SuspensionRead, Verb, WriteOutcome, WriterBinding,
     change_feed::{ChangeFeedPort, FeedFrame, FeedPage, FeedRead, change_feed_bytes_refusal, changes_read_refusal, feed_read_refusal},
     fields,
-    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, KeyedInterest, Target, admission_step::{FeedForm, names_authority, registers, subscribes}, interest_kind},
+    interests::{Admission, AuthorityHandle, InterestId, InterestIndex, Target, admission_step::{FeedForm, names_authority, registers, subscribes}, interest_kind},
     proto,
     status::{
         lost_effect,
@@ -510,11 +509,11 @@ pub fn change_feed<P: ChangeFeedPort>(
                         let after = FeedCursor { position, event: after_event.clone() };
                         let report = ReadReport::default();
                         match register(port.as_ref(), &mut interests, &memory, &registration, interest, &after, &open, &report).await {
-                            Ok((lapses_at, lane_cursor)) => {
+                            Ok(lapses_at) => {
                                 turn = proceed(turn, Met::Registered);
                                 yield FeedFrame::Control(reply(Reply::Registered(proto::InterestRegistered {
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
-                                    after_event: after_event.clone(), lane_cursor,
+                                    after_event: after_event.clone(),
                                 })));
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
@@ -781,13 +780,6 @@ pub fn change_feed<P: ChangeFeedPort>(
 /// What one interest costs its feed beyond its encoded selection, held four times over.
 const INTEREST_OVERHEAD: usize = 512;
 
-fn lane_cursor_for_target(target: &Target, id: InterestId) -> Option<proto::WakeupLaneCursor> {
-    match target {
-        Target::Keyed(keyed) if keyed.rows.binding.is_some() => Some(typed_wire::changes::keyed::lane_cursor_to_wire(&keyed.lane, id)),
-        _ => None,
-    }
-}
-
 fn admit_interest_form<A>(
     open: &DecodedChangesOpen,
     positioned: bool,
@@ -795,7 +787,7 @@ fn admit_interest_form<A>(
     interests: &InterestIndex<A>,
     id: InterestId,
 ) -> Outcome<()> {
-    // A lane or a witnessed answer is something that its opener holds.
+    // A witnessed answer is something that its opener holds.
     let form = FeedForm { of_owner: open.owner_scope.is_some(), positioned };
     if !registers(form, interest_kind(interest.target.as_ref()), interests.target(id).is_some()) {
         return Err(proto::refusal::Reason::InvalidRequest(Default::default()));
@@ -816,7 +808,7 @@ async fn register<P: ChangeFeedPort>(
     after: &FeedCursor,
     open: &DecodedChangesOpen,
     report: &ReadReport,
-) -> Outcome<(Option<WallTime>, Option<proto::WakeupLaneCursor>)> {
+) -> Outcome<Option<WallTime>> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     let id = interest.id.ok_or_else(invalid)?;
@@ -850,9 +842,8 @@ async fn register<P: ChangeFeedPort>(
         other => register_other_target(port, admission, interest, other, after, open, positioned, reservation, report).await?,
     };
     let lapses_at = admission.lapses_at;
-    let lane_cursor = lane_cursor_for_target(&target, id);
     interests.register_target(id, target, handle, Some(charge)).map_err(|_| invalid())?;
-    Ok((lapses_at, lane_cursor))
+    Ok(lapses_at)
 }
 
 async fn register_selection_target<P: ChangeFeedPort>(
@@ -905,18 +896,9 @@ async fn register_other_target<P: ChangeFeedPort>(
             Target::LatestRows(rows)
         }
         proto::interest::Target::KeyedRows(selection) => {
-            let rows = typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;
-            let at = Version(after.position);
-            let after = match &after.event {
-                Some(event) => WriterChangeCursor::event(at, event.event_key.as_ref().try_into().map_err(|_| invalid())?),
-                None => WriterChangeCursor::commit(at),
-            };
-            let lane = port.admit_keyed(admission, &rows, after).await?;
-            let window_bytes = lane.windows().count()
-                .saturating_mul(std::mem::size_of::<(rtdb_domain::cell::KeyHashRange, WriterChangeCursor)>());
-            reservation.extend(window_bytes.saturating_mul(4))
-                .map_err(|_| change_feed_bytes_refusal())?;
-            Target::Keyed(KeyedInterest { rows, lane })
+            let keyed = typed_wire::changes::keyed::keyed_rows(selection).map_err(|_| invalid())?;
+            port.admit_keyed(admission, &keyed).await?;
+            Target::Keyed(keyed)
         }
         proto::interest::Target::Witnessed(sealed) => {
             Target::Witnessed(port.admit_witness(admission, sealed, positioned, report).await?)

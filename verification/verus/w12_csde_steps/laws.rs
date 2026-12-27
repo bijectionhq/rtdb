@@ -194,7 +194,6 @@ fn read_progress_step_invariants_hold(meta_floor: u64, series_floor: u64, retire
     let wait_no = read_progress_step::cut_admit_should_wait(true, false, true);
     let obs_yes = read_progress_step::observes_watched_place(true, true, false);
     let obs_no = read_progress_step::observes_watched_place(false, true, false);
-    let ctrl_z = read_progress_step::control_has_progress(0usize);
     let rtr_no = read_progress_step::router_place_observed(false, true);
     let tw_wit = read_progress_step::applied_touch_wakes(false, false, true);
     let tw_pl = read_progress_step::applied_touch_wakes(false, true, true);
@@ -205,7 +204,7 @@ fn read_progress_step_invariants_hold(meta_floor: u64, series_floor: u64, retire
     let anc_none = read_progress_step::ancestor_retired_past_read(None, Some(read_through));
     let anc_some = read_progress_step::ancestor_retired_past_read(Some(retired), Some(read_through));
     assert(!ch_same && ch_end && r_adv && !r_end && !cp_fix && cp_att && !wait_no);
-    assert(obs_yes && !obs_no && !ctrl_z && !rtr_no && tw_wit && !tw_pl);
+    assert(obs_yes && !obs_no && !rtr_no && tw_wit && !tw_pl);
     assert(fl >= meta_floor && fl >= series_floor && (pl_er matches Some(read_progress_step::PageLossTag::Erased)) && pl_none is None);
     assert(!rpe_no && !anc_none && (anc_some <==> retired > read_through));
 }

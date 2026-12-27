@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{bucket_step, cells_step, decision_step, instant_step, wire_ipc_step};
+use crate::{bucket_step, cells_step, instant_step, wire_ipc_step};
 use vstd::prelude::*;
 
 verus! {
@@ -62,12 +62,6 @@ proof fn a_cut_span_loses_no_instant(from: i64, cut: i64, to: Option<i64>, at: i
         instant_step::in_span(from, to, at)
             == (instant_step::in_span(from, Some(cut), at) || instant_step::in_span(cut, to, at)),
         !(instant_step::in_span(from, Some(cut), at) && instant_step::in_span(cut, to, at)),
-{
-}
-
-/// Only the word of a filter keeps a place out.
-proof fn a_filter_alone_keeps_a_place_out(admitted: bool)
-    ensures decision_step::selected(None), decision_step::selected(Some(admitted)) == admitted,
 {
 }
 

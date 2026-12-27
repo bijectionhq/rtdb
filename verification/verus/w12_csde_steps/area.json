@@ -82,7 +82,6 @@
     "proof::read_progress_step::cut_progress_can_advance": "rust/crates/database/src/read_progress/read_progress_step.rs",
     "proof::read_progress_step::cut_admit_should_wait": "rust/crates/database/src/read_progress/read_progress_step.rs",
     "proof::read_progress_step::observes_watched_place": "rust/crates/database/src/read_progress/read_progress_step.rs",
-    "proof::read_progress_step::control_has_progress": "rust/crates/database/src/read_progress/read_progress_step.rs",
     "proof::read_progress_step::router_place_observed": "rust/crates/database/src/read_progress/read_progress_step.rs",
     "proof::read_progress_step::applied_touch_wakes": "rust/crates/database/src/read_progress/read_progress_step.rs",
     "proof::read_progress_step::gaps_floor_version": "rust/crates/database/src/read_progress/read_progress_step.rs",
@@ -1168,23 +1167,6 @@
         {
           "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
           "function": "observes_watched_place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_rp_control_progress_always_false": {
-      "defect": "Reports zero progress even when control watchers are registered.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
-          "find": "    count != 0\n}",
-          "replace": "    let _ = count;\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/read_progress/read_progress_step.rs",
-          "function": "control_has_progress",
           "category": "postcondition not satisfied"
         }
       ]

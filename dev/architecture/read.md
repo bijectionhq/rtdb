@@ -1195,7 +1195,7 @@ The assembler enforces an inline event minimum. Callers must also charge variabl
 of shared images, and keep the same allowance through each source walk. The charge bounds admitted data and steps,
 not allocator overhead, temporary codec storage or CPU time. A refusal leaves the last public cut unchanged.
 A client whose commit cannot fit this budget needs a positioned consumer or a narrower selection.
-For keyed lanes, the in-memory engine owns both directions of the writer receipt conversion.
+For keyed feeds, the in-memory engine owns both directions of the writer receipt conversion.
 An event cursor must match a receipt in this database before the next page is projected.
 
 Witness work follows the indexed tables and places of signed posting ranges, routing inputs, summary contributors and memberships.
@@ -1498,8 +1498,7 @@ The embedded typed change feed accepts either a completed commit or an event rec
 It limits commit groups, selected events and charged bytes independently, and can stop inside a wide commit.
 The receipt binds the originating database, commit and pre-selection ordinal, so a client can persist it with its effects in one submit.
 Embedded purge removes images in place and leaves the event at its original ordinal, with the row's name and no image, for readers authorized to see the address.
-An embedded R74 keyed selection reads one exact place and a half-open range in the selected key namespace.
-Declared-column positions retain their canonical lineage coordinate with the feed receipt so payload purge and history collection can remove the right postings.
+An embedded R74 keyed selection reads one exact place and a half-open range of the hashes of its row ids.
 The hosted owner point projection uses the ledger receipt for an exact erase.
 A possible repair has its own receipt position and produces a put for each slice of valid time the ordinary mask and reader admission leave, all under that one receipt.
 The embedded feed sends the same slices after its erase marker, each with its own ordinal.
@@ -1507,35 +1506,15 @@ The owner's radix postings map each disjoint hash prefix to original feed positi
 The read uses the ordinary feed's image masking, authorization, page limits, and restore markers.
 Collection removes a posting with its history entry.
 Keyed pages carry their exclusive cursor as progress and make no whole-place coverage claim.
-Fixed fan-out derives one to 256 equal half-open lanes over the unsigned 32-bit hash domain from the authenticated enrollment.
-Every place stores one canonical map of exclusive receipt frontiers, and each lane clips that map to its derived range.
-Repartition changes the layout generation and count in the same decision as the Program head while preserving the map byte for byte.
-A lane with unequal constituent frontiers seeks each hash window at its own cursor before merging the receipts.
-LookupWakeupLayout returns the enroller's layout and a witnessed guard from one committed root, including before the first posting.
-LookupWakeupLane joins the exact pending UUID with the current generation, lane start, revision and frontiers.
-For a wakeup without a key it takes the cursor of the host and answers a `WakeupMemberStart` (`writer/src/pipeline/writer/member_start.rs`): after which version every owed change lies, that the host consumed ahead of its cursor, or nothing beyond its own cursor.
-It finds the commit that armed the wake by the event id, among at most 256 commits that the head names as changes of the place, and reads the slot and the consumed position from the wakeup checkpoint before that commit.
-The firing gate uses the same proof, so a firing after a long quiet time states no lost history.
-A sealed layout witness also guards an unchanged-count deployment.
-A stale old-generation firing is converted on demand at its exact place, including through the durable fired-index sweep.
-Conversion seeks each new window independently and coalesces into any current wake, preserving its event UUID.
-The embedded due pass applies the same conversion to both due armed wakes and already pending wakes, publishing retirements and eligible successor firings together at the head.
-Restore preserves the selected count and exact surviving frontiers under the marker generation, and fork seeds the selected count at the child birth cut.
-Only canonical addresses of the selected checkpoint layout move to the restore marker generation.
-Older wakes keep their original addresses and remain eligible for conversion.
-Its history pin covers the least advanced frontier, and the same expiry and warning behavior applies as on ordinary Changes.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
-The hosted owner point reader seeks a keyed lane's constituent windows in the owner postings and merges them in original receipt order.
+The hosted owner point reader seeks the hash range in the owner postings and reads them in original receipt order.
 The attachment derives the exact place coordinate locally and admits the signed postings at the applied cut under the current family mask.
 The owner's keyed read uses the same floor and restore window as ordinary Changes.
-Each constituent seek starts at its exclusive frontier or at the later transport resume, with the resume receipt included when a later interest can still need it.
+The seek starts at the transport cursor, with the resume receipt included when a later interest can still need it.
 The certified routing caller supplies the authorized historical owner receipts and the common window bound.
-`Interest.keyed_rows` names the key and hash range at an exact place, and can bind the durable guard of a wakeup lane.
-`InterestRegistered.lane_cursor` carries all constituent windows when a registration binds a wakeup lane.
-The host admits the signed history and requires a bound interest's transport start to cover its oldest constituent frontier.
+`Interest.keyed_rows` names the hash range at an exact place.
 The live projector reads keyed interests separately from the table's ordinary scans and sends each keyed receipt only to the requesting interest.
-A bound interest ends if the durable enrollment or lane guard is displaced before delivery.
-An independent live row-ID range can use the keyed projection without an enrollment, while a declared-column range binds an enrollment.
+A keyed projection needs no declaration.
 The owner page bounds examined matching receipts before opening point histories and returns the last examined receipt when another match exceeds the allowance.
 When it exhausts the matching postings, it returns the certified upper cursor, including for a range without visible images.
 The reader opens histories by the selected IIDs and runs the ordinary masking, visibility and before-image projection at those receipts.
@@ -1682,7 +1661,7 @@ This section records how release is gated, the endgame in which every release sp
   - `SealsAfter`, `RestoreChain`, `ServingScope` and each confirmed scope use `BoundHeads::directory_release` after the observation, including any recovery coverage.
     It confirms the pool and obtains the current database permit or whole configured grant.
     `ForkFilterOpening` rechecks the child's pool and takes the child's birth key only for a member that the audience of the child admits, or that of its parent before the attach.
-  - `WakeupDebt` and `PendingRowDues` (including restored and redacted results) consume `BoundHeads::sealed_read_release` after the read and its scope checks.
+  - `PendingRowDues` (including restored and redacted results) consumes `BoundHeads::sealed_read_release` after the read and its scope checks.
   - `ArmedDeadlines` and `FiredDeadlines` check the admitted pool and every disclosed database birth again after selection.
     Even an empty page needs a directory release.
     `FeedPosition` and `PoolWatch` release the selected intervals after observation.
@@ -1694,7 +1673,7 @@ This section records how release is gated, the endgame in which every release sp
     `DataService::released_directory` spends the release through `released_reply` after evidence validation.
   - `RestorableFloorsAdvanced` and `RetainedFloorAdvanced` from the joint release of the interest authorities that `BoundHeads::floors_sealer` admits after the observation.
     `FeedPort::floor_delivery` selects one admitting capability's pool signer when available and retains every admitting authority's window.
-  - The writer-port unary reads (`LookupWakeupLane`, `LookupWakeupLayout`), from `ReadCall::answer_release` after the capture.
+  - The writer-port unary read, from `ReadCall::answer_release` after the capture.
     `unary_writer_read` accepts only a `UnaryAnswer`, and `ReadRecoveryCertificate` returns no answer.
     A reply relayed from a peer writer carries the witness its origin took for it (`UnaryAnswer::relay_cutoff`, then `origin_witness`).
     The relaying hop judges that witness from its own anchor, spends the resulting release on the call's egress (`RelayAnswer`), and forwards the witness only on a routed call.
@@ -2054,7 +2033,7 @@ Two cases still give `RowEvent.erased_address`: an erased put on a positioned pa
 An `erased` event ends the row over all valid time, so it is right only where the marker of the erase is still to come and puts the other slices again.
 An image that an erase took at or before the version of a put or a delete therefore counts as no image that it replaced: the delete stays a plain delete.
 Between such an event and the marker, a follower of a table with valid time can lack a slice that the row still holds.
-Embedded range and keyed lane readers apply this same predecessor projection and preserve the original ordinal after family masking and purge.
+Embedded range and keyed readers apply this same predecessor projection and preserve the original ordinal after family masking and purge.
 `RowEvent.replaced` says what a put did to the images before it, and zero says that nothing is stated.
 [`PutOrigin`](../../rust/crates/typed/src/changes/replaced.rs) names what made the put and `replaced` turns it into the statement, so no source of a put can read as an insertion by default.
 The hosted feed sets the origin where it makes the touch; the embedded feed derives it from the commit, since a snapshot does not store it.
@@ -2462,9 +2441,7 @@ terminal can only report the frozen fired set. The host enforces the retention
 hold and supplies its writer identity and tickets.
 
 Both execution profiles use `rtdb_typed::pending::PendingScope`. Embedded has
-one owner, Home. Placed rows use their row coordinates and synthetic wakeup
-addresses use coordinate zero. Only unrestricted readers can observe wakeup
-slots. Ordinary rows must have a live winning put admitted by the reader and
+one owner, Home. Rows use their row coordinates and must have a live winning put admitted by the reader and
 the family mask. The same selection of visible rows governs `next_deadline_for`.
 A page discloses at most 128 events, defaults to 64 and checks one additional
 visible event for clipping. A named table starts at the selected row or the

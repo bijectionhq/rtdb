@@ -5,7 +5,6 @@
     "rust/crates/columnar/src/documents/stored.rs",
     "rust/crates/host/src/metrics/incidents.rs",
     "rust/crates/host/src/metrics/keeper_premises.rs",
-    "rust/crates/typed/src/changes/declared_key.rs",
     "rust/crates/typed/src/erase/dated_work.rs"
   ],
   "flags": [
@@ -42,14 +41,6 @@
     "proof::keeper_premises_step::direction": "rust/crates/host/src/metrics/keeper_premises_step.rs",
     "proof::keeper_premises_step::gauge": "rust/crates/host/src/metrics/keeper_premises_step.rs",
     "proof::keeper_premises_step::wall_gauges": "rust/crates/host/src/metrics/keeper_premises_step.rs",
-    "proof::declared_key_step::declared": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::declared_key_step::binding": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::declared_key_step::cell_or_null": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::declared_key_step::validated": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::declared_key_step::unchanged": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::declared_key_step::predecessor": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::declared_key_step::encoded": "rust/crates/typed/src/changes/declared_key_step.rs",
-    "proof::declared_key_step::message": "rust/crates/typed/src/changes/declared_key_step.rs",
     "proof::earliest_end::finite": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::fixed_expiry": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
     "proof::earliest_end::request_window": "rust/crates/typed/src/erase/dated_work/earliest_end.rs",
@@ -60,7 +51,6 @@
     "proof::laws::the_fallback_follows_every_registered_key": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::registration_overhead_is_part_of_the_charge": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::each_wall_reading_keeps_its_label": "verification/verus/w26_c20_steps/laws.rs",
-    "proof::laws::a_bad_cell_is_never_an_immutable_key": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::a_fixed_window_ends_strictly_after_mint": "verification/verus/w26_c20_steps/laws.rs",
     "proof::laws::a_larger_window_cannot_recover_an_overflow": "verification/verus/w26_c20_steps/laws.rs"
   },
@@ -484,142 +474,6 @@
         {
           "file": "rust/crates/host/src/metrics/keeper_premises_step.rs",
           "function": "wall_gauges",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_declared": {
-      "defect": "Rejects an existing column as undeclared.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    match column { Some(found) => Ok(found), None => Err(Invalid::Undeclared) }\n",
-          "replace": "    Err(Invalid::Undeclared)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "declared",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_binding": {
-      "defect": "Refuses a table with a declared wakeup key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    Ok(found) => Ok((table, found)),",
-          "replace": "    Ok(found) => Err(Invalid::Undeclared),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "binding",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_cell_or_null": {
-      "defect": "Treats a supplied key as missing.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    match cell { Some(value) => value, None => null }\n",
-          "replace": "    null\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "cell_or_null",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_validated": {
-      "defect": "Accepts a key outside its declared type.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    if fits { Ok(value) } else { Err(Invalid::Cell) }\n",
-          "replace": "    Ok(value)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "validated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_unchanged": {
-      "defect": "Accepts a changed predecessor key.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    if equal { Ok(()) } else { Err(Violation::Changed) }\n",
-          "replace": "    Ok(())\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "unchanged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_predecessor": {
-      "defect": "Skips comparison of a well-typed predecessor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    Ok(same) => unchanged(same),",
-          "replace": "    Ok(same) => Ok(()),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "predecessor",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_encoded": {
-      "defect": "Discards successful key encodings.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    match bytes { Ok(data) => Ok(data), Err(_) => Err(Invalid::Encoding) }\n",
-          "replace": "    Err(Invalid::Encoding)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "encoded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c20_declared_key_message": {
-      "defect": "Misreports an encoding failure as a type mismatch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "find": "    Invalid::Encoding => encoding,\n",
-          "replace": "    Invalid::Encoding => cell,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/declared_key_step.rs",
-          "function": "message",
           "category": "postcondition not satisfied"
         }
       ]

@@ -22,10 +22,7 @@ pub enum Verb {
     PlaceCensus,
     Submit,
     Changes,
-    LookupWakeupLane,
-    LookupWakeupLayout,
     PendingRowDues,
-    WakeupDebt,
     PinFeed,
     ReleaseFeedPin,
     ReadPinRegister,
@@ -110,8 +107,8 @@ pub(crate) fn work(verb: Verb) -> Work {
         Verb::Read | Verb::ReadIndex
         | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage | Verb::DescendantBindingProbe
         | Verb::Place | Verb::PlaceCensus | Verb::Changes
-        | Verb::LookupWakeupLane | Verb::LookupWakeupLayout | Verb::PendingRowDues
-        | Verb::WakeupDebt | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
+        | Verb::PendingRowDues
+        | Verb::ReadPinRegister | Verb::EraseStatus | Verb::ReadRecoveryCertificate
         | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor | Verb::TableStorageTotals
         | Verb::Capabilities | Verb::WatchSession
         | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain | Verb::ForkFilterOpening | Verb::GrantRoots

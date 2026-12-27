@@ -110,7 +110,7 @@ impl ResolvedTransact {
             }
             _ => None,
         };
-        if opened_step::open_request(restored.is_some(), self.receipt.sources_retired()) { self.decoded_request()?; }
+        if restored.is_some() { self.decoded_request()?; }
         let floors = restored_floors(restored.as_ref(), || self.decoded_request())?;
         let expected = opened_step::expected_floors(floors.is_empty(), &floors);
         if !opened_step::agrees(self.receipt.adapter == restored, self.metadata.generation_floors() == expected) {

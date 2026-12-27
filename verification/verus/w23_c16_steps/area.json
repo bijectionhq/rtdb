@@ -27,7 +27,6 @@
     "proof::patch_step::gather_document": "rust/crates/query-operators/src/patch_step.rs",
     "proof::patch_step::document_row": "rust/crates/query-operators/src/patch_step.rs",
     "proof::state_step::keep_section": "rust/crates/typed-memory/src/memory/state_step.rs",
-    "proof::state_step::deadline_stays": "rust/crates/typed-memory/src/memory/state_step.rs",
     "proof::state_step::keep_bucket": "rust/crates/typed-memory/src/memory/state_step.rs",
     "proof::state_step::placement": "rust/crates/typed-memory/src/memory/state_step.rs",
     "proof::state_step::declaration": "rust/crates/typed-memory/src/memory/state_step.rs",
@@ -263,23 +262,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/state_step.rs",
           "function": "keep_section",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w23_c16_state_deadline_stays": {
-      "defect": "Drops wakeup deadlines outside the fork filter.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "find": "    included || wakeup\n",
-          "replace": "    included\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/state_step.rs",
-          "function": "deadline_stays",
           "category": "postcondition not satisfied"
         }
       ]

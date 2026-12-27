@@ -131,8 +131,8 @@ fn well_formed(mutation: &proto::Mutation, mutation_index: u32) -> Result<(), St
             permit(&floor.permit_digest)?;
         }
         Some(Op::RowDeadline(edit)) => row_deadline(edit)?,
-        Some(Op::Wakeup(edit)) => {
-            let _ = super::wakeup_from_wire(edit)?;
+        Some(Op::Interest(edit)) => {
+            super::interest_from_wire(edit)?;
         }
         None => return Err(invalid_request_status("missing adapter mutation")),
     }

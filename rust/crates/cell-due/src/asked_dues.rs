@@ -5,7 +5,7 @@
 //! more: no time, no payload and no result. The pool that is asked makes each due from its own records, as its own code
 //! would arm it, and it decides from its own records who may ask ([`crate::asked_step::may_ask`]).
 //!
-//! What the head of a database names is never asked for: its row deadlines, wakeup conversions, automatic row expiry and
+//! What the head of a database names is never asked for: its row deadlines, automatic row expiry and
 //! staged indexes. An adoption arms every one of these in the new pool before the route names it, so a copy in a pool that
 //! the database left is only a copy.
 

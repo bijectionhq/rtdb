@@ -20,13 +20,13 @@ use {
 pub use crate::model::{
     AnswerFloor,
     AdapterSubmission, BindingRetirement, CatalogEffect, Cell, ClientAdmission, Decision, Declaration,
-    Effects, FenceAdmission, FenceEnrollment, FenceGate, FencePremises, FiringRefusal, Frame, GrantedTime, Guard,
-    GuardRound, GuardedWrite, HeldCopiesAhead, LayoutRead, LiveWitness, PlacedEntity,
+    Effects, FenceAdmission, FenceEnrollment, FenceGate, FencePremises, Frame, GrantedTime, Guard,
+    GuardRound, GuardedWrite, HeldCopiesAhead, LiveWitness, PlacedEntity,
     Receipt, Row, RowEffect, SideIndexDeclaration, Version, When, Window,
-    firing_sources_retired, recorded_admission, reservation_deferred,
-    reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded, seal_layout_read,
+    recorded_admission, reservation_deferred,
+    reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded,
 };
-pub(crate) use crate::model::{AssignedTime, OpenedWitness, Ungranted, open_layout_witness};
+pub(crate) use crate::model::{AssignedTime, Ungranted};
 pub use crate::family::request::{CanonicalRequest, Recorded, RecordedRequest, RecordedSubmission, SubmissionKind};
 pub(crate) use crate::family::request::Answered;
 pub(crate) use crate::family::refusal::{adapter_refusal, adapter_refusal_of};
@@ -176,12 +176,7 @@ async fn open_adapter_guards(
     for guard in guards {
         match guard {
             Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
-                let opened = match tokens::open_derived_witness(database, keys, sealed).await {
-                    Ok(witness) => Ok(OpenedWitness::Derived(witness)),
-                    Err(error) if error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
-                        open_layout_witness(database, keys, sealed).await.map(OpenedWitness::WakeupLayout),
-                    Err(error) => Err(error),
-                };
+                let opened = tokens::open_derived_witness(database, keys, sealed).await;
                 if let Some(work) = &adapter.work { work.witness_checked(); }
                 adapter.witnesses.insert(sealed.clone(), opened);
             }
@@ -395,9 +390,6 @@ pub struct ResolvedTransact {
     retained_copies: u64,
     /// The Control-signed authority used at the original issuer decision.
     write_admission: Option<rtdb_format::event::EventAdmission>,
-    /// The firing gate's keyed source retirements, carried only by the frameless refused entry of the firing it
-    /// refused with `WakeupSourcesRetired`.
-    wakeup_retirements: Option<rtdb_fold_persisted::history::WakeupRetirements>,
     receipt_namespace: Option<[u8; 32]>,
     admitted_at: Timestamp,
     census_moment: Timestamp,
@@ -438,7 +430,6 @@ impl ResolvedTransact {
             && step::records_rows_only(step::RecordParts {
                 metadata: !self.metadata.is_empty(),
                 dated: !self.dated_units.is_empty(),
-                retires: self.wakeup_retirements.is_some(),
                 framed: self.adapter_frame.is_some(),
                 appended: self.appended.is_some(),
             })
@@ -558,11 +549,6 @@ impl ResolvedTransact {
     pub fn adapter_frame(&self) -> Option<&[u8]> { self.adapter_frame.as_deref() }
 
     pub fn effects(&self) -> &[Effect] { &self.effects }
-
-    /// The firing gate's keyed source retirements this refused record carries.
-    pub fn wakeup_retirements(&self) -> Option<&rtdb_fold_persisted::history::WakeupRetirements> {
-        self.wakeup_retirements.as_ref()
-    }
 
     /// The write admission committed with this record's application events, if it carries any.
     pub fn write_admission(&self) -> Option<&rtdb_format::event::EventAdmission> { self.write_admission.as_ref() }

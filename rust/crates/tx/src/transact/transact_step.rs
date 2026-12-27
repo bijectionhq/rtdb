@@ -22,7 +22,7 @@ pub(super) open spec fn is_first(answer: AnswerParts) -> bool {
 }
 
 pub(super) open spec fn is_bare(record: RecordParts) -> bool {
-    !record.metadata && !record.dated && !record.retires && !record.framed && !record.appended
+    !record.metadata && !record.dated && !record.framed && !record.appended
 }
 }
 
@@ -54,7 +54,6 @@ pub(super) struct AnswerParts {
 pub(super) struct RecordParts {
     pub(super) metadata: bool,
     pub(super) dated: bool,
-    pub(super) retires: bool,
     pub(super) framed: bool,
     pub(super) appended: bool,
 }
@@ -81,7 +80,7 @@ pub(super) fn answers_rows_only(answer: AnswerParts) -> bool {
     out <==> is_bare(record),
 ))]
 pub(super) fn records_rows_only(record: RecordParts) -> bool {
-    !(record.metadata || record.dated || record.retires || record.framed || record.appended)
+    !(record.metadata || record.dated || record.framed || record.appended)
 }
 
 /// Whether a batch has one effect for each row that it names, and names one.

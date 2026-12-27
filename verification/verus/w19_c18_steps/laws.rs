@@ -39,12 +39,6 @@ proof fn local_and_routed_evidence_never_mix(slots: usize, rows: usize, receipts
 {
 }
 
-proof fn columns_must_be_declared_and_strictly_ordered(declared: bool, repeated: bool)
-    requires addresses_step::allowed(declared, repeated),
-    ensures declared, !repeated,
-{
-}
-
 /// A failed comparison certifies liveness just as a successful read does.
 proof fn a_lost_condition_does_not_count_as_silence()
     ensures

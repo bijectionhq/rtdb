@@ -9,17 +9,15 @@ use rtdb_typed::{
     submit::{BoundedAdd, BoundedAddGroup, Condition, EraseUnits, HeldUnit, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, ScopedTuple, ScopedUnique, Submit, Term, UniqueCondition},
 };
 use rtdb_typed::erase::binding::BindingRef;
-use rtdb_typed::submit::wakeup_lane::{OwedWork, WakeupInterest, WakeupMutation, wakeup_id};
-use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::Selector, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::GenerationUnit};
-use rtdb_domain::{cell::KeyHashRange};
-use rtdb_wire::told::{field::present, holds::{Placement, placed}, reach::{Reach, limit_of, reach}, unit::{Unit, UnitForm, unit_form}};
+use rtdb_value::{coord::{DatabaseId, LogId}, retry_identity::RetryIdentity, timestamp::Timestamp, key_id::GenerationUnit};
+use rtdb_wire::told::{holds::{Placement, placed}, reach::{Reach, reach}, unit::{Unit, UnitForm, unit_form}};
 use rtdb_wire::status::Status;
 
 use crate::{carried::{self, HolderRow}, status::field_refused};
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod submit_step;
+pub(super) mod submit_step;
 
 /// Encodes a typed [`RetryIdentity`] into its protobuf wire form.
 pub fn retry_key_to_wire(key: &RetryIdentity) -> proto::RetryKey {
@@ -43,143 +41,6 @@ pub fn retry_key_from_wire(wire: Option<&proto::RetryKey>) -> Result<RetryIdenti
             .map_err(|_| invalid("adapter bounded retry identity needs a nonnegative horizon and 16 to 56 non-zero nonce bytes")),
         None => Err(invalid("adapter request is missing its typed retry identity")),
     }
-}
-
-fn wakeup_to_wire(edit: &WakeupMutation) -> Result<proto::WakeupEdit, Status> {
-    use proto::wakeup_edit::{Advance, Edit, Repartition, Withdraw};
-
-    edit.check().map_err(|_| invalid("invalid wakeup edit"))?;
-    let edit = match edit {
-        WakeupMutation::Enroll(interest) => enrollment_to_wire(interest),
-        WakeupMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
-            id: Bytes::copy_from_slice(id.as_bytes()),
-            owed: owed_to_wire(*owed).into(),
-        }),
-        WakeupMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
-            id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
-            event_id: Bytes::copy_from_slice(event.as_bytes()), through: Some(through.0),
-            lost: lost.map(super::changes::keyed::lost_history_to_wire),
-        }),
-        WakeupMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
-            id: Bytes::copy_from_slice(id.as_bytes()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
-        }),
-        WakeupMutation::Lane(lane) => Edit::Lane(super::changes::keyed::lane_edit_to_wire(lane)),
-    };
-    Ok(proto::WakeupEdit { edit: Some(edit) })
-}
-
-fn enrollment_to_wire(interest: &WakeupInterest) -> proto::wakeup_edit::Edit {
-    use proto::wakeup_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange};
-
-    let enrollment = Enroll {
-        id: Bytes::copy_from_slice(interest.id.as_bytes()), table: Some(table_to_wire(&interest.table)),
-        members: Some(members_to_wire(interest.members.as_ref())),
-        range: interest.range.map(|range| KeyHashRange { start: Some(range.start()), end: range.end() }),
-    };
-    match interest.keyed() {
-        None => Edit::Enroll(enrollment),
-        Some(keyed) => Edit::EnrollKeyed(EnrollKeyed {
-            enrollment: Some(enrollment), key: Some(super::changes::keyed::key_selector_to_wire(keyed.key())),
-            lane_count: Some(keyed.lane_count().get()),
-        }),
-    }
-}
-
-fn members_to_wire(members: Option<&Selector>) -> proto::wakeup_edit::enroll::Members {
-    use proto::wakeup_edit::{Places, enroll::Members};
-
-    match reach(members) {
-        Reach::Everything => Members::EveryPlace(proto::Empty {}),
-        Reach::To(Selector::Places(places)) => Members::Places(Places {
-            place: places.iter().map(|place| Bytes::copy_from_slice(place)).collect(),
-        }),
-        Reach::To(Selector::Family(family)) => Members::Family(Bytes::copy_from_slice(family)),
-    }
-}
-
-fn owed_to_wire(owed: OwedWork) -> proto::wakeup_edit::withdraw::Owed {
-    use proto::wakeup_edit::withdraw::Owed;
-
-    match owed {
-        OwedWork::Refuse => Owed::Refuse,
-        OwedWork::GiveUp => Owed::GiveUp,
-    }
-}
-
-fn owed_from_wire(owed: i32) -> Result<OwedWork, Status> {
-    use proto::wakeup_edit::withdraw::Owed;
-
-    match Owed::try_from(owed) {
-        Ok(Owed::Refuse) => Ok(OwedWork::Refuse),
-        Ok(Owed::GiveUp) => Ok(OwedWork::GiveUp),
-        Ok(Owed::Unspecified) | Err(_) => Err(invalid("A withdrawal states what happens to work still owed")),
-    }
-}
-
-/// The interest of an enrollment that names no key.
-fn ordinary_interest(enroll: &proto::wakeup_edit::Enroll) -> Result<WakeupInterest, Status> {
-    use proto::wakeup_edit::enroll::Members;
-
-    let id = wakeup_id(&enroll.id).ok_or_else(invalid_wakeup_id)?;
-    let told = enroll.members.as_ref().map(|members| match members {
-        Members::EveryPlace(_) => Reach::Everything,
-        members => Reach::To(members),
-    });
-    let members = match limit_of("enroll.members", told).map_err(field_refused)? {
-        Some(Members::Places(places)) => {
-            let unique: BTreeSet<_> = places.place.iter().map(|place| place.to_vec()).collect();
-            if !submit_step::all_distinct(unique.len(), places.place.len()) { return Err(invalid("wakeup member places must be distinct")); }
-            Some(Selector::Places(unique))
-        }
-        Some(Members::Family(family)) => Some(Selector::Family(family.to_vec())),
-        Some(Members::EveryPlace(_)) | None => None,
-    };
-    let range = enroll.range.as_ref().map(|range| {
-        let start = present("enroll.range.start", range.start).map_err(field_refused)?;
-        KeyHashRange::new(start, range.end).ok_or_else(|| invalid("invalid wakeup hash range"))
-    }).transpose()?;
-    WakeupInterest::new(id, super::table(enroll.table.as_ref())?, members, range)
-        .map_err(|_| invalid("invalid wakeup enrollment"))
-}
-
-/// The interest of an enrollment that names a key. Its lanes divide the key hashes, so it has no range of them.
-fn keyed_interest(enroll: &proto::wakeup_edit::EnrollKeyed) -> Result<WakeupInterest, Status> {
-    let ordinary = enroll.enrollment.as_ref().ok_or_else(|| invalid("missing keyed enrollment"))?;
-    if ordinary.range.is_some() { return Err(invalid("a keyed enrollment cannot include an ordinary wakeup range")); }
-    let interest = ordinary_interest(ordinary)?;
-    let key = super::changes::keyed::key_selector(enroll.key.as_ref())?;
-    let count = super::changes::keyed::lane_count(enroll.lane_count)?;
-    WakeupInterest::new_keyed(interest.id, interest.table, interest.members, key, count)
-        .map_err(|_| invalid("invalid keyed wakeup enrollment"))
-}
-
-fn invalid_wakeup_id() -> Status { invalid("a wakeup id must be a nonzero UUID") }
-
-pub fn wakeup_from_wire(wire: &proto::WakeupEdit) -> Result<WakeupMutation, Status> {
-    use proto::wakeup_edit::Edit;
-
-    let id = |bytes: &[u8]| wakeup_id(bytes).ok_or_else(invalid_wakeup_id);
-    let edit = match wire.edit.as_ref().ok_or_else(|| invalid("missing wakeup edit"))? {
-        Edit::Enroll(enroll) => WakeupMutation::Enroll(ordinary_interest(enroll)?),
-        Edit::Withdraw(withdraw) => WakeupMutation::Withdraw {
-            id: id(&withdraw.id)?,
-            owed: owed_from_wire(withdraw.owed)?,
-        },
-        Edit::Advance(advance) => WakeupMutation::Advance {
-            interest: id(&advance.id)?, place: advance.place.to_vec(), event: id(&advance.event_id)?,
-            through: Version(advance.through.ok_or_else(|| invalid("missing consumed wakeup position"))?),
-            lost: advance.lost.as_ref().map(super::changes::keyed::lost_history).transpose()?,
-        },
-        Edit::EnrollKeyed(enroll) => WakeupMutation::Enroll(keyed_interest(enroll)?),
-        Edit::Repartition(repartition) => WakeupMutation::Repartition {
-            id: id(&repartition.id)?,
-            expected_generation: Version(repartition.expected_generation.ok_or_else(|| invalid("missing expected layout generation"))?),
-            lane_count: super::changes::keyed::lane_count(repartition.lane_count)?,
-        },
-        Edit::Lane(lane) => WakeupMutation::Lane(super::changes::keyed::lane_edit(lane)?),
-    };
-    edit.check().map_err(|_| invalid("invalid wakeup edit"))?;
-    Ok(edit)
 }
 
 /// Encode a typed submission as one complete Data Submit request.
@@ -352,7 +213,7 @@ pub(super) fn mutation_to_wire<'a>(
         | Mutation::RowDeadline(_) | Mutation::Retract { .. } => row_op(mutation),
         Mutation::RequireUnique(condition) => Some(proto::mutation::Op::RequireUnique(unique_to_wire(condition))),
         Mutation::Fence(_) => return Err(invalid("the wire carries no fence")),
-        Mutation::Erase(_) | Mutation::Wakeup(_) | Mutation::Observe(_) => checked_op(mutation)?,
+        Mutation::Erase(_) | Mutation::Interest(_) | Mutation::Observe(_) => checked_op(mutation)?,
         Mutation::SetGlobal { .. } => return Err(invalid("a typed global is written only by the embedded library")),
         Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) =>
             return Err(invalid("the wire carries no owner counter")),
@@ -408,7 +269,7 @@ fn checked_op(mutation: &Mutation) -> Result<Option<proto::mutation::Op>, Status
 
     Ok(Some(match mutation {
         Mutation::Erase(erase) => Op::Erase(erase_to_wire(erase)?),
-        Mutation::Wakeup(edit) => Op::Wakeup(wakeup_to_wire(edit)?),
+        Mutation::Interest(edit) => Op::Interest(super::interests::interest_to_wire(edit)?),
         Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
         _ => return Ok(None),
     }))
@@ -504,7 +365,6 @@ fn add_to_wire(add: &BoundedAdd) -> proto::BoundedAdd {
 fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
     use proto::row_deadline_edit::{Cancel, Edit as Wire, Move, MoveAtCommit, SetMinimum};
 
-    let key = &deadline.address.key;
     let edit = match deadline.edit {
         Edit::Set { at_micros } => Wire::SetAtMicros(at_micros),
         Edit::Move { event_id, at_micros } => Wire::Move(Move {
@@ -520,11 +380,7 @@ fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
         }),
     };
     proto::RowDeadlineEdit {
-        address: Some(proto::RowDeadlineAddress {
-            table: Some(proto::Table { schema: key.table.schema.clone(), name: key.table.table.clone() }),
-            row_key: key.bytes.clone(),
-            purpose: deadline.address.role.clone(),
-        }),
+        address: Some(super::interests::address_to_wire(&deadline.address)),
         edit: Some(edit),
     }
 }
@@ -663,44 +519,7 @@ fn struct_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_typed::{changes::KeySelector, submit::PutRow};
-
-    #[test]
-    fn a_withdrawal_states_what_happens_to_work_still_owed() {
-        use proto::wakeup_edit::{Edit, withdraw::Owed};
-        let id = uuid::Uuid::from_u128(74);
-        for (owed, sent) in [(OwedWork::Refuse, Owed::Refuse), (OwedWork::GiveUp, Owed::GiveUp)] {
-            let edit = WakeupMutation::Withdraw { id, owed };
-            let wire = wakeup_to_wire(&edit).unwrap();
-            assert!(matches!(&wire.edit, Some(Edit::Withdraw(withdraw)) if withdraw.owed == sent as i32));
-            assert_eq!(wakeup_from_wire(&wire).unwrap(), edit);
-        }
-        for owed in [Owed::Unspecified as i32, 3] {
-            let edit = Edit::Withdraw(proto::wakeup_edit::Withdraw { id: Bytes::copy_from_slice(id.as_bytes()), owed });
-            assert!(wakeup_from_wire(&proto::WakeupEdit { edit: Some(edit) }).is_err());
-        }
-    }
-
-    #[test]
-    fn keyed_enrollment_is_encoded_with_an_explicit_validated_count() {
-        use proto::wakeup_edit::Edit;
-        let id = uuid::Uuid::from_u128(74);
-        let interest = WakeupInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(), None,
-            KeySelector::DeclaredColumn("tenant".into()), rtdb_typed::changes::lanes::LaneCount::try_from(16).unwrap()).unwrap();
-        let expected = WakeupMutation::Enroll(interest);
-        let wire = wakeup_to_wire(&expected).unwrap();
-        assert_eq!(wakeup_from_wire(&wire).unwrap(), expected);
-        let Some(Edit::EnrollKeyed(keyed)) = wire.edit else { panic!("expected a keyed enrollment"); };
-        assert_eq!(keyed.key.as_ref().unwrap().by, Some(proto::change_key_selector::By::DeclaredColumn("tenant".into())));
-        assert_eq!(keyed.lane_count, Some(16));
-        for count in [None, Some(0), Some(3), Some(512)] {
-            let edit = Edit::EnrollKeyed(proto::wakeup_edit::EnrollKeyed { lane_count: count, ..keyed.clone() });
-            assert!(wakeup_from_wire(&proto::WakeupEdit { edit: Some(edit) }).is_err());
-        }
-        let enrollment = keyed.enrollment.unwrap();
-        assert_eq!(enrollment.id.as_ref(), id.as_bytes());
-        assert!(enrollment.range.is_none());
-    }
+    use rtdb_typed::submit::PutRow;
 
     #[test]
     fn one_generation_attachment_uses_the_repeated_put_field() {

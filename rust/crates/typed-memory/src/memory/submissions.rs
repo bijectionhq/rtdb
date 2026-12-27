@@ -386,10 +386,10 @@ impl MemoryDatabase {
     /// Refuses a request that this engine takes from nobody, or not from this caller. No row is read before that.
     fn require_admission(&self, request: &Submit, visibility: &DecisionScope) -> Result<(), Refusal> {
         self.require_submit_scope(request)?;
-        request.require_wakeup_admission().map_err(|error| Refusal::Wakeup(Box::new(error)))?;
+        request.require_interest_admission().map_err(|error| Refusal::Interest(Box::new(error)))?;
         // The right comes before any row is read, so a refusal for it tells nothing of one.
-        if request.has_wakeup_edits() {
-            require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Wakeup(Box::new(error)))?;
+        if request.edits_interests() {
+            require_read_scope(Some(visibility.read_scope())).map_err(|error| Refusal::Interest(Box::new(error)))?;
         }
         if !submissions_step::unlabelled_write_admitted(request.admits_unlabelled_writes(visibility)) { return Err(Refusal::Unauthorized); }
         Ok(())
@@ -465,14 +465,13 @@ impl MemoryDatabase {
         Ok(Verdict { resolution, identity: identity.into_inner(), read_units, folded })
     }
 
-    /// Admits the lanes and the definitions of a decision, and says which versions it advances.
+    /// Admits the definitions of a decision, and says which versions it advances.
     fn admitted_advance(
         &self, request: &Submit, decided: &DecidedSubmit, erased: &BTreeSet<KeyId>,
     ) -> Result<rtdb_value::table_versions::VersionMask, Refusal> {
         let incompatible = |table: TableName| {
             decided.branch().and_then(|branch| request.incompatible_definition(branch, &table)).expect("a refused definition was submitted")
         };
-        self.require_retained_lanes(&decided.arm.wakeups).map_err(|error| Refusal::Wakeup(Box::new(error)))?;
         self.state.admit_declarations(decided.applied_writes(), erased).map_err(incompatible)?;
         Ok(version_change(decided.applied_writes(), decided.erases()))
     }

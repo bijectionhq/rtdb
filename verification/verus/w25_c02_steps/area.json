@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for rank certificates, wakeup retirements, pending deadline scopes and the carry of revocations. The predecessor_step area owns the binding decisions.",
+  "summary": "Pure decisions for rank certificates, pending deadline scopes and the carry of revocations. The predecessor_step area owns the binding decisions.",
   "caller_sources": [
     "rust/crates/text/src/score/stability.rs",
-    "rust/crates/fold-persisted/src/history/wakeup_retirement.rs",
     "rust/crates/typed/src/pending.rs",
     "rust/crates/cell/src/control/revocation_carry.rs"
   ],
@@ -20,16 +19,6 @@
     "proof::laws::empty_rank_admits_exactly_the_valid_counts": "verification/verus/w25_c02_steps/laws.rs",
     "proof::counts::raised": "rust/crates/text/src/score/counts.rs",
     "proof::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
-    "proof::retirement_fields::named": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::retirement_fields::first_source": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::retirement_fields::valid_lane": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::retirement_fields::valid_section": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::retirement_fields::write_policy": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::retirement_fields::read_policy": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::retirement_fields::write_lane": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::retirement_fields::read_lane": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs",
-    "proof::laws::a_nil_firing_retires_nothing": "verification/verus/w25_c02_steps/laws.rs",
-    "proof::laws::repeated_sources_refuse_even_when_their_hash_is_zero": "verification/verus/w25_c02_steps/laws.rs",
     "proof::laws::a_recorded_revision_has_both_fields": "verification/verus/w25_c02_steps/laws.rs",
     "proof::laws::a_written_revision_reads_back": "verification/verus/w25_c02_steps/laws.rs",
     "proof::pending_step::admits_owner": "rust/crates/typed/src/pending/pending_step.rs",
@@ -37,7 +26,6 @@
     "proof::pending_step::open_cut": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::pending_step::PendingCut::through": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::laws::inherited_evidence_preserves_the_original_cut": "verification/verus/w25_c02_steps/laws.rs",
-    "proof::pending_step::wakeup_slot": "rust/crates/typed/src/pending/pending_step.rs",
     "proof::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs"
   },
   "controls": {
@@ -65,21 +53,6 @@
       "defect": "The caller labels an ancestral frame as local.",
       "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "pending::open_cut(Some((cut, at)), true, terminal, restores, dues)", "replace": "pending::open_cut(Some((cut, at)), false, terminal, restores, dues)"}],
       "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "inherited_evidence_preserves_the_original_cut", "category": "assertion failed"}]
-    },
-    "retirements_overwrite_old_sources": {
-      "defect": "The second source at a cursor replaces the first.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs", "find": "    previous.is_none()\n}", "replace": "    true\n}"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/history/wakeup_retirement/fields.rs", "function": "first_source", "category": "postcondition not satisfied"}]
-    },
-    "a_nil_firing_is_named": {
-      "defect": "A missing firing is treated as a named one.",
-      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::valid_lane(0, sources, events)", "replace": "retirement::valid_lane(1, sources, events)"}],
-      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_nil_firing_retires_nothing", "category": "assertion failed"}]
-    },
-    "a_repeated_hash_is_discarded": {
-      "defect": "A repeated source loses its previous hash.",
-      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::first_source(Some(hash))", "replace": "retirement::first_source(None)"}],
-      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "repeated_sources_refuse_even_when_their_hash_is_zero", "category": "assertion failed"}]
     },
     "retirement_forgets_a_policy_version": {
       "defect": "A present version is lost in the decoder.",
@@ -189,23 +162,6 @@
         {
           "file": "rust/crates/typed/src/pending/pending_step.rs",
           "function": "admits_place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c02_typed_wakeup_slot": {
-      "defect": "Shows a wakeup to a reader with limited labels.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/pending/pending_step.rs",
-          "find": "pub(crate) fn wakeup_slot(addressed: bool, for_wakeup: bool, unrestricted: bool) -> Option<bool> {\n    if addressed { Some(for_wakeup && unrestricted) } else { None }\n}\n",
-          "replace": "pub(crate) fn wakeup_slot(addressed: bool, for_wakeup: bool, unrestricted: bool) -> Option<bool> {\n    if addressed { Some(for_wakeup) } else { None }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/pending/pending_step.rs",
-          "function": "wakeup_slot",
           "category": "postcondition not satisfied"
         }
       ]

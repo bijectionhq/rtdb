@@ -1,6 +1,6 @@
-//! Composition laws for the decisions of a merge and of a fork that inherits wakeups.
+//! Composition laws for the decisions of a merge.
 
-use crate::{merge_w35_step as merge, merge_w35_step::{MetCell, ToldRecency}, wakeup_cuts_w35_step as wakeup};
+use crate::{merge_w35_step as merge, merge_w35_step::{MetCell, ToldRecency}};
 use vstd::prelude::*;
 
 verus! {
@@ -36,15 +36,6 @@ proof fn one_path_leads_at_most(job: usize, task: usize)
     ensures
         !(merge::longer(job, task) && merge::longer(task, job)),
         !merge::longer(job, task) && !merge::longer(task, job) ==> job == task,
-{
-}
-
-/// A place that says where its lanes start lets every lane of it through, and so does a lane without a wake.
-proof fn a_fork_needs_places_only_for_waking_lanes(started: Option<bool>, wakes: bool)
-    ensures
-        !wakeup_lane::unplaced_wake(started, false),
-        !wakeup_lane::unplaced_wake(Some(true), wakes),
-        !wakeup_lane::unplaced_wake(None, wakes),
 {
 }
 

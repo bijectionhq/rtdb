@@ -38,7 +38,6 @@ mod follower;
 pub mod head_objects;
 mod key_births;
 pub mod pool_kek;
-mod firing_authority;
 #[cfg(feature = "servers")]
 mod read_demand;
 mod jobs;
@@ -61,6 +60,7 @@ mod local_listener;
 mod reactors;
 mod resources;
 mod second_key_bucket;
+mod admission_roots;
 pub use runtime::{ServerDriver, ServerHandle, HostedOptions};
 pub use resources::{KeyHomeMedia, LogKeyMedia, NodeKeyHome};
 pub use second_key_bucket::SecondKeyBucket;

@@ -37,7 +37,6 @@
     "proof::positions_step::posted": "rust/crates/history/src/change_positions/positions_step.rs",
     "proof::positions_step::remaining": "rust/crates/history/src/change_positions/positions_step.rs",
     "proof::positions_step::passed": "rust/crates/history/src/change_positions/positions_step.rs",
-    "proof::positions_step::newer": "rust/crates/history/src/change_positions/positions_step.rs",
     "proof::listener_step::is_named": "rust/crates/host/src/spec/listener_step.rs",
     "proof::listener_step::names_one": "rust/crates/host/src/spec/listener_step.rs",
     "proof::listener_step::faces_network": "rust/crates/host/src/spec/listener_step.rs",
@@ -53,7 +52,6 @@
     "proof::laws::spent_attempts_never_read_as_an_absent_record": "verification/verus/w28_c14_steps/laws.rs",
     "proof::laws::removing_a_posting_undoes_adding_it": "verification/verus/w28_c14_steps/laws.rs",
     "proof::laws::each_level_widens_by_one_digit_up_to_every_place": "verification/verus/w28_c14_steps/laws.rs",
-    "proof::laws::an_empty_prefix_keeps_the_newest_receipt": "verification/verus/w28_c14_steps/laws.rs",
     "proof::laws::a_bound_listener_names_only_loopback": "verification/verus/w28_c14_steps/laws.rs",
     "proof::laws::a_refusal_names_the_pgwire_address_first": "verification/verus/w28_c14_steps/laws.rs"
   },
@@ -445,23 +443,6 @@
         {
           "file": "rust/crates/history/src/change_positions/positions_step.rs",
           "function": "passed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w28_c14_positions_newer": {
-      "defect": "Forgets the newest receipt at an empty prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/change_positions/positions_step.rs",
-          "find": "        None => newest,\n",
-          "replace": "        None => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/change_positions/positions_step.rs",
-          "function": "newer",
           "category": "postcondition not satisfied"
         }
       ]

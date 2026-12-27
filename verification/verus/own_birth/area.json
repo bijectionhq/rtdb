@@ -12,7 +12,6 @@
   ],
   "required_functions": {
     "proof::own_birth::starts_at_birth": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-    "proof::own_birth::readable": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
     "proof::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
     "proof::own_birth::copy": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
     "proof::own_birth::answers": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
@@ -33,57 +32,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
           "function": "starts_at_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_place_before_the_birth_is_read": {
-      "defect": "Position 0, where no entry stands, is told as readable.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": " && at >= BIRTH }",
-          "replace": " }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "readable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_trimmed_entry_is_read": {
-      "defect": "An entry below the log's floor is told as readable.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": "at <= head && at >= floor &&",
-          "replace": "at <= head &&"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "readable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_entry_that_is_not_applied_is_read": {
-      "defect": "An entry above the applied head is told as readable.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": "at <= head && at >= floor &&",
-          "replace": "at >= floor &&"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "readable",
           "category": "postcondition not satisfied"
         }
       ]

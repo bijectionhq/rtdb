@@ -67,18 +67,9 @@ proof fn numeric_and_temporal_overflow_share_only_the_range_class()
 {
 }
 
-proof fn moving_keeps_the_old_floor_even_with_a_deadline_store(witness: i64, store: u64)
+proof fn moving_keeps_the_old_floor(witness: i64)
     ensures
         parked_floor_step::permitted(true, witness) is InForce,
-        parked_floor_step::source(false, Some(store)) == Some(store),
-        parked_floor_step::source(true, Some(store)) is None,
-{
-}
-
-proof fn wakeup_lookup_never_names_a_fired_root(slots: u64)
-    ensures
-        parked_floor_step::roots(slots).0 == Some(slots),
-        parked_floor_step::roots(slots).1 is None,
 {
 }
 

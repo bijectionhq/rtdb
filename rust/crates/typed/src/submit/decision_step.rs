@@ -1,4 +1,4 @@
-//! How a binding is kept in bytes, and which refusals beside the window's a writer records.
+//! How a binding is kept in bytes.
 //!
 //! `verification/verus/w26_c09_steps` mounts this file.
 
@@ -7,32 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// The record of a refusal that retired sources or a bound can cause.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Recorded {
-    SourcesRetired,
-    Capacity,
-    /// The writer never records it.
-    Never,
-}
-
-/// Retired sources are told as such, also where a bound denied the write.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is SourcesRetired <==> sources_retired,
-    out is Capacity <==> bound_denied && !sources_retired,
-))]
-pub(super) fn recorded(sources_retired: bool, bound_denied: bool) -> Recorded {
-    if sources_retired {
-        Recorded::SourcesRetired
-    } else if bound_denied {
-        Recorded::Capacity
-    } else {
-        Recorded::Never
-    }
-}
 
 /// The salt, and the digest of the request behind it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == salt@ + request@))]

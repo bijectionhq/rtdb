@@ -138,7 +138,7 @@ pub(crate) fn decide_held_copies<'v>(
         receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint, receipt, metadata, effects, receipt_namespace: key.namespace, admitted_at: now, census_moment,
         request: Some(canonical(record.member, record.unit, record.part, record.removes(), dependency)),
-        adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
+        adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
     };
     Ok(Decision::Append { tx, typed: None, author, time, vacant })
 }
@@ -234,7 +234,7 @@ mod tests {
             effects: effects.into_iter().chain([Effect::HeldCopies { unit, step }]).collect(),
             metadata: Metadata::default(), receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0,
             dated_units: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30), adapter_frame: None, write_admission: None,
-            wakeup_retirements: None, opened: Default::default(), appended: None,
+            opened: Default::default(), appended: None,
         }
     }
 

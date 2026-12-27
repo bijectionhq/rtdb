@@ -6,7 +6,6 @@
     "rust/crates/lang/src/functions/string.rs",
     "rust/crates/lang/src/functions/temporal.rs",
     "rust/crates/typed/src/changes.rs",
-    "rust/crates/typed/src/changes/declared_key.rs",
     "rust/crates/typed/src/changes/events.rs",
     "rust/crates/typed/src/changes/hash_range.rs",
     "rust/crates/typed/src/changes/page.rs",
@@ -164,8 +163,6 @@
     "proof::predecessor_step::expiry_lookup_time_clamped": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::unique_slice_upper_bound": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::scoped_holder_admitted": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::layout_witness_context_valid": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-    "proof::predecessor_step::layout_witness_unchanged": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::answer_event_triggers_replay": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::predecessor_step::ended_deadlines_triggered": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
     "proof::laws::mark_step_invariants_hold": "verification/verus/w11_ttqel_steps/laws.rs",
@@ -2549,40 +2546,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
           "function": "scoped_holder_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_layout_ctx_allows_past_head": {
-      "defect": "Admits layout witness observed past head.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    principal_matches && unrestricted_scope && observed <= head\n}",
-          "replace": "    principal_matches && unrestricted_scope\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "layout_witness_context_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_pred_layout_unchanged_ignores_layout": {
-      "defect": "Ignores layout change when incarnation matches.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "find": "    same_incarnation && same_layout\n}",
-          "replace": "    same_incarnation\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/predecessor_step.rs",
-          "function": "layout_witness_unchanged",
           "category": "postcondition not satisfied"
         }
       ]

@@ -21,8 +21,9 @@ use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_
 use rtdb_fold_persisted::persisted::{FeedWindow, PageRows, feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddress, RowAddresses, RowSlot}};
 use super::{clear_history::{Entry, Leaves, is_clear}, cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, line_point::LinePoint, noted_erases::{NotedErase, all_named, note}, opening::{Cursor, Opening, floor_of, last_passed, shows}, page_span, page_start::PageStart, range_change::{Removed, RowErase, SeriesEdit, puts_range_again, requested, tells_series}, row_change::{Ended, LedgerErase, RowErases, RowVersion, Stored, Told, within_time}, row_commit::RowCommit};
+use rtdb_domain::cell::KeyHashRange;
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{BeforeImages, CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{BeforeImages, CHANGE_WINDOW, Keep, KeyedSelection, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, FeedEnd, WhyEnded, feed_end, keep}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::{FeedHistory, recorded_position};
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
@@ -154,16 +155,16 @@ impl AdapterChangesRequest {
 
     fn start(&self) -> PageStart { PageStart::of(self.after, self.after_event) }
 
-    /// Where the request itself stands, beside any lane.
     pub(super) fn stands_at(&self) -> WriterChangeCursor {
         WriterChangeCursor::after(Version(self.after), self.after_event)
     }
 
-    fn scan_after(&self, after: WriterChangeCursor) -> Bound<(Version, [u8; 32])> {
-        let (from, again) = page_span::scan_start(self.stands_at(), after);
-        match from.receipt() {
-            Some(receipt) if again => Bound::Included((from.version(), receipt)),
-            _ => from.unconsumed(),
+    /// Where a scan of receipts starts. A page that starts at a receipt takes that receipt again, for the interests that have
+    /// not had it.
+    fn first_receipt(&self) -> Bound<(Version, [u8; 32])> {
+        match self.after_event {
+            Some(receipt) => Bound::Included((Version(self.after), receipt)),
+            None => self.stands_at().unconsumed(),
         }
     }
 }
@@ -212,18 +213,13 @@ pub struct KeyedOwnerWindow {
     pub frontier: Option<EventPosition>,
 }
 
-/// A bounded projection of a certified lane window. Its cursor also covers examined receipts hidden by authorization.
+/// A bounded projection of a certified window. Its cursor also covers examined receipts hidden by authorization.
 pub struct KeyedOwnerPage {
     pub through: WriterChangeCursor,
     pub touches: Vec<AdapterTouch>,
     pub markers: Vec<Marker>,
 }
 
-/// Read a lane at the owner that certified its receipt window. `route` names the receipts this owner is responsible for
-/// projecting and supplies the original receipt's marker admission evidence.
-///
-/// The page holds what the signed addresses name. A record that signed none is not in it, and the caller looks for those
-/// ([`check_unsigned_erases`]).
 fn certified_owner_cursor(window: &KeyedOwnerWindow) -> WriterChangeCursor {
     window.frontier.map_or_else(
         || WriterChangeCursor::commit(window.through.basis.version()),
@@ -243,15 +239,21 @@ async fn trim_keyed_window_through<Fut: Future<Output = Result<Timestamp>> + Sen
     Ok(())
 }
 
-pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
+/// Reads a range of key hashes at the owner that certified its receipt window. `route` names the receipts this owner is
+/// responsible for projecting and supplies the original receipt's marker admission evidence.
+///
+/// The page holds what the signed addresses name. A record that signed none is not in it, and the caller looks for those
+/// ([`check_unsigned_erases`]).
+#[allow(clippy::too_many_arguments)]
+async fn read_keyed_owner_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
-    mut window: KeyedOwnerWindow, place: Iid, key: &KeySelector, lane: &Lane<WriterChangeCursor>,
+    mut window: KeyedOwnerWindow, place: Iid, range: KeyHashRange,
     mut route: impl FnMut(Version, &KeyedRowAddress) -> Result<Option<Access>> + Send,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<KeyedOwnerPage> {
     let certified = certified_owner_cursor(&window);
-    let windows = lane.windows().map(|(range, after)| (range, request.scan_after(after)));
-    let candidates = head.fold().meta.index().keyed_lane_row_addresses(&request.table, place, key, windows, certified);
+    let candidates = head.fold().meta.index()
+        .keyed_row_addresses(&request.table, place, range, request.first_receipt(), certified.version());
     let limit = rtdb_typed::changes::examined(
         step::keyed_scan_limit(request.scan_events, rtdb_typed::changes::ChangeLimits::default().event_limit()),
         request.after_event.is_some(),
@@ -260,8 +262,7 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
     let mut receipts: Vec<KeyedOwnerReceipt> = Vec::new();
     let mut through = certified;
     for (at, row) in candidates {
-        if !request.retains_event(at.0, row.writer_receipt) { continue; }
-        if lane.is_retired(WriterChangeCursor::event(at, row.writer_receipt)) { continue; }
+        if !request.retains_event(at.0, row.writer_receipt) || !page_span::reached(certified, at, &row.writer_receipt) { continue; }
         let Some(access) = route(at, row)? else { continue; };
         if receipts.len() == limit && let Some(last) = receipts.last() {
             through = WriterChangeCursor::event(last.position.at, last.position.key);
@@ -272,66 +273,18 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
         receipts.push(KeyedOwnerReceipt { position: EventPosition { at, key: row.writer_receipt }, iid: row.iid, access });
     }
     trim_keyed_window_through(&mut window, through, time_at).await?;
-    check_erases_of_other_lanes(head, storage, request, key, lane, &receipts, budget.projection()?, time_at, order).await?;
     let (touches, markers) = read_keyed_owner_touches(head, storage, request, budget, window, receipts, time_at, order).await?;
     Ok(KeyedOwnerPage { through, touches, markers })
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn check_other_lane_erase_boundary<Fut: Future<Output = Result<Timestamp>> + Send>(
-    head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ScopeFilter, key: &KeySelector,
-    lane: &Lane<WriterChangeCursor>, starts_empty: bool, scratch: &mut ReadBudget,
-    batches: &mut BTreeMap<u64, EraseBatch>, time_at: &(impl Fn(u64) -> Fut + Sync),
-    order: &rtdb_fold_persisted::history::DbHead, marker: [u8; 32], receipt_at: u64, (at, line): (u64, EraseLine),
-) -> Result<()> {
-    let signed = order.index().row_addresses(Version(at)..=Version(at)).find_map(|commit| commit.keyed_row(marker));
-    let in_lane = signed.is_some_and(|s| s.coordinate(key).is_some_and(|hash| lane.range().contains(hash)));
-    if !step::other_lane_erase_requires_check(at, receipt_at, signed.is_some(), in_lane) { return Ok(()); }
-    let time = erase_time(batches, scratch, time_at, at).await?;
-    let reads = reads_range(head, table, scope, &[], false, time, Some(at));
-    let may_read = reads || may_have_read(head, storage, table, scope, scratch, batches, None, time, (at, line)).await?;
-    if erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End {
-        return Err(cursor_expired());
-    }
-    Ok(())
-}
-
-/// Ends a lane of a declared column where a later erase of one of its rows is signed for another lane. A row that was
-/// deleted and put again can have another value in the column, and the erase is signed under the value of the newest image.
-/// This lane's change of the row then shows at most that an image is gone, and no marker of the lane names the row.
-#[allow(clippy::too_many_arguments)]
-async fn check_erases_of_other_lanes<Fut: Future<Output = Result<Timestamp>> + Send>(
-    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, key: &KeySelector,
-    lane: &Lane<WriterChangeCursor>, receipts: &[KeyedOwnerReceipt], mut scratch: ReadBudget,
-    time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
-) -> Result<()> {
-    if !matches!(key, KeySelector::DeclaredColumn(_)) { return Ok(()); }
-    let (table, scope) = (&request.table, &request.scope);
-    let starts_empty = lane.retained_after().max(request.stands_at()) == WriterChangeCursor::commit(Version(0));
-    let erasures = RangeErasures::new(head, order, table, request.start().first())?;
-    let mut batches = BTreeMap::new();
-    for KeyedOwnerReceipt { position, iid, .. } in receipts {
-        let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
-        for (at, _, line) in erasures.boundaries_of(*iid) {
-            check_other_lane_erase_boundary(
-                head, storage, table, scope, key, lane, starts_empty, &mut scratch, &mut batches,
-                time_at, order, marker, position.at.0, (at, line),
-            ).await?;
-        }
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
 async fn check_one_unsigned_erase<Fut: Future<Output = Result<Timestamp>> + Send>(
-    head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ScopeFilter, key: &KeySelector,
+    head: &CapturedHead, storage: &DatabaseFiles, table: &TableRef, scope: &ScopeFilter,
     lo: &[u8], after: WriterChangeCursor, through: WriterChangeCursor, scratch: &mut ReadBudget,
     batches: &mut BTreeMap<u64, EraseBatch>, time_at: &(impl Fn(u64) -> Fut + Sync),
     index: &IndexHead, iid: Iid, (at, line): (u64, EraseLine),
 ) -> Result<()> {
-    let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
-    let told = |commit: &RowAddresses| commit.keyed_row(marker).is_none_or(|route| route.coordinate(key).is_some());
-    let named = index.row_addresses(Version(at)..=Version(at)).any(told);
+    let named = index.row_addresses(Version(at)..=Version(at)).next().is_some();
     if !step::unsigned_erase_requires_check(at, after.version().0, through.version().0, batches.contains_key(&at), named) {
         return Ok(());
     }
@@ -343,13 +296,13 @@ async fn check_one_unsigned_erase<Fut: Future<Output = Result<Timestamp>> + Send
     Ok(())
 }
 
-/// Ends a lane whose window through `through` holds an erase of a row that no signed address names, or whose address names no
-/// lane of `key`: the page says nothing of it, and the reader may have read the row. `after` is where the reader's state stands:
-/// its lane, or the end of the history that the page gives up. The lane of the row is unknown, so every lane of the place that
-/// has yet to pass the record ends. Where the row's IID does not show its place either, the erase counts for every place of the table.
+/// Ends a keyed feed whose window through `through` holds an erase of a row that no signed address names: the page says nothing
+/// of it, and the reader may have read the row. `after` is where the reader's state stands: its cursor, or the end of the
+/// history that the page gives up. The key hash of the row is unknown, so every keyed feed of the place that has yet to pass
+/// the record ends. Where the row's IID does not show its place either, the erase counts for every place of the table.
 #[allow(clippy::too_many_arguments)]
 async fn check_unsigned_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
-    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, (place, key): (&[u8], &KeySelector),
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, place: &[u8],
     after: WriterChangeCursor, through: WriterChangeCursor, mut scratch: ReadBudget,
     time_at: &(impl Fn(u64) -> Fut + Sync), order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<()> {
@@ -360,7 +313,7 @@ async fn check_unsigned_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut batches = BTreeMap::new();
     for (iid, at, line) in erasures.boundaries(feed_iid_bounds(&row_iids, &lo, hi.as_deref())) {
         check_one_unsigned_erase(
-            head, storage, table, scope, key, &lo, after, through, &mut scratch, &mut batches,
+            head, storage, table, scope, &lo, after, through, &mut scratch, &mut batches,
             time_at, index, iid, (at, line),
         ).await?;
     }
@@ -423,7 +376,7 @@ fn collect_keyed_owner_markers(
 }
 
 /// Project the selected receipts held by one owner after historical routing has certified the window.
-/// The routing caller supplies only the disjoint lane ranges' receipts after their constituent cursors.
+/// The routing caller supplies only the receipts of its range after its cursor.
 pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
     window: KeyedOwnerWindow, receipts: impl IntoIterator<Item = KeyedOwnerReceipt>,
@@ -572,10 +525,10 @@ pub async fn read_adapter_changes_from_floor(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn read_keyed_lane_with_closings<Fut: Future<Output = Result<Timestamp>> + Send>(
+async fn read_keyed_page_with_closings<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest,
     current: rtdb_value::coord::TimedCut, window: KeyedOwnerWindow, place: &[u8], digest: Iid,
-    key: &KeySelector, lane: &Lane<WriterChangeCursor>, stands: WriterChangeCursor,
+    range: KeyHashRange, stands: WriterChangeCursor,
     budget: &mut ReadBudget, time: &(impl Fn(u64) -> Fut + Sync),
     order: &rtdb_fold_persisted::history::DbHead,
 ) -> Result<KeyedOwnerPage> {
@@ -585,22 +538,20 @@ async fn read_keyed_lane_with_closings<Fut: Future<Output = Result<Timestamp>> +
         Ok(index.definition(&request.table, basis).filter(|definition| !definition.dropped)
             .map(|definition| Access { governed: definition.visibility.is_some() }))
     };
-    let mut page = read_keyed_lane_owner_page(head, storage, request, budget, window, digest, key, lane, route, time, order).await?;
-    if index.address_coverage(stands.first_version()) != AddressCoverage::Whole
-        || index.newest_unnamed_erase(&request.table, digest, key, stands.version(), page.through.version()).is_some()
-    {
-        check_unsigned_erases(head, storage, request, (place, key), stands, page.through, budget.projection()?, time, order).await?;
+    let mut page = read_keyed_owner_page(head, storage, request, budget, window, digest, range, route, time, order).await?;
+    if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {
+        check_unsigned_erases(head, storage, request, place, stands, page.through, budget.projection()?, time, order).await?;
     }
-    let owed = |event| event > stands && !lane.is_retired(event);
+    let owed = |event| event > stands;
     add_closing_touches(head, request, order, page.through, owed, stands == WriterChangeCursor::commit(Version(0)), budget, &mut page.touches)?;
     Ok(page)
 }
 
-/// Read a keyed lane on a never-placed history under the ordinary feed's floor and restore bounds. A lane that stands
+/// Reads a keyed feed on a never-placed history under the ordinary feed's floor and restore bounds. A feed that stands
 /// before the signed line gets the changes that the line can name, and `named_by` says what is missing before them.
 pub(crate) async fn read_adapter_keyed_changes(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
-    place: &[u8], key: &KeySelector, lane: &Lane<WriterChangeCursor>,
+    keyed: &KeyedSelection,
 ) -> Result<AdapterChanges> {
     if head.state().meta.placed() {
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
@@ -615,22 +566,20 @@ pub(crate) async fn read_adapter_keyed_changes(
     let time = |position| batch_time_at(head, storage, current, position);
     let order = &head.fold().meta;
     let line = order.named_line();
-    let stands = keyed_stands_cursor(lane, request, &line, through);
-    let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, place);
+    let stands = keyed_stands_cursor(request, &line, through);
+    let digest = head.fold().snapshot().lineage_keys().change_place(&request.table, keyed.place());
     let window = KeyedOwnerWindow {
         after_time,
         through: rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), through), system_time: through_time },
         frontier: None,
     };
     let mut budget = storage.read_budget()?;
-    let page = read_keyed_lane_with_closings(head, storage, request, current, window, place, digest, key, lane, stands, &mut budget, &time, order).await;
-    finish_keyed_changes_page(head, storage, request, current, through, through_time, lane, stands, line, page, budget, &time).await
+    let page = read_keyed_page_with_closings(head, storage, request, current, window, keyed.place(), digest, keyed.range(), stands, &mut budget, &time, order).await;
+    finish_keyed_changes_page(head, storage, request, current, through, through_time, stands, line, page, budget, &time).await
 }
 
-fn keyed_stands_cursor(
-    lane: &Lane<WriterChangeCursor>, request: &AdapterChangesRequest, line: &NamedLine, through: u64,
-) -> WriterChangeCursor {
-    let stands = lane.retained_after().max(request.stands_at());
+fn keyed_stands_cursor(request: &AdapterChangesRequest, line: &NamedLine, through: u64) -> WriterChangeCursor {
+    let stands = request.stands_at();
     line.lost(stands, Version(through)).map_or(stands, |lost| WriterChangeCursor::commit(lost.through))
 }
 
@@ -638,7 +587,7 @@ fn keyed_stands_cursor(
 async fn finish_keyed_changes_page<Fut: Future<Output = Result<Timestamp>> + Send>(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest,
     current: rtdb_value::coord::TimedCut, through: u64, through_time: Timestamp,
-    lane: &Lane<WriterChangeCursor>, stands: WriterChangeCursor, line: NamedLine,
+    stands: WriterChangeCursor, line: NamedLine,
     page: Result<KeyedOwnerPage>, mut budget: ReadBudget, time: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<AdapterChanges> {
     let mut page = match page {
@@ -647,7 +596,7 @@ async fn finish_keyed_changes_page<Fut: Future<Output = Result<Timestamp>> + Sen
         }
         page => page?,
     };
-    let owed = |event| event > stands && !lane.is_retired(event);
+    let owed = |event| event > stands;
     add_schema_touches(head, storage, request, page.through, owed, &mut budget, &mut page.touches).await?;
     let at = page.through.version().0;
     let through_time = if at == through { through_time } else { time(at).await? };
@@ -969,11 +918,11 @@ impl Nomination {
         scratch: &mut ReadBudget, receipts: &mut BTreeMap<EventPosition, Iid>, asked: &mut BTreeSet<Iid>,
     ) -> Result<()> {
         let table = &request.table;
-        let every_key = rtdb_domain::cell::KeyHashRange::new(0, rtdb_domain::cell::PLACE_CELLS)
+        let every_key = KeyHashRange::new(0, rtdb_domain::cell::PLACE_CELLS)
             .ok_or_else(|| crate::errors::broken_read("The key hash domain is empty"))?;
         let pinned = Self::pinned_iids_for_place(request, row_iids, place, scratch)?;
         let place_iid = head.fold().snapshot().lineage_keys().change_place(table, place);
-        let routes = head.fold().meta.index().keyed_row_addresses(table, place_iid, every_key, &KeySelector::RowId, start, Version(through));
+        let routes = head.fold().meta.index().keyed_row_addresses(table, place_iid, every_key, start, Version(through));
         let counted = routes.filter(|(_, row)| {
             page_step::counts_row(is_writer_change_key(&row.writer_receipt), pinned.as_ref().map(|rows| rows.contains(&row.iid)))
         });
@@ -1416,8 +1365,8 @@ pub(super) fn charge_touch(budget: &mut ReadBudget, key: &[u8], end: usize) -> R
 
 /// Adds one event for each erase by unit through `through` that hid rows at its own version and left their names to later
 /// records. A page passes that version before it can name the rows, so a reader of the table is told there, once, that what he
-/// holds can be erased. A reader of labels is not told whose rows they are: his feed ends. `owed` leaves out what the caller's
-/// lane has consumed.
+/// holds can be erased. A reader of labels is not told whose rows they are: his feed ends. `owed` leaves out what the caller
+/// has consumed.
 #[allow(clippy::too_many_arguments)]
 fn add_closing_touches(
     head: &CapturedHead, request: &AdapterChangesRequest, order: &rtdb_fold_persisted::history::DbHead, through: WriterChangeCursor,
@@ -3257,7 +3206,7 @@ mod tests {
     /// complete if it did not name what it leaves out. The ordinary feed reads the rows themselves instead.
     #[tokio::test]
     async fn a_keyed_page_from_before_the_signed_line_names_its_loss_and_the_ordinary_feed_reads_every_row() {
-        use rtdb_typed::changes::{LeftOut, LossReason, LostHistory, lanes::{LaneCount, LaneProgress, Layout}};
+        use rtdb_typed::changes::{LeftOut, LossReason, LostHistory};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -3272,12 +3221,11 @@ mod tests {
             after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(5),
             scope: ScopeFilter::Unrestricted,
         };
-        let layout = Layout { generation: Version(1), count: LaneCount::ONE };
+        let keyed = keyed_feed(0..1 << 32);
         let left_out = async |head: &CapturedHead, after| {
             let after = WriterChangeCursor::commit(Version(after));
-            let lane = LaneProgress::new(after).lane(layout, 0).unwrap();
-            let page = read_adapter_keyed_changes(head, &storage, &request(after.version().0), 0, b"site", &KeySelector::RowId, &lane).await;
-            let AdapterChanges::Touches { through: 5, named_by: Some(line), .. } = page.unwrap() else { panic!("a page of the lane") };
+            let page = read_adapter_keyed_changes(head, &storage, &request(after.version().0), 0, &keyed).await;
+            let AdapterChanges::Touches { through: 5, named_by: Some(line), .. } = page.unwrap() else { panic!("a keyed page") };
             line.left_out(after, Version(5))
         };
         assert_eq!(left_out(&head, 0).await, LeftOut::Lost(LostHistory { through: Version(4), reason: LossReason::Unsigned }));
@@ -3293,11 +3241,15 @@ mod tests {
         }
     }
 
-    /// The closing names no row, so it has no key to route it, and each lane that stands before it is told once. (Unrun.)
+    fn keyed_feed(range: std::ops::Range<u64>) -> KeyedSelection {
+        let range = KeyHashRange::new(u32::try_from(range.start).unwrap(), range.end).unwrap();
+        KeyedSelection::new(rtdb_typed::model::TableName::new("app", "jobs").unwrap(), b"site".to_vec(), range, false).unwrap()
+    }
+
+    /// The closing names no row, so it has no key to route it, and each range that stands before it is told once. (Unrun.)
     #[tokio::test]
-    async fn every_lane_is_told_of_an_erase_that_names_its_rows_later() {
+    async fn every_keyed_feed_is_told_of_an_erase_that_names_its_rows_later() {
         use rtdb_fold_core::erasure::LineageErasures;
-        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -3310,29 +3262,26 @@ mod tests {
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
-        let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
-        for start in [0, 1 << 31] {
+        for (start, end) in [(0, 1 << 31), (1 << 31, 1 << 32)] {
             for (after, through, told) in [(5, 5, 0), (5, 6, 1), (5, 8, 1), (6, 8, 0)] {
                 let request = AdapterChangesRequest {
                     columns: None, table: TableRef::new("app", "jobs"), ranges: vec![rtdb_value::place::place_key_range(b"site").unwrap()],
                     after, after_event: None, pinned_rows: Default::default(), scan_events: Some(1), through: Some(through),
                     scope: ScopeFilter::Unrestricted,
                 };
-                let lane = LaneProgress::new(WriterChangeCursor::commit(Version(after))).lane(layout, start).unwrap();
-                let page = read_adapter_keyed_changes(&head, &storage, &request, 0, b"site", &KeySelector::RowId, &lane).await.unwrap();
-                let AdapterChanges::Touches { touches, .. } = page else { panic!("a page of the lane") };
-                assert_eq!(touches.len(), told, "lane {start} from {after} through {through}");
+                let page = read_adapter_keyed_changes(&head, &storage, &request, 0, &keyed_feed(start..end)).await.unwrap();
+                let AdapterChanges::Touches { touches, .. } = page else { panic!("a keyed page") };
+                assert_eq!(touches.len(), told, "range {start} from {after} through {through}");
                 assert!(touches.iter().all(|touch| touch.at == 6 && touch.change == AdapterChange::ErasedUnnamed));
             }
         }
     }
 
-    /// The record of a parent's erase signs no address, so a lane's page over it would look complete.
+    /// The record of a parent's erase signs no address, so a keyed page over it would look complete.
     #[tokio::test]
-    async fn a_lane_ends_at_an_erase_that_signed_no_address() {
+    async fn a_keyed_feed_ends_at_an_erase_that_signed_no_address() {
         use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
         use rtdb_fold_persisted::{history::DbHead, sections::RowSlot};
-        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
 
         let (issuer, child) = ([1; 16], [2; 16]);
         let table = TableRef::new("app", "jobs");
@@ -3358,105 +3307,27 @@ mod tests {
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
-        let layout = Layout { generation: Version(1), count: LaneCount::ONE };
-        let row_id = KeySelector::RowId;
-        let page_of = async |meta: &DbHead, key: &KeySelector, after, stands, through| {
+        let page = async |meta: &DbHead, after, through| {
             let head = CapturedHead::from(
                 base.fold().with_lineage_erasures(Arc::new(masks.clone())).with_meta(Arc::new(meta.clone())));
             let request = AdapterChangesRequest {
                 columns: None, table: table.clone(), ranges: Vec::new(), after, after_event: None, pinned_rows: Default::default(),
                 scan_events: None, through: Some(8), scope: ScopeFilter::Unrestricted,
             };
-            let lane = LaneProgress::new(WriterChangeCursor::commit(Version(stands))).lane(layout, 0).unwrap();
-            let stands = lane.retained_after().max(request.stands_at());
-            check_unsigned_erases(&head, &storage, &request, (b"site".as_slice(), key), stands,
+            check_unsigned_erases(&head, &storage, &request, b"site", request.stands_at(),
                 WriterChangeCursor::commit(Version(through)), storage.read_budget().unwrap(),
                 &|at| async move { Ok(cut(at).system_time) }, meta).await
         };
-        let page = async |meta: &DbHead, after, stands, through| page_of(meta, &row_id, after, stands, through).await;
-        assert_eq!(page(&meta, 7, 7, 8).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
-        page(&meta, 7, 7, 7).await.expect("the page ends before the record");
-        page(&meta, 7, 8, 8).await.expect("the lane passed the record");
-        page(&meta, 0, 0, 8).await.expect("no page gave this reader a row");
-        page(&signed, 7, 7, 8).await.expect("the page names what this version changed");
-
-        let marker = change_event_key(&table, ChangeEventOrder::Ledger, &[&[7; 16]]);
-        let place = Iid([5; 16]);
-        let erasing = |column_coordinates: BTreeMap<String, u32>| {
-            let mut erasing = meta.clone();
-            erasing.record_row_addresses(RowAddresses::from_local_slots(child, Version(8), vec![RowSlot {
-                table: table.clone(), writer_receipt: marker,
-            }]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
-                writer_receipt: marker, iid: Iid([7; 16]), place_digest: place, row_hash: 0, column_coordinates,
-            }]).unwrap()).unwrap();
-            erasing
-        };
-        let tenant = KeySelector::DeclaredColumn("tenant".into());
-        let (named, without) = (erasing([("tenant".into(), 1)].into()), erasing(BTreeMap::new()));
-        // The record also reflects an ancestor's erase, which no index of addresses can name.
-        for meta in [&named, &without] { assert_eq!(meta.index().newest_unnamed_erase(&table, place, &tenant, Version(7), Version(8)), Some(Version(8))); }
-        page_of(&named, &tenant, 7, 7, 8).await.expect("the marker names the lane that hears of the erase");
-        assert_eq!(page_of(&without, &tenant, 7, 7, 8).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
-        page_of(&without, &row_id, 7, 7, 8).await.expect("the row's own id is signed");
-        page_of(&without, &tenant, 8, 8, 8).await.expect("the lane passed the erase");
+        assert_eq!(page(&meta, 7, 8).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
+        page(&meta, 7, 7).await.expect("the page ends before the record");
+        page(&meta, 8, 8).await.expect("the reader passed the record");
+        page(&meta, 0, 8).await.expect("no page gave this reader a row");
+        page(&signed, 7, 8).await.expect("the page names what this version changed");
     }
 
     #[tokio::test]
-    async fn a_lane_ends_at_an_erase_that_is_signed_for_another_lane() {
-        use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
-        use rtdb_fold_persisted::{history::DbHead, sections::RowSlot};
-        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
-
-        let (issuer, child, iid) = ([1; 16], [2; 16], Iid([7; 16]));
-        let table = TableRef::new("app", "jobs");
-        let cut = |at| rtdb_value::coord::TimedCut { basis: Basis::new(child, at), system_time: Timestamp(at as i64 * 10) };
-        let mut ledger = LineageErasures::default();
-        ledger.record_boundaries(issuer, &ErasedSubjects {
-            version: 5, t_e: Timestamp(30),
-            tables: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, 0)]))]),
-            versions: BTreeMap::new(),
-        });
-        let mut masks = LineageErasures::default();
-        masks.extend_inherited(&ledger);
-        let marker = change_event_key(&table, ChangeEventOrder::Ledger, &[&iid.0]);
-        let mut meta = signing(&DbHead::genesis(child).with_ancestors(issuer, 4, &DbHead::genesis(issuer)))
-            .advance(cut(8)).unwrap().record_lineage_masks(Version(8), &[(issuer, 5)]);
-        meta.record_row_addresses(RowAddresses::from_local_slots(child, Version(8), vec![RowSlot {
-            table: table.clone(), writer_receipt: marker,
-        }]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
-            writer_receipt: marker, iid, place_digest: Iid([5; 16]), row_hash: 0,
-            column_coordinates: BTreeMap::from([("tenant".into(), 1 << 31)]),
-        }]).unwrap()).unwrap();
-        let head = CapturedHead::from(CapturedHead::empty_in_memory(child).fold()
-            .with_lineage_erasures(Arc::new(masks)).with_meta(Arc::new(meta.clone())));
-        let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
-            1 << 20, rtdb_effects::system::monotonic(),
-        )));
-        let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
-        let tenant = KeySelector::DeclaredColumn("tenant".into());
-        let check = async |key: &KeySelector, start, stands, at| {
-            let request = AdapterChangesRequest {
-                columns: None, table: table.clone(), ranges: Vec::new(), after: stands, after_event: None, pinned_rows: Default::default(),
-                scan_events: None, through: Some(8), scope: ScopeFilter::Unrestricted,
-            };
-            let lane = LaneProgress::new(WriterChangeCursor::commit(Version(stands))).lane(layout, start).unwrap();
-            let receipt = KeyedOwnerReceipt {
-                position: EventPosition { at: Version(at), key: [9; 32] }, iid, access: Access::default(),
-            };
-            check_erases_of_other_lanes(&head, &storage, &request, key, &lane, &[receipt],
-                storage.read_budget().unwrap(), &|at| async move { Ok(cut(at).system_time) }, &meta).await
-        };
-        assert_eq!(check(&tenant, 0, 6, 7).await.unwrap_err().code, crate::errors::CURSOR_EXPIRED);
-        check(&tenant, 1 << 31, 6, 7).await.expect("the marker is on this lane");
-        check(&tenant, 0, 0, 7).await.expect("no page gave this reader a row");
-        check(&tenant, 0, 6, 8).await.expect("the erase is not after the change");
-        check(&KeySelector::RowId, 0, 6, 7).await.expect("a row never changes its id");
-    }
-
-    #[tokio::test]
-    async fn a_hosted_lane_bounds_pages_by_matching_receipts_and_resumes_after_its_own_cursor() {
+    async fn a_keyed_page_holds_a_bounded_number_of_matching_receipts_and_the_next_one_goes_on() {
         use rtdb_fold_persisted::sections::RowSlot;
-        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
@@ -3473,7 +3344,6 @@ mod tests {
                 table: table.clone(), writer_receipt: receipt,
             }]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
                 writer_receipt: receipt, place_digest: place, iid: Iid([7; 16]), row_hash,
-                column_coordinates: Default::default(),
             }]).unwrap();
             meta.record_row_addresses(signed).unwrap();
         }
@@ -3485,41 +3355,31 @@ mod tests {
             columns: None, table, ranges: Vec::new(), after: 0, after_event: None, pinned_rows: Default::default(), scan_events: Some(1),
             through: Some(3), scope: ScopeFilter::Unrestricted,
         };
-        let layout = Layout { generation: Version(1), count: LaneCount::try_from(2).unwrap() };
-        let progress = LaneProgress::new(WriterChangeCursor::commit(Version(0)));
-        let lane = progress.lane(layout, 0).unwrap();
+        let range = KeyHashRange::new(0, 1 << 31).unwrap();
         let time_at = |at| async move { Ok(cut(at).system_time) };
         let window = || KeyedOwnerWindow { after_time: Timestamp::MIN, through: cut(3), frontier: None };
         let mut budget = storage.read_budget().unwrap();
-        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, &lane,
+        let page = read_keyed_owner_page(&head, &storage, &request, &mut budget, window(), place, range,
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::event(Version(1), [1; 32]));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1)]);
-        // The same stream goes on from the page's receipt before the lane's own cursor moves.
         let resumed = AdapterChangesRequest { after: 1, after_event: Some([1; 32]), ..request.clone() };
-        let next = read_keyed_lane_owner_page(&head, &storage, &resumed, &mut budget, window(), place, &KeySelector::RowId, &lane,
+        let next = read_keyed_owner_page(&head, &storage, &resumed, &mut budget, window(), place, range,
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(next.through, WriterChangeCursor::commit(Version(3)));
-        let progress = progress.advance(layout, &lane, page.through, Version(4)).unwrap();
-        let lane = progress.lane(layout, 0).unwrap();
-        let page = read_keyed_lane_owner_page(&head, &storage, &request, &mut budget, window(), place, &KeySelector::RowId, &lane,
-            |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
-        assert_eq!(page.through, WriterChangeCursor::commit(Version(3)));
-        assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(3)]);
+        assert_eq!(next.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(1), Version(3)]);
     }
 
     #[test]
-    fn a_hosted_lane_seeks_at_the_stricter_of_its_frontier_and_the_transport_resume() {
+    fn a_keyed_scan_takes_the_receipt_of_its_start_again() {
         let boundary = [8; 32];
         let mut request = AdapterChangesRequest {
             columns: None, table: TableRef::new("app", "jobs"), ranges: Vec::new(), after: 3, after_event: Some(boundary),
             pinned_rows: Default::default(), scan_events: Some(1), through: None, scope: ScopeFilter::Unrestricted,
         };
-        assert_eq!(request.scan_after(WriterChangeCursor::commit(Version(2))), Bound::Included((Version(3), boundary)));
-        assert_eq!(request.scan_after(WriterChangeCursor::event(Version(3), boundary)), Bound::Excluded((Version(3), boundary)));
-        assert_eq!(request.scan_after(WriterChangeCursor::commit(Version(4))), Bound::Excluded((Version(4), [u8::MAX; 32])));
+        assert_eq!(request.first_receipt(), Bound::Included((Version(3), boundary)));
         request.after_event = None;
-        assert_eq!(request.scan_after(WriterChangeCursor::event(Version(3), boundary)), Bound::Excluded((Version(3), [u8::MAX; 32])));
+        assert_eq!(request.first_receipt(), Bound::Excluded((Version(3), [u8::MAX; 32])));
     }
 
     #[tokio::test]

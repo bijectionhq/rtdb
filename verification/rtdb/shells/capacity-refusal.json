@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/live/state.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/live/state.rs"
+      ],
       "require": {
         "a live position comes from the signed transaction version": "fn position\\(key: TransactionKey\\) -> Result<u64> \\{\\s*key\\.version\\(\\)\\.map\\(\\|version\\| version\\.0\\)\\.ok_or_else\\(\\|\\| invalid\\(\"A live batch has a negative position\"\\)\\)\\s*\\}",
         "a live layout checks both field counts before pairing names and nested types": "layout_step::same_arity\\(left\\.len\\(\\), right\\.len\\(\\)\\) && left\\.iter\\(\\)\\.zip\\(right\\.iter\\(\\)\\)\\s*\\.all\\(\\|\\(\\(left_name, left\\), \\(right_name, right\\)\\)\\|\\s*layout_step::same_name\\(left_name\\.as_bytes\\(\\), right_name\\.as_bytes\\(\\)\\) && identical_type\\(left, right\\)\\)",
@@ -10,26 +12,34 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
       "require": {
-        "a write that no page can hold is refused by its author, before its record is appended": "let write = buffer\\.stage\\(\\)\\?[^;]*;\\s*(?://[^\\n]*\\s*)*if matches!\\(address_source, RecordRowAddresses::Author\\(_\\)\\) \\{ base\\.snapshot\\(\\)\\.require_page_layout\\(&write, memory\\)\\?; \\}"
+        "a write that no page can hold is refused by its author, before its record is appended": "let write = buffer\\.stage\\(\\)\\?[^;]*;\\s*(?://[^\\n]*\\s*)*if matches!\\(address_source, RecordRowAddresses::Author\\) \\{ base\\.snapshot\\(\\)\\.require_page_layout\\(&write, memory\\)\\?; \\}"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/snapshot/snapshot.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
       "require": {
         "the layout asked for joins the write with everything its table holds": "if held\\.any\\(\\|held\\| absorbs_column_types\\(held, types\\)\\) \\{ continue; \\}\\s*rtdb_format::batch::require_event_layout\\(&merge_column_types\\(&self\\.column_types\\(table\\), types\\), memory\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/candidate.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
       "require": {
         "an ordered range bound uses the shared fit or full refusal": "if !self\\.count_at_most\\(range, cut\\.system_time\\)\\? \\{\\s*return Err\\(Anomaly::capacity_exceeded\\(\\)\\);",
         "every affected constraint is cleared before a fit or full result": "(?s)for \\(table, _\\) in &constrained \\{\\s*require_constraint_clearance\\(visibility, self\\.meta\\.visibility\\(table\\)\\.is_some\\(\\), None\\)\\?;\\s*\\}\\s*self\\.check_grouped_clearance\\(visibility\\)\\?;\\s*for \\(_, definition\\) in constrained.*?self\\.check_grouped_counts\\(\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/candidate/tally.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/candidate/tally.rs"
+      ],
       "require": {
         "the after image uses every missing-column set and propagates the chosen read": "if step::needs_tolerant\\(&before\\.aside, \\|lacks\\| !lacks\\.is_empty\\(\\)\\) \\{ return self\\.tolerant\\(table, id\\); \\}\\s*Ok\\(Before \\{ versions: self\\.standing\\(table, id, self\\.counted_from\\(table\\)\\)\\?, aside: Vec::new\\(\\) \\}\\)",
         "the grouped fold charges changed unread segments once at the sampled epoch": "(?s)let after = self\\.after_write\\(&table, &id, &before\\)\\?;\\s*let Some\\(definition\\) = self\\.meta\\.table\\(&table\\) else \\{ continue; \\};\\s*for \\(constraint, rule\\) in &definition\\.grouped_constraints \\{\\s*let Some\\(epoch\\) = self\\.meta\\.group_count_epoch\\(&table, constraint\\) else \\{ continue; \\};\\s*let \\(left, stays\\) = \\(contribution\\(rule, &before, now\\)\\?, contribution\\(rule, &after, now\\)\\?\\);\\s*let debt = step::unplaced_debt\\(left\\.unplaced != stays\\.unplaced, \\|\\| -> Result<_> \\{\\s*(?://[^\\n]*\\s*)*let any = CountedGroup::keyed\\(keys, &table, constraint, epoch, &\\[\\]\\)\\.unplaced\\(\\);\\s*tracing::error!\\([^;]+;\\s*let count = self\\.group_count\\(&any\\)\\?\\.one_more\\(\\)\\?;\\s*Ok\\(\\(any, count\\)\\)\\s*\\}\\)\\?;\\s*if let Some\\(\\(any, count\\)\\) = debt \\{ self\\.counts\\.insert\\(any, count\\); \\}\\s*for \\(sign, moved\\) in \\[\\(-1, left\\), \\(1, stays\\)\\] \\{\\s*accumulate\\(&mut groups, moved, sign, \\|group\\| CountedGroup::keyed\\(keys, &table, constraint, epoch, group\\)\\);\\s*\\}\\s*\\}\\s*\\}\\s*self\\.merge_tallies\\(groups, now\\)",
@@ -41,13 +51,17 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/error.rs"],
+      "paths": [
+        "rust/crates/value/src/error.rs"
+      ],
       "require": {
         "the capacity refusal carries only the fit or full bit": "pub fn capacity_exceeded\\(\\) -> Self \\{\\s*Self::from_code\\(Kind::Conflict\\(ConflictKind::CapacityExceeded\\)\\.code\\(\\), \"Capacity exceeded\"\\)\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/history/src/history_pin.rs"],
+      "paths": [
+        "rust/crates/history/src/history_pin.rs"
+      ],
       "require": {
         "both placements are judged against every member of the register": "(?s)pub fn fold_pin.*?let \\(held, pins\\) = live_membership\\(name, pins, witnessed\\);\\s*place\\(held, pin, &pins, limits, witnessed\\).*?pub fn fold_cursor_pin.*?let \\(held, pins\\) = live_membership\\(name, pins, witnessed\\);.*?enroll\\(held, &pin, &pins, limits, witnessed\\)\\.map_err\\(refuse\\)\\?;.*?fn live_membership.*?for \\(key, pin\\) in pins \\{\\s*if pin\\.holds\\(witnessed\\) && key\\.as_str\\(\\) == name \\{ held = Some\\(\\*pin\\); \\}\\s*all\\.push\\(\\*pin\\);\\s*\\}\\s*\\(held, all\\)",
         "only opposite arms of one request receive credit": "(?s)pub fn charged.*?let placement = match asking \\{ Some\\(arm\\) => matches!\\(arm.on, SettlesOn::Refusal\\), None => false \\};.*?held.names\\(&ask.request\\) && matches!\\(held.on, SettlesOn::Commit\\).*?pin_charge::charged\\(pin.holds\\(witnessed\\), placement, releases\\)",
@@ -57,20 +71,26 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/pins.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/pins.rs"
+      ],
       "require": {
         "the ordered pin fold charges only live keys": "(?s)pub\\(crate\\) fn apply_pin\\(.*?\\{\\s*check_window\\(pin, witnessed_lo\\)\\?;\\s*self\\.expire_pins\\(witnessed_lo\\);(?:(?!\\bfn ).)*?let pin = fold_pin\\(&name, pin, self\\.pins\\.iter\\(\\), limit, witnessed_lo\\)\\?;",
         "the ordered cursor fold uses the same pin register": "(?s)pub\\(crate\\) fn apply_cursor_pin\\(.*?\\{\\s*self\\.expire_pins\\(witnessed_lo\\);(?:(?!\\bfn ).)*?let pin = fold_cursor_pin\\(&name, pin, self\\.pins\\.iter\\(\\), limit, position, witnessed_lo\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
       "require": {
         "replacement checks the candidate limits before assigning them": "crate::meta::require_limits\\(&limits, &self.index.definitions, &self.index.retention\\)\\?;\\s*Arc::make_mut\\(&mut self.index\\).limits = limits;"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/meta/fold_meta.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+      ],
       "require": {
         "the register backstop bounds both settlement outcomes": "(?s)let held = PinOccupancy::after_settlement\\(retention.pins.values\\(\\)\\);.*?find\\(\\|class\\| !rtdb_value::budget::count_admits\\(0, held.of_class\\(\\*class\\), limits.pins.of\\(\\*class\\)\\)\\).*?Some\\(class\\) => Err\\(rtdb_history::history_pin::class_refusal\\(class\\)\\)"
       }

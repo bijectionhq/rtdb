@@ -10,8 +10,6 @@ mod lifecycle_step;
 mod members_step;
 #[path = "../../../rust/crates/value/src/zone/zone_step.rs"]
 mod zone_step;
-#[path = "../../../rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_step.rs"]
-mod firing_sources_step;
 #[path = "../../../rust/crates/text/src/query/syntax/syntax_step.rs"]
 mod syntax_step;
 

@@ -128,7 +128,7 @@ async fn withdrawing_during_retention_leaves_the_floor_and_logged_cut_for_the_su
 }
 
 #[tokio::test]
-async fn a_displaced_policy_floor_cannot_overwrite_a_newer_wakeup_directory() {
+async fn a_displaced_policy_floor_cannot_overwrite_a_newer_interest_directory() {
     use rtdb_log::{deadline::RowDeadlineRoots, restorable_floor::DeadlineTrim};
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
@@ -143,22 +143,22 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_wakeup_directory() {
     let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
     let mut roots = RowDeadlineRoots::default();
     for at in [older, anchor] {
-        roots = index.record_wakeup_cut(roots, at).await.unwrap();
+        roots = index.record_interest_cut(roots, at).await.unwrap();
     }
     log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
     let stale = log.observe_head().await.unwrap();
     let prior = RestorableFloor::from_head(&stale.head).unwrap();
     let candidate = RestorableFloor { position: floor.0, time_micros: Some(receipts[2].system_time.0) };
     let at = writer.state().floor_lsn(floor).unwrap();
-    let trim = DeadlineTrim { over: stale.head.version, to: index.trim_wakeup_cuts_below(roots, floor).await.unwrap().slots };
-    let latest = index.record_wakeup_cut(roots, newer).await.unwrap();
+    let trim = DeadlineTrim { over: stale.head.version, to: index.trim_interest_cuts_below(roots, floor).await.unwrap().slots };
+    let latest = index.record_interest_cut(roots, newer).await.unwrap();
     log.compare_row_deadline_roots(stale.head.clone(), latest).await.unwrap();
     assert!(matches!(log.compare_hot_retention(stale, candidate, at, Some(&trim)).await,
         Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
     let current = log.observe_head().await.unwrap();
     assert_eq!(RestorableFloor::from_head(&current.head).unwrap(), prior);
     assert_eq!(log.read_annex(&current.head).await.unwrap().row_deadlines, latest);
-    let trimmed = index.trim_wakeup_cuts_below(latest, floor).await.unwrap();
+    let trimmed = index.trim_interest_cuts_below(latest, floor).await.unwrap();
     let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
     // A head that moved with the same roots ends the trim too: a sweep moves it so, and deletes what the trim staged.
     log.compare_row_deadline_roots(current.into_head(), latest).await.unwrap();
@@ -170,12 +170,12 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_wakeup_directory() {
     assert_eq!(RestorableFloor::from_head(&committed).unwrap(), candidate);
     assert_eq!(RestorableFloor::recorded_lsn(&committed).unwrap(), Some(at));
     assert_eq!(log.read_annex(&committed).await.unwrap().row_deadlines, trimmed);
-    assert!(index.wakeup_cut(trimmed, older).await.unwrap().is_none());
-    assert_eq!(index.wakeup_cut(trimmed, newer).await.unwrap().unwrap().0, newer);
+    assert!(index.interest_cut(trimmed, older).await.unwrap().is_none());
+    assert_eq!(index.interest_cut(trimmed, newer).await.unwrap().unwrap().0, newer);
 }
 
 #[tokio::test]
-async fn floor_raise_prunes_wakeup_checkpoints_from_the_published_root() {
+async fn floor_raise_prunes_interest_checkpoints_from_the_published_root() {
     use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
@@ -191,11 +191,11 @@ async fn floor_raise_prunes_wakeup_checkpoints_from_the_published_root() {
     let [older, anchor, floor, newer] = std::array::from_fn(|i| receipts[i].basis.version());
     let mut roots = RowDeadlineRoots::default();
     for at in [older, anchor, newer] {
-        roots = index.record_wakeup_cut(roots, at).await.unwrap();
+        roots = index.record_interest_cut(roots, at).await.unwrap();
     }
-    let at_anchor = index.wakeup_cut(roots, floor).await.unwrap();
+    let at_anchor = index.interest_cut(roots, floor).await.unwrap();
     assert_eq!(at_anchor.unwrap().0, anchor);
-    let at_newer = index.wakeup_cut(roots, newer).await.unwrap();
+    let at_newer = index.interest_cut(roots, newer).await.unwrap();
     log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
 
     let raised = writer.raise_floor(floor.0).await.unwrap();
@@ -203,9 +203,9 @@ async fn floor_raise_prunes_wakeup_checkpoints_from_the_published_root() {
     assert!((anchor..=floor).contains(&in_force));
     let head = log.head().await.unwrap();
     let RowDeadlineHead::Open(trimmed) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head"); };
-    assert!(index.wakeup_cut(trimmed, older).await.unwrap().is_none());
-    assert_eq!(index.wakeup_cut(trimmed, in_force).await.unwrap(), at_anchor);
-    assert_eq!(index.wakeup_cut(trimmed, newer).await.unwrap(), at_newer);
+    assert!(index.interest_cut(trimmed, older).await.unwrap().is_none());
+    assert_eq!(index.interest_cut(trimmed, in_force).await.unwrap(), at_anchor);
+    assert_eq!(index.interest_cut(trimmed, newer).await.unwrap(), at_newer);
 
     writer.raise_floor(floor.0).await.unwrap();
     assert_eq!(log.read_row_deadline_head(&log.head().await.unwrap()).await.unwrap(), RowDeadlineHead::Open(trimmed));
@@ -970,7 +970,7 @@ async fn a_floor_above_the_newest_registered_root_keeps_the_checkpoint_that_a_lo
     let (older, newer) = (receipts[0].basis.version(), tail.basis.version());
     let mut roots = RowDeadlineRoots::default();
     for at in [older, newer] {
-        roots = index.record_wakeup_cut(roots, at).await.unwrap();
+        roots = index.record_interest_cut(roots, at).await.unwrap();
     }
     log.compare_row_deadline_roots(log.head().await.unwrap(), roots).await.unwrap();
     let floor = RestorableFloor { position: newer.0, time_micros: Some(tail.system_time.0) };
@@ -979,10 +979,10 @@ async fn a_floor_above_the_newest_registered_root_keeps_the_checkpoint_that_a_lo
 
     let head = writer.trim_row_deadline_history(&log, raised).await.unwrap();
     let kept = log.read_annex(&head).await.unwrap().row_deadlines;
-    assert_eq!(index.wakeup_cut(kept, rooted).await.unwrap().unwrap().0, older);
-    // Control: a trim at the floor alone leaves the successor of a loss no wakeup.
-    let past = index.trim_wakeup_cuts_below(kept, newer).await.unwrap();
-    assert!(index.wakeup_cut(past, rooted).await.unwrap().is_none());
+    assert_eq!(index.interest_cut(kept, rooted).await.unwrap().unwrap().0, older);
+    // Control: a trim at the floor alone leaves the successor of a loss no interest.
+    let past = index.trim_interest_cuts_below(kept, newer).await.unwrap();
+    assert!(index.interest_cut(past, rooted).await.unwrap().is_none());
 }
 
 /// Unrun.

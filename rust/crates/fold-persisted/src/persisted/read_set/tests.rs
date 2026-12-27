@@ -2,26 +2,17 @@ use crate::persisted::{page_choice::{Looks, PageSeen, Rows}, page_times::PageTim
 use super::*;
 
 #[test]
-fn changing_the_read_cut_discards_predecessor_wakeup_keys() {
-    use rtdb_typed::{changes::{KeySelector, lanes::{LaneCount, Layout}}, model::TableName, submit::wakeup_lane::WakeupInterest};
-    use rtdb_value::coord::{Cut as Basis, Version};
+fn changing_the_read_cut_discards_settled_deadlines() {
+    use rtdb_value::coord::Cut as Basis;
 
     let cut = |version| Cut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
-    let enrollment = WakeupInterest::new_keyed(uuid::Uuid::from_u128(74), TableName::new("app", "jobs").unwrap(),
-        None, KeySelector::DeclaredColumn("tenant".into()), LaneCount::ONE).unwrap();
+    let event = uuid::Uuid::from_u128(74);
     let mut reads = ReadSet::new(cut(1));
-    reads.settled_deadlines.insert(enrollment.id, None);
-    reads.wakeup_keys = Some(DeclaredWakeupKeys::from_interests([&enrollment]));
-    let layout = Layout { generation: Version(1), count: LaneCount::ONE };
-    reads.wakeup_layouts.insert(enrollment.id, ([7; 32], layout));
+    reads.settled_deadlines.insert(event, None);
     let same = reads.rebase(cut(1), ReadSet::new(cut(1))).unwrap();
-    assert!(same.settled_deadlines.contains_key(&enrollment.id));
-    assert!(same.wakeup_keys().is_some());
-    assert_eq!(same.wakeup_layout(enrollment.id), Some(([7; 32], layout)));
+    assert!(same.settled_deadlines.contains_key(&event));
     let newer = same.rebase(cut(2), ReadSet::new(cut(2))).unwrap();
     assert!(newer.settled_deadlines.is_empty());
-    assert!(newer.wakeup_keys().is_none());
-    assert_eq!(newer.wakeup_layout(enrollment.id), None);
 }
 
 /// Such a row refuses the decision that needs it, and no other. An erase goes on without the cell.

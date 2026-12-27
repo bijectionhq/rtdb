@@ -52,7 +52,7 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
         self.read_windows([(range, after)], through)
     }
 
-    /// Merge the windows of a lane whose hash ranges have independent consumed frontiers.
+    /// Merge windows whose hash ranges start after independent receipts.
     pub fn read_windows(
         &self, windows: impl IntoIterator<Item = (KeyHashRange, Bound<P>)>, through: P,
     ) -> impl Iterator<Item = P> + '_ {
@@ -64,25 +64,6 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
                 .map(|postings| postings.range((after, Bound::Included(through))).map(|(position, _)| *position)));
         }
         PostingMerge::new(streams)
-    }
-
-    /// A lane's latest unconsumed receipt that `counts`, with one back seek per covered prefix. Only receipts above the
-    /// newest one found so far are looked at.
-    pub fn newest_in_windows(
-        &self, windows: impl IntoIterator<Item = (KeyHashRange, Bound<P>)>, through: P, counts: impl Fn(P) -> bool,
-    ) -> Option<P> {
-        let mut newest: Option<P> = None;
-        for (range, after) in windows {
-            if is_passed(after, through) { continue; }
-            let bounds = (after, Bound::Included(through));
-            for postings in Prefix::cover(range).filter_map(|prefix| self.postings.get(&prefix)) {
-                let later = postings.range(bounds).rev().map(|(position, _)| *position)
-                    .take_while(|position| newest.is_none_or(|newest| *position > newest))
-                    .find(|position| counts(*position));
-                newest = positions_step::newer(later, newest);
-            }
-        }
-        newest
     }
 }
 
@@ -192,24 +173,5 @@ mod tests {
         next.insert(42, 2);
         assert_eq!(snapshot.read(range, Bound::Unbounded, 2).collect::<Vec<_>>(), [1]);
         assert_eq!(next.read(range, Bound::Unbounded, 2).collect::<Vec<_>>(), [2]);
-    }
-
-    #[test]
-    fn hash_postings_seed_one_due_from_the_newest_unconsumed_window() {
-        let mut index = HashRangeIndex::default();
-        for (hash, receipt) in [(25, 2), (25, 7), (75, 4), (75, 8), (105, 6)] {
-            index.insert(hash, receipt);
-        }
-        let left = KeyHashRange::new(0, 50).unwrap();
-        let right = KeyHashRange::new(50, 100).unwrap();
-        let windows = [(left, Bound::Excluded(7)), (right, Bound::Excluded(3))];
-        assert_eq!(index.newest_in_windows(windows, 7, |_| true), Some(4));
-        assert_eq!(index.newest_in_windows(windows, 8, |_| true), Some(8));
-        assert_eq!(index.newest_in_windows([(left, Bound::Excluded(7))], 7, |_| true), None);
-        assert_eq!(index.newest_in_windows(windows, 2, |_| true), None);
-        let whole = [(left, Bound::Unbounded), (right, Bound::Unbounded)];
-        for (skipped, newest) in [(&[8][..], Some(7)), (&[8, 7][..], Some(4)), (&[7, 4][..], Some(8)), (&[2, 4, 7, 8][..], None)] {
-            assert_eq!(index.newest_in_windows(whole, 8, |receipt| !skipped.contains(&receipt)), newest);
-        }
     }
 }

@@ -209,7 +209,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     head: Head,
     key: RetryIdentity,
     definitions: std::sync::Arc<BTreeMap<TableName, Defined>>,
-    wakeup_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredWakeupKey>>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     /// The columns that a row of `rows` does not tell. Only an erase takes such a row.
@@ -313,7 +312,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key,
-            definitions: std::sync::Arc::new(BTreeMap::new()), wakeup_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
+            definitions: std::sync::Arc::new(BTreeMap::new()), label_columns: BTreeMap::new(), rows: BTreeMap::new(), unread_cells: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
             binding_adoption: request.binding_adoption.clone(),
@@ -412,9 +411,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             return Ok(predecessor);
         }
         predecessor.definitions = definitions_arc(view)?;
-        if let Some(keys) = view.reads.wakeup_keys() {
-            predecessor.wakeup_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;
-        }
         let Some(assigned) = assigned else { return Ok(predecessor) };
         let assigned = Some(assigned).filter(|time| submit.within.is_none_or(|within| within.judge(*time).is_ok()));
         Self::read_assigned_state(&mut predecessor, request, assigned, typed_places, answer_replays)?;
@@ -492,11 +488,8 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     fn read_witnessed_guard(&mut self, request: &super::super::AdapterSubmission, sealed: &Vec<u8>) -> Result<()> {
         if self.witnesses.contains_key(sealed) { return Ok(()); }
-        use super::super::OpenedWitness;
-        let view = self.view;
         let result = match request.witnesses.get(sealed) {
-            Some(Ok(OpenedWitness::WakeupLayout(witness))) => self.check_wakeup_layout_witness(request, witness),
-            Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,
+            Some(Ok(witness)) => witnessed_changes(self.view, &self.definitions, witness, request.visibility.read_scope(), None)?,
             Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                 return Err(error.clone()),
             Some(Err(error)) => WitnessCheck::unopened(error),
@@ -504,25 +497,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         };
         self.witnesses.insert(sealed.clone(), result);
         Ok(())
-    }
-
-    fn check_wakeup_layout_witness(
-        &self,
-        request: &super::super::AdapterSubmission,
-        witness: &crate::model::LayoutWitness,
-    ) -> WitnessCheck {
-        let view = self.view;
-        let at = head(view).cut.through;
-        if view.meta().placed() || witness.principal != request.principal
-            || *request.visibility.read_scope() != rtdb_value::scope::ScopeFilter::Unrestricted
-            || witness.observed > at
-        {
-            WitnessCheck::Invalid
-        } else {
-            let unchanged = view.meta().incarnation_at(at.0) == witness.incarnation
-                && view.reads.wakeup_layout(witness.id) == Some((witness.principal, witness.layout));
-            WitnessCheck::Checked { first: (!unchanged).then_some(at), expiry: None }
-        }
     }
 
     fn resolve_indexed_predicate(
@@ -1006,10 +980,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn definition(&self, table: &TableName) -> std::result::Result<Option<&Defined>, Refusal> {
         Ok(lookup::at(&self.definitions, table))
-    }
-
-    fn declared_wakeup_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredWakeupKey] {
-        read_pieces::listed(&self.wakeup_keys, table)
     }
 
     fn row(&self, table: &TableName, id: &[u8]) -> std::result::Result<Option<typed::Row>, Refusal> {

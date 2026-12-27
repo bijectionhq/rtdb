@@ -181,10 +181,9 @@ fn error_view(error: &error_wire::Error) -> ErrorView {
                     | Kind::ConflictStagedErased | Kind::ConflictStagedRestored
                     | Kind::UnsupportedBehindSchema | Kind::IncorrectMemberIpv4
                     | Kind::IncorrectClientAdmissionTagInvalid | Kind::IncorrectClientAdmissionTagTooLarge
-                    | Kind::ConflictRetryBirthRebound | Kind::ForbiddenWakeupAuthorityRevoked
+                    | Kind::ConflictRetryBirthRebound
                     | Kind::ForbiddenNoStableActor | Kind::ForbiddenConfigurationDrift | Kind::ForbiddenIdTaken
                     | Kind::BusyFenceCensusUnsettled | Kind::NotFoundFenceRebuildUnknown | Kind::ConflictFenceRebuildConflict
-                    | Kind::ConflictWakeupSourcesRetired
                     | Kind::IncorrectStaleWorkBoundLowered | Kind::NotFoundFounderUndeclared
                     | Kind::IncorrectFounderAuthorityIntegrity | Kind::IncorrectNotAFounder))),
         names_root_version: error.root_version.is_some(),

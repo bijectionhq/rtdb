@@ -27,14 +27,12 @@
     "proof::fork_scope_step::descriptors_align": "rust/crates/history/src/fork_scope/fork_scope_step.rs",
     "proof::authentic_step::is_empty_cut": "rust/crates/tx/src/restore_proof/authentic_step.rs",
     "proof::authentic_step::may_have_frame": "rust/crates/tx/src/restore_proof/authentic_step.rs",
-    "proof::keyed_step::key_admitted": "rust/crates/typed/src/changes/hash_range/keyed_step.rs",
     "proof::placed::placed": "rust/crates/typed/src/submit/columnar/placed.rs",
     "proof::laws::meeting_has_no_side": "verification/verus/w38_c05_steps/laws.rs",
     "proof::laws::a_wider_footprint_misses_nothing": "verification/verus/w38_c05_steps/laws.rs",
     "proof::laws::a_row_needs_a_place_and_an_id": "verification/verus/w38_c05_steps/laws.rs",
     "proof::laws::a_marker_tells_whether_a_run_is_open": "verification/verus/w38_c05_steps/laws.rs",
-    "proof::laws::genesis_and_a_frame_never_prove_one_cut": "verification/verus/w38_c05_steps/laws.rs",
-    "proof::laws::a_column_divides_a_feed_by_a_valid_name": "verification/verus/w38_c05_steps/laws.rs"
+    "proof::laws::genesis_and_a_frame_never_prove_one_cut": "verification/verus/w38_c05_steps/laws.rs"
   },
   "controls": {
     "w38_c05_reach_read_reach": {
@@ -203,23 +201,6 @@
         {
           "file": "rust/crates/tx/src/restore_proof/authentic_step.rs",
           "function": "may_have_frame",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w38_c05_keyed_key_admitted": {
-      "defect": "Divides a feed by a column whose name is not valid.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/hash_range/keyed_step.rs",
-          "find": "        Some(valid) => valid,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/hash_range/keyed_step.rs",
-          "function": "key_admitted",
           "category": "postcondition not satisfied"
         }
       ]

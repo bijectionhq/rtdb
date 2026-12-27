@@ -5,7 +5,7 @@ use crate::unread_cell::{judged_row, told, whole_row};
 use crate::persisted::{page_choice::Rows, page_fetch::halves, row_at_cut::{Answer, Place, answer, placed, within}};
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_history::row_deadline::{ended_slot::{Slice, has_ended}, removal::ShownRow, restored_wake::may_have_consumed};
+use rtdb_history::row_deadline::{ended_slot::{Slice, has_ended}, removal::ShownRow};
 use rtdb_value::{coord::Version, error::FaultKind};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -370,8 +370,6 @@ struct RowAtCut {
     iid: Iid,
     /// What the history holds of the version that the row shows then.
     shown: Option<EventOp>,
-    /// Whether the wakeups of its place may have consumed one of its versions at or below the cut.
-    consumed: bool,
     /// The valid time of its versions, for the question whether a deadline of it has ended.
     slices: Vec<Slice>,
     /// The storage key, from the newest version at the cut that still names it.
@@ -405,37 +403,11 @@ async fn rows_at_cut_of(
         for (iid, mut events) in histories {
             newest_first(&mut events);
             let shown = visible::selected_event(&events, cut.system_time, None).map(|event| event.header().op);
-            let consumed = events.iter().any(|event| may_have_consumed(event.header().op));
             let slices = head.row_slices(table, &events, cut);
-            found.push(RowAtCut { iid, shown, consumed, slices, key: stored_row_key(&events) });
+            found.push(RowAtCut { iid, shown, slices, key: stored_row_key(&events) });
         }
     }
     Ok(found)
-}
-
-/// What a history still holds of a row at a cut, for a restore to it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ConsumedRow {
-    /// Whether it holds a version that the wakeups of the row's place may have consumed ([`may_have_consumed`]).
-    pub consumed: bool,
-    /// The storage key. A row whose every version an erase has already rewritten names none.
-    pub key: Option<Vec<u8>>,
-}
-
-/// What `head` holds of each of `iids` at `cut`, without the erase masks. A row without a version there holds nothing.
-pub async fn consumed_row_keys(
-    head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &BTreeSet<Iid>, cut: Cut,
-) -> Result<BTreeMap<Iid, ConsumedRow>> {
-    if iids.is_empty() { return Ok(BTreeMap::new()); }
-    let open = head.without_masks();
-    let resident = open.make_resident(std::slice::from_ref(table)).await?;
-    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
-    let mut rows: BTreeMap<_, _> = iids.iter().map(|iid| (*iid, ConsumedRow::default())).collect();
-    let iids: Vec<Iid> = iids.iter().copied().collect();
-    for row in rows_at_cut_of(&open, &reader, memory, table, &iids, cut).await? {
-        rows.insert(row.iid, ConsumedRow { consumed: row.consumed, key: row.key });
-    }
-    Ok(rows)
 }
 
 /// The storage keys of those of `iids` that `head` holds a version of. No erase mask is applied, so a row that a mask hides is

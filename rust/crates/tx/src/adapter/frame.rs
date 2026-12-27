@@ -115,10 +115,10 @@ impl SubmitFrame {
     fn expected_empty_order(&self, ops: &[rtdb_typed::submit::Mutation], procedure: bool) -> Result<EmptyOrder> {
         let BatchOutcome::Writes { branch, writes, .. } = &self.outcome else { return Ok(EmptyOrder::Unspecified) };
         let denial = procedure && *branch == rtdb_typed::submit::Branch::Alternative;
-        match frame_step::order_of(denial, ops.len(), writes.len(), self.needs_empty_order(), orders_wakeups(ops)) {
+        match frame_step::order_of(denial, ops.len(), writes.len(), self.needs_empty_order(), edits_interests(ops)) {
             Ordered::ByEffect => Ok(EmptyOrder::Unspecified),
             Ordered::ProcedureDenial => Ok(EmptyOrder::ProcedureDenial),
-            Ordered::Wakeup => Ok(EmptyOrder::Wakeup),
+            Ordered::Interest => Ok(EmptyOrder::Interest),
             Ordered::Unfounded => Err(invalid_frame()),
         }
     }
@@ -442,8 +442,8 @@ impl SubmitFrame {
     }
 }
 
-fn orders_wakeups(ops: &[rtdb_typed::submit::Mutation]) -> bool {
-    ops.iter().any(|op| matches!(op, rtdb_typed::submit::Mutation::Wakeup(_)))
+fn edits_interests(ops: &[rtdb_typed::submit::Mutation]) -> bool {
+    ops.iter().any(|op| matches!(op, rtdb_typed::submit::Mutation::Interest(_)))
 }
 
 /// A field the frame needs, refusing its absence.
@@ -532,16 +532,18 @@ mod tests {
     }
 
     #[test]
-    fn a_wakeup_only_submit_binds_its_selected_edit() {
-        use rtdb_typed::submit::{Mutation, wakeup_lane::WakeupMutation};
+    fn an_interest_only_submit_binds_its_selected_edit() {
+        use rtdb_typed::submit::{Key, Mutation, RowDeadlineAddress, interest::InterestEdit};
 
         let mut frame = applied(Vec::new(), Vec::new());
         let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
-        writes.empty_order = EmptyOrder::Wakeup as i32;
+        writes.empty_order = EmptyOrder::Interest as i32;
         let opened = SubmitFrame::decode(&frame.encode_to_vec()).unwrap();
         let mut submit = rtdb_typed::submit::Submit {
             database_id: [1; 32], retry_key: opened.retry_key().clone(), guards: vec![], within: None,
-            ops: vec![Mutation::Wakeup(WakeupMutation::Withdraw { id: uuid::Uuid::from_u128(1), owed: rtdb_typed::submit::wakeup_lane::OwedWork::Refuse })],
+            ops: vec![Mutation::Interest(InterestEdit::Withdraw { deadline: RowDeadlineAddress {
+                key: Key { table: rtdb_value::id::TableRef::new("app", "notes"), bytes: bytes::Bytes::from_static(b"k") }, role: "changed".into(),
+            } })],
             alternative: None, fence_lineage: None, blinding: None,
         };
         let check = |submit: &rtdb_typed::submit::Submit| {

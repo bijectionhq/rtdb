@@ -895,7 +895,7 @@ async fn birth_root(
         }))
 }
 
-/// A single-owner publication records its history readers, including the durable lane hold, at this root.
+/// A single-owner publication records its history readers at this root.
 fn root_reader_pin(
     head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish,
 ) -> Option<Timestamp> {
@@ -2533,7 +2533,6 @@ impl Committed {
                 | SectionFamily::OwnerCounterEdit
                 | SectionFamily::EventAdmission
                 | SectionFamily::DecisionBinding
-                | SectionFamily::WakeupRetirements
                 | SectionFamily::TextWriteUpdates
                 | SectionFamily::RowAddresses => {
                     if !carries(SectionFamily::TxBatch) {

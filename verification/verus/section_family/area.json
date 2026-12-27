@@ -234,12 +234,12 @@
       ]
     },
     "sectionfamily_stands_beside_payload_answers_false_for_eventadmission_decisionbinding_react": {
-      "defect": "`stands_beside_payload` answers `false` where it must answer `true` for `Self::EventAdmission | Self::DecisionBinding | Self::WakeupRetirements | Self::CustodyEdep`.",
+      "defect": "`stands_beside_payload` answers `false` where it must answer `true` for `Self::EventAdmission | Self::DecisionBinding | Self::CustodyEdep`.",
       "mutate": [
         {
           "file": "rust/crates/history/src/section_family.rs",
-          "find": "Self::EventAdmission | Self::DecisionBinding | Self::WakeupRetirements | Self::CustodyEdep => true,",
-          "replace": "Self::EventAdmission | Self::DecisionBinding | Self::WakeupRetirements | Self::CustodyEdep => false,"
+          "find": "Self::EventAdmission | Self::DecisionBinding | Self::CustodyEdep => true,",
+          "replace": "Self::EventAdmission | Self::DecisionBinding | Self::CustodyEdep => false,"
         }
       ],
       "expect": [

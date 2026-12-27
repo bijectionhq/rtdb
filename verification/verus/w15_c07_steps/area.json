@@ -35,7 +35,6 @@
     "proof::engine_step::reads_whole_history": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::next_incarnation": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::lost_wakeup": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::keeps_receipts": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::asks_versions": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::count_action": "rust/crates/typed-memory/src/memory/engine_step.rs",
@@ -44,8 +43,6 @@
     "proof::engine_step::cover": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::put_under": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::told_already": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::marker_elsewhere": "rust/crates/typed-memory/src/memory/engine_step.rs",
-    "proof::engine_step::taken_image": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::engine_step::prior_sight": "rust/crates/typed-memory/src/memory/engine_step.rs",
     "proof::prepared_step::builds_topology": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
     "proof::prepared_step::added": "rust/crates/geometry/src/predicates/prepared/prepared_step.rs",
@@ -367,23 +364,6 @@
         }
       ]
     },
-    "w15_c07_engine_lost_wakeup": {
-      "defect": "Reports a lane that stands at the floor as lost.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "if at < floor",
-          "replace": "if at <= floor"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "lost_wakeup",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w15_c07_engine_keeps_receipts": {
       "defect": "Gives a filtered branch the recorded answers of its parent.",
       "mutate": [
@@ -516,40 +496,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
           "function": "told_already",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_marker_elsewhere": {
-      "defect": "Takes a marker in a followed lane for one outside.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "marker && !inside",
-          "replace": "marker && inside"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "marker_elsewhere",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w15_c07_engine_taken_image": {
-      "defect": "Says that an image with another value is the same.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "find": "TakenImage::Other\n",
-          "replace": "TakenImage::Same\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/engine_step.rs",
-          "function": "taken_image",
           "category": "postcondition not satisfied"
         }
       ]

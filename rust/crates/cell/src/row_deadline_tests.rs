@@ -721,30 +721,19 @@ async fn the_copies_of_an_ended_deadline_are_cleared_and_a_live_one_keeps_its_ow
     assert!(timers.row_deadline_markers_of(&pool, db).await.unwrap().is_empty());
 }
 
+/// The interest names the row of its deadline and the place that it follows. The erase takes both, and nothing waits for the event.
 #[tokio::test]
-async fn a_wake_that_is_never_consumed_keeps_an_erase_pending_until_its_enrollment_is_withdrawn() {
-    an_erase_settles_only_after(WakeEnd::Withdrawn).await;
-}
-
-#[tokio::test]
-async fn a_wake_holds_an_erase_until_a_bare_advance_consumes_it() { an_erase_settles_only_after(WakeEnd::Consumed).await; }
-
-#[derive(Clone, Copy)]
-enum WakeEnd { Consumed, Withdrawn }
-
-/// An interest's wake names the place of the row that an erase ended. The erase stays pending and names the enrollment,
-/// however often the images are reviewed. It settles once `end` ended the wake and a later root is published.
-async fn an_erase_settles_only_after(end: WakeEnd) {
+async fn an_erase_ends_the_armed_interest_of_its_row_and_settles() {
     use std::sync::atomic::AtomicI64;
 
     use crate::test_support::hosted_cell::HostedCell;
     use rtdb_cell_due::due_runner::CellDueReporter;
-    use rtdb_erasure::{Collector, ImageStanding, ImagesHeld, Reclamation};
+    use rtdb_erasure::{Collector, ImageStanding, Reclamation};
     use rtdb_typed::{
         model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue},
-        submit::{EraseUnits, Evidence, Mutation, PutRow, Submit, Term, wakeup_lane::{WakeupLaneAddress, WakeupInterest, WakeupMutation}},
+        submit::{EraseUnits, Evidence, Key, Mutation, PutRow, RowDeadlineAddress, Submit, Term, interest::{ChangeInterest, InterestEdit}},
     };
-    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
+    use rtdb_history::row_deadline::Slot;
     use rtdb_value::timestamp::Timestamp;
 
     const DATABASE: Uuid = Uuid::from_u128(23);
@@ -779,70 +768,53 @@ async fn an_erase_settles_only_after(end: WakeEnd) {
             alternative: None, ops,
         }, None, rtdb_value::scope::DecisionScope::unrestricted()).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "submit {retry}: {receipt:?}");
-        receipt.basis.version()
     };
 
     let table = TableName::new("app", "seats").unwrap();
-    let place = WakeupLaneAddress::new(table.table_ref(), b"person", Uuid::from_u128(73)).unwrap().row().clone();
-    let enrollment = Uuid::from_u128(73);
+    let key = Key { table: table.table_ref(), bytes: Bytes::from(rtdb_value::place::row_key(b"person", b"seat")) };
+    let deadline = RowDeadlineAddress { key, role: "follow".into() };
+    let put = || Mutation::Put { table: table.clone(), row: PutRow {
+        bound_debits: Default::default(), id: b"seat".to_vec(), place: b"person".to_vec(), units: [b"unit/person".to_vec()].into(),
+        valid_from: None, valid_to: None, expires: None,
+        columns: [("value".into(), Term::Value(TypedValue::Binary(b"personal".to_vec())))].into(),
+    } };
     submit(1, vec![Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
     })]).await;
-    let interest = WakeupInterest::new(enrollment, table.clone(), None, None).unwrap();
-    submit(2, vec![Mutation::Wakeup(WakeupMutation::Enroll(interest))]).await;
-    submit(3, vec![Mutation::Put { table, row: PutRow {
-        bound_debits: Default::default(), id: b"seat".to_vec(), place: b"person".to_vec(), units: [b"unit/person".to_vec()].into(),
-        valid_from: None, valid_to: None, expires: None,
-        columns: [("value".into(), Term::Value(TypedValue::Binary(b"personal".to_vec())))].into(),
-    } }]).await;
-    advance(2_000_000);
-    let erased = submit(4, vec![
-        Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
-    ]).await;
-    writer.retained_root(None).await.unwrap();
+    let interest = ChangeInterest {
+        deadline: deadline.clone(), table: table.clone(), places: Some(rtdb_value::place::Selector::Places([b"person".to_vec()].into())),
+    };
+    submit(2, vec![put(), Mutation::Interest(InterestEdit::Declare(interest))]).await;
+    submit(3, vec![put()]).await;
 
     let log = logs.observer(DATABASE);
+    let index = RowDeadlineIndex::new(registers.deadlines(), &cell.memory, log.db.cell.as_str(), Db(DATABASE));
+    let roots = async || {
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&log.head().await.unwrap()).await.unwrap() else { panic!("expected an open head") };
+        roots
+    };
+    assert!(matches!(index.slots(roots().await, &deadline.row()).await.unwrap().get("follow"), Some(Slot::Armed(_))));
+    advance(2_000_000);
+    submit(4, vec![
+        Mutation::Erase(EraseUnits { units: [b"unit/person".to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
+    ]).await;
+    assert!(index.interests(roots().await).await.unwrap().is_empty());
+    writer.retained_root(None).await.unwrap();
+
     let outcomes = Collector::over(&passes, cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     let (position, _) = outcomes.into_iter().next().expect("the erase has a ledger entry");
-    let reviewed = async |ends: fn(&ImageStanding) -> bool| {
-        let mut standing = None;
-        for _ in 0..6 {
-            // Past the collection grace and every key lease, and far before the deadline of the erase.
-            advance(400_000_000);
-            Reclamation::over(&passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
-            let next = Collector::over(&passes, cell.keeper_time(DATABASE)).review_images(&log, DATABASE, position).await.unwrap();
-            let ended = ends(&next);
-            standing = Some(next);
-            if ended { break; }
-        }
-        standing.unwrap()
-    };
-    let woken = |standing: &ImageStanding| matches!(standing, ImageStanding::Owed { held: ImagesHeld::Wake { .. }, .. });
-    for _ in 0..2 {
-        let ImageStanding::Owed { held, .. } = reviewed(woken).await else { panic!("the wake still names the erased row's place") };
-        assert_eq!(held, ImagesHeld::Wake { enrollment });
+    let mut standing = None;
+    for _ in 0..6 {
+        // Past the collection grace and every key lease, and far before the deadline of the erase.
+        advance(400_000_000);
+        Reclamation::over(&passes, cell.keeper_time(DATABASE)).collect_db(&log).await.unwrap();
+        standing = Some(Collector::over(&passes, cell.keeper_time(DATABASE)).review_images(&log, DATABASE, position).await.unwrap());
+        if standing == Some(ImageStanding::Settled) { break; }
     }
-
-    let ended = match end {
-        WakeEnd::Withdrawn => WakeupMutation::Withdraw { id: enrollment, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp },
-        WakeEnd::Consumed => {
-            let index = RowDeadlineIndex::new(registers.deadlines(), &cell.memory, log.db.cell.as_str(), Db(DATABASE));
-            let head = log.head().await.unwrap();
-            let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&head).await.unwrap() else { panic!("expected an open head") };
-            let Some(Slot::Armed(armed)) = index.slots(roots, &place).await.unwrap().get(WAKEUP_PURPOSE) else { panic!("expected an armed wake") };
-            let (fired, _) = index.stage_fire(roots, place.clone(), WAKEUP_PURPOSE, armed.event_id, now.load(Ordering::SeqCst))
-                .await.unwrap().unwrap();
-            log.publish_row_deadline_fire(head, fired).await.unwrap();
-            WakeupMutation::Advance {
-                interest: enrollment, place: b"person".to_vec(), event: armed.event_id, through: erased, lost: None,
-            }
-        }
-    };
-    submit(5, vec![Mutation::Wakeup(ended)]).await;
-    writer.retained_root(None).await.unwrap();
-    assert_eq!(reviewed(|standing| *standing == ImageStanding::Settled).await, ImageStanding::Settled);
+    assert_eq!(standing, Some(ImageStanding::Settled));
+    assert!(registers.timers().row_deadline_markers_of(&pool, Db(DATABASE)).await.unwrap().is_empty());
 }
 
 #[test]

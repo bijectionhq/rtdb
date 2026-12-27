@@ -35,7 +35,7 @@ use crate::protocol::{
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriteOutcome, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
-    interests::{Admission, InterestId, InterestIndex, KeyedInterest},
+    interests::{Admission, InterestId, InterestIndex},
     change_feed::WitnessAdvances,
     status::WriteRefused,
 };
@@ -503,28 +503,6 @@ impl ReadCall {
             return Err(Reason::Unauthorized(Default::default()));
         }
         Ok(())
-    }
-
-    pub(crate) async fn lookup_wakeup_layout(&self, id: uuid::Uuid) -> Result<rtdb_tx::transact::LayoutRead, Anomaly> {
-        let scope = self.reader_scope();
-        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope))?;
-        self.attachment().lookup_wakeup_layout(id, submit_principal(&self.principal)).await
-    }
-
-    pub(crate) async fn wakeup_lane_for_firing(
-        &self, firing: rtdb_typed::submit::wakeup_lane::WakeupFiring,
-    ) -> Result<rtdb_typed::submit::wakeup_lane::WakeupLaneLookup<rtdb_typed::changes::WriterChangeCursor>, Anomaly> {
-        let scope = self.reader_scope();
-        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope))?;
-        self.attachment().wakeup_lane_for_firing(firing, submit_principal(&self.principal)).await
-    }
-
-    pub(crate) async fn member_start(
-        &self, wake: rtdb_typed::submit::wakeup_lane::MemberWake,
-    ) -> Result<rtdb_typed::submit::wakeup_lane::MemberStart, Anomaly> {
-        let scope = self.reader_scope();
-        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope))?;
-        self.attachment().member_start(wake, submit_principal(&self.principal)).await
     }
 
     /// The writer's signature over a committed prefix that reaches `covers`. A replica answers with the one its read index
@@ -1369,7 +1347,7 @@ impl WriteCall {
         Ok(proto::AnswerEvidence { cut: Some(cut), signed_cut, seal: bytes::Bytes::new() })
     }
 
-    /// Whether the caller may learn the names of what others hold here: wakeups, the census and pins. They belong to whoever
+    /// Whether the caller may learn the names of what others hold here: the census and pins. They belong to whoever
     /// may read the whole database.
     fn may_learn_names(&self) -> bool {
         held(&self.principal, self.database.database_name()).reads && self.reader_scope() == ScopeFilter::Unrestricted
@@ -1722,10 +1700,6 @@ fn erased_evidence(
 }
 
 fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
-    if let Some(lost) = rtdb_typed::changes::LostHistory::of_anomaly(error) {
-        return Reason::HistoryLost(typed_wire::changes::keyed::lost_history_to_wire(lost));
-    }
-    if rtdb_database::errors::nothing_lost(error) { return Reason::NothingLost(proto::Empty {}); }
     if error.is(&Kind::NotFound(NotFoundKind::CutRetired))
         && let Some(position) = error.context.get("position").and_then(|value| value.as_u64())
     {
@@ -1868,15 +1842,6 @@ mod tests {
         assert_eq!(unsettled_write_reason(database, &retired), Reason::CutRetired(proto::refusal::CutRetired {
             cut: Some(proto::Cut { database_id: to_wire(database), position: Some(7), time_micros: Some(9) }),
         }));
-        for reason in [rtdb_typed::changes::LossReason::BelowFloor, rtdb_typed::changes::LossReason::Inherited] {
-            let lost = rtdb_typed::changes::LostHistory { through: rtdb_value::coord::Version(6), reason };
-            let Reason::HistoryLost(wire) = unsettled_write_reason(database, &lost.named_in(retired.clone())) else {
-                panic!("a firing that has to give up history learns what");
-            };
-            assert_eq!(typed_wire::changes::keyed::lost_history(&wire).unwrap(), lost);
-        }
-        let kept = Anomaly::from_code(rtdb_writer::errors::NOTHING_LOST, "not lost");
-        assert_eq!(unsettled_write_reason(database, &kept), Reason::NothingLost(proto::Empty {}));
         let other = Anomaly::from_code(rtdb_database::errors::UNAVAILABLE, "stopped").with_prior_use_unknown();
         assert_eq!(unsettled_write_reason(database, &other), crate::protocol::status::reason_for_anomaly(&other));
     }

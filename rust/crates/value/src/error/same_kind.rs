@@ -170,9 +170,6 @@ fn same_conflict(left: &ConflictKind, right: &ConflictKind) -> bool {
         ConflictKind::IncarnationChanged => matches!(right, ConflictKind::IncarnationChanged),
         ConflictKind::FenceLineageSuperseded => matches!(right, ConflictKind::FenceLineageSuperseded),
         ConflictKind::GlobalChanged => matches!(right, ConflictKind::GlobalChanged),
-        ConflictKind::WakeupFiringNotPending => matches!(right, ConflictKind::WakeupFiringNotPending),
-        ConflictKind::WakeupSourcesRetired => matches!(right, ConflictKind::WakeupSourcesRetired),
-        ConflictKind::LayoutGenerationStale => matches!(right, ConflictKind::LayoutGenerationStale),
         ConflictKind::HoldGated => matches!(right, ConflictKind::HoldGated),
         ConflictKind::FenceRebuildConflict => matches!(right, ConflictKind::FenceRebuildConflict),
     }

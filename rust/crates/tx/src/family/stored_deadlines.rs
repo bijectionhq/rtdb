@@ -127,7 +127,7 @@ pub open spec fn ends(message: proto::CancelledDeadline, cancelled: CancelledDea
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures address_says(out, *held)))]
-fn row_deadline_address(held: &RowDeadlineAddress) -> proto::RowDeadlineAddress {
+pub(super) fn row_deadline_address(held: &RowDeadlineAddress) -> proto::RowDeadlineAddress {
     proto::RowDeadlineAddress {
         table: Some(table_ref(&held.key.table)), key: Some(held.key.bytes.to_vec()), role: Some(held.role.clone()),
     }

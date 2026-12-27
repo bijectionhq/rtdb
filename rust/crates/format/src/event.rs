@@ -114,13 +114,6 @@ pub fn writer_change_key(table: &TableRef, header: EventHeader) -> [u8; 32] {
 /// The receipt of the one schema event that a commit has for `table`. It goes before each row event of the commit.
 pub fn schema_change_key(table: &TableRef) -> [u8; 32] { change_event_key(table, ChangeEventOrder::Schema, &[b"schema"]) }
 
-/// The ordinal that a writer's change key of `iid` states, or `None` for another table's or row's key and another phase.
-pub fn writer_change_ordinal(table: &TableRef, iid: &Iid, key: &[u8; 32]) -> Option<u64> {
-    let [_, a, b, c, d, e, f, g, h, ..] = *key;
-    let ordinal = u64::from_be_bytes([a, b, c, d, e, f, g, h]);
-    (change_event_key(table, ChangeEventOrder::Writer(ordinal), &[&iid.0]) == *key).then_some(ordinal)
-}
-
 fn change_event_order_prefix(order: ChangeEventOrder) -> (u8, u64, usize) {
     match order {
         ChangeEventOrder::Schema => (0, 0, 17),
@@ -742,20 +735,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_writer_change_key_states_its_ordinal() {
+    fn a_schema_event_goes_before_each_row_event_of_its_commit() {
         let (table, iid) = (TableRef::new("public", "orders"), Iid([7; 16]));
-        for ordinal in [0, 1, 1 << 40, u64::MAX] {
-            let key = change_event_key(&table, ChangeEventOrder::Writer(ordinal), &[&iid.0]);
-            assert_eq!(writer_change_ordinal(&table, &iid, &key), Some(ordinal));
-            assert_eq!(writer_change_ordinal(&table, &Iid([8; 16]), &key), None);
-        }
         for order in [ChangeEventOrder::Ledger, ChangeEventOrder::Writer(0), ChangeEventOrder::RangeErase, ChangeEventOrder::ExactImage] {
             assert!(schema_change_key(&table) < change_event_key(&table, order, &[&iid.0]));
         }
         assert_ne!(schema_change_key(&table), schema_change_key(&TableRef::new("app", "other")));
-        for order in [ChangeEventOrder::Schema, ChangeEventOrder::Ledger, ChangeEventOrder::RangeErase, ChangeEventOrder::ExactImage] {
-            assert_eq!(writer_change_ordinal(&table, &iid, &change_event_key(&table, order, &[&iid.0])), None);
-        }
     }
 
     #[test]

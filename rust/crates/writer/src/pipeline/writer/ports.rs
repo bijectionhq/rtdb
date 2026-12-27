@@ -13,10 +13,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
 use rtdb_history::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
-use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
-    submit::{HistoryWindow, wakeup_lane::{MemberStart, MemberWake, WakeupLaneAddress, WakeupFiring, WakeupLaneLookup}},
-};
+use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
@@ -78,18 +75,6 @@ pub(super) enum WriterControl {
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
-    OpenWakeupLane {
-        address: WakeupLaneAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
-        reply: Reply<(KeySelector, Lane<WriterChangeCursor>)>,
-    },
-    LookupWakeupLayout { id: uuid::Uuid, principal: [u8; 32], reply: Reply<rtdb_tx::transact::LayoutRead> },
-    WakeupLaneForFiring {
-        firing: WakeupFiring,
-        principal: rtdb_value::hash::Digest,
-        reply: Reply<WakeupLaneLookup<WriterChangeCursor>>,
-    },
-    MemberStart { wake: MemberWake, principal: rtdb_value::hash::Digest, reply: Reply<MemberStart> },
-    RequireDeclaredKeyHistory { table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version, reply: Reply<()> },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
     ObserveHead(Reply<()>),
@@ -278,7 +263,6 @@ impl WriterControl {
     async fn execute_group_2(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         let ctrl = self.exec_adapter_seals(db, status).await?;
         let ctrl = ctrl.exec_cut_openings_and_pins(db, status).await?;
-        let ctrl = ctrl.exec_wakeups(db, status).await?;
         ctrl.exec_erasure_and_seat_ops(db, status).await
     }
 
@@ -498,28 +482,6 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::EraseSite(reply) => finish(db, status, reply, Ok(db.erasure().erase_site())),
-            other => return Some(other),
-        }
-        None
-    }
-
-    async fn exec_wakeups(self, db: &mut WriterCore, _status: &Observations) -> Option<Self> {
-        match self {
-            Self::OpenWakeupLane { address, principal, guard, reply } => {
-                send_reply(reply, db.open_wakeup_lane(&address, principal, guard).await);
-            }
-            Self::LookupWakeupLayout { id, principal, reply } => {
-                send_reply(reply, db.lookup_wakeup_layout(id, principal).await);
-            }
-            Self::WakeupLaneForFiring { firing, principal, reply } => {
-                send_reply(reply, db.wakeup_lane_for_firing(&firing, principal).await);
-            }
-            Self::MemberStart { wake, principal, reply } => {
-                send_reply(reply, db.member_start(&wake, principal).await);
-            }
-            Self::RequireDeclaredKeyHistory { table, key, predecessor, reply } => {
-                send_reply(reply, db.require_declared_key_history(&table, &key, predecessor).await);
-            }
             other => return Some(other),
         }
         None
@@ -1141,36 +1103,6 @@ impl WriterHandle {
 
     pub async fn update_cursor_pin(&self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
         self.call_control(|reply| WriterControl::UpdateCursorPin { name, command, reply }).await
-    }
-
-    /// Opens a durable keyed lane under the writer's applied predecessor and keeper deadline head.
-    pub async fn open_wakeup_lane(
-        &self, address: WakeupLaneAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
-    ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
-        self.call_control(|reply| WriterControl::OpenWakeupLane { address, principal, guard, reply }).await
-    }
-
-    pub async fn lookup_wakeup_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
-        self.call_control(|reply| WriterControl::LookupWakeupLayout { id, principal, reply }).await
-    }
-
-    /// Reads the current lane from an exact, pending firing of this database.
-    pub async fn wakeup_lane_for_firing(
-        &self, firing: WakeupFiring, principal: rtdb_value::hash::Digest,
-    ) -> Result<WakeupLaneLookup<WriterChangeCursor>> {
-        self.call_control(|reply| WriterControl::WakeupLaneForFiring { firing, principal, reply }).await
-    }
-
-    /// Where the host of a pending unkeyed wake of this database can start to read.
-    pub async fn member_start(&self, wake: MemberWake, principal: rtdb_value::hash::Digest) -> Result<MemberStart> {
-        self.call_control(|reply| WriterControl::MemberStart { wake, principal, reply }).await
-    }
-
-    /// Certifies the registered column's coverage from a standalone Changes interest's lower cut.
-    pub async fn require_declared_key_history(
-        &self, table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version,
-    ) -> Result<()> {
-        self.call_control(|reply| WriterControl::RequireDeclaredKeyHistory { table, key, predecessor, reply }).await
     }
 
     pub async fn erase_site(&self) -> Result<crate::EraseSite> {

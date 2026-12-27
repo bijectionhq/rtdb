@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/log/src/database_scope.rs"],
+      "paths": [
+        "rust/crates/log/src/database_scope.rs"
+      ],
       "require": {
         "a seal over an Open head settles its row append at the fenced end before the register takes the annex": "async fn settle_at_fence\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if rolls\\.is_some_and\\(\\|from\\| from != segment\\.id\\) \\{ return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\); \\}\\s+let replication = self\\.verifier\\.now\\(\\)\\.replication\\(\\);\\s+let \\(end, _, quorum\\) = self\\.fence\\(&segment\\)\\.await\\?\\.check\\(&segment, self\\.verifier\\.now\\(\\)\\)\\?;\\s+if !quorum \\{ return Err\\(Refusal::InvalidFence\\.into\\(\\)\\); \\}\\s+annex\\.row_deadlines = crate::deadline::decided_row_deadline_roots\\(\\s+self\\.segments\\(\\)\\.as_ref\\(\\), &self\\.db, &head\\.value, Some\\(end\\), &annex, replication,\\s+\\)\\.await\\?;\\s+annex\\.row_deadline_append = None;\\s+Ok\\(Some\\(annex\\.encode\\(\\)\\?\\)\\)[\\s\\S]*?async fn seal_over_annex_changes\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let settled = self\\.settle_at_fence\\(&observed\\.head, &next, rolls\\)\\.await\\?;\\s+match self\\.heads\\(\\)\\.replace\\(route\\.clone\\(\\), with_settled\\(envelope, settled\\)\\)\\.await \\{"
       }
@@ -16,27 +18,6 @@
         "the observed head version fences publication against a seal": "if matches!\\(observed\\.value, Head::Ended \\{ \\.\\. \\}\\) \\{\\s+return Err\\(Refusal::Ended \\{ current: Box::new\\(observed\\) \\}\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?let mut open = self\\.open_annex\\(observed\\)\\.await\\?;[\\s\\S]*?self\\.update_annex\\(open\\)\\.await",
         "the row due notice shares the fired roots' head CAS": "if !step::fires\\(next\\.fired\\.is_some\\(\\), next\\.fired == current\\.fired, next\\.slots == current\\.slots\\) \\{\\s+return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s+\\}\\s+self\\.publish_head_roots\\(staged\\)\\.await",
         "settling a row append verifies the end and whole authenticated group before selecting new roots": "(?s)decided_row_deadline_roots\\(\\s+self\\.segments\\(\\)\\.as_ref\\(\\), &self\\.db, head, through, annex, self\\.verifier\\.now\\(\\)\\.replication\\(\\),\\s+\\)\\.await\\s+\\}\\s+\\}\\s+(?:///[^\\n]*\\s+)*pub\\(crate\\) fn reserved_within\\([^\\n]*\\s+pub\\(crate\\) async fn decided_row_deadline_roots\\(\\s+segments: &dyn SegmentReads, db: &DbRef,\\s+head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,\\s+\\) -> ReadResult<RowDeadlineRoots> \\{\\s+let Some\\(append\\) = annex\\.row_deadline_append else \\{ return Ok\\(annex\\.row_deadlines\\) \\};\\s+if\\s+pending::ends_below\\(append\\.at\\.0,\\s+through\\.map\\(\\|end\\|\\s+end\\.0\\)\\)\\s+\\{\\s+return\\s+Ok\\(annex\\.row_deadlines\\);\\s+\\}\\s+let \\(segment, segment_end\\) = match crate::database_scope::resolve_history_holding\\(segments, &crate::log_address::log_ref\\(db\\), head, append\\.at\\)\\.await\\? \\{\\s+crate::HistoryHolding::Segment \\{ segment, end \\} => \\(segment, end\\),\\s+crate::HistoryHolding::Released\\(_\\) => return Err\\(Refusal::Busy\\),\\s+crate::HistoryHolding::Lost\\(loss\\) => return Err\\(loss\\.into_refusal\\(\\)\\),\\s+\\};\\s+let batch = match segments\\.plain_batch\\(&segment, append\\.at\\)\\.await \\{\\s+Ok\\(batch\\) => batch,\\s+Err\\(refusal\\) => match crate::database_scope::classify_read_refusal::<logkeeper_contract::PlainBatch>\\(\\s+segments, &segment, append\\.at, segment_end, refusal\\.clone\\(\\),\\s+\\)\\.await\\? \\{\\s+crate::HistoryRead::Held\\(batch\\) => batch,\\s+crate::HistoryRead::Uncommitted => return Err\\(match refusal \\{\\s+Refusal::Uncommitted \\{ \\.\\. \\} => refusal,\\s+_ => Refusal::Busy,\\s+\\}\\),\\s+crate::HistoryRead::Released\\(_\\) => return Err\\(Refusal::Busy\\),\\s+crate::HistoryRead::Lost\\(loss\\) => return Err\\(loss\\.into_refusal\\(\\)\\),\\s+\\},\\s+\\};.*?let seal = batch\\.seal\\(\\);\\s+let commit = batch\\.commit\\(append\\.at\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+if !segment\\.genesis\\.well_formed_with_replication\\(replication\\)\\s+\\|\\| segment_end\\.is_some_and\\(\\|end\\| seal\\.last > end\\)\\s+\\|\\| VerifiedSeal::verify\\(&segment\\.genesis, &seal\\)\\.is_err\\(\\)\\s+\\{\\s+return Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let commitment = if batch\\.commits\\(\\)\\.len\\(\\) == 1 \\{ commit \\} else \\{ seal\\.plain_root \\};\\s+Ok\\(match\\s+pending::after_read\\(append\\.at\\.0,\\s+seal\\.last\\.0,\\s+commitment\\s+==\\s+append\\.commitment\\)\\s+\\{\\s+pending::Roots::Reserved\\s+=>\\s+append\\.next,\\s+pending::Roots::Current\\s+=>\\s+annex\\.row_deadlines,\\s+\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/history/src/row_deadline.rs"
-      ],
-      "require": {
-        "firing replaces the armed slot with the same event still pending": "let fired = FiredPending \\{ armed, fired_at_micros: witnessed_micros \\};\\s+\\*slot = Slot::FiredPending\\(fired\\);\\s+Some\\(fired\\)",
-        "a matching commit coalesces into one wakeup slot at its custody address (R73)": "pub fn observe_wakeup\\([\\s\\S]*?match self\\.0\\.entry\\(WAKEUP_PURPOSE\\.to_owned\\(\\)\\) \\{\\s*Entry::Occupied\\(mut entry\\) => \\{\\s*let IndexedSlot::Wakeup \\{ observed_through, \\.\\. \\} = entry\\.get_mut\\(\\) else \\{\\s*return Err\\(Refusal::InvalidRole\\);\\s*\\};\\s*\\*observed_through = \\(\\*observed_through\\)\\.max\\(changed_at\\);\\s*Ok\\(None\\)",
-        "consuming the exact firing re-arms immediately if the cursor is behind (R73)": "pub fn consume_wakeup\\([\\s\\S]*?let IndexedSlot::Wakeup \\{ slot, observed_through \\} = \\*entry\\.get\\(\\)[\\s\\S]*?if !slot_step::wakes_again\\(slot\\.shown\\(\\), event_id\\.as_u128\\(\\), consumed_through, observed_through\\)\\? \\{\\s*entry\\.remove\\(\\);\\s*return Ok\\(None\\);\\s*\\}\\s*let \\(slot, armed\\) = Self::immediate_wakeup\\(observed_through, event_id, new_event\\(\\)\\)\\?;\\s*entry\\.insert\\(slot\\);\\s*Ok\\(Some\\(armed\\)\\)[\\s\\S]*?let armed = Armed \\{ at_micros: 0, event_id \\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
-      ],
-      "require": {
-        "the wakeup checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)": "let \\(next, restored\\) = index\\.stage_rewind\\(roots, rewind\\.clone\\(\\)\\)\\.await\\?;[\\s\\S]*?let \\(next, fired\\) = index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)\\.await\\?;[\\s\\S]*?index\\.record_wakeup_cut\\(next, wakeups\\.version\\(\\)\\)\\.await\\?",
-        "the cursor must name its own enrollment and consume its firing in the selected append (R73)": "let selected = match frame\\.as_ref\\(\\)\\.map\\(SubmitFrame::outcome\\) \\{\\s*Some\\(BatchOutcome::Writes \\{ branch, \\.\\. \\}\\) => \\{[\\s\\S]*?let submission = request\\.submission\\(\\)\\.ok_or_else\\(invalid_frame\\)\\?;\\s*let ops = submission\\.applied_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_frame\\)\\?;\\s*Some\\(\\(\\*submission\\.principal\\(\\), ops\\)\\)",
-        "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)": "let decoded_tx;\\s*let tx: &rtdb_tx::transact::ResolvedTransact = if let Some\\(staged\\) = write\\.transaction\\(\\) \\{\\s*staged\\s*\\} else \\{\\s*let Some\\(EntryBatch::Application\\(tx\\)\\) = EntryBatch::read\\(&write\\.entry\\.sections\\)\\? else \\{[\\s\\S]*?let decision = owner\\.decide\\(tx, write\\.wakeup_edits, &write\\.erased_series\\)\\?;[\\s\\S]*?application = Self::with_wakeups\\(application, decision\\);[\\s\\S]*?let decision = self\\.registry\\.decide\\(tx\\.receipt\\(\\)\\.basis\\.version\\(\\), selected, \\|interests, decision\\| \\{\\s*wakeups::observe\\(interests, tx, self\\.head\\.snapshot\\(\\)\\.lineage_keys\\(\\), decision\\)\\?;\\s*interests\\.observe_places\\(decision, erased_series\\.iter\\(\\)\\.map\\(\\|\\(table, place\\)\\| \\(table, place\\.as_slice\\(\\)\\)\\)\\)\\s*\\}\\)\\?;",
-        "the owner frame stages one wakeup per custody key before the same append binds its roots (R73)": "edits\\.iter\\(\\)\\.flatten\\(\\),\\s*\\|roots\\| RowDeadlineAppend::for_group\\(&records, roots\\), segment,[\\s\\S]*?for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut refired, &mut ended\\)\\.await\\.map_err\\(before_append\\)\\?;\\s*\\}[\\s\\S]*?let append = bind\\(roots\\)[\\s\\S]*?log\\.reserve_row_deadline_append\\(observed, append\\)\\.await[\\s\\S]*?for wakeups in wakeups\\.into_iter\\(\\)\\.chain\\(keyed\\.as_ref\\(\\)\\) \\{\\s*for \\(address, edit\\) in wakeups\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(wakeups\\.version\\(\\), slots\\)\\?[\\s\\S]*?index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)"
       }
     },
     {
@@ -56,17 +37,11 @@
       }
     },
     {
-      "paths": ["rust/crates/log/src/database_scope.rs"],
-      "require": {
-        "a birth installs its prospective slots with the digest of the exact child root in one create-only put (R73)": "let crate::scoped_head::BirthAnnex \\{ row_deadlines, standing \\} = annex\\.into\\(\\);\\s*let annex = HeadAnnex \\{ row_deadlines, control: Control::standing\\(standing\\), \\.\\.HeadAnnex::default\\(\\) \\}\\.encode\\(\\)\\?;\\s*self\\.heads\\(\\)\\.birth\\(&self\\.db, Birth \\{ annex, opaque_root_digest: root_digest\\(&root\\), feed_key \\}\\)\\.await"
-      }
-    },
-    {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs"
+        "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "public wakeup edits lower into the selected Submit mutation (R73)": "Some\\(Op::Wakeup\\(edit\\)\\) => Ok\\(tx::Mutation::Wakeup\\(typed_wire::wakeup_from_wire\\(edit\\)\\?\\)\\)"
+        "a birth installs its prospective slots with the digest of the exact child root in one create-only put (R73)": "let crate::scoped_head::BirthAnnex \\{ row_deadlines, standing \\} = annex\\.into\\(\\);\\s*let annex = HeadAnnex \\{ row_deadlines, control: Control::standing\\(standing\\), \\.\\.HeadAnnex::default\\(\\) \\}\\.encode\\(\\)\\?;\\s*self\\.heads\\(\\)\\.birth\\(&self\\.db, Birth \\{ annex, opaque_root_digest: root_digest\\(&root\\), feed_key \\}\\)\\.await"
       }
     },
     {
@@ -75,41 +50,6 @@
       ],
       "require": {
         "the pool feed derives row due changes from the committed fired root in the head annex": "if let Some\\(fired_root\\) = annex\\.row_deadlines\\.fired\\s+\\&\\& previous_fired_root != Some\\(fired_root\\)\\s+\\{\\s+return Ok\\(FeedChangeKind::RowDue \\{ fired_root \\}\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/submit/wakeup_lane/decision.rs"
-      ],
-      "require": {
-        "the owner matches the selected branch's row effects against its edited enrollment registry (R73)": "self\\.select_edits\\(principal, ops, &mut decision\\)\\?;\\s*\\}\\s*let registry = \\(!decision\\.enrollments\\.is_empty\\(\\)\\)\\.then\\(\\|\\| self\\.after\\(&decision\\.enrollments, at\\)\\)\\.transpose\\(\\)\\?;\\s*observe\\(&registry\\.as_ref\\(\\)\\.unwrap_or\\(self\\)\\.interests, &mut decision\\)\\?;[\\s\\S]*?for edit in edits \\{[\\s\\S]*?entries\\.insert\\(interest\\.id, AdmittedInterest::new\\(\\*principal, interest\\.clone\\(\\), at\\)\\);[\\s\\S]*?entries\\.remove\\(id\\);[\\s\\S]*?Self::from_enrollments\\(entries\\.into_values\\(\\)\\)",
-        "the wakeup advance uses the same enroller and slot guard in both decisions (R73)": "let entry = self\\.entries\\.get\\(interest\\)\\.ok_or_else\\(\\|\\| stale\\(\\\"The wakeup enrollment is absent\\\"\\)\\)\\?;\\s*entry\\.require_principal\\(principal\\)\\?;[\\s\\S]*?decision\\.consume\\(address, \\*event, \\*through\\)\\?;",
-        "both decisions observe their own rows before consuming the exact wakeup firing (R73)": "pub fn apply\\(&self, version: Version, slots: &mut Slots\\)[\\s\\S]*?if self\\.observed \\{\\s*armed = slots\\.observe_wakeup\\(version\\.0, \\|\\| self\\.next_event\\)[\\s\\S]*?if let Some\\(\\(event, through\\)\\) = self\\.consumed \\{\\s*armed = slots\\.consume_wakeup\\(event, through\\.0, \\|\\| self\\.next_event\\)",
-        "a wakeup interest is considered once per changed table and member after grouping its rows (R73)": "for \\(table, key\\) in rows \\{[\\s\\S]*?groups\\.entry\\(\\(table, place\\)\\)[\\s\\S]*?for \\(\\(table, place\\), \\(interests, mut hashes\\)\\) in groups \\{\\s*hashes\\.sort_unstable\\(\\);[\\s\\S]*?for interest in &interests\\.ordered \\{\\s*(?://[^\\n]*\\n\\s*)*if interests\\.enrolled\\.precedes\\(&interest\\.id\\.into\\(\\), at\\) \\{ continue; \\}\\s*if interest\\.members\\.as_ref\\(\\)\\.is_some_and\\(\\|members\\| !members\\.admits\\(place\\)\\) \\{ continue; \\}[\\s\\S]*?let \\(at, met\\) = first_within\\(&hashes, next, range\\.start\\(\\), range\\.end\\(\\)\\);\\s*next = at;\\s*if !met \\{ continue; \\}[\\s\\S]*?decision\\.observe\\(address\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/submit/wakeup_lane.rs"
-      ],
-      "require": {
-        "the owner principal must match the charged wakeup enrollment (R73)": "pub fn require_enroller\\(enroller: Digest, principal: Digest\\) -> Result<\\(\\)> \\{\\s*if enroller != principal \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/decided.rs"
-      ],
-      "require": {
-        "the embedded decision validates the wakeup before publishing its rows and receipt (R73)": "decided\\.arm\\.wakeups\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(Mutation::Wakeup\\)\\.collect\\(\\);[\\s\\S]*?state\\.apply_wakeups\\(position,\\s+selected,\\s+&decided\\.writes,\\s+self,\\s+&mut\\s+effects\\.feed,\\s+erased,\\s+super::Taken::Own\\(&decided\\.writes\\),\\s+&ErasedAddresses::default\\(\\),\\s+&lost\\)\\s+\\.map_err\\(\\|error\\|\\s+Refusal::Wakeup\\(Box::new\\(error\\)\\)\\)\\?;[\\s\\S]*?self\\.receipts\\.insert\\(decided\\.receipt_key\\(\\),\\s+receipt\\);\\s+self\\.publish\\(position\\.0,\\s+state,\\s+effects,\\s+&Step::Decided\\s+\\{\\s+receipt:\\s+&decided\\.receipt_key\\(\\),\\s+fingerprint:\\s+&decided\\.fingerprint,\\s+branch:\\s+decided\\.branch\\(\\),\\s+\\}\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed-memory/src/memory/deadlines.rs"
-      ],
-      "require": {
-        "the embedded owner selects and applies through the shared wakeup decision (R73)": "fn settle_wakes[\\s\\S]*?for \\(address, edit\\) in observed\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(observed\\.version\\(\\), &mut slots\\)\\?;\\s*self\\.deadlines\\.replace\\(row\\.clone\\(\\), slots\\);[\\s\\S]*?let decision = self\\.wakeups\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\?;[^}]*?interests\\.observe_places\\(decision, places\\.iter\\(\\)\\.map\\(\\|\\(table, place\\)\\| \\(table, place\\.as_slice\\(\\)\\)\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?self\\.settle_wakes\\(&decision\\)\\?;\\s*self\\.settle_wakes\\(&keyed\\)\\?;"
       }
     },
     {

@@ -24,9 +24,6 @@
     "proof::admission_w29_step::receipt_says": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
     "proof::admission_w29_step::left_unborn": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
     "proof::admission_w29_step::same_fork": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
-    "proof::row_deadlines_w29_step::is_keyed_wake": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-    "proof::row_deadlines_w29_step::event_over": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-    "proof::row_deadlines_w29_step::head_stands": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
     "proof::row_deadlines_w29_step::listing_void": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
     "proof::retention_w29_step::walk_cut": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
     "proof::retention_w29_step::above_floor": "rust/crates/typed-memory/src/memory/retention/retention_w29_step.rs",
@@ -201,57 +198,6 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs",
           "function": "same_fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_row_deadlines_is_keyed_wake": {
-      "defect": "Converts a wake that belongs to an extension.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "find": "    wakeup && home\n",
-          "replace": "    wakeup\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "function": "is_keyed_wake",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_row_deadlines_event_over": {
-      "defect": "Fires an event that has no slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "find": "        None => true,\n",
-          "replace": "        None => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "function": "event_over",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c05_row_deadlines_head_stands": {
-      "defect": "Takes any earlier head for the one that stands.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "find": "    read == standing\n",
-          "replace": "    read <= standing\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_runner/row_deadlines/row_deadlines_w29_step.rs",
-          "function": "head_stands",
           "category": "postcondition not satisfied"
         }
       ]

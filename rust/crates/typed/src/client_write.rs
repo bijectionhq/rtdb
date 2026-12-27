@@ -84,7 +84,7 @@ fn reach(op: &Mutation) -> Reach<&TableName> {
         Mutation::InstantSeries(edit) => step::series(&edit.table),
         Mutation::Delta(crate::submit::FieldDelta { table, .. }) | Mutation::Add(crate::submit::BoundedAdd { table, .. }) => step::counter(table),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::ExpireIndexStage(_) => Reach::Maintenance,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Wakeup(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Interest(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => Reach::NoTable,
     }
 }

@@ -1,11 +1,10 @@
 {
-  "summary": "Arrow slice bounds, filter operands, request admission, wakeup checkpoints, ranked framing and parent root reads.",
+  "summary": "Arrow slice bounds, filter operands, request admission, ranked framing and parent root reads.",
   "caller_sources": [
     "rust/crates/format/src/ipc/decoded_schema.rs",
     "rust/crates/format/src/ipc/nulls.rs",
     "rust/crates/typed/src/filter/operand.rs",
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
-    "rust/crates/row-deadlines/src/wakeup_cuts.rs",
     "rust/crates/typed/src/maintained/ranked_answer/layout.rs",
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
@@ -56,16 +55,6 @@
     "proof::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
     "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::wakeup_cuts_step::inline_visible": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::rewind_due": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::more_edits": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::trim_batch": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::directory_word": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::directory_version": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::inline_present": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::cut_namespace": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::version_bytes": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-    "proof::wakeup_cuts_step::inline_root": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
     "proof::layout_step::bool_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
     "proof::layout_step::option_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
     "proof::layout_step::origin_tag": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
@@ -88,108 +77,360 @@
   "controls": {
     "wire_name_reversed": {
       "defect": "A different descriptor name passes the comparison.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "name == expected", "replace": "name != expected"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "same_name", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "name == expected",
+          "replace": "name != expected"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_read_unbounded": {
       "defect": "Reads can send an unbounded query list.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "same_name(message, \".rtdb.data.v1.ReadRequest\")", "replace": "same_name(message, \".rtdb.data.v1.ReadReply\")"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "read_message", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "same_name(message, \".rtdb.data.v1.ReadRequest\")",
+          "replace": "same_name(message, \".rtdb.data.v1.ReadReply\")"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "read_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_query_spelling": {
       "defect": "The query list escapes its bound because only a different field is recognized.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "same_name(field, \"queries\")", "replace": "same_name(field, \"query\")"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "queries_field", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "same_name(field, \"queries\")",
+          "replace": "same_name(field, \"query\")"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "queries_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_query_overreach": {
       "defect": "The query cap is imposed on every field of a read.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "read_message(message) && queries_field(field)", "replace": "read_message(message) || queries_field(field)"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "query_limit", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "read_message(message) && queries_field(field)",
+          "replace": "read_message(message) || queries_field(field)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "query_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_charge_boundary": {
       "defect": "An exact fit is mistaken for overflow.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "more <= usize::MAX - held", "replace": "more < usize::MAX - held"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "charge_fits", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "more <= usize::MAX - held",
+          "replace": "more < usize::MAX - held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "charge_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_charge_unadded": {
       "defect": "Additional bytes are omitted even when the sum fits.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "Some(held + more)", "replace": "Some(held)"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "exact_charge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "Some(held + more)",
+          "replace": "Some(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "exact_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_charge_wrap": {
       "defect": "Overflow resets the charge to zero.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "None => usize::MAX,", "replace": "None => 0,"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "capped_charge", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "None => usize::MAX,",
+          "replace": "None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "capped_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_unbilled_overhead": {
       "defect": "The retained message excludes allocation overhead.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "capped_charge(message, overhead)", "replace": "message"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "retained_bytes", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "capped_charge(message, overhead)",
+          "replace": "message"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "retained_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_unbilled_walk": {
       "defect": "Allocations counted by the field walk are omitted.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "capped_charge(walked, retained_bytes", "replace": "capped_charge(0, retained_bytes"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "request_memory", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "capped_charge(walked, retained_bytes",
+          "replace": "capped_charge(0, retained_bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "request_memory",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_refusal_rechecked": {
       "defect": "A status relay tries to admit the evidence while unpacking a refusal.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "Check::Request | Check::Refusal => false,", "replace": "Check::Request => false, Check::Refusal => true,"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "admit_evidence", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "Check::Request | Check::Refusal => false,",
+          "replace": "Check::Request => false, Check::Refusal => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "admit_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wire_unread_reply_settled": {
       "defect": "An unread reply is mistaken for proof of nonexecution.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "find": "Check::Reply | Check::Refusal => true,", "replace": "Check::Reply => false, Check::Refusal => true,"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs", "function": "unread_effect_unknown", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "Check::Reply | Check::Refusal => true,",
+          "replace": "Check::Reply => false, Check::Refusal => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "function": "unread_effect_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_bool_tag": {
       "defect": "The truncation flag is lost.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ if value { 1 } else { 0 } }", "replace": "{ 0 }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "bool_tag", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ if value { 1 } else { 0 } }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "bool_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_option_tag": {
       "defect": "An absent field announces a value.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "bool_tag(present)", "replace": "bool_tag(!present)"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "option_tag", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "bool_tag(present)",
+          "replace": "bool_tag(!present)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "option_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_origin_tag": {
       "defect": "A staged row claims a committed origin.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ if committed { 1 } else { 2 } }", "replace": "{ 1 }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "origin_tag", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ if committed { 1 } else { 2 } }",
+          "replace": "{ 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "origin_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_mode_tag": {
       "defect": "A published corpus appears exact.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "bool_tag(published)", "replace": "bool_tag(false)"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "mode_tag", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "bool_tag(published)",
+          "replace": "bool_tag(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "mode_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_ordinal_word": {
       "defect": "Every pair names the first left hit.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ ordinal as u64 }", "replace": "{ 0 }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "ordinal_word", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ ordinal as u64 }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "ordinal_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_high_word": {
       "defect": "The lower word is emitted twice.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ ((value as u128) >> 64) as u64 }", "replace": "{ value as u64 }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "high_word", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ ((value as u128) >> 64) as u64 }",
+          "replace": "{ value as u64 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "high_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_low_word": {
       "defect": "The lower word of a statistic is dropped.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ value as u64 }", "replace": "{ 0 }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "low_word", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ value as u64 }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "low_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_has_item": {
       "defect": "The scan reaches beyond its last item.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ index < length }", "replace": "{ index <= length }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "has_item", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ index < length }",
+          "replace": "{ index <= length }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "has_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_after_item": {
       "defect": "The scan repeats an item.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "{ index + 1 }", "replace": "{ index }"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "after_item", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "{ index + 1 }",
+          "replace": "{ index }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "after_item",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "ranked_layout_snapshot_tag": {
       "defect": "A left-only snapshot claims to carry settled pairs.",
-      "mutate": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "find": "Shape::JoinedLeft => 5", "replace": "Shape::JoinedLeft => 6"}],
-      "expect": [{"file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs", "function": "snapshot_tag", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "find": "Shape::JoinedLeft => 5",
+          "replace": "Shape::JoinedLeft => 6"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_answer/layout_step.rs",
+          "function": "snapshot_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c12_decoded_schema_next_depth": {
       "defect": "Rejects a field at the depth limit.",
@@ -578,176 +819,6 @@
         {
           "file": "rust/crates/typed/src/filter/operand_step.rs",
           "function": "needs_shape",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_inline_visible": {
-      "defect": "Skips the exact checkpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    version <= at\n",
-          "replace": "    version < at\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "inline_visible",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_rewind_due": {
-      "defect": "Replays an applied marker.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    match latest { Some(version) => version < marker, None => false }\n",
-          "replace": "    match latest { Some(version) => version <= marker, None => false }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "rewind_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_more_edits": {
-      "defect": "Visits a row beyond a full batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    size < limit\n",
-          "replace": "    size <= limit\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "more_edits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_trim_batch": {
-      "defect": "Stops trimming after a full batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    if size == 0 { None } else { Some(more_edits(size, limit)) }\n",
-          "replace": "    if size == 0 { None } else { Some(!more_edits(size, limit)) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "trim_batch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_directory_word": {
-      "defect": "Orders checkpoint keys oldest first.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    u64::MAX - version\n",
-          "replace": "    version\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "directory_word",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_directory_version": {
-      "defect": "Returns the complemented version.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    u64::MAX - word\n",
-          "replace": "    word\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "directory_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_inline_present": {
-      "defect": "Treats an empty descriptor as a checkpoint.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    bytes != 0\n",
-          "replace": "    bytes == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "inline_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_cut_namespace": {
-      "defect": "Accepts a foreign key prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    match first { Some(byte) => byte == namespace, None => false }\n",
-          "replace": "    match first { Some(byte) => byte != namespace, None => false }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "cut_namespace",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_version_bytes": {
-      "defect": "Rejects a complete checkpoint word.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    Some(word)\n",
-          "replace": "    None\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "version_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c12_wakeup_cuts_inline_root": {
-      "defect": "Keeps an uncheckpointed slot root.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "find": "    match version { Some(_) => slots, None => None }\n",
-          "replace": "    slots\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_cuts_step.rs",
-          "function": "inline_root",
           "category": "postcondition not satisfied"
         }
       ]

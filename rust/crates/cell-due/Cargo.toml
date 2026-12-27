@@ -33,7 +33,6 @@ rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell-membership.workspace = true
 rtdb-cell-records.workspace = true
-rtdb-database.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-keys.workspace = true

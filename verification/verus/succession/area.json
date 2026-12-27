@@ -20,23 +20,6 @@
     "proof::laws::every_newborn_has_its_timers": "verification/verus/succession/laws.rs"
   },
   "controls": {
-    "conversions_have_no_timer": {
-      "defect": "A database takes over the pending wakes of a replaced lane layout and nothing converts them.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/succession.rs",
-          "find": "TakenOver { form: Form::AtCut, timer: Timer::Conversions }",
-          "replace": "TakenOver { form: Form::AtCut, timer: Timer::Unneeded }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/succession.rs",
-          "function": "inherit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_first_expiry_has_no_timer": {
       "defect": "A newborn takes over rows that expire and nobody asks for the first one.",
       "mutate": [
@@ -135,23 +118,6 @@
         {
           "file": "rust/crates/history/src/succession.rs",
           "function": "inherit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_plan_forgets_the_conversions": {
-      "defect": "The timers of a succession are counted without those of the conversions.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/succession.rs",
-          "find": "        .with(inherit(succession, Owed::WakeConversions))\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/succession.rs",
-          "function": "timers",
           "category": "postcondition not satisfied"
         }
       ]

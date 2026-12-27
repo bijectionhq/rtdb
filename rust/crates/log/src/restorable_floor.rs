@@ -67,7 +67,7 @@ impl RetainedHistory {
     }
 }
 
-/// A prepared change to the wakeup checkpoint directory. Firing state
+/// A prepared change to the row deadline index. Firing state
 /// belongs to the head that wins the comparison and is never replaced here.
 pub struct DeadlineTrim {
     /// The head the change was staged over, the only one that takes it. A sweep of the index pages moves the head to end

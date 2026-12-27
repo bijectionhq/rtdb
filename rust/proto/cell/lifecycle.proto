@@ -338,14 +338,14 @@ message ForkRequest {
   ForkPurpose purpose = 19;
 }
 
-// Which database owns the row deadlines and wakeups that the parent held at the cut. An unknown purpose is refused.
+// Which database owns the row deadlines and change interests that the parent held at the cut. An unknown purpose is refused.
 enum ForkPurpose {
   FORK_PURPOSE_UNSPECIFIED = 0;
-  // The child takes the parent's place: it owns every row deadline and wakeup live at the cut, under events of its own.
+  // The child takes the parent's place: it owns every row deadline and change interest live at the cut, under events of its own.
   // Refused with a filter, since a child continues the whole database or none of it.
   // The caller stops the parent. RTDB does not check that it did, and a parent that still runs fires the same duties.
   FORK_PURPOSE_CONTINUE = 1;
-  // The parent keeps its duties: the child has no row deadline and no wakeup until it writes one.
+  // The parent keeps its duties: the child has no row deadline and no change interest until it writes one.
   FORK_PURPOSE_BRANCH = 2;
 }
 

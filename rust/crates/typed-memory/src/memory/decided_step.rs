@@ -2,7 +2,7 @@
 //!
 //! Covers decided-record withholding, wire-format header classification, record
 //! coherence invariants, journal install predecessor/successor gating, pin-fence
-//! settlement checks, custody-edep advancement, and wakeup-apply eligibility.
+//! settlement checks, custody-edep advancement, and the commits that decide change interests.
 //!
 //! `verification/verus/w7_typed_mem_steps` mounts this file.
 
@@ -107,14 +107,10 @@ pub fn custody_edep_next(
     }
 }
 
-/// Checks whether `MemoryDatabase::commit` must run wakeup application.
+/// Checks whether `MemoryDatabase::commit` has change interests to decide.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (has_branch && !(arm_wakeups_empty && state_wakeups_empty)),
+    ensures out <==> (has_branch && !(no_edits && none_declared)),
 ))]
-pub fn should_apply_wakeups(
-    has_branch: bool,
-    arm_wakeups_empty: bool,
-    state_wakeups_empty: bool,
-) -> bool {
-    has_branch && !(arm_wakeups_empty && state_wakeups_empty)
+pub fn decides_interests(has_branch: bool, no_edits: bool, none_declared: bool) -> bool {
+    has_branch && !(no_edits && none_declared)
 }

@@ -33,20 +33,6 @@ pub(crate) fn listing_bytes(objects: usize, per_object: usize) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !wakeup,
-))]
-pub(crate) fn application_row(wakeup: bool) -> bool {
-    !wakeup
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!wakeup && named),
-))]
-pub(crate) fn deadline_matches(wakeup: bool, named: bool) -> bool {
-    !wakeup && named
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (named != Some(false)),
 ))]
 pub(crate) fn include_expiry(named: Option<bool>) -> bool {

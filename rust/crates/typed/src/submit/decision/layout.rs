@@ -36,7 +36,6 @@ pub enum RefusalClass {
     ClockExhausted,
     Capacity,
     Fence,
-    SourcesRetired,
 }
 
 /// A recorded outcome, as its commitment binds it. The frame header beside the commitment signs the cut and its time.
@@ -103,7 +102,6 @@ pub open spec fn class_code(class: RefusalClass) -> u8 {
         RefusalClass::ClockExhausted => 3u8,
         RefusalClass::Capacity => 4u8,
         RefusalClass::Fence => 5u8,
-        RefusalClass::SourcesRetired => 6u8,
     }
 }
 
@@ -225,7 +223,6 @@ impl RefusalClass {
             Self::ClockExhausted => 3,
             Self::Capacity => 4,
             Self::Fence => 5,
-            Self::SourcesRetired => 6,
         }
     }
 }

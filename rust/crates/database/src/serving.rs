@@ -1056,10 +1056,9 @@ impl HostedDatabase {
         }).await
     }
 
-    /// Reads a captured lane using the never-placed owner's signed postings and ordinary read admission.
+    /// Reads a keyed feed from the never-placed owner's signed postings and ordinary read admission.
     pub async fn adapter_keyed_changes(
-        &self, request: crate::feeds::AdapterChangesRequest, place: &[u8], key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
+        &self, request: crate::feeds::AdapterChangesRequest, keyed: &rtdb_typed::changes::KeyedSelection,
         cancellation: &CancellationToken,
     ) -> Result<crate::feeds::AdapterChanges> {
         cancellation.run_until_cancelled(read_past_erase(None, || async {
@@ -1068,44 +1067,11 @@ impl HostedDatabase {
             let head = admission.mask(&head);
             let keyed_basis = InflightBasis::of(&head);
             let page = crate::feeds::read_adapter_keyed_changes(
-                &head, &self.storage, &request, admission.floor_in_force(), place, key, lane,
+                &head, &self.storage, &request, admission.floor_in_force(), keyed,
             ).await?;
             self.handle.require_current_family(&keyed_basis).await?;
             Ok(page)
         })).await.ok_or_else(interrupted)?
-    }
-
-    /// Resolves the exact cursor revision named by a live keyed interest.
-    pub async fn open_wakeup_lane(
-        &self, address: rtdb_typed::submit::wakeup_lane::WakeupLaneAddress, principal: rtdb_value::hash::Digest,
-        guard: rtdb_typed::changes::lanes::LaneGuard,
-    ) -> Result<(rtdb_typed::changes::KeySelector, rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>)> {
-        self.handle.writes.open_wakeup_lane(address, principal, guard).await
-    }
-
-    pub async fn lookup_wakeup_layout(&self, id: uuid::Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
-        self.handle.writes.lookup_wakeup_layout(id, principal).await
-    }
-
-    /// Reads the current lane of a pending keyed wakeup firing from the attached writer.
-    pub async fn wakeup_lane_for_firing(
-        &self, firing: rtdb_typed::submit::wakeup_lane::WakeupFiring, principal: rtdb_value::hash::Digest,
-    ) -> Result<rtdb_typed::submit::wakeup_lane::WakeupLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
-        self.handle.writes.wakeup_lane_for_firing(firing, principal).await
-    }
-
-    /// Asks the attached writer where the host of a pending unkeyed wake can start to read.
-    pub async fn member_start(
-        &self, wake: rtdb_typed::submit::wakeup_lane::MemberWake, principal: rtdb_value::hash::Digest,
-    ) -> Result<rtdb_typed::submit::wakeup_lane::MemberStart> {
-        self.handle.writes.member_start(wake, principal).await
-    }
-
-    /// Checks the current signed-history enrollment for a standalone declared-column filter.
-    pub async fn require_declared_key_history(
-        &self, table: rtdb_value::id::TableRef, key: rtdb_typed::changes::KeySelector, predecessor: rtdb_value::coord::Version,
-    ) -> Result<()> {
-        self.handle.writes.require_declared_key_history(table, key, predecessor).await
     }
 
     /// Admits the signed receipt history needed by a never-placed keyed interest.
@@ -1292,7 +1258,7 @@ impl HostedDatabase {
         cancellation.run_until_cancelled(async {
             let opening = self.applied_head().await?;
             let mut applied = self.handle.watch_applied().await;
-            let mut wait = FeedWait::begin(observed, witnessed, through, watch.control_progress());
+            let mut wait = FeedWait::begin(observed, witnessed, through);
             let watch = watch.applied(opening.registers().state());
             loop {
                 applied.mark_seen();

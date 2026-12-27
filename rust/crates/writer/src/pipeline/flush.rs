@@ -8,7 +8,7 @@ use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_unit_store::unit_store::UnitStore;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
-use rtdb_log::{ProvenRoot, deadline::RowDeadlineRoots, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
+use rtdb_log::{ProvenRoot, no_writer, restorable_floor::{DeadlineTrim, RestorableFloor}};
 use rtdb_row_deadlines::DeadlineStore;
 use rtdb_store::register::Db;
 use crate::retention::{RetentionSnapshot, floor_step::held_time};
@@ -382,7 +382,7 @@ pub(super) struct PreparedRoot {
     upload_expires: u64,
 }
 
-/// The writer takes the keeper observation between groups so lane progress
+/// The writer takes the keeper observation between groups, so it
 /// cannot be newer than the applied prefix used to interpret it.
 pub(super) struct RetentionPlan {
     pages: PreparedRoot,
@@ -413,7 +413,6 @@ struct PreparedPolicy {
     snapshot: RetentionSnapshot,
     pin: Option<Timestamp>,
     segment: logkeeper_contract::SegmentId,
-    slots: Option<logkeeper_contract::Digest32>,
     in_force: RestorableFloor,
     floor: RestorableFloor,
     trim: Option<DeadlineTrim>,
@@ -673,12 +672,9 @@ impl RetentionPlan {
         let window = basis.meta.readable_window();
         let in_force = RestorableFloor::from_head(&self.observed).map_err(rtdb_log::log_error)?;
         let index = self.objects.as_ref().map(|objects|
-            rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
-                .with_lineage(head.snapshot().lineage_keys()));
-        let slots = log.retained_deadline_slots(&self.observed).await.map_err(rtdb_log::log_error)?;
-        let after = self.held_after(index.as_ref(), slots).await?;
+            rtdb_row_deadlines::RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database())));
         let projecting = self.clock.now();
-        let lane = self.snapshot.lane(self.snapshot.held_lane(after, t_through, window).await?).await?;
+        let lane = self.snapshot.lane(self.snapshot.held_lane(t_through, window).await?).await?;
         let floor = self.snapshot.project(t_through, window, None, lane).await?;
         tracing::debug!(target: "rtdb::writer::commit",
             project_floor_us = self.clock.now().saturating_duration_since(projecting).as_micros() as u64);
@@ -702,22 +698,11 @@ impl RetentionPlan {
         }
         Ok(PreparedCut {
             pages: self.pages, tip: self.tip, root,
-            policy: PreparedPolicy { snapshot: self.snapshot, pin: self.pin, segment: *segment, slots, in_force, floor, trim },
+            policy: PreparedPolicy { snapshot: self.snapshot, pin: self.pin, segment: *segment, in_force, floor, trim },
         })
     }
 
-    /// The version after which the wakeups of this database still hold its history.
-    async fn held_after(
-        &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, slots: Option<logkeeper_contract::Digest32>,
-    ) -> Result<Option<Version>> {
-        let head = self.snapshot.head();
-        let searched = turn_step::reads_held_history(index.is_some(), slots.is_some(), head.meta.placed());
-        let Some(index) = index.filter(|_| searched) else { return Ok(None) };
-        let roots = RowDeadlineRoots { slots, fired: None };
-        index.wakeup_history_after(roots, head.cut().basis.version(), head.meta.floor_version()).await
-    }
-
-    /// The change that takes the wakeup checkpoints below the retained cut out of the directory, if there are any.
+    /// The change that takes the interest checkpoints below the retained cut out of the directory, if there are any.
     async fn trimmed(
         &self, index: Option<&rtdb_row_deadlines::RowDeadlineIndex<'_>>, log: &rtdb_log::DatabaseLog, floor: &RestorableFloor,
         in_force: &RestorableFloor,
@@ -727,7 +712,7 @@ impl RetentionPlan {
         let annex = log.read_annex(&self.observed).await.map_err(rtdb_log::log_error)?;
         if !plan_step::needs_deadline_trim(true, retained.0, annex.has_pending_row_deadline_append()) { return Ok(None); }
         let from = annex.row_deadlines;
-        let to = index.trim_wakeup_cuts_below(from, retained).await?;
+        let to = index.trim_interest_cuts_below(from, retained).await?;
         Ok((from != to).then_some(DeadlineTrim { over: self.observed.version, to: to.slots }))
     }
 }
@@ -3051,7 +3036,6 @@ impl FlushRead<'_> {
         let now = Policy {
             same_holds: prepared.snapshot.still_applies(self.database),
             same_floor: RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,
-            same_slots: log.retained_deadline_slots(&observed.head).await.map_err(rtdb_log::log_error)? == prepared.slots,
             same_pin: self.database.pinned_floor_time() == prepared.pin,
         };
         if !stays_in_force(now) { return Ok(false); }

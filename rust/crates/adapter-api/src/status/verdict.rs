@@ -26,23 +26,23 @@ pub fn judged_by_writer(reply: &Refusal) -> bool {
             | Reason::NotAfterPredecessor(_) | Reason::OutOfWindow(_) | Reason::OutsideWindow(_) | Reason::LeadsTooFar(_)
             | Reason::BasisAfterPredecessor(_) | Reason::BasisRetired(_) | Reason::BackupErased(_) | Reason::LogRegressed(_)
             | Reason::HistoryTruncated(_) | Reason::Undone(_) | Reason::CutRetired(_) | Reason::CertificateRequired(_)
-            | Reason::GenerationBelowFloor(_) | Reason::LayoutGenerationStale(_) | Reason::UnitErasedSinceDecision(_)
+            | Reason::GenerationBelowFloor(_) | Reason::UnitErasedSinceDecision(_)
             | Reason::EraseRetired(_) | Reason::PinConflict(_)
             // The request against the schema.
             | Reason::UnknownTable(_) | Reason::NotErasable(_) | Reason::InvalidPredicate(_) | Reason::RowPageUnbounded(_) | Reason::InvalidMutation(_)
             | Reason::InvalidReadWitness(_) | Reason::IncompatibleDefinition(_)
-            | Reason::ZeroVector(_) | Reason::NothingLost(_)
-            | Reason::Unindexed(_) | Reason::IndexBuilding(_) | Reason::KeyColumnChanged(_)
+            | Reason::ZeroVector(_)
+            | Reason::Unindexed(_) | Reason::IndexBuilding(_)
             | Reason::UnitIdTooShort(_) | Reason::Unsupported(_) | Reason::LimitExceeded(_) | Reason::AppendEnvelopeExceeded(_)
             | Reason::ConstraintAboveWriter(_) | Reason::ClientAdmissionTagInvalid(_) | Reason::ClientAdmissionTagTooLarge(_)
             // The state of the database.
             | Reason::NotSeat(_) | Reason::Withdrawn(_) | Reason::Suspended(_) | Reason::Terminal(_) | Reason::Overloaded(_)
             | Reason::Busy(_) | Reason::SpanBusy(_) | Reason::StagingExhausted(_) | Reason::ErasureBehind(_)
             | Reason::EraseStagingHeld(_) | Reason::ErasureFenced(_) | Reason::ClockExhausted(_)
-            // Tenure fences, wakeups and founders.
+            // Tenure fences and founders.
             | Reason::IncarnationChanged(_) | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
-            | Reason::ConfigurationDrift(_) | Reason::WakeupAuthorityRevoked(_) | Reason::WakeupSourcesRetired(_)
-            | Reason::WakeupFiringNotPending(_) | Reason::HistoryLost(_) | Reason::FounderUndeclared(_) | Reason::FounderAuthorityIntegrity(_)
+            | Reason::ConfigurationDrift(_)
+            | Reason::FounderUndeclared(_) | Reason::FounderAuthorityIntegrity(_)
             | Reason::NotAFounder(_)
             // The writer decided, and its own record of the decision was refused before any append.
             | Reason::UnrecordableDecision(_),

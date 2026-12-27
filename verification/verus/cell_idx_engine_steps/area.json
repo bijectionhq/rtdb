@@ -34,7 +34,6 @@
     "proof::section_step::version_admitted": "rust/crates/index/src/section/section_step.rs",
     "proof::section_step::entry_amount": "rust/crates/index/src/section/section_step.rs",
     "proof::due_step::bucket_digit_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
-    "proof::due_step::wakeup_subject_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::marker_kind_valid": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::marker_waits_idle": "rust/crates/cell-due/src/due_queue/due_step.rs",
     "proof::due_step::due_time_non_negative": "rust/crates/cell-due/src/due_queue/due_step.rs",
@@ -435,23 +434,6 @@
         {
           "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
           "function": "bucket_digit_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "due_step_wakeup_subject_allows_zero_gen": {
-      "defect": "Wakeup subject admits generation zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
-          "find": "{\n    is_wakeup_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil && generation != 0\n}",
-          "replace": "{\n    is_wakeup_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/due_queue/due_step.rs",
-          "function": "wakeup_subject_valid",
           "category": "postcondition not satisfied"
         }
       ]
@@ -949,23 +931,6 @@
         }
       ]
     },
-    "service_step_dispatch_group_misroutes_control": {
-      "defect": "WakeupOps path code routes to LifecycleOps.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "find": "2 => DispatchGroup::WakeupOps,",
-          "replace": "2 => DispatchGroup::LifecycleOps,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
-          "function": "dispatch_group_of",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "records_step_next_gen_stays_constant": {
       "defect": "Route generation increment fails to advance.",
       "mutate": [
@@ -1308,13 +1273,37 @@
     },
     "feed_forwards_old_round": {
       "defect": "The origin trusts the incoming witness instead of the round for this delivery.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","find":"FrameSource::Origin(fresh) => Ok(Some(fresh)),","replace":"FrameSource::Origin(_) => Ok(arrived),"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","function":"frame_delivery","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "FrameSource::Origin(fresh) => Ok(Some(fresh)),",
+          "replace": "FrameSource::Origin(_) => Ok(arrived),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "function": "frame_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "feed_skips_missing_witness": {
       "defect": "The relay forwards a frame with no witness.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","find":"FrameSource::Forward => unary_delivery(true, arrived),","replace":"FrameSource::Forward => Ok(arrived),"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/data/service/service_step.rs","function":"frame_delivery","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "find": "FrameSource::Forward => unary_delivery(true, arrived),",
+          "replace": "FrameSource::Forward => Ok(arrived),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/service_step.rs",
+          "function": "frame_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "relay_unchecked_final_hop": {
       "defect": "Allows a final reply after peer release admission failed.",

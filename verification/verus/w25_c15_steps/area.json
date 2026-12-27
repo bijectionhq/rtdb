@@ -51,10 +51,6 @@
     "proof::parked_floor_step::end_refusal": "rust/crates/writer/src/parked_floor_step.rs",
     "proof::parked_floor_step::floor": "rust/crates/writer/src/parked_floor_step.rs",
     "proof::parked_floor_step::projection_witness": "rust/crates/writer/src/parked_floor_step.rs",
-    "proof::parked_floor_step::deadline_source": "rust/crates/writer/src/parked_floor_step.rs",
-    "proof::parked_floor_step::slot_roots": "rust/crates/writer/src/parked_floor_step.rs",
-    "proof::parked_floor_step::retained_roots": "rust/crates/writer/src/parked_floor_step.rs",
-    "proof::parked_floor_step::history_versions": "rust/crates/writer/src/parked_floor_step.rs",
     "proof::laws::raw_overflow_wins_even_with_two_bounds": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::unbounded_range_still_needs_measurement": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::equal_bounds_survive_but_reversed_bounds_do_not": "verification/verus/w25_c15_steps/laws.rs",
@@ -62,8 +58,7 @@
     "proof::laws::a_missing_head_is_an_answer_but_not_a_page": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::repeating_a_label_preserves_the_mask": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::numeric_and_temporal_overflow_share_only_the_range_class": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::moving_keeps_the_old_floor_even_with_a_deadline_store": "verification/verus/w25_c15_steps/laws.rs",
-    "proof::laws::wakeup_lookup_never_names_a_fired_root": "verification/verus/w25_c15_steps/laws.rs"
+    "proof::laws::moving_keeps_the_old_floor": "verification/verus/w25_c15_steps/laws.rs"
   },
   "controls": {
     "w25_c15_unbounded_cost": {
@@ -128,142 +123,6 @@
         "replace": "None => true,"
       }],
       "expect": [{"file": "rust/crates/value/src/claim/limits.rs", "function": "footprint_fits", "category": "postcondition not satisfied"}]
-    },
-    "w25_c15_wakeup_require": {
-      "defect": "Collapses all missing inputs to the address refusal.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    match value { None => Err(reason),",
-          "replace": "    match value { None => Err(Missing::Address),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "require",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_wakeup_enrollment": {
-      "defect": "Reports Address for a missing Enrollment input.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    require(value, Missing::Enrollment)",
-          "replace": "    require(value, Missing::Address)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "enrollment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_wakeup_fired": {
-      "defect": "Reports WakeKey for a missing Address input.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    require(value, Missing::Address)",
-          "replace": "    require(value, Missing::WakeKey)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "fired",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_wakeup_wake_key": {
-      "defect": "Reports Address for a missing WakeKey input.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    require(value, Missing::WakeKey)",
-          "replace": "    require(value, Missing::Address)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "wake_key",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_wakeup_observed": {
-      "defect": "Reports Enrollment for a missing ObservedWake input.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    require(value, Missing::ObservedWake)",
-          "replace": "    require(value, Missing::Enrollment)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "observed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_wakeup_put_row": {
-      "defect": "Drops the Arrow row selector.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    Some(index)",
-          "replace": "    None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "put_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_wakeup_deadline": {
-      "defect": "Arms every wake at the epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    (key, purpose, at_micros)",
-          "replace": "    (key, purpose, 0)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "deadline",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_wakeup_delete_target": {
-      "defect": "Drops the row identity from a completion.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "find": "    Some((id, place))",
-          "replace": "    None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/wakeup_step.rs",
-          "function": "delete_target",
-          "category": "postcondition not satisfied"
-        }
-      ]
     },
     "w25_c15_reads_suspension": {
       "defect": "Asks for the forks in place of the head.",
@@ -703,74 +562,6 @@
         {
           "file": "rust/crates/writer/src/parked_floor_step.rs",
           "function": "projection_witness",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_parked_floor_deadline_source": {
-      "defect": "Reads wakeup history only for placed heads.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    if !placed { store }",
-          "replace": "    if placed { store }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "function": "deadline_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_parked_floor_slot_roots": {
-      "defect": "Reads retained slots as fired events.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    (Some(slots), None)",
-          "replace": "    (None, Some(slots))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "function": "slot_roots",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_parked_floor_retained_roots": {
-      "defect": "Ignores all retained slots.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    match slots { Some(d) => Some(slot_roots(d)),",
-          "replace": "    match slots { Some(d) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "function": "retained_roots",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c15_parked_floor_history_versions": {
-      "defect": "Interchanges the basis and the history floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "find": "    (basis, floor)",
-          "replace": "    (floor, basis)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/parked_floor_step.rs",
-          "function": "history_versions",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,4 +1,4 @@
-//! Pure Verus-verified row-deadline staging, wakeup-cursor, automatic-expiry, and history-trim
+//! Pure Verus-verified row-deadline staging, automatic-expiry, and history-trim
 //! decisions for `writer/src/pipeline/writer/row_deadlines.rs`.
 //!
 //! `verification/verus/w10_wte_steps` mounts this file and `rust/crates/writer` verifies it in place.
@@ -11,16 +11,16 @@ use vstd::prelude::*;
 /// Whether `DeadlineEdits::from_append` can skip decoding a frame entirely.
 #[cfg_attr(verus_keep_ghost, verus_spec(skip =>
     ensures
-        skip == (skip_decode && !wakeup_edits && auto_empty && removals_empty && registry_empty),
+        skip == (skip_decode && !interest_edits && auto_empty && removals_empty && registry_empty),
 ))]
 pub fn can_skip_deadline_decode(
     skip_decode: bool,
-    wakeup_edits: bool,
+    interest_edits: bool,
     auto_empty: bool,
     removals_empty: bool,
     registry_empty: bool,
 ) -> bool {
-    skip_decode && !wakeup_edits && auto_empty && removals_empty && registry_empty
+    skip_decode && !interest_edits && auto_empty && removals_empty && registry_empty
 }
 
 /// Whether a control record's `Restored` section matches its attached rewind payload when a deadline index exists.
@@ -68,19 +68,6 @@ pub fn trim_should_stop(floor: u64, is_end: bool) -> bool {
     floor == 0 || is_end
 }
 
-/// Whether `OwnerLaneEdit::require_cursor` must enforce the retained-version check on `through_version`.
-#[cfg_attr(verus_keep_ghost, verus_spec(check =>
-    ensures
-        check == (!has_lost || lost_through < through_version),
-))]
-pub fn lane_cursor_needs_retained_check(
-    has_lost: bool,
-    lost_through: u64,
-    through_version: u64,
-) -> bool {
-    !has_lost || lost_through < through_version
-}
-
 /// Whether a restore rewind must be staged against `roots` (non-empty roots or non-empty restored rows).
 #[cfg_attr(verus_keep_ghost, verus_spec(apply =>
     ensures
@@ -90,57 +77,20 @@ pub fn rewind_applicable(roots_default: bool, folded_rows_empty: bool) -> bool {
     !roots_default || !folded_rows_empty
 }
 
-/// Whether `DeadlineWriter::reserve` must refuse because armed timers or conversions lack a due reporter.
+/// Whether `DeadlineWriter::reserve` must refuse because armed timers lack a due reporter.
 #[cfg_attr(verus_keep_ghost, verus_spec(refuse =>
     ensures
-        refuse == (!has_reporter && (!timers_empty || !conversions_empty)),
+        refuse == (!has_reporter && !timers_empty),
 ))]
-pub fn reserve_missing_reporter(
-    has_reporter: bool,
-    timers_empty: bool,
-    conversions_empty: bool,
-) -> bool {
-    !has_reporter && (!timers_empty || !conversions_empty)
-}
-
-/// Whether a looked-up wakeup layout's generation lies at or before the read head version `at`.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid == (generation <= at),
-))]
-pub fn wakeup_layout_valid(generation: u64, at: u64) -> bool {
-    generation <= at
-}
-
-/// Whether the observed head's writer epoch still matches the caller's append authority epoch.
-#[cfg_attr(verus_keep_ghost, verus_spec(matches =>
-    ensures
-        matches == (observed_epoch == authority_epoch),
-))]
-pub fn head_epoch_matches(observed_epoch: u64, authority_epoch: u64) -> bool {
-    observed_epoch == authority_epoch
-}
-
-/// Whether keyed wakeup custody is admitted (never-placed database with `RowAddresses` admitted).
-#[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
-    ensures
-        admitted == (!is_placed && has_row_addresses_schema),
-))]
-pub fn keyed_custody_admitted(is_placed: bool, has_row_addresses_schema: bool) -> bool {
-    !is_placed && has_row_addresses_schema
+pub fn reserve_missing_reporter(has_reporter: bool, timers_empty: bool) -> bool {
+    !has_reporter && !timers_empty
 }
 
 /// Whether `DeadlineBatch::from_writes` requires a deadline store for a frame's edits.
 #[cfg_attr(verus_keep_ghost, verus_spec(needs =>
     ensures
-        needs == (!edits_empty || !auto_entries_empty || has_wakeups || has_keyed || !lanes_empty),
+        needs == (!edits_empty || !auto_entries_empty || has_interests),
 ))]
-pub fn edits_require_deadline_store(
-    edits_empty: bool,
-    auto_entries_empty: bool,
-    has_wakeups: bool,
-    has_keyed: bool,
-    lanes_empty: bool,
-) -> bool {
-    !edits_empty || !auto_entries_empty || has_wakeups || has_keyed || !lanes_empty
+pub fn edits_require_deadline_store(edits_empty: bool, auto_entries_empty: bool, has_interests: bool) -> bool {
+    !edits_empty || !auto_entries_empty || has_interests
 }

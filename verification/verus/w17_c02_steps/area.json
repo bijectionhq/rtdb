@@ -16,7 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::turn_step::reads_held_history": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::reads_ledgers": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::flushes_spent": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
     "proof::turn_step::is_scanned_head": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
@@ -59,23 +58,6 @@
     "proof::laws::a_timeout_of_zero_is_no_timeout": "verification/verus/w17_c02_steps/laws.rs"
   },
   "controls": {
-    "w17_c02_flush_turn_reads_held_history": {
-      "defect": "Looks for the held history of a placed database.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
-          "find": "    index && slots && !placed\n",
-          "replace": "    index && slots\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/turn_step.rs",
-          "function": "reads_held_history",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w17_c02_flush_turn_reads_ledgers": {
       "defect": "Reads the erase ledgers for a cut whose basis has moved.",
       "mutate": [

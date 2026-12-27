@@ -52,9 +52,7 @@ mod named_cut;
 mod named_line;
 mod pins;
 mod principal_revocations;
-mod wakeup_retirement;
 mod rebuilt;
-pub use wakeup_retirement::{KeyedRetirement, WakeupRetirements, RecordedRevision, RetirementObservation};
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
 mod reservation;
 pub mod restore;
@@ -117,7 +115,7 @@ pub(crate) use expiry_carries::GroupedExpiryCarries;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use signed_line::Coverage as AddressCoverage;
-pub use named_line::{Misstated, NamedLine};
+pub use named_line::NamedLine;
 pub use fork_child::{BirthRoot, fork_depth_overflow};
 use rtdb_history::{SectionFamily, history_pin::HistoryPinState};
 pub use scoped_hold::scoped_publication_version;
@@ -488,72 +486,9 @@ impl IndexHead {
     /// Ordered point routes in a certified owner window, before reader authorization or image materialization.
     pub fn keyed_row_addresses(
         &self, table: &TableRef, place: rtdb_value::id::Iid, range: rtdb_domain::cell::KeyHashRange,
-        key: &rtdb_typed::changes::KeySelector,
         first: std::ops::Bound<(Version, [u8; 32])>, through: Version,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
-        self.row_addresses.keyed(table, place, key, range, first, through)
-    }
-
-    /// Ordered point routes after each constituent frontier, through the exact final receipt or complete cut.
-    pub fn keyed_lane_row_addresses(
-        &self, table: &TableRef, place: rtdb_value::id::Iid,
-        key: &rtdb_typed::changes::KeySelector,
-        windows: impl IntoIterator<Item = (rtdb_domain::cell::KeyHashRange, std::ops::Bound<(Version, [u8; 32])>)>,
-        through: rtdb_typed::changes::WriterChangeCursor,
-    ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
-        self.row_addresses.keyed_windows(table, place, key, windows, through)
-    }
-
-    /// An exact event bound must still be owed in its own window, and a complete cut must cover owed work.
-    pub fn contains_keyed_firing_cursor(
-        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
-        through: rtdb_typed::changes::WriterChangeCursor,
-    ) -> bool {
-        self.row_addresses.contains_firing_cursor(table, place, key, lane, through)
-    }
-
-    /// One owner receipt proving a successor lane has work after its own frontiers: the newest owed posting the lane
-    /// has not retired.
-    pub fn newest_keyed_lane_row_address(
-        &self, table: &TableRef, place: rtdb_value::id::Iid,
-        key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
-        through: Version,
-    ) -> Option<(Version, &KeyedRowAddress)> {
-        use rtdb_typed::changes::WriterChangeCursor;
-        let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
-        self.row_addresses.newest_keyed(table, place, key, windows, through,
-            |at, receipt| lane.is_retired(WriterChangeCursor::event(at, receipt)))
-    }
-
-    /// The newest commit in `(after, through]` with an erase of a row of `place` that names no lane of `key`.
-    ///
-    /// The row's route leaves the column out where the images that the erase took held more than one value. The record that
-    /// reflects an ancestor's erase signs nothing, so it counts for each place.
-    pub fn newest_unnamed_erase(
-        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector, after: Version, through: Version,
-    ) -> Option<Version> {
-        let reflected = self.erasure.last_reflection().filter(|at| history_step::reflection_in_window(at.0, after.0, through.0));
-        self.row_addresses.newest_unnamed_erase(table, place, key, after, through).max(reflected)
-    }
-
-    /// What a lane has to do after its frontier: the newest change it owes, or else an erase that names no lane. `observed` is
-    /// the newest commit that the lane's wake has observed. An erase wakes every lane that it can end, so none is owed above it.
-    pub fn newest_lane_work(
-        &self, table: &TableRef, place: rtdb_value::id::Iid, key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: Version, through: Version,
-    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
-        use rtdb_typed::changes::{WriterChangeCursor, lanes::LaneWork};
-        use rtdb_value::error::{IncorrectKind, Kind};
-
-        let Some((version, posting)) = self.newest_keyed_lane_row_address(table, place, key, lane, through) else {
-            let after = lane.retained_after().version();
-            return Ok(self.newest_unnamed_erase(table, place, key, after, through.min(observed)).map(LaneWork::Erase));
-        };
-        let hash = posting.coordinate(key).ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
-            "A keyed posting lacks its enrolled coordinate"))?;
-        Ok(Some(LaneWork::Change(hash, WriterChangeCursor::event(version, posting.writer_receipt))))
+        self.row_addresses.keyed(table, place, range, first, through)
     }
 
     /// The first version from which every commit of this line signed the addresses of its rows, once the schema is admitted.
@@ -1257,19 +1192,6 @@ impl HostRegisters {
 
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
 pub type DbHead = Head<HostRegisters>;
-
-impl DbHead {
-    /// The newest work of a lane in this captured, restored history.
-    pub fn newest_lane_work(
-        &self, table: &rtdb_value::id::TableRef, place: rtdb_value::id::Iid,
-        key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: Version, at: Version,
-    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
-        let work = self.index().newest_lane_work(table, place, key, lane, observed, at)?;
-        if let Some(work) = work { self.check_not_undone(work.version().0)?; }
-        Ok(work.or_else(|| self.named_line().lost_work(lane, observed.min(at))))
-    }
-}
 
 impl Head<HostRegisters> {
     /// The common register sections of a root at this head.

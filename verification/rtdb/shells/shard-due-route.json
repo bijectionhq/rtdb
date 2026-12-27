@@ -14,7 +14,7 @@
       ],
       "require": {
         "the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)": "reporter\\.arm_row_deadline\\(self\\.reported\\.0,\\s*timer\\)[\\s\\S]*?reporter\\.row_deadlines_ended\\(self\\.reported\\.0,\\s*&self\\.ended,",
-        "a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)": "let target = self\\.target;\\s*let timer = \\|armed: Armed\\| RowDeadlineDue \\{\\s*target,"
+        "a deadline arms with the hint of the shard whose frame decided it (SHARD-v2 R4)": "let timer = \\|armed: Armed\\| RowDeadlineDue \\{\\s*target: self\\.target,"
       }
     },
     {
@@ -30,7 +30,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "The runner fires against the database's own slots and retries a competing wakeup conversion": "(?s)async fn fire_row_deadline\\([^{]*\\{\\s*if self\\.work\\.convert_wakeup_due\\(db, due\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, due, &self\\.memory\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_wakeup_due\\(db, due\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
+        "The runner fires against the database's own slots and retries a head that moved": "(?s)async fn fire_row_deadline\\([^{]*\\{\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, due, &self\\.memory\\)\\.await\\?;\\s*if fired \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(log_error\\(Refusal::Busy\\)\\) \\}"
       }
     },
     {
@@ -70,7 +70,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "fired and wakeup-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.deadlines\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\).*?pub async fn wakeup_debt\\(.*?let holder = Db\\(database\\.uuid\\(\\)\\);.*?index\\.wakeup_debt\\(roots, place\\)\\.await\\?;"
+        "fired reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.deadlines\\(\\), &memory, self\\.cell\\.as_str\\(\\), due\\.db\\)"
       }
     },
     {

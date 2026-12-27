@@ -55,9 +55,6 @@ pub enum ImagesHeld {
     /// A timer payload, a fired entry or a superseded index page can still hold the row key of an ended deadline, or an
     /// index of expiries names a row at an end that the erase left no version of.
     Deadlines,
-    /// An interest wake from the erase or before it names the place of a row the erase ended, and is not consumed. Its
-    /// handler consumes it, or an operator withdraws `enrollment`.
-    Wake { enrollment: Uuid },
     /// A kept root holds a dedicated turn issued before the erase, whose footprint can name an erased key. With `current` it
     /// is the newest root, which the member replaces by publishing one past the turn's lapse.
     Turns { current: bool },
@@ -487,9 +484,6 @@ impl Collector {
             EndedCopies::Cleared => BTreeSet::new(),
             EndedCopies::Named { ends } => ends,
             EndedCopies::Stored => return Ok(Standing::owed(ImagesHeld::Deadlines, due, now)),
-            EndedCopies::Wake { enrollment } => {
-                return Ok(Standing::owed(ImagesHeld::Wake { enrollment }, due, now));
-            }
         };
         let names_ended_row = match &kept {
             Some((_, places)) => self.names_ended_row(member, places, &live).await?,

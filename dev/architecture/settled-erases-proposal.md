@@ -106,7 +106,6 @@ So these readers need the rows too, beside the ones in the table [below](#a-requ
 | Who asks | If the row is missing |
 |---|---|
 | A read that meets a page without a key (`explain_missing_page` in `fold-persisted/src/read.rs`) | the loss is not explained, and the read fails |
-| A restore to a cut before the erase, for the wakeups to wake (`rows_consumed_at`) | a wakeup keeps its copy of an erased row |
 | The census of a fork at a cut before the erase (`without_rows_erased_above`) | the fork counts too few rows |
 | Whether a deadline ended (`has_ended`), whose row the erase took | the deadline of a fork from a cut before the erase counts as ended and never fires. The review asks for deadlines, but a fork can be born after it |
 | The sketches of a table that an ancestor erased from (`inherited_t_e`) | an old sketch is used again. One time for each table is enough and can stay in memory |
@@ -179,7 +178,6 @@ What each of them does with that answer:
 | A guard or a witness with a basis before the erase | is refused like one before a retired entry, and its reader reads again. A write decides without a wait, so it reads no bucket |
 | A claim, a closing that may reach the table, a read that opened before the erase | takes it that the erase may have taken the row |
 | Published text statistics before the erase | are left out, and the exact summary answers |
-| A wakeup whose source is older than the erase | reads the rows from the bucket once for each gate. The log can still name the row, and no wakeup fires for an erased one |
 
 An entry that was retired before this was built says nothing here. There are no users, so an installation is reset.
 

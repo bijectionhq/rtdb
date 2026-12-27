@@ -41,20 +41,6 @@ pub fn keyed_scan_limit(requested: Option<usize>, maximum: usize) -> usize {
     }
 }
 
-/// Whether a later erase boundary on another lane must be checked against a delivered receipt.
-#[cfg_attr(verus_keep_ghost, verus_spec(check =>
-    ensures
-        check == (erase_at > receipt_at && has_signed_route && !in_same_lane),
-))]
-pub fn other_lane_erase_requires_check(
-    erase_at: u64,
-    receipt_at: u64,
-    has_signed_route: bool,
-    in_same_lane: bool,
-) -> bool {
-    erase_at > receipt_at && has_signed_route && !in_same_lane
-}
-
 /// Whether an unsigned erase boundary falls inside `(after, through]` and has not been checked or named.
 #[cfg_attr(verus_keep_ghost, verus_spec(check =>
     ensures

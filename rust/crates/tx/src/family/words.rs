@@ -8,7 +8,6 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_index::total::Overflow;
-use rtdb_typed::changes::LossReason;
 use rtdb_typed::filter::{Column, Compare, KeysetSide, ValidSelect};
 use rtdb_typed::model::{OnExpire, TableName, ValidTime};
 use rtdb_typed::submit::{Branch, DeadlineMinimumArm, HistoryWindow, Instant, VersionAt};
@@ -19,7 +18,7 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 use crate::family::proto::{
-    self, history_window, instant::Kind as InstantKind, placement_class::Kind as PlacementKind, wakeup_edit::lost_history::Reason,
+    self, history_window, instant::Kind as InstantKind, placement_class::Kind as PlacementKind,
     row_deadline_edited::MinimumArm, typed_column::Kind as ColumnKind, typed_index_def::total::OnExpire as ExpiryWord,
     valid_select::Kind as SelectKind, CompareOp, Empty,
 };
@@ -75,14 +74,6 @@ pub open spec fn branch_says(code: i32) -> Option<Branch> {
 pub open spec fn minimum_arm_says(code: i32) -> Option<DeadlineMinimumArm> {
     if code == MinimumArm::Absolute as i32 { Some(DeadlineMinimumArm::Absolute) }
     else if code == MinimumArm::CommitRelative as i32 { Some(DeadlineMinimumArm::CommitRelative) }
-    else { None }
-}
-
-pub open spec fn loss_says(code: i32) -> Option<LossReason> {
-    if code == Reason::BelowFloor as i32 { Some(LossReason::BelowFloor) }
-    else if code == Reason::Inherited as i32 { Some(LossReason::Inherited) }
-    else if code == Reason::Unsigned as i32 { Some(LossReason::Unsigned) }
-    else if code == Reason::Erased as i32 { Some(LossReason::Erased) }
     else { None }
 }
 
@@ -261,25 +252,6 @@ pub(super) fn minimum_arm(arm: DeadlineMinimumArm) -> i32 {
 pub(super) fn minimum_arm_said(code: i32) -> Option<DeadlineMinimumArm> {
     if code == MinimumArm::Absolute as i32 { return Some(DeadlineMinimumArm::Absolute); }
     if code == MinimumArm::CommitRelative as i32 { return Some(DeadlineMinimumArm::CommitRelative); }
-    None
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures loss_says(out) == Some(reason)))]
-pub(super) fn loss(reason: LossReason) -> i32 {
-    match reason {
-        LossReason::BelowFloor => Reason::BelowFloor as i32,
-        LossReason::Inherited => Reason::Inherited as i32,
-        LossReason::Unsigned => Reason::Unsigned as i32,
-        LossReason::Erased => Reason::Erased as i32,
-    }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == loss_says(code)))]
-pub(super) fn loss_said(code: i32) -> Option<LossReason> {
-    if code == Reason::BelowFloor as i32 { return Some(LossReason::BelowFloor); }
-    if code == Reason::Inherited as i32 { return Some(LossReason::Inherited); }
-    if code == Reason::Unsigned as i32 { return Some(LossReason::Unsigned); }
-    if code == Reason::Erased as i32 { return Some(LossReason::Erased); }
     None
 }
 

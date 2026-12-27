@@ -175,7 +175,7 @@ impl Exchange {
         let class_fits = match recorded_refusal_class(reason).ok_or(Failure::Malformed)? {
             RefusalClass::OutsideEarly => self.not_before.zip(cut.time_micros).is_some_and(|(floor, at)| at < floor),
             RefusalClass::OutsideLate => self.before.zip(cut.time_micros).is_some_and(|(cap, at)| step::late_time(cap, at)),
-            RefusalClass::Fence | RefusalClass::ClockExhausted | RefusalClass::Capacity | RefusalClass::SourcesRetired => true,
+            RefusalClass::Fence | RefusalClass::ClockExhausted | RefusalClass::Capacity => true,
         };
         if !step::recorded_cut(
             cut.database_id.as_ref() == self.database.0.as_slice(), cut.position.ok_or(Failure::Malformed)?,

@@ -1,6 +1,6 @@
 //! Composition across subscription, value, admission, record message, SQL statement and keyed lane decisions.
 
-use crate::{admission_step, family_step, lanes_step, subscription_step, transaction_sql_step, value_step};
+use crate::{admission_step, family_step, subscription_step, transaction_sql_step, value_step};
 use crate::physical::{DateUnit, PhysicalDate, encode};
 use vstd::prelude::*;
 
@@ -75,19 +75,6 @@ proof fn admission_needs_both_checks<E>(checked: Result<(), E>, passes: bool)
 {
 }
 
-proof fn finished_search_stays_finished(held: Option<u64>, after: u64, floor: u64)
-    requires !lanes_step::above(held, floor),
-    ensures !lanes_step::above(Some(lanes_step::lowest(held, after)), floor),
-{
-}
-
-proof fn hold_ignores_the_order_of_lanes(held: Option<u64>, first: u64, second: u64)
-    ensures
-        lanes_step::lowest(Some(lanes_step::lowest(held, first)), second)
-            == lanes_step::lowest(Some(lanes_step::lowest(held, second)), first),
-{
-}
-
 fn single_record_names_each_defined_field(null: bool, records: usize)
     requires records <= 1,
 {
@@ -97,25 +84,12 @@ fn single_record_names_each_defined_field(null: bool, records: usize)
     assert(said == Some(true));
 }
 
-fn hold_at_the_floor_ends_the_search(held: Option<u64>, floor: u64, waiting: usize) {
-    let lowest = lanes_step::lower_hold(held, floor);
-    let above = lanes_step::above_floor(Some(lowest), floor);
-    let more = lanes_step::search_on(above, waiting);
-    assert(!more);
-}
-
 fn date_round_trip(millisecond: bool, day: i32, millis: i32)
     requires day != millis,
 {
     let code = family_step::date_code(millisecond, day, millis);
     let said = family_step::date_said(code, day, millis);
     assert(said == Some(millisecond));
-}
-
-fn started_lane_of_a_waiting_place(stored: Option<u64>, pending: bool) {
-    let waits = lanes_step::waits_here(pending, Some(true));
-    let start = lanes_step::lane_start(stored, waits);
-    assert((start is Lost) <==> (pending && stored is None));
 }
 
 } // verus!

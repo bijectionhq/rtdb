@@ -404,7 +404,6 @@ pub fn kind_number(kind: &Kind) -> i32 {
             IncorrectKind::StaleWorkBoundLowered => 183,
             IncorrectKind::FounderAuthorityIntegrity => 185,
             IncorrectKind::NotAFounder => 186,
-            IncorrectKind::KeyColumnChanged => 170,
             IncorrectKind::ReservedColumn => 173,
             IncorrectKind::PublicationWrongDatabase => 174,
             IncorrectKind::MemberIpv4 => 167,
@@ -444,7 +443,6 @@ pub fn kind_number(kind: &Kind) -> i32 {
             ForbiddenKind::ProtectedRowUnreadable => 125,
             ForbiddenKind::ConstraintAboveWriter => 130,
             ForbiddenKind::FenceEnrolledCellMove => 153,
-            ForbiddenKind::WakeupAuthorityRevoked => 182,
             ForbiddenKind::NoStableActor => 188,
             ForbiddenKind::ConfigurationDrift => 189,
         },
@@ -505,9 +503,6 @@ pub fn kind_number(kind: &Kind) -> i32 {
             ConflictKind::ShardLate => 98,
             ConflictKind::HoldGated => 166,
             ConflictKind::FenceRebuildConflict => 192,
-            ConflictKind::LayoutGenerationStale => 171,
-            ConflictKind::WakeupFiringNotPending => 161,
-            ConflictKind::WakeupSourcesRetired => 187,
             ConflictKind::GlobalChanged => 102,
         },
         Kind::Busy(leaf) => match leaf {
@@ -713,12 +708,9 @@ pub fn row_of(number: i32) -> Row {
         155 => Row::Plain(Kind::Conflict(ConflictKind::RankedContinuationStale)),
         156 => Row::Plain(Kind::Unsupported(UnsupportedKind::ReservationDisabled)),
         157 => Row::Plain(Kind::Busy(BusyKind::ErasureFenced)),
-        161 => Row::Plain(Kind::Conflict(ConflictKind::WakeupFiringNotPending)),
         166 => Row::Plain(Kind::Conflict(ConflictKind::HoldGated)),
         167 => Row::Plain(Kind::Incorrect(IncorrectKind::MemberIpv4)),
         168 => Row::Plain(Kind::Conflict(ConflictKind::FusionImageConflict)),
-        170 => Row::Plain(Kind::Incorrect(IncorrectKind::KeyColumnChanged)),
-        171 => Row::Plain(Kind::Conflict(ConflictKind::LayoutGenerationStale)),
         173 => Row::Plain(Kind::Incorrect(IncorrectKind::ReservedColumn)),
         174 => Row::Plain(Kind::Incorrect(IncorrectKind::PublicationWrongDatabase)),
         175 => Row::Abandoned,
@@ -728,12 +720,10 @@ pub fn row_of(number: i32) -> Row {
         179 => Row::Plain(Kind::Incorrect(IncorrectKind::ClientAdmissionTagInvalid)),
         180 => Row::Plain(Kind::Incorrect(IncorrectKind::ClientAdmissionTagTooLarge)),
         181 => Row::Plain(Kind::Conflict(ConflictKind::RetryBirthRebound)),
-        182 => Row::Plain(Kind::Forbidden(ForbiddenKind::WakeupAuthorityRevoked)),
         183 => Row::Plain(Kind::Incorrect(IncorrectKind::StaleWorkBoundLowered)),
         184 => Row::Plain(Kind::NotFound(NotFoundKind::FounderUndeclared)),
         185 => Row::Plain(Kind::Incorrect(IncorrectKind::FounderAuthorityIntegrity)),
         186 => Row::Plain(Kind::Incorrect(IncorrectKind::NotAFounder)),
-        187 => Row::Plain(Kind::Conflict(ConflictKind::WakeupSourcesRetired)),
         188 => Row::Plain(Kind::Forbidden(ForbiddenKind::NoStableActor)),
         189 => Row::Plain(Kind::Forbidden(ForbiddenKind::ConfigurationDrift)),
         190 => Row::Plain(Kind::Busy(BusyKind::FenceCensusUnsettled)),
@@ -991,8 +981,7 @@ pub open spec fn grpc_code_spec(kind: Kind) -> i32 {
             | ConflictKind::GenerationBelowFloor
             | ConflictKind::RetryBirthRebound
             | ConflictKind::RetryHistoryLost
-            | ConflictKind::RetryAnotherPlace
-            | ConflictKind::WakeupSourcesRetired,
+            | ConflictKind::RetryAnotherPlace,
         ) => 9,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
         Kind::Conflict(_) => 10,
@@ -1040,7 +1029,6 @@ pub fn grpc_code_number(kind: &Kind) -> i32 {
             | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter
             | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::WakeupAuthorityRevoked
             | ForbiddenKind::NoStableActor
             | ForbiddenKind::ConfigurationDrift,
         ) => 7,
@@ -1051,8 +1039,7 @@ pub fn grpc_code_number(kind: &Kind) -> i32 {
             | ConflictKind::GenerationBelowFloor
             | ConflictKind::RetryBirthRebound
             | ConflictKind::RetryHistoryLost
-            | ConflictKind::RetryAnotherPlace
-            | ConflictKind::WakeupSourcesRetired,
+            | ConflictKind::RetryAnotherPlace,
         ) => 9,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
         Kind::Conflict(_) => 10,

@@ -109,7 +109,6 @@
     "proof::state_step::index_reads_needs_routers": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::rebase_needs_applied_version": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::erase_taint_already_folded": "rust/crates/tx/src/transact/state_step.rs",
-    "proof::state_step::prepare_needs_receipt_keys": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::record_has_appended_sections": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::tells_an_erase_gate": "rust/crates/tx/src/transact/state_step.rs",
     "proof::laws::family_typed_wire_options_and_expiry_bounds": "verification/verus/w8_tx_steps/laws.rs",
@@ -1467,8 +1466,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_fence_lineage && no_erases_or_wakeups && no_fence_or_global && no_sweeps_or_reclaims\n}",
-          "replace": "    no_fence_lineage && no_erases_or_wakeups && no_fence_or_global\n}"
+          "find": "    no_fence_lineage && no_erases_or_interests && no_fence_or_global && no_sweeps_or_reclaims\n}",
+          "replace": "    no_fence_lineage && no_erases_or_interests && no_fence_or_global\n}"
         }
       ],
       "expect": [
@@ -1637,8 +1636,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    metadata_empty && erasure_none && retirements_none && other_sections_default && owner_sections_ok\n}",
-          "replace": "    metadata_empty && erasure_none && retirements_none && other_sections_default\n}"
+          "find": "    metadata_empty && erasure_none && other_sections_default && owner_sections_ok\n}",
+          "replace": "    metadata_empty && erasure_none && other_sections_default\n}"
         }
       ],
       "expect": [
@@ -1730,23 +1729,6 @@
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
           "function": "erase_taint_already_folded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "state_step_prepare_needs_receipt_keys_breaks_postcondition": {
-      "defect": "Prepare receipt keys check runs on placed metadata.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    !meta_placed && !keys_empty && writes_typed\n}",
-          "replace": "    !keys_empty && writes_typed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "function": "prepare_needs_receipt_keys",
           "category": "postcondition not satisfied"
         }
       ]

@@ -2,8 +2,7 @@
   "summary": "The versions of the tables. Which entries of an expectation differ from what was observed, and that a refusal names exactly those: a version that was expected and not observed is no change, and one at its limit certifies nothing. A mask answers by the names of a table whether a commit advances it: a second advance of one table changes nothing, and no other table changes. A mask is empty exactly when it advances nothing. The order of the tables rests on the trusted sentence of rtdb_scalar::text_order. Which entry of a record advances what is proved in area epoch_step.",
   "caller_sources": [
     "rust/crates/adapter-api/src/typed/table_versions.rs",
-    "rust/crates/value/src/table_versions.rs",
-    "rust/crates/adapter-server/src/data/service/wakeup_lanes.rs"
+    "rust/crates/value/src/table_versions.rs"
   ],
   "flags": [
     "--no-external-by-default"

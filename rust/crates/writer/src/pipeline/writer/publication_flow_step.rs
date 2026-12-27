@@ -49,15 +49,6 @@ pub fn erased_units_empty(units_len: usize) -> bool {
     units_len == 0
 }
 
-/// Whether wakeup edits have their required durable row-deadline store configured.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    ensures
-        ok == has_store,
-))]
-pub fn wakeup_index_present(has_store: bool) -> bool {
-    has_store
-}
-
 /// Whether `discard_lapsed_parts` freed any bytes and therefore justifies retrying an exhausted Stage.
 #[cfg_attr(verus_keep_ghost, verus_spec(freed =>
     ensures

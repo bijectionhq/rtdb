@@ -263,8 +263,8 @@ impl RowChange {
         }
     }
 
-    /// Whether a record may not change a row this way, where the table is `typed`: nothing would name the change to a
-    /// wakeup, which is judged from the signed addresses alone.
+    /// Whether a record may not change a row this way, where the table is `typed`: nothing would name the change to
+    /// a reader of the signed addresses.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unsigned(self, typed)))]
     pub fn is_unsigned(self, typed: bool) -> bool {
         match self {

@@ -382,18 +382,21 @@ A caller that fences its own work keeps the fence as a row and guards that row i
 A restore takes the row back with the database. Keep the highest value in a database that you do not restore, and raise the row again after a restore.
 The registers `fence-enrollment`, `fence-lineage`, `fence-installation` and `fence-rebuild` of a cell are not read any more, so make a cell that has them anew.
 
-=== The wire says wakeup where it said reaction
+=== A change interest arms a row deadline, and RTDB schedules no reaction
 
-Every name of `rtdb.data.v1` and `rtdb.error.v1` that said `reaction` says `wakeup`, at the same tag and with the same meaning.
+RTDB no longer has reactions, wakeups or their lanes. It keeps one thing: a declared interest that arms a row deadline in the commit that changes what the interest selects.
 
-* The calls `LookupReactionLane`, `LookupReactionLayout` and `ReactionDebt` are `LookupWakeupLane`, `LookupWakeupLayout` and `WakeupDebt`, and so are their messages.
-* `ReactionEdit`, `ReactionLaneEdit`, `ReactionLaneGuard`, `ReactionLaneCursor` and `ReactionMemberStart` are `WakeupEdit`, `WakeupLaneEdit`, `WakeupLaneGuard`, `WakeupLaneCursor` and `WakeupMemberStart`.
-* The fields `Mutation.reaction`, `Interest.KeyedRows.reaction` and `reaction_id` are `wakeup` and `wakeup_id`, and the refusals `reaction_*` are `wakeup_*`.
-* The capabilities `typed.reaction-*` and `typed.keyed-reactions*` are `typed.wakeup-*` and `typed.keyed-wakeups*`.
-* The codes `rtdb.reaction/*` are `rtdb.wakeup/*`, and `conflict-reaction-firing-not-pending` and `forbidden-reaction-authority-revoked` of `rtdb.error` say `wakeup` too.
+* A `Mutation` has `interest`, which declares or withdraws a `ChangeInterest`: the deadline to arm, a source table and the places that count. The capability is `typed.change-interests`.
+* The due is an ordinary `RowDueEvent` under the purpose that you chose. End it with `Cancel` in the submission of your effects. If something changed since the due, the deadline is armed again in that commit.
+* An interest ends with the row of its deadline.
+* A restore and a fork that continues its parent arm every interest once.
+* `LookupReactionLane`, `LookupReactionLayout` and `ReactionDebt` are gone, with `ReactionEdit`, `ReactionLaneEdit`, `ReactionLaneGuard`, `ReactionLaneCursor`, `ReactionMemberStart` and the capabilities `typed.reaction-*` and `typed.keyed-reactions*`.
+* `Interest.KeyedRows` names a hash range of row ids and nothing else. A declared column is no key of a feed.
+* The refusals `reaction_*` and the codes `rtdb.reaction/*` are gone.
 
-A caller of the former method paths is answered `Unimplemented`.
-The stored messages `rtdb.tx.ReactionEdit` and `rtdb.fold.ReactionRetirements` have the new name too. A section or a receipt under a former name is not read, so make a database with wakeups anew.
+RTDB does not judge again who made a change that a handler acts on. Revoking an actor does not stop the due of a change that it committed before.
+Keep lanes, cursors and retries in rows of your own.
+The stored form of the deadline index, the fold and the transaction changed, so make every database anew.
 
 === No caller of the wire reads or writes a global
 
@@ -417,10 +420,9 @@ The step is a reset for a cell whose databases have forked, or have placed or lo
 This build does not look at the earlier keys `hold-fence`, `hold-leases` and `lost-holds` below `lineage/`. It stores `fork-fence`, `fence-leases` and `unconfirmed-holds`, and there is no migration.
 The codes `rtdb/hold-issuer-ended`, `rtdb/lost-holds-full` and `rtdb/lost-holds-missing` are `rtdb/fence-issuer-ended`, `rtdb/unconfirmed-holds-full` and `rtdb/unconfirmed-holds-missing`.
 
-=== A durable wakeup is no longer called a duty
+=== RTDB composes no durable duty
 
-`rtdb_typed::duty` and `rtdb_adapter_api::typed::duty` are `wakeup`, and `DutyAddress` is `WakeupAddress`.
-The purpose of its deadline is `wakeup` in place of `duty`, so a pair that an earlier build enrolled is not found under the new purpose: reset a database that holds one.
+`rtdb_typed::duty` and `rtdb_adapter_api::typed::duty` are gone. Write the row, the payload row and the row deadline in one submission, under a purpose of your own.
 `rtdb_value::custody_observation` is `erase_observation`. Its values and the wire are the same.
 
 === One Terraform module deploys a cell

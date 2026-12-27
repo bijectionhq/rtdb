@@ -1,6 +1,6 @@
 //! Composition laws for the decisions of submission footprints, closure evidence, restore proofs and keyed feeds.
 
-use crate::{authentic_step, keyed_step, mask_w38_step, reach_step};
+use crate::{authentic_step, mask_w38_step, reach_step};
 use vstd::prelude::*;
 
 verus! {
@@ -35,12 +35,6 @@ proof fn a_marker_tells_whether_a_run_is_open(one: bool, other: bool)
 /// No cut can be proved both by genesis and by a signed frame.
 proof fn genesis_and_a_frame_never_prove_one_cut(version: u64, timed: bool)
     ensures !(authentic_step::empty(version, timed) && authentic_step::framed(version)),
-{
-}
-
-/// The row ID always divides a feed, and a column does so just where its name is valid.
-proof fn a_column_divides_a_feed_by_a_valid_name(valid: bool)
-    ensures keyed_step::admitted(None), keyed_step::admitted(Some(valid)) == valid,
 {
 }
 

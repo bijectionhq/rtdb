@@ -22,8 +22,8 @@ def lower (cursor standing : Option Nat) : Option Nat :=
 def stands (fence : Nat) (raised : Option Nat) (expired : Bool) : Prop :=
   expired = false ∧ raised.getD fence ≤ fence
 
-def fenced (cursor : Option Nat) (fence : Nat) (raised : Option Nat) (expired : Bool) : Option Nat :=
-  if expired = false ∧ raised.getD fence ≤ fence then lower cursor (some fence) else cursor
+def fenced (fence : Nat) (raised : Option Nat) (expired : Bool) : Option Nat :=
+  if expired = false ∧ raised.getD fence ≤ fence then some fence else none
 
 def searchOpening (floor opening : Int) : Prop := floor < opening
 
@@ -47,16 +47,13 @@ theorem no_opening_skipped {floor opening : Int} {recorded : Option Int}
   obtain ⟨time, rfl, readable, before⟩ := keep
   exact ⟨Int.lt_of_le_of_lt readable before, by simp [retired, Int.not_lt.mpr readable]⟩
 
-theorem fence_and_window_both_hold (cursor : Option Nat) (fence version : Nat)
+theorem fence_and_window_both_hold (fence version : Nat)
     (raised : Option Nat) (expired : Bool) (live : stands fence raised expired) :
-    ∃ v, lower (fenced cursor fence raised expired) (some version) = some v ∧
+    ∃ v, lower (fenced fence raised expired) (some version) = some v ∧
       v ≤ fence ∧ v ≤ version := by
   unfold stands at live
   rw [fenced, ite_eq_left live]
-  cases cursor with
-  | none => exact ⟨_, rfl, Nat.min_le_left .., Nat.min_le_right ..⟩
-  | some v =>
-    exact ⟨_, rfl, Nat.le_trans (Nat.min_le_left ..) (Nat.min_le_right v fence), Nat.min_le_right ..⟩
+  exact ⟨_, rfl, Nat.min_le_left .., Nat.min_le_right ..⟩
 
 theorem no_frame_at_either_birth (opening birth : Nat) :
     ¬ ownFrame opening opening (some birth) ∧ ¬ ownFrame birth opening (some birth) := by

@@ -25,7 +25,6 @@ use rtdb_fold_core::erasure::dependency::Dependencies;
 use rtdb_history::fork_scope::ForkScopeFilter;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_index::section::SectionKey;
-use rtdb_typed::submit::wakeup_lane::DeclaredWakeupKeys;
 use tokio_util::sync::CancellationToken;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -109,8 +108,6 @@ pub struct ReadSet {
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
-    wakeup_layouts: BTreeMap<uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)>,
-    wakeup_keys: Option<DeclaredWakeupKeys>,
     account: Account,
 }
 
@@ -172,7 +169,7 @@ impl From<Cut> for ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), believed: BTreeMap::new(), aside: AsideCells::default(), since: BTreeMap::new(), carriers: BTreeMap::new(), shown: BTreeMap::new(), ranges: BTreeMap::new(), keys: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), wakeup_keys: None, wakeup_layouts: BTreeMap::new(), account: Account::EMPTY }
+            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), account: Account::EMPTY }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }

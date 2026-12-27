@@ -72,7 +72,6 @@
     "proof::interests_step::unanswerable_target_rejects_def": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::table_read_uses_places": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::id_filters_within_limit": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
-    "proof::interests_step::keyed_interest_watches_control": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::table_scope_remove_empty": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::interests_step::authority_lapsed_at": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
     "proof::status_step::verb_appended_nothing": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
@@ -104,7 +103,6 @@
     "proof::publication_flow_step::publication_holds_payloads": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::fenced_epoch_below": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::erased_units_empty": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-    "proof::publication_flow_step::wakeup_index_present": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::discard_released_any": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::discard_over_skipped": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
     "proof::publication_flow_step::restore_edit_needs_finish": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
@@ -122,7 +120,6 @@
     "proof::speculation_step::prefetch_census_moment": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::prefetch_preresolved_eligible": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::deadline_reader_has_ancestors": "rust/crates/writer/src/speculation/speculation_step.rs",
-    "proof::speculation_step::deadline_reader_settle_needed": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::require_after_decided_valid": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::append_room_available": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -167,13 +164,37 @@
   "controls": {
     "a_foreign_parent_sees_the_fork": {
       "defect": "A parent without signed or recorded evidence learns about the fork.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","find":"    if !hosted || recorded { return true; }","replace":"    if hosted || recorded { return true; }"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","function":"replay_parent","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "    if !hosted || recorded { return true; }",
+          "replace": "    if hosted || recorded { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "function": "replay_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_unread_fork_spends_the_id": {
       "defect": "An unread birth becomes a permanent spent id refusal.",
-      "mutate": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","find":"    if unread || lost { EndReplay::Unsettled }","replace":"    if lost { EndReplay::Unsettled }"}],
-      "expect": [{"file":"rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs","function":"replay_end","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "find": "    if unread || lost { EndReplay::Unsettled }",
+          "replace": "    if lost { EndReplay::Unsettled }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/lifecycle/hosted_step.rs",
+          "function": "replay_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w11_cow_tree_step_load_reserve_bytes_drops_overhead": {
       "defect": "load_reserve_bytes omits the 4096-byte page overhead.",
@@ -940,23 +961,6 @@
         }
       ]
     },
-    "w11_interests_step_keyed_interest_watches_control_inverts_binding": {
-      "defect": "keyed_interest_watches_control inverts binding check.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
-          "find": "pub fn keyed_interest_watches_control(has_binding: bool) -> bool {\n    has_binding\n}",
-          "replace": "pub fn keyed_interest_watches_control(has_binding: bool) -> bool {\n    !has_binding\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/interests/interests_step.rs",
-          "function": "keyed_interest_watches_control",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_interests_step_table_scope_remove_empty_removes_nonempty": {
       "defect": "table_scope_remove_empty removes bucket with 1 remaining interest.",
       "mutate": [
@@ -1484,23 +1488,6 @@
         }
       ]
     },
-    "w11_publication_flow_step_wakeup_index_present_inverts": {
-      "defect": "wakeup_index_present accepts missing store.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "find": "pub fn wakeup_index_present(has_store: bool) -> bool {\n    has_store\n}",
-          "replace": "pub fn wakeup_index_present(has_store: bool) -> bool {\n    !has_store\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/publication_flow_step.rs",
-          "function": "wakeup_index_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w11_publication_flow_step_discard_released_any_ignores_one": {
       "defect": "discard_released_any returns false when 1 byte released.",
       "mutate": [
@@ -1761,8 +1748,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": ") -> bool {\n    has_epoch && !needed_armings && wakeup_keys_empty\n}",
-          "replace": ") -> bool {\n    has_epoch && wakeup_keys_empty\n}"
+          "find": "    has_epoch && !needed_armings\n}",
+          "replace": "    has_epoch\n}"
         }
       ],
       "expect": [
@@ -1786,23 +1773,6 @@
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
           "function": "deadline_reader_has_ancestors",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w11_speculation_step_deadline_reader_settle_needed_ignores_placed": {
-      "defect": "deadline_reader_settle_needed settles wakeups on placed heads.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "find": ") -> bool {\n    (!placed && needs_wakeups) || !armings_empty\n}",
-          "replace": ") -> bool {\n    needs_wakeups || !armings_empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
-          "function": "deadline_reader_settle_needed",
           "category": "postcondition not satisfied"
         }
       ]

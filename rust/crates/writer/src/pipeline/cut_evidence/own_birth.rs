@@ -35,10 +35,6 @@ pub enum BirthCopy {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (base == BIRTH)))]
 pub fn starts_at_birth(base: u64) -> bool { base == BIRTH }
 
-/// Whether the entry at `at` can still be read from this log: it is applied and it was not trimmed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (floor <= at <= head && BIRTH <= at)))]
-pub fn readable(at: u64, head: u64, floor: u64) -> bool { at <= head && at >= floor && at >= BIRTH }
-
 /// What a birth record that states `stated` says of `cut`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

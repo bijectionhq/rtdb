@@ -1,7 +1,6 @@
 //! Pure verified state-decision steps for `history.rs`.
 //!
-//! Covers changed-table and accelerator predicates, reflection window bounds,
-//! instant-series floor compaction and lineage-mask guards, erasure head bounds,
+//! Covers changed-table and accelerator predicates, instant-series floor compaction and lineage-mask guards, erasure head bounds,
 //! checkpoint family claim checks, register claim disjointness, fold cut/time/edep
 //! validation, and `HeadReader::wait_for_cut` verdicts.
 //!
@@ -11,14 +10,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Whether a reflected ancestor erase at `at` lies in the half-open window `(after, through]`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (after < at && at <= through),
-))]
-pub fn reflection_in_window(at: u64, after: u64, through: u64) -> bool {
-    after < at && at <= through
-}
 
 /// Whether the catalog changed strictly after `after`, so changed tables must be scanned.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

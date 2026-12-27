@@ -1339,104 +1339,22 @@ message ScopedUnique {
   optional uint64 held_through = 6;
 }
 
-message WakeupEdit {
+// A declared change interest, or its end. The deadline names it.
+message InterestEdit {
   message Places { repeated bytes place = 1; }
-  message KeyHashRange {
-    optional uint32 start = 1;
-    optional uint64 end = 2;
-  }
-  message Enroll {
-    optional bytes id = 1;
+  message Declare {
+    optional RowDeadlineAddress deadline = 1;
     optional TypedTable table = 2;
     oneof members {
       Places places = 3;
       bytes family = 4;
       // Every place, said and never assumed: a record without members is refused.
-      Empty every_place = 6;
-    }
-    optional KeyHashRange range = 5;
-  }
-  message Withdraw {
-    enum Owed {
-      OWED_UNSPECIFIED = 0;
-      OWED_REFUSE = 1;
-      OWED_GIVE_UP = 2;
-    }
-    optional bytes id = 1;
-    // What the caller said of work the enrollment still owed.
-    optional Owed owed = 2;
-  }
-  message LostHistory {
-    enum Reason {
-      REASON_UNSPECIFIED = 0;
-      REASON_BELOW_FLOOR = 1;
-      REASON_INHERITED = 2;
-      REASON_UNSIGNED = 3;
-      REASON_ERASED = 4;
-    }
-    optional uint64 through = 1;
-    optional Reason reason = 2;
-  }
-  message Advance {
-    optional bytes id = 1;
-    optional bytes place = 2;
-    optional bytes event_id = 3;
-    optional uint64 through = 4;
-    // What the caller gave up at the start of the range. Absent, the whole range was consumed.
-    LostHistory lost = 5;
-  }
-  message EnrollKeyed {
-    Enroll enrollment = 1;
-    reserved 2;
-    reserved "lane_range";
-    optional uint32 lane_count = 5;
-    oneof by {
-      Empty row_id = 3;
-      string declared_column = 4;
-    }
-  }
-  message Repartition {
-    optional bytes id = 1;
-    optional uint64 expected_generation = 2;
-    optional uint32 lane_count = 3;
-  }
-  message Lane {
-    message Guard {
-      optional uint32 start = 1;
-      optional uint64 revised_at = 2;
-      optional uint64 layout_generation = 3;
-    }
-    message Cursor {
-      optional uint64 version = 1;
-      optional bytes receipt = 2;
-    }
-    message Advance {
-      Guard lane = 1;
-      optional bytes event_id = 2;
-      Cursor through = 3;
-      LostHistory lost = 4;
-    }
-    message CheckFiring {
-      Guard lane = 1;
-      optional bytes event_id = 2;
-      Cursor through = 3;
-    }
-    reserved 4, 5;
-    reserved "split", "merge";
-    optional bytes wakeup = 1;
-    optional bytes place = 2;
-    oneof edit {
-      Advance advance = 3;
-      CheckFiring check_firing = 6;
+      Empty every_place = 5;
     }
   }
   oneof edit {
-    Enroll enroll = 1;
-    Withdraw withdraw = 2;
-    Advance advance = 3;
-    EnrollKeyed enroll_keyed = 4;
-    Lane lane = 5;
-    Repartition repartition = 6;
+    Declare declare = 1;
+    RowDeadlineAddress withdraw = 2;
   }
 }
 
@@ -1537,7 +1455,7 @@ message Mutation {
     Retract retract = 9;
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 12;
-    WakeupEdit wakeup = 13;
+    InterestEdit interest = 13;
     rtdb.fold.FenceEdits.Operation fence = 15;
     SetGlobal set_global = 17;
     TypedGuard observe = 18;
@@ -2151,7 +2069,7 @@ message SubmitFrame {
     reserved "fit_denials";
     enum EmptyOrder {
       EMPTY_ORDER_UNSPECIFIED = 0;
-      EMPTY_ORDER_WAKEUP = 1;
+      EMPTY_ORDER_INTEREST = 1;
       EMPTY_ORDER_PROCEDURE_DENIAL = 2;
     }
     reserved 9;

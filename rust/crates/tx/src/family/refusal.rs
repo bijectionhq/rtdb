@@ -59,7 +59,7 @@ fn cause_kind(cause: &Refusal) -> Result<Kind> {
         Refusal::Duplicate { .. } | Refusal::CapacityExceeded(_) => index_kind(cause),
         Refusal::HistoryRegressed { .. } | Refusal::StoredContradiction { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness { .. } | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ScopedHoldersUnread(_) | Refusal::ScopedEvidenceMoved | Refusal::ArmObservationsUnread(_) | Refusal::HoldDestinationsUnread(_)
-        | Refusal::ConstraintAboveWriter | Refusal::Wakeup(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
+        | Refusal::ConstraintAboveWriter | Refusal::Interest(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
         | Refusal::Unauthorized | Refusal::Unsupported { .. } | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
         | Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired
         | Refusal::InvalidPredicate { .. } | Refusal::UnitIdTooShort | Refusal::HoldUnfound { .. } => Err(unrecorded()),

@@ -23,18 +23,6 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("pin-floor", law, original, (mutant,))
 
-    def test_retirement_keeps_each_cursor_once_under_the_recorded_policy(self):
-        cursor = "retirement source uniqueness uses both cursor coordinates and the previous hash"
-        policy = "retirement readback pairs both policy fields and validates every lane"
-        for law, original, mutant in (
-            (cursor, "let previous = sources.insert(WriterChangeCursor::event(version, receipt), hash);",
-             "let previous = sources.insert(WriterChangeCursor::event(version, [0; 32]), hash);"),
-            (cursor, "if !fields::first_source(previous)", "if !fields::first_source(None)"),
-            (policy, "fields::read_policy(observation.policy_digest, observation.policy_version)", "fields::read_policy(None, None)"),
-            (policy, "if !decoded.valid()", "if false"),
-        ):
-            self.check_rejected_replacements("fold-subfolds", law, original, (mutant,))
-
     def test_counter_tenure_cannot_borrow_a_default_owner_or_epoch(self):
         for before, after in (
             ("tenure.database.0, tenure.owner, tenure.epoch", "tenure.database.0, 0, tenure.epoch"),
@@ -81,7 +69,7 @@ class HistoryShellTests(ShellCase):
                 "fold-subfolds", "the provider leaves a sixteenth and the largest excess refuses the root", before, (after,),
             )
 
-    def test_collection_wakeup_and_certification_use_the_same_two_floors(self):
+    def test_collection_and_certification_use_the_same_two_floors(self):
         law = "collection wakes and certifies at the same bounded position"
         for original, mutant in (
             ("let Some(at) = history_floor_step::collection_target(raised.position, history.in_force.position, history.collected_before)",
@@ -187,7 +175,7 @@ class HistoryShellTests(ShellCase):
             ("a raise trims the checkpoints at the lower of the floor and the newest registered root",
              ".position).min(loss_start);", ".position);"),
             ("a review trims the checkpoints at the oldest kept root",
-             "index.trim_wakeup_cuts_below(roots, kept.oldest)", "index.trim_wakeup_cuts_below(roots, kept.erased)"),
+             "index.trim_interest_cuts_below(roots, kept.oldest)", "index.trim_interest_cuts_below(roots, kept.erased)"),
             ("every late root object leaves with the birth root",
              "            .into_iter().map(|object| object.key).collect();\n        let listed = !late",
              "            .into_iter().map(|object| object.key).filter(|object| object == birth.key()).collect();\n        let listed = !late"),
@@ -200,7 +188,7 @@ class HistoryShellTests(ShellCase):
             ("a round deletes only below a head that moved after its listing, by what that head names",
              "let at = moved.revision().number();", "let at = u64::MAX;"),
             ("every checkpoint of the head and of the slots an ended head keeps is named",
-             "checkpoints.extend(index.wakeup_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);", ""),
+             "checkpoints.extend(index.interest_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);", ""),
             ("a prepared trim lands only on the head it was staged over",
              "raise::trim_ready(version.0, trim.over.0,", "raise::trim_ready(version.0, version.0,"),
         ):
@@ -2083,14 +2071,11 @@ class HistoryShellTests(ShellCase):
              "head.cut().basis.database_id(), commit.version().0", ("commit.database(), commit.version().0",)),
             ("a keyed page names the line that chose its touches",
              "through_event: page.through.receipt(), named_by: Some(line),", ("through_event: page.through.receipt(), named_by: None,",)),
-            ("a page says what the lines of its lanes leave out, from the caller's cursor",
+            ("a page says what the lines of its keyed interests leave out, from the caller's cursor",
              "fold(LeftOut::Nothing, LeftOut::with)", ("fold(LeftOut::Nothing, |_, _| LeftOut::Nothing)",)),
-            ("a lane page looks for the erases of its rows that another lane is told of",
-             "key, lane, &receipts, budget.projection()?, time_at, order).await?;",
-             ("key, lane, &[], budget.projection()?, time_at, order).await?;",)),
-            ("a keyed page looks for the erases that signed no address or name no lane",
-             "if index.address_coverage(stands.first_version()) != AddressCoverage::Whole\n",
-             ("if index.address_coverage(stands.first_version()) == AddressCoverage::Missing\n",)),
+            ("a keyed page looks for the erases that signed no address",
+             "if index.address_coverage(stands.first_version()) != AddressCoverage::Whole {",
+             ("if index.address_coverage(stands.first_version()) == AddressCoverage::Missing {",)),
             ("a window from before the first signed version is judged from the rows",
              "signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) == AddressCoverage::Whole", ("signed: head.meta.index().address_coverage(rtdb_value::coord::Version(after.saturating_add(1))) != AddressCoverage::Missing",)),
             ("an admission starts the signed line after the head and the inherited cut",
@@ -2609,9 +2594,9 @@ class HistoryShellTests(ShellCase):
              "durable.as_ref().map(|checkpoint| checkpoint.through),", "None,"),
             ("only a child that continues the database reads its parent's deadlines",
              "if !succession.takes_over(Owed::RowDeadlines) { return target.stage_branch_birth(position).await; }", ""),
-            ("a child that continues its parent arms every live arming, under the parent's masks and floor",
+            ("a child that continues its parent arms every live arming and every declared interest, under the parent's masks and floor",
              "        for roles in folded.values_mut() { roles.retain(|_, armed| !parent.masked.contains(&armed.event_id)); }\n", ""),
-            ("a child that continues its parent arms every live arming, under the parent's masks and floor",
+            ("a child that continues its parent arms every live arming and every declared interest, under the parent's masks and floor",
              "if parent.at != birth.at {", "if false {"),
             ("what a child inherits is read whole from the parent's slots at one version",
              "masked: self.masked_armings(roots).await?,", "masked: BTreeSet::new(),"),
@@ -2637,7 +2622,7 @@ class HistoryShellTests(ShellCase):
             ("an image without its source's deadline slots is refused", "self.open_erases.len()", "self.deadlines.len()"),
             ("an image without its source's deadline slots is refused", "self.cut.system_time == Timestamp::MIN", "false"),
             ("an image without its source's deadline slots is refused", "self.birth.check(), self.replaced.admits(&self.destroyed)", "true, true"),
-            ("a child that continues its parent arms every live arming, under the parent's masks and floor",
+            ("a child that continues its parent arms every live arming and every declared interest, under the parent's masks and floor",
              "if let Some(ended) = ended_through { folded.retain_above(ended); }", ""),
             ("a continuing child records its parent's floor and masks",
              "ForkPurpose::Continue, ended_through };", "ForkPurpose::Continue, ended_through: None };"),
@@ -2656,8 +2641,6 @@ class HistoryShellTests(ShellCase):
             ("a birth arms the timers of every slot, expiring row and index stage it was born with",
              "expiring_rows: parked && reader.may_hold_expiring_rows().await?,", "expiring_rows: false,"),
             ("a birth arms what its succession takes over",
-             "for (enrollment, generation) in index.wakeup_conversions_due(owed.roots).await? {", "for (enrollment, generation) in [] {"),
-            ("a birth arms what its succession takes over",
              "for expiry in &owed.index_stages {\n            let payload", "for expiry in [] {\n            let payload"),
             ("a restore arms the ends of the index stages it brings back, before its record",
              "self.arm_restored_index_stages(Version(restore.position), restore.cap).await?;", ""),
@@ -2670,47 +2653,6 @@ class HistoryShellTests(ShellCase):
              "Ok(proto::ForkPurpose::Unspecified) | Err(_) => ForkPurpose::Branch,"),
         ):
             self.check_rejected_replacements("birth-deadlines", law, original, (replacement,))
-
-    def test_fork_deadlines_project_one_inherited_checkpoint(self):
-        for shell, law, original, replacement in (
-            ("birth-deadlines", "a fork emits only the wakeup purpose into an empty child slot",
-             "forked.arming_events().count() != usize::from(forked.get(WAKEUP_PURPOSE).is_some())", "false"),
-            ("birth-deadlines", "a fork emits only the wakeup purpose into an empty child slot",
-             "!self.slots(child, row).await?.is_empty() || ", ""),
-            ("birth-deadlines", "one child checkpoint seals the projected slots and birth origin together",
-             "self.record_wakeup_cut(child, position).await", "Ok(child)"),
-            ("birth-deadlines", "one child checkpoint seals the projected slots and birth origin together",
-             "let child = self.fork_wakeup_origin(child, position).await?;", ""),
-            ("fork-wakeup-version", "the child opens only the last wakeup checkpoint through the inherited version",
-             "let Some((_, source)) = self.wakeup_cut(roots, position).await?", "let Some((_, source)) = self.wakeup_cut(roots, Version(u64::MAX)).await?"),
-            ("keyed-changes", "a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens",
-             "entry.reopen(position);", ""),
-            ("keyed-changes", "a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens",
-             "child = self.stage_inherited_places(child, places, position).await?;", ""),
-            ("keyed-changes", "a series retains the ordinary signature and joins the edit floor to the history floor",
-             "line.floor.0, self.instant_series().retained_floor().0", "line.floor.0, 0"),
-            ("keyed-changes", "a series retains the ordinary signature and joins the edit floor to the history floor",
-             "floor: Version(floor), ..line", "floor: Version(floor), signed_from: None, ..line"),
-            ("keyed-changes", "a wake owes the exact loss seen from the retained frontier",
-             "self.lost(lane.retained_after(), observed)", "self.lost(lane.retained_after(), Version(u64::MAX))"),
-            ("keyed-changes", "a wake owes the exact loss seen from the retained frontier",
-             "LaneWork::Lost(lost.through)", "LaneWork::Lost(observed)"),
-            ("keyed-changes", "a woken lane without a named change still hears of the loss that its wake has seen",
-             "work.or_else(|| self.named_line().lost_work(lane, observed.min(at)))", "work"),
-            ("keyed-changes", "an advance that leaves a part of a loss behind wakes its lane again",
-             "work.or_else(|| self.predecessor.named_line().lost_work(lane, observed.min(self.at)))", "work"),
-            ("keyed-changes", "an embedded birth keeps the wake and the start of each keyed lane that owes a change",
-             "slots.extend(woken);", ""),
-            ("keyed-changes", "a lane passes the birth only by the proved step",
-             "passed_at_birth(waits, birth.0)", "Some(birth.0)"),
-            ("fired-row-dues", "an inherited interest wake starts armed with a child-specific event",
-             ".chain_update(birth).chain_update(armed.event_id.as_bytes())", ".chain_update(armed.event_id.as_bytes())"),
-            ("fired-row-dues", "an inherited interest wake starts armed with a child-specific event",
-             "let slot = Slot::Armed(Armed { event_id, ..armed });", "let slot = slot;"),
-            ("wakeup-debt", "a fork routes the resulting slots through the debt-maintaining fold",
-             "let child = self.stage_rows(child, slots).await?;", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_restore_and_fork_keep_the_content_cut(self):
         shell = "restore-fork-cut-t-regression"
@@ -3671,7 +3613,7 @@ class HistoryShellTests(ShellCase):
             ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
              "self.standing_at(opening).await?", ("None",)),
             ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
-             "window_lane(after.map(|cursor| cursor.0), standing.map(|version| version.0))",
+             "window_lane(self.fenced()?.map(|fence| fence.0), standing.map(|version| version.0))",
              ("after.map(|cursor| cursor.0)", "standing.map(|version| version.0)")),
             ("floor-raise", "the version that stood as the window opened joins the holds of every floor",
              "need_births(recorded.map(|time| time.0), opening.0)", ("false",)),
@@ -4188,77 +4130,8 @@ class HistoryShellTests(ShellCase):
             "only placed routed receipts may be ahead of the receiver's transaction head",
             "placement, record.local_slots().is_some())", ("placement, false)",))
 
-    def test_keyed_firing_cursor_mutants(self):
-        for law, original, mutant in (
-            ("CheckFiring requires its explicitly supplied consumed cursor",
-             "through: change_cursor(check.through.as_ref())?,", "through: WriterChangeCursor::commit(Version(0)),"),
-            ("the private canonical request retains the checked cursor",
-             "LaneCommit::CheckFiring { lane, firing, through } => Edit::CheckFiring(CheckFiring {\n"
-             "            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),",
-             "LaneCommit::CheckFiring { lane, firing, .. } => Edit::CheckFiring(CheckFiring {\n"
-             "            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: None,"),
-            ("CheckFiring validates the retained prefix under the exact pending guard",
-             "        validate_cursor(&lane, commit.through())?;\n", ""),
-            ("CheckFiring validates the retained prefix under the exact pending guard",
-             "            LaneProgress::require_consumed_prefix(&lane, through, at)?;\n", ""),
-        ):
-            self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
-
-    def test_keyed_firing_prefix_mutants(self):
-        for law, original, mutant in (
-            ("a firing cursor ends in a live window and cannot authenticate an empty prefix",
-             "last.map_or_else(|| after.unconsumed(), Bound::Included)", "after.unconsumed()"),
-            ("a firing cursor ends in a live window and cannot authenticate an empty prefix",
-             "self.keyed_windows(table, place, key, windows, through).next().is_some()", "true"),
-            ("embedded firing requires an owed retained posting through its exact bound",
-             "LaneCommit::CheckFiring { .. } => db.require_firing_cursor(address, key, lane, through)",
-             "LaneCommit::CheckFiring { .. } => db.require_lane_cursor(address, key, lane, through)"),
-            ("the writer checks prefix retention and owed firing bounds at its accepted predecessor",
-             "self.predecessor.check_retained_version(oldest)?;", ""),
-        ):
-            self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
-
-    def test_idle_wakeup_lane_mutants(self):
-        for law, original, mutant in (
-            ("only a keyed lane with a pending wake holds history",
-             "if slots.get(WAKEUP_PURPOSE).is_none() { return Ok(true); }", ""),
-            ("only a keyed lane with a pending wake holds history",
-             "if page.waiting.is_empty() { break; }", ""),
-            ("only a keyed lane with a pending wake holds history",
-             "resume = Some(strictly_after(entry.key));", "resume = Some(entry.key);"),
-            ("an idle lane passes no wake of an older layout",
-             "if progress == stored || self.superseded_wake(roots, &entry, layout, address).await? { return Ok(roots); }",
-             "if progress == stored { return Ok(roots); }"),
-            ("only the commit that wakes an idle lane moves it up, in the reservation of its wake",
-             "} else if vacant && let Some((place, id, _, start))", "} else if let Some((place, id, _, start))"),
-            ("only the commit that wakes an idle lane moves it up, in the reservation of its wake",
-             "|after| head.idle_lane_goes_on_from(&place.row().table, after, observations.at())", "|_| observations.at().previous()"),
-        ):
-            self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
-
-    def test_retired_wakeup_sources_refusal_mutants(self):
-        self.check_rejected_replacements("keyed-changes", "retired wakeup sources have a distinct typed refusal",
-            "Kind::Conflict(ConflictKind::WakeupSourcesRetired) => Reason::WakeupSourcesRetired(Empty {}),",
-            ("Kind::Conflict(ConflictKind::WakeupSourcesRetired) => Reason::WakeupAuthorityRevoked(Empty {}),",))
-        self.check_rejected_replacements("keyed-changes", "a retired prefix reports a definite mutation refusal even after handoff",
-            "| Reason::WakeupFiringNotPending(_) | Reason::WakeupSourcesRetired(_)",
-            ("| Reason::WakeupFiringNotPending(_)",))
-
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"
-        receipt_columns = "a signed put and delete retain the bound column coordinate (R74)"
-        self.check_rejected_replacements(shell, receipt_columns,
-            "lineage.change_column_coordinate(table, name, &encoded)", ("lineage.row_coordinate(table, key)",))
-        self.check_rejected_replacements(shell, receipt_columns,
-            "None => columns.predecessor_coordinates(base, histories, table, key, header.iid)?,",
-            ("None => BTreeMap::new(),",))
-        self.check_rejected_replacements(shell,
-            "an exact erase signs the ledger and repair routes before folding the receipt index (R74)",
-            "let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]",
-            ("let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::Ledger]",))
-        self.check_rejected_replacements(shell,
-            "an exact erase signs the ledger and repair routes before folding the receipt index (R74)",
-            "route.column_coordinates = coordinates.clone();", ("",))
         self.check_rejected_replacements(shell,
             "a possible survivor repair with no image does not produce a keyed marker (R74)",
             "!is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)",
@@ -4266,200 +4139,14 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(shell,
             "ordinary Changes bounds and resumes on physical writer slots (R74)",
             "let slots = commit.local_writer_slots().unwrap_or_default();", ("let slots = commit.local_slots().unwrap_or_default();",))
-        enrollment = "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)"
-        self.check_rejected_replacements(shell, enrollment, "entry.require_principal(principal)?;", ("",))
-        self.check_rejected_replacements(shell, enrollment, "enrollment.enrolled_at.0.checked_sub(1)",
-            ("enrollment.enrolled_at.0.checked_sub(0)",))
-        self.check_rejected_replacements(shell,
-            "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)",
-            "self.wakeup_keys.get(table).map_or(&[], Vec::as_slice)", ("&[]",))
-        self.check_rejected_replacements(shell,
-            "the hosted predecessor binds declared keys from the captured deadline register (R74)",
-            "predecessor.wakeup_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;", ("",))
-        self.check_rejected_replacements(shell,
-            "a changed read cut discards the earlier captured wakeup keys (R74)",
-            "self.wakeup_keys = None;", ("",))
         ordered = "the keyed feed seeks the disjoint hash cover in original receipt order (R74)"
-        projection = "keyed candidates use original positions and the ordinary visibility and mask projection (R74)"
         self.check_rejected_replacements(shell, ordered,
             "postings.range((after, Bound::Included(through)))",
             ("postings.range((Bound::Unbounded, Bound::Included(through)))",))
         self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
-        self.check_rejected_replacements(shell, projection,
-            "stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at), self.names_series(at, stored, &erased, &mut puts))?", ("Some(untold(stored.change.clone()))",))
-        self.check_rejected_replacements(shell, "an active declared key covers Changes only since its enrollment (R74)",
-            "entry.enrolled_at.0.saturating_sub(1) <= predecessor.0", ("true",))
-        self.check_rejected_replacements(shell,
-            "standalone declared interests recheck their original index coverage on both sides of each page (R74)",
-            "call.require_standalone_key(&keyed.rows, keyed.lane.retained_after().version()).await", ("Ok(())",))
-        embedded_decision = "the embedded decision replaces predecessor cursor and dues in one state (R74)"
-        self.check_rejected_replacements(shell, embedded_decision,
-            "self.wakeup_progress.insert(address.clone(), staged.progress);", ("drop(staged.progress);",))
-        self.check_rejected_replacements(shell, embedded_decision,
-            "self.deadlines.replace(lane_address.row().clone(), staged.successor);", ("drop(staged.successor);",))
-        self.check_rejected_replacements(shell, "embedded boundary postings use the shared exclusive lane frontier (R74)",
-            "if lane.owes_receipt(hash, cursor)", ("if lane.range().contains(hash)",))
-        self.check_rejected_replacements(shell, "embedded registration opens the current lane owned by the enroller (R74)",
-            "self.state.wakeup_progress(&address, enrollment).guarded(layout, guard)?;",
-            ("self.state.wakeup_progress(&address, enrollment).lane(layout, guard.start).unwrap();",))
-        self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
-            "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
-        self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
-            "for (key, hash) in row.coordinates() {\n                keys.entry(key)",
-            ("for (key, hash) in [(KeySelector::RowId, row.row_hash)] {\n                keys.entry(key)",))
-        self.check_rejected_replacements(shell, "a keyed owner seeks only the requested key selector's namespace (R74)",
-            ".and_then(|keys| keys.get(key))", (".and_then(|keys| keys.get(&KeySelector::RowId))",))
-        self.check_rejected_replacements(shell, "canonical widths route each hash to exactly one derived lane (R74)",
-            "let start = u64::from(hash) / self.width() * self.width();",
-            ("let start = u64::from(hash) % self.width();",))
-        self.check_rejected_replacements(shell, "layout views clip every run without replacing its exclusive cursor (R74)",
-            'inside.map(|inside| (inside, cursor))',
-            ('inside.map(|inside| (inside, self.retained_after()))',))
-        self.check_rejected_replacements(shell, "an advance applies the monotone frontier only inside the lane (R74)",
-            "(inside, after.max(through))", ("(inside, through)",))
-        self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
-            "if guard.layout_generation != layout.generation", ("if false",))
-        self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
-            "if through.version() >= at {", ("if through.version() > at {",))
-        self.check_rejected_replacements(shell, "a lane guard compares the exact cursor revision before an ordered edit (R74)",
-            "if lane.guard().revised_at >= at {", ("if false {",))
-        publication = "a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)"
-        self.check_rejected_replacements(shell, publication,
-            "slot.is_some_and(|slot| slot.is_pending_event(firing))", ("slot.is_some()",))
-        self.check_rejected_replacements(shell, publication,
-            "\n        validate_cursor(&lane, commit.through())?;", ("",))
-        self.check_rejected_replacements(shell, "repartition guards and replaces only the by-ID layout (R74)",
-            "entry.repartition(principal, expected, count, at)?;",
-            ("entry.repartition(principal, expected, count, at)?; self.wakeup_slots(roots, &entry).await?;",))
-        self.check_rejected_replacements(shell, "a sealed layout guard compares authenticated predecessor layout and authority (R74)",
-            "view.reads.wakeup_layout(witness.id) == Some((witness.principal, witness.layout))",
-            ("true", "view.reads.wakeup_layout(witness.id).is_some()"))
-        self.check_rejected_replacements(shell, "Submit admission validates every decoded wakeup edit, Repartition among them (R74)",
-            "edit.check()?;", ("",))
-        self.check_rejected_replacements(shell, "conversion retires only the exact old generation and coalesces current slots (R74)",
-            "let mut slots = self.slots(roots, &wake.row).await?;", ("let mut slots = Slots::default();",))
-        self.check_rejected_replacements(shell, "only the exact event of an older wakeup generation converts (R74)",
-            "slot.schedule().event_id == self.event()", ("true",))
-        self.check_rejected_replacements(shell, "only the exact event of an older wakeup generation converts (R74)",
-            "self.generation() < layout.generation", ("self.generation() <= layout.generation",))
-        self.check_rejected_replacements(shell, "conversion coalesces only owed receipts in canonical successor lanes (R74)",
-            "if !work.is_owed(lane, at) {", ("if work.version() > at {",))
-        self.check_rejected_replacements(shell, "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)",
-            "generation != layout.generation || layout.count.range(start).is_none()",
-            ("generation != layout.generation", "layout.count.range(start).is_none()"))
-        self.check_rejected_replacements(shell, "embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)",
-            "if self.stage_due_wakeup_conversion(row, slots, now, &mut changes)? { continue; }",
-            ("",))
-        self.check_rejected_replacements(shell, "embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)",
-            "matches!(slot, Slot::Armed(armed) if armed.at_micros > now)",
-            ("!matches!(slot, Slot::Armed(armed) if armed.at_micros <= now)",))
-        self.check_rejected_replacements(shell, "embedded rewind keeps superseded slots at their checkpoint addresses (R74)",
-            "WakeupLaneAddress::reopened_lane(row, layout, revision).unwrap_or_else(|| row.clone())",
-            ("if let Some((place, id, _, start)) = WakeupLaneAddress::lane_parts(&row.row_key) && layout.is_some() { "
-             "WakeupLaneAddress::new(row.table.clone(), place, id).unwrap().lane(revision, start).row().clone() "
-             "} else { row.clone() }",))
-        self.check_rejected_replacements(shell, "embedded rewind keeps superseded slots at their checkpoint addresses (R74)",
-            "let layout = state.wakeups.enrollment(id).and_then(AdmittedInterest::layout);",
-            ("let layout = self.state.wakeups.enrollment(id).and_then(AdmittedInterest::layout);",))
-        self.check_rejected_replacements(shell, "fired conversion is supplied by a bounded old-generation durable range (R74)",
-            "self.visit_fired(roots.fired", ("self.visit_fired(None",))
-        self.check_rejected_replacements(shell, "conversion seeks from each exclusive window of surviving history (R74)",
-            "(range, after.unconsumed())", ("(lane.range(), lane.retained_after().unconsumed())",))
-        self.check_rejected_replacements(shell, "conversion reserves successors before the head CAS (R74)",
-            'arm(registers, &Cell::new(log.db.cell.as_str()), pool, db, successor, "keyed-wakeup-conversion").await?;', ("",))
-        self.check_rejected_replacements(shell, "restore preserves progress and changes the layout generation without reusing its guard (R74)",
-            "entry.reopen(marker);", ("",))
-        self.check_rejected_replacements(shell, "exact pending authentication requires a fired slot with the supplied UUID (R74)",
-            "matches!(self, Self::FiredPending(fired) if fired.armed.event_id == event_id)",
-            ("matches!(self, Self::FiredPending(_))", "self.schedule().event_id == event_id"))
-        self.check_rejected_replacements(shell, "firing lookup uses the shared exact pending-event test (R74)",
-            "slot.is_some_and(|slot| slot.is_pending_event(self.event))", ("slot.is_some()",))
-        self.check_rejected_replacements(shell, "a replacement arms only successors with matching work after their own frontier (R74)",
-            "if !newest.is_owed(&lane, at) {", ("if newest.version() > at {",))
-        self.check_rejected_replacements(shell, "a lane owes an erase that names no lane until its frontier passes the commit (R74)",
-            "Self::Erase(version) => version > lane.retained_after().version(),",
-            ("Self::Erase(_) => true,", "Self::Erase(version) => version >= lane.retained_after().version(),"))
-        self.check_rejected_replacements(shell, "an erase is signed for a column only under the one value of every image that the row showed, or of the newest put that it takes alone (R74)",
-            "Some(signed) => signed.retain(|column, hash| held.get(column) == Some(hash)),", ("Some(_) => {}",))
-        self.check_rejected_replacements(shell, "an embedded erase that names no lane wakes each lane of the place (R74)",
-            "if hash.is_none() && !matches!(event.change.action, ChangeAction::Erased) { continue; }",
-            ("if hash.is_none() { continue; }",))
-        self.check_rejected_replacements(shell,
-            "a lane without an owed change still owes the newest erase that names no lane and that its wake observed (R74)",
-            "return Ok(self.newest_unnamed_erase(table, place, key, after, through.min(observed)).map(LaneWork::Erase));",
-            ("return Ok(None);",))
-        self.check_rejected_replacements(shell, "a lane tests a receipt against its own exclusive hash window (R74)",
-            "range.contains(hash) && receipt > after",
-            ("receipt > self.retained_after()", "range.contains(hash)", "range.contains(hash) && receipt >= after"))
-        self.check_rejected_replacements(shell, "a lane tests a receipt against its own exclusive hash window (R74)",
-            "receipt > after) && !self.is_retired(receipt)", ("receipt > after)",))
         self.check_rejected_replacements(shell, "the hosted owner projects only routed receipts from point histories (R74)",
             "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
             ("let selected_receipt = |_, _| true;",))
-        owner_page = "a hosted owner page seeks each constituent cursor and stops at its last examined matching receipt (R74)"
-        self.check_rejected_replacements(shell, owner_page, "(range, request.scan_after(after))",
-            ("(range, request.scan_after(lane.retained_after()))",))
-        seek = "a keyed owner seeks from the stricter lane or transport frontier (R74)"
-        self.check_rejected_replacements(shell, seek, "page_span::scan_start(self.stands_at(), after)", ("(after, false)",))
-        self.check_rejected_replacements(shell, seek, "Some(receipt) if again => Bound::Included(",
-            ("Some(receipt) if again => Bound::Excluded(",))
-        self.check_rejected_replacements(shell, owner_page, "place, key, windows, certified)",
-            ("place, key, windows, WriterChangeCursor::commit(certified.version()))",
-             "place, &KeySelector::RowId, windows, certified)"))
-        self.check_rejected_replacements(shell, "the owner posting seek stops at the exact inclusive receipt or complete cut",
-            "let last = (through.version(), through.receipt().unwrap_or([u8::MAX; 32]));",
-            ("let last = (through.version(), [u8::MAX; 32]);",))
-        self.check_rejected_replacements(shell, owner_page,
-            "through = WriterChangeCursor::event(last.position.at, last.position.key);",
-            ("through = candidate;",))
-        lane_roots = "one reserved deadline checkpoint holds both successor guards and successor dues (R74)"
-        self.check_rejected_replacements(shell, lane_roots,
-            "let roots = self.stage_rows(roots, BTreeMap::from([(lane_address.row().clone(), decision.successor)])).await?;",
-            ("",))
-        self.check_rejected_replacements(shell, lane_roots,
-            "let roots = self.write_wakeup_progress(roots, address, &decision.progress).await?;", ("",))
-        self.check_rejected_replacements(shell, lane_roots, "let roots = self.record_wakeup_cut(roots, at).await?;", ("",))
-        self.check_rejected_replacements(shell, "the append reserves the deadline roots produced by its lane edit (R74)",
-            "next = staged.roots;", ("drop(staged.roots);",))
-        settlement = "selected Submit lane commands carry their decided receipt index into the reserved append (R74)"
-        self.check_rejected_replacements(shell, settlement, "in decision.lane_edits()", ("in &[]",))
-        self.check_rejected_replacements(shell,
-            "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)",
-            "Target::Keyed(KeyedInterest { rows, lane })", ("Target::Selection(rows.selection)",))
-        self.check_rejected_replacements(shell,
-            "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)",
-            "let lane = port.admit_keyed(admission, &rows, after).await?;", ("let lane = unverified_lane;",))
-        live_lane = "live keyed Changes requires certified history and the current bound lane (R74)"
-        self.check_rejected_replacements(shell, live_lane,
-            "call.attachment().require_keyed_history().await.map_err(|error| refusal_of(&error))?;", ("",))
-        self.check_rejected_replacements(shell, live_lane, "if after > lane.retained_after()", ("if false",))
-        observed_lane = "signed keyed observations settle at their current lane addresses (R74)"
-        self.check_rejected_replacements(shell, observed_lane, "route.coordinate(keyed.key())", ("Some(route.row_hash)",))
-        self.check_rejected_replacements(shell, observed_lane, "let erase = route.erases_in(table);", ("let erase = false;",))
-        self.check_rejected_replacements(shell, observed_lane, "wakeups_step::combine(observation.hashes.take(), wake)",
-            ("wakeups_step::combine(Some(BTreeSet::new()), wake)",))
-        self.check_rejected_replacements(shell, observed_lane, "hashes.insert(hash);", ("hashes.insert(0);",))
-        self.check_rejected_replacements(shell, observed_lane, "None => for lane in layout.count.ranges() {",
-            ("None => for lane in layout.count.ranges().take(1) {",))
-        self.check_rejected_replacements(shell, observed_lane, "place.address.lane(layout.generation, layout.count.covering(hash).start())", ("place.address.clone()",))
-        signed_enrollment = "the selected keyed enrollment supplies same-arm receipt coordinates (R74)"
-        self.check_rejected_replacements(shell, signed_enrollment,
-            "keys.extend(ops.iter().filter_map", ("keys.extend([].iter().filter_map",))
-        immutable = "an ordered put guards the declared key before changing the arm overlay (R74)"
-        self.check_rejected_replacements(shell, immutable, "overlay.guard_wakeup_keys(&write)?;", ("",))
-        self.check_rejected_replacements(shell, immutable, "self.view.view.versions(table, &row_key)?",
-            ("self.slices(table, &row_key)?",))
-        seed = "a successor due finds its newest receipt by a bounded back seek (R74)"
-        self.check_rejected_replacements(shell, seed, "postings.range(bounds).rev()", ("postings.range(bounds)",))
-        self.check_rejected_replacements(shell, seed, "let bounds = (after, Bound::Included(through));",
-            ("let bounds = (Bound::Unbounded, Bound::Included(through));",))
-        pin = "a keyed lane must read under a live pin covering its least advanced frontier (R74)"
-        self.check_rejected_replacements(shell, pin, "self.held_changes(pin, lane.retained_after(),",
-            ("self.held_changes(pin, pin.cursor,",))
-        self.check_rejected_replacements(shell, pin,
-            "match held(after.version().0, self.retention.floor, standing.and_then(|standing| standing.after), same) {",
-            ("match held(after.version().0, self.retention.floor, standing.and_then(|standing| standing.after), true) {",))
-        self.check_rejected_replacements(shell, pin, "Held::Live if after.covers(pin.cursor) => {}", ("Held::Live => {}",))
 
     def test_placed_grouped_kept_totals_hand_off_settle_inherited_masks_and_merge_owners(self):
         shell = "kept-settlement"

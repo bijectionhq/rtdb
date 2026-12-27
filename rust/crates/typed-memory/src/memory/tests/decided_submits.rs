@@ -5,7 +5,7 @@ use rtdb_history::history_pin::{FeedPinRequest, PinClass, PinSettling, PinTerms,
 use rtdb_history::row_deadline::Edit;
 use rtdb_typed::submit::{
     Alternative, AssertionGroup, Blinding, BoundDebits, BoundGroup, Condition, HistoryWindow, Key,
-    RowDeadlineAddress, RowDeadlineEdit, wakeup_lane::{WakeupInterest, WakeupMutation}, receipt_key,
+    RowDeadlineAddress, RowDeadlineEdit, interest::{ChangeInterest, InterestEdit}, receipt_key,
 };
 
 const PRINCIPAL: Digest = [4; 32];
@@ -86,9 +86,12 @@ fn arms_a_deadline() -> Submit {
     })])
 }
 
-fn enrolls_a_wakeup() -> Submit {
-    let interest = WakeupInterest::new(uuid::Uuid::from_u128(73), table(), None, None).unwrap();
-    submission(vec![seat(2, "bob", b"unit/new"), Mutation::Wakeup(WakeupMutation::Enroll(interest))])
+fn declares_an_interest() -> Submit {
+    let deadline = RowDeadlineAddress {
+        key: Key { table: table().table_ref(), bytes: rtdb_value::place::row_key(b"one", &[2]).into() }, role: "changed".into(),
+    };
+    let declare = InterestEdit::Declare(ChangeInterest { deadline, table: table(), places: None });
+    submission(vec![seat(2, "bob", b"unit/new"), Mutation::Interest(declare)])
 }
 
 fn closes_a_generation() -> Submit { submission(vec![erase_unit(&GenerationUnit { protection: [8; 32], generation: 4 }.to_unit())]) }
@@ -107,7 +110,7 @@ fn decisions() -> Vec<(&'static str, Submit)> {
             Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() },
         ])),
         ("deadline", arms_a_deadline()),
-        ("wakeup", enrolls_a_wakeup()),
+        ("interest", declares_an_interest()),
         ("definition", submission(vec![other])),
         ("global", submission(vec![Mutation::SetGlobal { key: b"named".to_vec(), value_digest: [2; 32] }])),
         ("guard denied", denied_by_guard()),
@@ -252,7 +255,7 @@ fn a_record_that_leaves_out_one_effect_does_not_leave_the_live_state() {
     type Omission = fn(&mut DecidedSubmit);
     let omissions: [(&str, Submit, Omission); 8] = [
         ("the edits of deadlines", arms_a_deadline(), |decided| decided.arm.deadlines.clear()),
-        ("the edits of wakeups", enrolls_a_wakeup(), |decided| decided.arm.wakeups.clear()),
+        ("the edits of interests", declares_an_interest(), |decided| decided.arm.interests.clear()),
         ("the closed units", submission(vec![erase_unit(b"unit/of-no-row")]), |decided| decided.arm.closed.clear()),
         ("the raised floors", closes_a_generation(), |decided| decided.arm.floors.clear()),
         ("the units of a denied arm", denied_by_capacity(), |decided| decided.units.clear()),
@@ -332,7 +335,7 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     other_form[0] ^= 1;
     assert!(DecidedSubmit::decode(&other_form).is_err());
     let mut older = bytes.clone();
-    older[FORM_VERSION] = b'5';
+    older[FORM_VERSION] = b'6';
     assert_eq!(DecidedSubmit::decode(&older).unwrap_err().code, rtdb_typed::errors::EMBEDDED_FORMAT);
     // The record names its request once, and the fingerprint is taken from what it names.
     let mut renamed = decided.clone();
@@ -354,33 +357,6 @@ fn a_damaged_record_opens_nothing_and_a_foreign_one_installs_nothing() {
     let before = whole(&follower);
     assert_eq!(follower.install_decided(&decided).unwrap_err(), Refusal::KeyConflict);
     assert!(whole(&follower) == before);
-}
-
-/// An engine whose journal an older build wrote can hold no wake where the record ends one.
-#[test]
-fn a_record_that_ends_a_firing_this_engine_never_made_is_refused_as_an_older_journal() {
-    use rtdb_history::row_deadline::Slots;
-    use rtdb_typed::{changes::{LossReason, LostHistory, WriterChangeCursor, lanes::LaneCommit}, submit::wakeup_lane::WakeupLaneMutation};
-
-    let mut rows = TwoValues::new();
-    let erased = rows.erase(b"fixture/a");
-    let (firing, lane) = rows.firings().remove(0);
-    let commit = LaneCommit::Advance {
-        lane: lane.guard(), firing, through: WriterChangeCursor::commit(Version(erased)),
-        lost: Some(LostHistory { through: Version(erased), reason: LossReason::BelowFloor }),
-    };
-    let edit = WakeupLaneMutation { wakeup: rows.wakeup, place: b"one".to_vec(), commit };
-    let request = Submit { retry_key: perpetual_key(99), ..submission(vec![Mutation::Wakeup(WakeupMutation::Lane(edit))]) };
-    let time = rows.db.cut().system_time.0 + 1;
-    let decided = decide_at(&mut rows.db.fork_snapshot(), &request, time).1.expect("a decision that takes a position");
-
-    let mut older = rows.db.fork_snapshot();
-    let wakes: Vec<_> = older.state.deadlines.keys().cloned().collect();
-    for wake in wakes { Arc::make_mut(&mut older.state).deadlines.replace(wake, Slots::default()); }
-    let Err(Refusal::Wakeup(refused)) = older.install_decided(&decided) else { panic!("the record ends no firing of this engine"); };
-    assert_eq!(refused.code, rtdb_typed::errors::EMBEDDED_FORMAT);
-    assert!(refused.message.as_deref().is_some_and(|message| message.contains("older build") && message.contains("checkpoint")));
-    rows.db.install_decided(&decided).unwrap();
 }
 
 /// Two engines of one database at one position and time differ in one unit of one row.

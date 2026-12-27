@@ -31,11 +31,11 @@ proof fn pipeline_authority_follower_and_saturating_sound(
 {
 }
 
-/// Skipping deadline decode requires every edit flag to be clear and the wakeup registry empty,
+/// Skipping deadline decode requires every edit flag to be clear and the registry of declared interests empty,
 /// and a control append with a deadline index requires `restores == has_rewind`.
 proof fn row_deadlines_skip_and_restore_sound(
     skip_decode: bool,
-    wakeup_edits: bool,
+    interest_edits: bool,
     auto_empty: bool,
     removals_empty: bool,
     registry_empty: bool,
@@ -44,11 +44,11 @@ proof fn row_deadlines_skip_and_restore_sound(
     has_rewind: bool,
 )
     requires
-        wakeup_edits || !auto_empty || !removals_empty || !registry_empty,
+        interest_edits || !auto_empty || !removals_empty || !registry_empty,
         has_index,
         restores != has_rewind,
     ensures
-        !(skip_decode && !wakeup_edits && auto_empty && removals_empty && registry_empty),
+        !(skip_decode && !interest_edits && auto_empty && removals_empty && registry_empty),
         !(!has_index || restores == has_rewind),
 {
 }

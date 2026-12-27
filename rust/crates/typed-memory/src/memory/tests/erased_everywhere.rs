@@ -228,43 +228,6 @@ fn a_pin_before_the_erase_keeps_it_pending_until_its_release() {
     assert!(!names_the_row(&db) && purged(&db, &id));
 }
 
-#[test]
-fn a_wakeup_lane_keeps_the_key_until_it_has_read_the_erase() {
-    use rtdb_history::row_deadline::RowRange;
-    use rtdb_typed::{
-        changes::{WriterChangeCursor, lanes::{LaneCommit, LaneCount, LaneGuard}},
-        submit::wakeup_lane::{WakeupInterest, WakeupLaneMutation, WakeupMutation},
-    };
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    apply(&mut db, 1, vec![definition()]);
-    let wakeup = uuid::Uuid::from_u128(75);
-    let members = Some(rtdb_value::place::Selector::Places(BTreeSet::from([PLACE.into()])));
-    let interest = WakeupInterest::new_keyed(wakeup, table(), members, KeySelector::RowId, LaneCount::ONE).unwrap();
-    apply(&mut db, 2, vec![named(ERASED[0], UNIT), put(3, KEPT, b"unit/kept"), Mutation::Wakeup(WakeupMutation::Enroll(interest))]);
-    let advance = |db: &mut MemoryDatabase, time: u8, revised_at, through| {
-        db.fire_due_deadlines(Timestamp(i64::from(time) - 1)).unwrap();
-        let due = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 1).unwrap();
-        let commit = LaneCommit::Advance {
-            lane: LaneGuard { start: 0, layout_generation: Version(2), revised_at }, firing: due[0].slot.armed.event_id, through, lost: None,
-        };
-        let mutation = WakeupMutation::Lane(WakeupLaneMutation { wakeup, place: PLACE.into(), commit });
-        assert!(matches!(apply(db, time, vec![Mutation::Wakeup(mutation)]), Evidence::Applied { .. }));
-    };
-    advance(&mut db, 3, Version(2), WriterChangeCursor::commit(Version(2)));
-    let id = erase(&mut db, 4);
-    assert_eq!(db.reclaim(Version(4)).unwrap().floor.basis.version(), Version(3), "the erase woke the lane, which has not read it");
-    assert!(!purged(&db, &id));
-
-    let through = db.writer_change_cursor(inside(4)).unwrap();
-    advance(&mut db, 5, Version(3), through);
-    assert_eq!(db.reclaim(Version(4)).unwrap().floor.basis.version(), Version(4));
-    assert!(purged(&db, &id), "the lane has read the erase and is owed nothing");
-
-    apply(&mut db, 6, vec![named(KEPT, b"unit/kept")]);
-    assert_eq!(db.state.wakeup_history_after(), Some(Version(5)), "the next wake moves the lane out of the commit that is told no more");
-}
-
 /// The drop of a table answers with the key of each row whose deadline it ended.
 #[test]
 fn an_erase_takes_the_key_out_of_the_receipt_that_dropped_the_table() {

@@ -590,18 +590,16 @@ impl Writes<'_> {
         if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {
             return Ok(Planned::Answer(Unsent::Current(receipt)));
         }
-        Box::pin(self.decide_fresh_gated(request, order, claims, prefetched, premises, None)).await
+        Box::pin(self.decide_fresh(request, order, claims, prefetched, premises)).await
     }
 
-    /// Decides a fresh order; with the firing gate's definite verdict `firing`, the typed Submit is decided as that
-    /// recorded refusal and no arm is judged.
-    pub(super) async fn decide_fresh_gated(
+    /// Decides a fresh order.
+    pub(super) async fn decide_fresh(
         &mut self,
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, premises: rtdb_tx::adapter::FreshPremises<'_>,
-        firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<Planned> {
         let scope = order.authority();
         self.database.require_fresh_premises(premises)?;
@@ -617,14 +615,10 @@ impl Writes<'_> {
         self.database.require_fresh_premises(premises)?;
         closure?;
         let mut admission = self.database.write_view().admit(request)?;
-        let wakeup_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_wakeup_edits());
-        if wakeup_edits {
-            if !decisions_w30_step::may_store_deadlines(
-                self.database.options.row_deadline_store.is_some(), self.database.db_log.seat().is_some(),
-            ) {
-                return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Wakeup edits require a durable deadline index"));
-            }
-            rtdb_typed::submit::wakeup_lane::require_read_scope(request.read_scope())?;
+        let interest_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.edits_interests());
+        if interest_edits {
+            self.database.require_interest_custody()?;
+            rtdb_typed::submit::interest::require_read_scope(request.read_scope())?;
         }
 
         let buffers = Arc::clone(&self.database.buffers);
@@ -658,7 +652,7 @@ impl Writes<'_> {
         if request.validates_only() {
             let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
             let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
-                .with_answer_replays(&answer_replays).with_firing_refusal(firing);
+                .with_answer_replays(&answer_replays);
             return Box::pin(self.decide_validates_only(
                 request, scope, witnessed, &buffers, admission, &answer_replays, &kernel, write_ctx,
             )).await;
@@ -679,7 +673,7 @@ impl Writes<'_> {
         };
         let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
-            .with_answer_replays(&answer_replays).with_firing_refusal(firing);
+            .with_answer_replays(&answer_replays);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         self.database.require_live_seat()?;
         if !decisions_w30_step::opening_stands(
@@ -720,10 +714,7 @@ impl Writes<'_> {
         }
         let mut planned = stage_ordered(writer, decision, grant, writer_epoch, stream, family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
-            write.wakeup_edits = wakeup_edits;
-            if wakeup_edits {
-                write.wakeup_receipts = Some(Arc::clone(writer.pipeline.meta().index()));
-            }
+            write.interest_edits = interest_edits;
         }
         if let Planned::Append(write) = &mut planned
             && let Some(ticket) = request.ticket()
@@ -1268,12 +1259,11 @@ pub(super) async fn read_task<T: Send + 'static>(
 struct ReadRound {
     reads: ReadSet,
     missing: BTreeSet<ReadKey>,
-    same_generation: bool,
 }
 
 impl ReadRound {
     fn missing(head: &HeadState, missing: BTreeSet<ReadKey>) -> Self {
-        Self { reads: ReadSet::empty(head.cut()), missing, same_generation: false }
+        Self { reads: ReadSet::empty(head.cut()), missing }
     }
 }
 
@@ -1306,7 +1296,7 @@ fn first_reads(
     drop(snapshot_admission);
     let mut stale = reads.bring_forward(touched, &staged, cut, head.snapshot().lineage_erasures(), admission)?;
     stale.extend(keys.into_iter().filter(|key| !reads.contains(key)));
-    Ok(ReadRound { reads, missing: stale, same_generation: true })
+    Ok(ReadRound { reads, missing: stale })
 }
 
 /// The frame of a validation, which takes no position: its witness bounds it where it has one.
@@ -1351,22 +1341,18 @@ async fn resolve_reads(
     preparation: Preparation,
 ) -> Result<Resolution> {
     let cut = head.cut();
-    let ReadRound { mut reads, mut missing, same_generation } = round;
+    let ReadRound { mut reads, mut missing } = round;
     let mut replay: Option<Arc<rtdb_tx::transact::answer_replay::AnswerReplays>> = None;
     loop {
         let deadlines = pipeline.deadline_reader();
         if reads.cut() != cut && missing.is_empty() && replay.is_none() {
-            reads = if same_generation {
-                reads.rebase_same_wakeups(cut, ReadSet::empty(cut))?
-            } else {
-                reads.rebase(cut, ReadSet::empty(cut))?
-            };
+            reads = reads.rebase(cut, ReadSet::empty(cut))?;
         }
         if !missing.is_empty() || replay.is_some()
             || deadlines.as_ref().map(|reader| reader.needed(&head, &reads)).transpose()?.unwrap_or(false)
         {
             if preparation != Preparation::Pinned {
-                return Ok(Resolution::Incomplete(ReadRound { reads, missing, same_generation }, admission));
+                return Ok(Resolution::Incomplete(ReadRound { reads, missing }, admission));
             }
             let base = head.clone();
             let storage = Arc::clone(buffers);
@@ -1642,10 +1628,22 @@ impl WriterCore {
             order => (order, false),
         };
         // A writer without this port is in no cell, so no roots admitted the write.
-        if let (Some(admission), Some(authority)) = (&request.write_admission, &self.options.firing_authority) {
-            authority.require_current(admission).map_err(Anomaly::with_prior_use_unknown)?;
+        if let (Some(admission), Some(roots)) = (&request.write_admission, &self.options.admission_roots) {
+            roots.require_current(admission).map_err(Anomaly::with_prior_use_unknown)?;
         }
         self.require_ordered_authority(request, order, require_dedicated_turn).await
+    }
+
+    /// Whether this database can keep a change interest and the deadline that it arms.
+    pub(super) fn require_interest_custody(&self) -> Result<()> {
+        if !decisions_w30_step::may_keep_interests(
+            self.options.row_deadline_store.is_some(), self.options.due_reporter.is_some(), self.db_log.seat().is_some(),
+            self.applied_head()?.meta.placed(),
+        ) {
+            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER,
+                "A change interest needs a durable deadline index with its timer, and one owner of every place"));
+        }
+        Ok(())
     }
 
     /// Checks the grant or the bound epoch of a typed order, and the dedicated turn that it asks for.
@@ -1703,16 +1701,10 @@ impl WriterCore {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, premises: rtdb_tx::adapter::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
         require_write_basis(request, premises)?;
-        // G1 steps 3 and 4: every gated wakeup arm is re-authorized against one observation before any arm is judged.
-        let gated = self.gate_firing(request).await?;
-        if let super::firing_sources::Gated::Refuse(firing) = &gated {
-            // The recorded refusal commits no effect, so it holds nothing.
-            return self.resolve_admitted_serial_transaction(request, order, premises, None, Some(firing)).await;
-        }
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
             let prepared = Box::pin(self.write_held_copies(request, order, premises)).await;
             let result = match prepared {
-                Ok(request) => Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence), None)).await,
+                Ok(request) => Box::pin(self.resolve_admitted_serial_transaction(&request, order, premises, Some(&fence))).await,
                 Err(refused) => Err(refused),
             };
             // An erase that landed and could not be applied leaves no prefix and no writer. Its own failure is the answer.
@@ -1726,7 +1718,7 @@ impl WriterCore {
             }
             return result;
         }
-        self.resolve_admitted_serial_transaction(request, order, premises, None, None).await
+        self.resolve_admitted_serial_transaction(request, order, premises, None).await
     }
 
     /// Recovers the writer behind a hold erase that failed, and publishes what of it landed. False where no prefix is left.
@@ -1771,11 +1763,11 @@ impl WriterCore {
     ) -> Result<Option<usize>> {
         let labels = order.authority().and_then(|authority| authority.labels);
         let claims = verify_claims_in(self.options.database, self.tokens.as_ref(), request.claims(), labels).await;
-        let judged = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await {
+        let judged = match self.writes().decide_fresh(request, order, &claims, None, premises).await {
             Err(error) if lags_an_erase(&error) => {
                 self.erasure_work().follow_successors().await?;
                 self.erasure_work().refresh_ledgers_now().await?;
-                self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await
+                self.writes().decide_fresh(request, order, &claims, None, premises).await
             }
             judged => judged,
         };
@@ -1793,7 +1785,6 @@ impl WriterCore {
         order: TransactionOrder<'_>,
         premises: rtdb_tx::adapter::FreshPremises<'_>,
         hold: Option<&ForkFence>,
-        firing: Option<&rtdb_tx::transact::FiringRefusal>,
     ) -> Result<SerialReceipt> {
         let scope = order.authority();
         let claims = verify_claims_in(
@@ -1803,22 +1794,15 @@ impl WriterCore {
             scope.and_then(|authority| authority.labels),
         )
         .await;
-        let decided = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await {
+        let decided = match self.writes().decide_fresh(request, order, &claims, None, premises).await {
             Err(error) if lags_an_erase(&error) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
-                // The re-decision is a new attempt: it dedupes and gates again, and never reuses a verdict.
+                // The re-decision is a new attempt: it dedupes again, and never reuses a verdict.
                 match self.retry_transaction(request, order, premises, None).await? {
                     Some(receipt) => Ok(Planned::Answer(Unsent::Current(receipt))),
-                    None => {
-                        let regated = self.gate_firing(request).await?;
-                        let firing = match &regated {
-                            super::firing_sources::Gated::Refuse(firing) => Some(firing),
-                            super::firing_sources::Gated::Judge => None,
-                        };
-                        self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await
-                    }
+                    None => self.writes().decide_fresh(request, order, &claims, None, premises).await,
                 }
             }
             decided => decided,
@@ -1874,14 +1858,14 @@ impl WriterCore {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
         let original = write.at;
-        let erases = decisions_w29_step::erases_now(request.uses_erasure(), firing.is_some());
+        let erases = request.uses_erasure();
         if erases && let Err(error) = self.erasure().require_predecessor_told().await {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
         if erases && let Some(erase) = write.transaction() && let Err(error) = self.erasure().require_ledger_room(erase) {
             return Err(self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)));
         }
-        if decisions_w29_step::opens_generation(erases, write.wakeup_edits) {
+        if erases {
             self.seat.phase.writer_mut().ok_or_else(no_writer)?.pipeline.next_generation();
         }
         let receipts = self.writes().commit_one(writer_epoch, write).await?;
@@ -2322,7 +2306,7 @@ pub(super) mod tests {
             let refuses = |refused: Anomaly| assert!(refused.prior_use_unknown(), "{refused:?}");
             assert!(database.write_view().retry_receipt(&request, None, None).await.unwrap().is_some(),
                 "the prefix still holds the receipt the stored erase follows");
-            refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
+            refuses(database.retry_transaction(&request, TransactionOrder::Local, premises).await.unwrap_err());
 
             let seat = database.db_log.seat().unwrap().clone();
             let applied = database.state().head;
@@ -2334,18 +2318,18 @@ pub(super) mod tests {
                     seat.writer.recover_append(&seat.log, from, seat.epoch.0).await.unwrap().expect("the unknown append settles");
                     assert!(!seat.stand().unknown_seen());
                     assert!(seat.writer.owes_no_row_above(applied).is_none());
-                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
+                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises).await.unwrap_err());
                 }
                 Then::Withdraw => {
                     database.writes().withdraw_writer();
-                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
+                    refuses(database.retry_transaction(&request, TransactionOrder::Local, premises).await.unwrap_err());
                     continue;
                 }
             }
             database.writes().recover_writer().await.unwrap();
             assert!(database.state().head > applied);
             assert!(database.current_receipts().await.is_ok());
-            if let Ok(Some(replayed)) = database.retry_transaction(&request, TransactionOrder::Local, premises, None).await {
+            if let Ok(Some(replayed)) = database.retry_transaction(&request, TransactionOrder::Local, premises).await {
                 assert_eq!(replayed.basis, original.basis);
             }
         }

@@ -25,11 +25,7 @@ use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
-use rtdb_typed::{
-    changes::DeclaredWakeupKey,
-    model::{Defined, TableName},
-    submit::wakeup_lane::DeclaredWakeupKeys,
-};
+use rtdb_typed::model::TableName;
 use crate::{claim_step::{EraseSeen, erase_after}, index_derive::DueRoom, record_effect::{Effect, KeptCount, LedgerChange, RowChange}, typed::derive::RowHistories};
 use super::keyed_row::{PlacedRow, PlacedWrite, note};
 use super::row_shown::{Did, Stored, shown};
@@ -81,8 +77,8 @@ pub(crate) fn row_read(table: &TableRef, iid: Iid, from: Timestamp) -> ReadKey {
 
 /// The least valid time that a read of a row of `table` takes in for one who asks from `from` on.
 ///
-/// A row of a typed table is read over all of valid time. Its definition may let it expire or bind a wakeup to one of its
-/// columns, and then a slice that the write leaves alone decides too. A row of a bound has neither.
+/// A row of a typed table is read over all of valid time. Its definition may let it expire, and then a slice that the write
+/// leaves alone decides too. A row of a bound never expires.
 pub(crate) fn least_read(table: &TableRef, from: Timestamp) -> Timestamp {
     let bound = TableName::new(&table.schema, &table.table).is_some_and(|name| rtdb_typed::bound::is_bound_table(&name));
     if writer_step::reads_all_valid_time(typed_data_table(table), bound) { Timestamp::MIN } else { from }
@@ -575,14 +571,6 @@ impl<'a> Reads<'a> {
         Ok(self.point(&batches_table(), batch_iid(position))?.iter().find_map(|event| batch_row_names(event, &scope)))
     }
 
-    pub(crate) fn wakeup_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
-        self.set.wakeup_layout(id)
-    }
-
-    pub(crate) fn wakeup_keys(&self) -> Option<&rtdb_typed::submit::wakeup_lane::DeclaredWakeupKeys> {
-        self.set.wakeup_keys()
-    }
-
     pub(crate) fn deadline_identity(&self, armed: rtdb_history::row_deadline::Armed) -> Option<rtdb_history::row_deadline::Armed> {
         self.set.deadline_identity(armed)
     }
@@ -765,126 +753,8 @@ pub(crate) enum RecordTextWrites<'a> {
 
 #[derive(Clone, Copy)]
 pub(crate) enum RecordRowAddresses<'a> {
-    Author(Option<&'a ReceiptKeys>),
+    Author,
     Replay(Option<&'a RowAddresses>),
-}
-
-/// The ordered declarations and selected columns from which a writer derives signed coordinates.
-pub(crate) struct ReceiptKeys(BTreeMap<TableRef, ReceiptKeyDefinition>);
-
-struct ReceiptKeyDefinition {
-    definition: Defined,
-    keys: Vec<DeclaredWakeupKey>,
-}
-
-impl ReceiptKeys {
-    pub(crate) fn bind(keys: &DeclaredWakeupKeys, mut definitions: BTreeMap<TableName, Defined>) -> Result<Self> {
-        let bound = keys.bind(|table| definitions.get(table).map(|defined| &defined.def))?;
-        Ok(Self(bound.into_iter().map(|(table, keys)| {
-            let definition = definitions.remove(&table).ok_or_else(crate::errors::invalid_record)?;
-            Ok((table.table_ref(), ReceiptKeyDefinition { definition, keys }))
-        }).collect::<Result<_>>()?))
-    }
-}
-
-impl ReceiptKeyDefinition {
-    fn coordinates(
-        &self, lineage: &LineageKeys, table: &TableRef, key: &[u8], valid: Interval, cells: &StructFields<Value>,
-    ) -> Result<BTreeMap<String, u32>> {
-        self.row_coordinates(lineage, table, &crate::typed::cells::row(&self.definition, key, valid, cells)?)
-    }
-
-    fn row_coordinates(&self, lineage: &LineageKeys, table: &TableRef, row: &rtdb_typed::model::Row) -> Result<BTreeMap<String, u32>> {
-        self.keys.iter().map(|column| {
-            let encoded = column.encode_row(row)?;
-            let name = column.column();
-            Ok((name.to_owned(), lineage.change_column_coordinate(table, name, &encoded)))
-        }).collect()
-    }
-
-    /// The coordinates of the newest put of the row that counts, also below a delete.
-    fn predecessor_coordinates(
-        &self, base: &HeadState, histories: &dyn RowHistories, table: &TableRef, key: &[u8], iid: Iid,
-    ) -> Result<BTreeMap<String, u32>> {
-        let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
-        let erasures = base.snapshot().lineage_erasures();
-        let standing = histories.believed(table, iid, Timestamp::MIN)?;
-        let newest = match newest_counted_put(standing, table, iid, generation, erasures) {
-            Some(event) => Some(event),
-            None if standing.last().is_some_and(|event| !is_erase_event(event)) =>
-                newest_counted_put(histories.history(table, iid)?, table, iid, generation, erasures),
-            None => None,
-        };
-        let Some(StoredEvent { operation: StoredOperation::Put(cells), valid_time, .. }) = newest else { return Ok(BTreeMap::new()); };
-        self.coordinates(base.snapshot().lineage_keys(), table, key, *valid_time, cells)
-    }
-
-    /// The coordinates under which an erase of `versions` of the row is signed. The lanes of a column hear of the erase by them.
-    ///
-    /// A row that was deleted and put again can have another value in the column. So a column is left out unless every image
-    /// that the row ever showed holds the same value there. An erase of the newest put alone is signed under its value. A value
-    /// that nobody can read counts as another one. An erase without the column names no lane, and every lane of the place hears
-    /// of it. The read holds one image for each different value, so a long history refuses no erase.
-    fn erased_coordinates(
-        &self, base: &HeadState, histories: &dyn RowHistories, table: &TableRef, key: &[u8], iid: Iid, versions: &[EraseMark],
-    ) -> Result<BTreeMap<String, u32>> {
-        let columns = self.keys.iter().map(|column| column.column()).chain([rtdb_typed::model::PLACE]).map(str::to_owned).collect();
-        let read = histories.shown(&ShownRead { table: table.clone(), iid, columns })?;
-        let shown = &read.versions;
-        let mark = |event: &StoredEvent| EraseMark {
-            time: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
-        };
-        let images = match shown.first() {
-            Some(newest) if *versions == [mark(newest)] => &shown[..1],
-            _ => shown.as_slice(),
-        };
-        let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
-        if read.lacks.contains(rtdb_typed::model::PLACE) { return Ok(BTreeMap::new()); }
-        self.agreed_coordinates(base.snapshot().lineage_keys(), generation, table, key, images, read)
-    }
-
-    /// The coordinates that all of `images` agree on, without the columns that some version of the row lacks. None at all if an
-    /// image is no put of the table's `generation`, or if nobody can read it.
-    fn agreed_coordinates(
-        &self, lineage: &LineageKeys, generation: u64, table: &TableRef, key: &[u8], images: &[StoredEvent], read: &Shown,
-    ) -> Result<BTreeMap<String, u32>> {
-        let keyed: BTreeSet<String> = self.keys.iter().map(|column| column.column().to_owned()).collect();
-        let mut signed: Option<BTreeMap<String, u32>> = None;
-        for event in images {
-            let StoredOperation::Put(cells) = &event.operation else { return Ok(BTreeMap::new()); };
-            if rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells)) {
-                return Ok(BTreeMap::new());
-            }
-            let row = crate::typed::cells::projected_row(&self.definition, key, event.valid_time, cells, Some(&keyed), |_| Ok(()));
-            let Ok(held) = row.and_then(|row| self.row_coordinates(lineage, table, &row)) else {
-                return Ok(BTreeMap::new());
-            };
-            match &mut signed {
-                Some(signed) => signed.retain(|column, hash| held.get(column) == Some(hash)),
-                None => signed = Some(held),
-            }
-        }
-        Ok(Self::readable(signed, read))
-    }
-
-    /// The columns of `signed` that every version of the row holds readably.
-    fn readable(signed: Option<BTreeMap<String, u32>>, read: &Shown) -> BTreeMap<String, u32> {
-        let mut signed = signed.unwrap_or_default();
-        signed.retain(|column, _| !read.lacks.contains(column));
-        signed
-    }
-}
-
-fn is_erase_event(event: &StoredEvent) -> bool { matches!(event.operation, StoredOperation::Erase) }
-
-fn newest_counted_put<'e>(
-    events: &'e [StoredEvent], table: &TableRef, iid: Iid, generation: u64, erasures: &LineageErasures,
-) -> Option<&'e StoredEvent> {
-    events.iter().take_while(|event| !is_erase_event(event)).find(|event| {
-        matches!(&event.operation, StoredOperation::Put(cells)
-            if !rtdb_fold_persisted::census::predates_generation(generation, crate::typed::cells::written_position(cells))
-                && erasures.slot(table, iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal()).is_none())
-    })
 }
 
 pub(super) fn admits_text_erase(head: &DbHead) -> bool {
@@ -972,16 +842,11 @@ fn stage_over(
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &**base.meta;
     let address_admitted = writer_step::address_authoring_enabled(
-        matches!(address_source, RecordRowAddresses::Author(_)),
+        matches!(address_source, RecordRowAddresses::Author),
         before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID),
     );
-    let receipt_keys = match address_source {
-        RecordRowAddresses::Author(keys) => keys,
-        RecordRowAddresses::Replay(_) => None,
-    };
     let mut row_slots = Vec::new();
     let mut keyed_rows = Vec::new();
-    let mut arm_coordinates = BTreeMap::new();
     // A held copy and its index entries are addressed at the copy's source row's cell, where they lie (SHARD-v2 R33, R57 §1, R75).
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
@@ -1006,7 +871,7 @@ fn stage_over(
         meta = meta.fold_control(&section, cut.basis.position())?;
     }
     // Only a decision refuses. The replay of a record that an earlier build decided folds it whatever it holds.
-    if matches!(address_source, RecordRowAddresses::Author(_)) {
+    if matches!(address_source, RecordRowAddresses::Author) {
         meta.instant_series().require_room(metadata.instant_edits(), meta.limits().instant_series_bytes)?;
     }
     let mut sections = metadata.sections(floor, &addresses)?;
@@ -1155,22 +1020,8 @@ fn stage_over(
             let signed = keyed_rows.len();
             let lineage = base.snapshot().lineage_keys();
             if let Some((_, key)) = keyed_slice(effect)
-                && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt)?
+                && let Some(address) = keyed_address_for_key(lineage, table, key, header.iid, receipt)?
             {
-                if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
-                    let row = (table, header.iid);
-                    address.column_coordinates = match effect {
-                        Effect::Put { cells, valid, .. } => {
-                            let coordinates = columns.coordinates(lineage, table, key, *valid, cells)?;
-                            arm_coordinates.insert(row, coordinates.clone());
-                            coordinates
-                        }
-                        _ => match arm_coordinates.get(&row) {
-                            Some(coordinates) => coordinates.clone(),
-                            None => columns.predecessor_coordinates(base, histories, table, key, header.iid)?,
-                        },
-                    };
-                }
                 keyed_rows.push(address);
             }
             if owes_an_address(effect) && keyed_rows.len() == signed { return Err(crate::errors::invalid_record()); }
@@ -1235,7 +1086,7 @@ fn stage_over(
     let labels = labels.iter().map(named).chain(ended.iter().cloned()).collect();
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
     // Only an author refuses: a replay installs what the log acknowledged.
-    if matches!(address_source, RecordRowAddresses::Author(_)) { base.snapshot().require_page_layout(&write, memory)?; }
+    if matches!(address_source, RecordRowAddresses::Author) { base.snapshot().require_page_layout(&write, memory)?; }
     let keys = base.snapshot().lineage_keys();
     for table in renewed.iter().chain(ended_tables(cut, metadata)) {
         meta.census_fold_mut().drop_table(census::table_id(keys, table))?;
@@ -1308,13 +1159,7 @@ fn stage_over(
         crate::index_settlement::require_counts_fit(updates, &write, histories, &meta)?;
     }
     if address_admitted {
-        for (table, key, versions, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
-            if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
-                let coordinates = columns.erased_coordinates(base, histories, table, key, routes[0].iid, &versions)?;
-                for route in &mut routes {
-                    route.column_coordinates = coordinates.clone();
-                }
-            }
+        for (table, routes) in keyed_exact_erase_addresses(keys, effects)? {
             for route in routes {
                 row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
                 keyed_rows.push(route);
@@ -1409,8 +1254,9 @@ fn addressed_event<'a, S: TransactionBase>(
     Ok(Some((table, header)))
 }
 
-/// Whether the event that `effect` stages has to sign the address of the row it changes. A wakeup on the row is matched
-/// with [`Effect::changed_row`] and judged from the signed addresses alone, so a change without one would pass both unseen.
+/// Whether the event that `effect` stages has to sign the address of the row it changes. A change interest is matched with
+/// [`Effect::changed_row`], and a reader of the history finds a change by its signed address alone, so a change without one
+/// would pass that reader unseen.
 /// An exact erase stages no event and signs its ledger entry instead ([`keyed_exact_erase_addresses`]).
 fn owes_an_address(effect: &Effect) -> bool {
     effect.row_change().zip(effect.changed_row()).is_some_and(|(change, (table, key))|
@@ -1419,7 +1265,7 @@ fn owes_an_address(effect: &Effect) -> bool {
 
 #[cfg(test)]
 #[test]
-fn every_row_change_that_a_wakeup_is_matched_with_signs_an_address_or_is_refused() {
+fn every_row_change_that_an_interest_is_matched_with_signs_an_address_or_is_refused() {
     use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
     let keys = LineageKeys::derive(&[8; 32]).unwrap();
     let table = TableRef::new("app", "jobs");
@@ -1489,7 +1335,6 @@ fn keyed_address_for_key(
     let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(None); };
     Ok(Some(KeyedRowAddress {
         writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash,
-        column_coordinates: BTreeMap::new(),
     }))
 }
 
@@ -1497,23 +1342,19 @@ fn keyed_address_for_key(
 /// survivor repair while the effect still holds the typed storage key. Projection decides whether a survivor exists.
 fn keyed_exact_erase_addresses<'a>(
     keys: &LineageKeys, effects: &'a [Effect],
-) -> Result<Vec<(&'a TableRef, &'a [u8], Vec<EraseMark>, [KeyedRowAddress; 2])>> {
-    let mut seen: BTreeMap<_, usize> = BTreeMap::new();
-    let mut addresses: Vec<(_, _, Vec<EraseMark>, _)> = Vec::new();
+) -> Result<Vec<(&'a TableRef, [KeyedRowAddress; 2])>> {
+    let mut seen = BTreeSet::new();
+    let mut addresses = Vec::new();
     for effect in effects {
         let Effect::EraseVersions { table, id: EntityId::Binary(key), iid, versions, .. } = effect else { continue; };
-        if versions.is_empty() { continue; }
         // Two effects on one row are one erase with one address.
-        if let Some(&held) = seen.get(&(table, *iid)) {
-            if let Some((_, _, taken, _)) = addresses.get_mut(held) { taken.extend(versions); }
-            continue;
-        }
+        if versions.is_empty() || seen.contains(&(table, *iid)) { continue; }
         let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]
             .map(|order| change_event_key(table, order, &[&iid.0]));
         let Some(ledger) = keyed_address_for_key(keys, table, key, *iid, ledger)? else { continue; };
         let repair = KeyedRowAddress { writer_receipt: repair, ..ledger.clone() };
-        seen.insert((table, *iid), addresses.len());
-        addresses.push((table, key.as_slice(), versions.clone(), [ledger, repair]));
+        seen.insert((table, *iid));
+        addresses.push((table, [ledger, repair]));
     }
     Ok(addresses)
 }
@@ -1532,9 +1373,8 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
     };
     let effects = [erase.clone(), erase];
     let pairs = keyed_exact_erase_addresses(&keys, &effects).unwrap();
-    let [(held, key, _, routes)] = pairs.as_slice() else { panic!("expected one erased row"); };
+    let [(held, routes)] = pairs.as_slice() else { panic!("expected one erased row"); };
     assert_eq!(*held, &table);
-    assert_eq!(*key, row.as_slice());
     let receipts = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage].map(|order| change_event_key(&table, order, &[&iid.0]));
     assert_eq!(routes.each_ref().map(|route| route.writer_receipt), receipts);
     for route in routes {
@@ -1542,47 +1382,6 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
         assert_eq!(route.place_digest, keys.change_place(&table, b"input"));
         assert_eq!(route.row_hash, keys.row_coordinate(&table, &row));
     }
-}
-
-#[cfg(test)]
-#[test]
-fn declared_key_receipt_uses_the_bound_column_coordinate() {
-    use rtdb_typed::{
-        model::{ColumnDef, ColumnType, Row, TableDef, ValidTime, Value as Cell},
-        changes::KeySelector,
-        submit::wakeup_lane::WakeupInterest,
-    };
-
-    let table = TableName::new("app", "jobs").unwrap();
-    let definition = TableDef {
-        table: table.clone(),
-        columns: vec![
-            ColumnDef { name: "queue".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
-            ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None },
-        ],
-        indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None,
-    };
-    let enrollment = WakeupInterest::new_keyed(
-        uuid::Uuid::from_u128(1), table.clone(), None, KeySelector::DeclaredColumn("queue".into()),
-        rtdb_typed::changes::lanes::LaneCount::ONE,
-    ).unwrap();
-    let columns = ReceiptKeys::bind(
-        &DeclaredWakeupKeys::from_interests([&enrollment]),
-        BTreeMap::from([(table.clone(), Defined::fresh(definition.clone()))]),
-    ).unwrap();
-    let row = Row {
-        place: b"input".to_vec(), id: b"x".to_vec(), units: BTreeSet::new(),
-        columns: BTreeMap::from([("queue".into(), Cell::Utf8("east".into())), ("body".into(), Cell::Utf8("message".into()))]),
-        valid: ValidTime::ALWAYS, expires: None,
-    };
-    let table = table.table_ref();
-    let lineage = LineageKeys::derive(&[8; 32]).unwrap();
-    let cells = crate::typed::cells::cells(&row).unwrap();
-    let encoded = DeclaredWakeupKey::bind(&definition, "queue").unwrap().encode_row(&row).unwrap();
-    assert_eq!(
-        columns.0[&table].coordinates(&lineage, &table, &row.key(), Interval::ALL, &cells).unwrap(),
-        BTreeMap::from([("queue".into(), lineage.change_column_coordinate(&table, "queue", &encoded))]),
-    );
 }
 
 #[cfg(test)]

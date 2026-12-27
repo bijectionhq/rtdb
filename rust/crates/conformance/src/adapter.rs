@@ -29,7 +29,7 @@ use rtdb_typed::{
     query::{Answer, Query},
 };
 use rtdb_value::{
-    coord::{DatabaseId, Version},
+    coord::DatabaseId,
     place::{place_key_range, split_key},
     timestamp::Timestamp,
 };
@@ -37,8 +37,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
 use uuid::Uuid;
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, WakeupDue, WakeupLane, Read, ReadAnswer, Result, Runner, SealedWindow};
-use rtdb_typed::changes::lanes::LaneCount;
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Result, Runner, SealedWindow};
 
 #[derive(Clone)]
 pub struct Target {
@@ -402,76 +401,6 @@ impl Runner for Adapter {
         }
     }
 
-    async fn wakeup_layout(&mut self, wakeup: Uuid) -> Result<(Version, LaneCount)> {
-        let request = self.request(wire::LookupWakeupLayoutRequest {
-            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
-            writer_epoch: self.target.writer_epoch, id: Bytes::copy_from_slice(wakeup.as_bytes()),
-        });
-        let reply = self.data.lookup_wakeup_layout(request).await?.into_inner();
-        if reply.cut.as_ref().is_none_or(|cut| cut.database_id.as_ref() != self.target.id) || reply.witness.is_empty() {
-            return Err("the layout names another database or lacks its witness".into());
-        }
-        let generation = reply.layout_generation.filter(|at| *at != 0).ok_or("the layout lacks its generation")?;
-        Ok((Version(generation), typed::changes::keyed::lane_count(reply.lane_count)?))
-    }
-
-    async fn wakeup_dues(&mut self, table: &TableName, wakeup: Uuid, through: Timestamp) -> Result<Vec<WakeupDue>> {
-        use rtdb_typed::submit::wakeup_lane::WakeupLaneAddress;
-
-        let start = WakeupLaneAddress::lane_prefix(wakeup);
-        let end = crate::prefix_end(&start);
-        let dues = self.pending_dues(table, start, end, through).await?;
-        dues.into_iter().map(|due| {
-            let address = due.address.ok_or("missing due address")?;
-            if typed::table(address.table.as_ref())? != *table || address.purpose != rtdb_history::row_deadline::WAKEUP_PURPOSE {
-                return Err("the due is not this table's wakeup".into());
-            }
-            Ok(WakeupDue { row_key: address.row_key.to_vec(), event: Uuid::from_slice(&due.event_id)? })
-        }).collect()
-    }
-
-    async fn wakeup_debt(&mut self, table: &TableName, wakeup: Uuid, place: &[u8]) -> Result<crate::WakeupDebt> {
-        use wire::wakeup_debt_reply::Outcome;
-
-        let request = self.request(wire::WakeupDebtRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id), table: Some(typed::table_to_wire(table)),
-            wakeup_id: Bytes::copy_from_slice(wakeup.as_bytes()), place: Bytes::copy_from_slice(place),
-        });
-        match self.data.wakeup_debt(request).await?.into_inner().outcome {
-            Some(Outcome::Observation(debt)) if debt.through.as_ref().is_some_and(|cut| cut.database_id.as_ref() == self.target.id) => {
-                let (Some(armed), Some(fired)) = (debt.armed, debt.fired) else {
-                    return Err(format!("a wakeup debt observation states both counts: {debt:?}").into());
-                };
-                Ok(crate::WakeupDebt { armed, fired, earliest_armed_at_micros: debt.earliest_armed_at_micros })
-            }
-            other => Err(format!("unexpected wakeup debt outcome {other:?}").into()),
-        }
-    }
-
-    async fn wakeup_lane(&mut self, table: &TableName, due: &WakeupDue) -> Result<WakeupLane> {
-        let request = self.request(wire::LookupWakeupLaneRequest {
-            database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
-            writer_epoch: self.target.writer_epoch,
-            address: Some(wire::RowDeadlineAddress {
-                table: Some(typed::table_to_wire(table)), row_key: Bytes::copy_from_slice(&due.row_key),
-                purpose: rtdb_history::row_deadline::WAKEUP_PURPOSE.into(),
-            }),
-            event_id: Bytes::copy_from_slice(due.event.as_bytes()),
-            host: None,
-        });
-        let reply = self.data.lookup_wakeup_lane(request).await?.into_inner();
-        let guard = reply.guard.ok_or("the lane lookup lacks its guard")?;
-        let guard = rtdb_typed::changes::lanes::LaneGuard {
-            start: guard.start.ok_or("the lane guard lacks its start")?,
-            layout_generation: Version(guard.layout_generation.ok_or("the lane guard lacks its layout generation")?),
-            revised_at: Version(guard.revised_at.ok_or("the lane guard lacks its revision")?),
-        };
-        let range = typed::changes::keyed::hash_range(reply.lane_range.as_ref())?;
-        Ok(WakeupLane {
-            key: typed::changes::keyed::key_selector(reply.key.as_ref())?, guard, range: (range.start(), range.end()),
-        })
-    }
-
     async fn seal(&mut self) -> Result<()> {
         Err("a terminal seal needs a disposable database outside the shared fixture".into())
     }
@@ -681,7 +610,7 @@ impl Runner for Adapter {
         table: &TableName,
         place: &[u8],
         through: Timestamp,
-    ) -> Result<Vec<Due>> {
+    ) -> Result<Vec<FiredDue>> {
         let (start, end) = place_key_range(place).ok_or("invalid due range place")?;
         self.pending_dues(table, start, end, through).await?.into_iter().map(|due| {
             let address = due.address.ok_or("missing due address")?;
@@ -689,7 +618,10 @@ impl Runner for Adapter {
                 return Err("due names another table".into());
             }
             let (place, id) = split_key(&address.row_key).ok_or("invalid due key")?;
-            Ok(Due { place: place.to_vec(), id: id.to_vec(), role: address.purpose })
+            Ok(FiredDue {
+                due: Due { place: place.to_vec(), id: id.to_vec(), role: address.purpose },
+                event: Uuid::from_slice(&due.event_id)?,
+            })
         }).collect()
     }
 

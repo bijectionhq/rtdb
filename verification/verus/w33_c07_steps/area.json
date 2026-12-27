@@ -11,29 +11,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::row_deadline_w33_step::is_editable": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
     "proof::row_deadline_w33_step::is_full": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
     "proof::row_deadline_w33_step::kept_marker": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
     "proof::laws::a_second_restore_keeps_the_marker": "verification/verus/w33_c07_steps/laws.rs"
   },
   "controls": {
-    "w33_c07_row_deadline_edits_a_wakeup": {
-      "defect": "Lets an application edit the slot of a wakeup.",
-      "mutate": [
-        {
-          "file": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
-          "find": "    valid_role && !wakeup\n",
-          "replace": "    valid_role\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/history/src/row_deadline/row_deadline_w33_step.rs",
-          "function": "is_editable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w33_c07_row_deadline_one_slot_too_many": {
       "defect": "Lets a row take one slot more than its limit.",
       "mutate": [

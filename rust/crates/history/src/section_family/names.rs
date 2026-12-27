@@ -60,7 +60,6 @@ names! {
     FenceEdits => "rtdb.fold.FenceEdits",
     FencesEnrolled => "rtdb.fold.FencesEnrolled",
     InstantSeriesDelta => "rtdb.fold.InstantSeriesDelta",
-    WakeupRetirements => "rtdb.fold.WakeupRetirements",
     LineageMask => "rtdb.fold.LineageMask",
     CustodyEdep => "rtdb.fold.CustodyEdep",
     EdepHeadRestore => "rtdb.fold.EdepHeadRestore",

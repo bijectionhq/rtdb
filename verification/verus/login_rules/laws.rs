@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use crate::login_step::{Admitted, Place, Rule, Shown, admitted, covers_write, decides, gives, in_block, is_for, lets_in, passes};
+use crate::login_step::{Admitted, Place, Rule, Shown, admitted, decides, gives, in_block, is_for, lets_in, passes};
 use crate::principal_step::over_whole_database;
 
 verus! {
@@ -70,11 +70,10 @@ pub fn a_full_block_is_one_address(network: u128, address: u128) {
     assert(inside == (network == address));
 }
 
-/// A right over some labels is none over the whole database, and Write over no label covers no labelled row.
-pub fn a_part_is_not_the_whole(known: bool, holds: bool, writes: bool) {
+/// A right over some labels is none over the whole database.
+pub fn a_part_is_not_the_whole(known: bool, holds: bool) {
     let whole = over_whole_database(known, holds, false);
-    let covered = covers_write(writes, false, false);
-    assert(!whole && !covered);
+    assert(!whole);
 }
 
 } // verus!

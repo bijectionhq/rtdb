@@ -7,8 +7,6 @@ mod layout_step;
 mod decoded_schema_step;
 #[path = "../../../rust/crates/typed/src/filter/operand_step.rs"]
 mod operand_step;
-#[path = "../../../rust/crates/row-deadlines/src/wakeup_cuts_step.rs"]
-mod wakeup_cuts_step;
 #[path = "../../../rust/crates/fold-persisted/src/durable_roots/fetch_step.rs"]
 mod fetch_step;
 

@@ -13,10 +13,9 @@
         "a review waits until no move is selected": "if log\\.move_control\\(&observed\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?\\.is_some\\(\\) \\{ return Ok\\(EndedCopies::Stored\\); \\}",
         "a whole index goes only on a record that nothing reads this database again": "CopyBasis::Unread\\(unread\\) => \\{\\s*if unread\\.database\\(\\) != db\\.0 \\{ return Err\\([^;]*\\)\\); \\}[\\s\\S]*?forget_copies\\(registers, &pool, cell, unread, memory\\)\\.await\\?;",
         "a fire that found its event ended takes back the entry it recorded": "forget_unpublished_fire\\(registers,\\s+\\&log,\\s+\\&index,\\s+pool,\\s+db,\\s+due\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*return\\s+Ok\\(true\\);",
-        "a wake on an erased place keeps the review owed": "if\\s+!ended\\s+&&\\s+let\\s+Some\\(held\\)\\s+=\\s+waits_for_wake\\(&index,\\s+db,\\s+\\[roots,\\s+retained\\],\\s+kept,\\s+places\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(held\\);\\s+\\}\\s+return\\s+named_or_cleared\\(&index,\\s+\\[roots,\\s+retained\\],\\s+places\\)\\.await;",
+        "a slot that names a row of the erase keeps the review owed": "if\\s+!clear_unnamed\\([^}]*\\}\\s+let\\s+retained\\s+=\\s+[^;]*;\\s+return\\s+named_or_cleared\\(&index,\\s+\\[roots,\\s+retained\\],\\s+places\\)\\.await;",
         "a review clears timers only after the head moved": "let\\s+left\\s+=\\s+index\\.delete_unreached\\(stored,\\s+roots,\\s+annex\\.retained_deadline_slots\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*damaged\\.extend\\(left\\.damaged\\);\\s+from\\s+=\\s+left\\.next;\\s+(?://[^\\n]*\\s+)*if\\s+!clear_unnamed\\(registers,\\s+\\&unnamed,\\s+\\&unfired\\)\\.await\\?\\s+\\|\\|\\s+from\\.is_some\\(\\)\\s+\\{\\s+head\\s+=\\s+moved;\\s+continue;\\s+\\}",
-        "the head lets go of the checkpoints of an erased row before the listing leaves out what it names": "let\\s+scrubbed\\s+=\\s+index\\.scrub_wakeup_cuts\\(trimmed,\\s+kept\\.oldest\\)\\.await\\?;\\s+if\\s+scrubbed\\s+!=\\s+roots\\s+\\{\\s+match\\s+log\\.publish_head_roots\\(HeadRoots::of\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.step\\(roots, scrubbed\\)\\)\\.await\\s+\\{\\s+(?://[^\\n]*\\s+)*Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(EndedCopies::Stored\\),[\\s\\S]*?let\\s+stored\\s+=\\s+index\\.list_unreached\\([\\s\\S]*?if\\s+changed\\s+&&\\s+index\\.owes_scrub\\(roots,\\s+kept\\.oldest\\)\\.await\\?\\s+\\{\\s+head\\s+=\\s+observed;\\s+continue;\\s+\\}",
-        "a fire moves the head before it ends an unnamed wakeup": "if\\s+moves_the_head_first\\(named\\.is_some\\(\\),\\s+due\\.role\\s+==\\s+rtdb_history::row_deadline::WAKEUP_PURPOSE\\)\\s+\\{\\s+(?://[^\\n]*\\s+)*match\\s+log\\.publish_head_roots\\(HeadRoots::of\\(observed\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\)\\.await\\s+\\{"
+        "the head lets go of the checkpoints of an erased row before the listing leaves out what it names": "let\\s+scrubbed\\s+=\\s+index\\.scrub_interest_cuts\\(trimmed,\\s+kept\\.oldest\\)\\.await\\?;\\s+if\\s+scrubbed\\s+!=\\s+roots\\s+\\{\\s+match\\s+log\\.publish_head_roots\\(HeadRoots::of\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.step\\(roots, scrubbed\\)\\)\\.await\\s+\\{\\s+(?://[^\\n]*\\s+)*Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(EndedCopies::Stored\\),[\\s\\S]*?let\\s+stored\\s+=\\s+index\\.list_unreached\\([\\s\\S]*?if\\s+changed\\s+&&\\s+index\\.owes_scrub\\(roots,\\s+kept\\.oldest\\)\\.await\\?\\s+\\{\\s+head\\s+=\\s+observed;\\s+continue;\\s+\\}"
       },
       "forbid": {
         "no timer is cleared without the write it was listed at": "\\.clear\\(&"
@@ -45,7 +44,7 @@
         "rust/crates/erasure/src/passes/erasure/images.rs"
       ],
       "require": {
-        "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(now\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?let live = match copies \\{\\s*EndedCopies::Cleared => BTreeSet::new\\(\\),\\s*EndedCopies::Named \\{ ends \\} => ends,\\s*EndedCopies::Stored => return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\),\\s*EndedCopies::Wake \\{ enrollment \\} => \\{\\s*return Ok\\(Standing::owed\\(ImagesHeld::Wake \\{ enrollment \\}, due, now\\)\\);\\s*\\}\\s*\\};\\s*let names_ended_row = match &kept \\{\\s*Some\\(\\(_, places\\)\\) => self\\.names_ended_row\\(member, places, &live\\)\\.await\\?,\\s*None => !live\\.is_empty\\(\\),\\s*\\};\\s*if names_ended_row \\{ return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\); \\}",
+        "a member retires its images only once its ended deadline copies are gone": "\\(None, Some\\(receipt\\)\\) => receipt\\.unread\\(member, now\\)\\.map\\(CopyBasis::Unread\\),\\s*\\(None, None\\) => records\\.final_retirement\\(member\\)\\.await\\?\\.and_then\\(\\|record\\| record\\.unread_loss\\(now\\)\\)\\.map\\(CopyBasis::Unread\\),[\\s\\S]*?None if self\\.storage\\.keeps_deadline_copies\\(\\) => EndedCopies::Stored,[\\s\\S]*?let live = match copies \\{\\s*EndedCopies::Cleared => BTreeSet::new\\(\\),\\s*EndedCopies::Named \\{ ends \\} => ends,\\s*EndedCopies::Stored => return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\),\\s*\\};\\s*let names_ended_row = match &kept \\{\\s*Some\\(\\(_, places\\)\\) => self\\.names_ended_row\\(member, places, &live\\)\\.await\\?,\\s*None => !live\\.is_empty\\(\\),\\s*\\};\\s*if names_ended_row \\{ return Ok\\(Standing::owed\\(ImagesHeld::Deadlines, due, now\\)\\); \\}",
         "a member retires its images only once no kept root holds a turn from before the erase": "if\\s+kept\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.turns_before\\(member,\\s+images\\.reflected_at\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Standing::owed\\(held,\\s+due,\\s+now\\)\\);\\s+\\}",
         "writer need is read at the resolved image version": "let turn = resolved\\(image, &resolutions, &closed\\)\\?\\s*\\.map\\(\\|from\\| image\\.reservation_register\\(\\)\\.holds_turn_from\\(from\\)\\);\\s*Ok\\(retained::needs_writer\\(turn\\)\\)",
         "a root that cannot be read counts as one that holds a turn": "\\.is_none_or\\(\\|image\\|\\s+image\\.reservation_register\\(\\)\\.holds_turn_from\\(reflected_at\\)\\);",
@@ -88,24 +87,7 @@
       "require": {
         "an inherited erase ends the automatic expiries of its rows": "automatic:\\s+AutomaticExpiryEdits\\s+\\{\\s+removals:\\s+write\\.head_removals\\.clone\\(\\),\\s+\\.\\.Default::default\\(\\)\\s+\\},",
         "a restore arms the timers that it owes and names the fires that it brings back": "for\\s+arm\\s+in\\s+rtdb_row_deadlines::rearmed_timers\\(\\&held,\\s+\\&restored\\)\\s+\\{[\\s\\S]*?timers\\.insert\\(\\(row,\\s+arm\\.role\\.clone\\(\\)\\),\\s+RowDeadlineDue::from\\(\\&arm\\)\\);\\s+\\}\\s+refired\\.extend\\(rtdb_row_deadlines::refired_timers\\(\\&held,\\s+\\&restored\\)\\.iter\\(\\)\\.map\\(RowDeadlineDue::from\\)\\);",
-        "a restore decides its wakes by the enrollments that it returns to": "roots\\s+=\\s+next;\\s+if\\s+let\\s+Some\\(\\(taken,\\s+keys\\)\\)\\s+=\\s+\\&self\\.taken\\s+\\{\\s+let\\s+registry\\s+=\\s+WakeupRegistry::from_enrollments\\(index\\.wakeup_enrollments\\(roots\\)\\.await\\?\\.into_iter\\(\\)\\.map\\(Into::into\\)\\)\\?;\\s+woken\\s+=\\s+Some\\(taken\\.decide\\(\\&registry,\\s+rewind\\.marker,\\s+keys\\)\\?\\)",
         "an append that was not written takes back its timers": "let\\s+cancelled\\s+=\\s+self\\.log\\.cancel_unwritten_row_deadline_append\\(self\\.observed\\.clone\\(\\),\\s+self\\.append\\)\\.await;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.withdraw_armed\\(\\)\\.await\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/row-deadlines/src/ended_copies.rs"
-      ],
-      "require": {
-        "a wake whose newest change is at or before the erase holds it": "if\\s+slots\\.wake_observed_through\\(\\)\\.is_some_and\\(\\|through\\|\\s+through\\s+<=\\s+erased\\.0\\)\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/row-deadlines/src/lib.rs"
-      ],
-      "require": {
-        "wakeup progress names its place by a keyed digest": "Ok\\(\\(id,\\s+keys\\.change_place\\(\\&address\\.row\\(\\)\\.table,\\s+place\\)\\)\\)"
       }
     },
     {
@@ -139,9 +121,9 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a parked restore arms its conversions and its first row expiry from the roots it returns, before the head names them": "let\\s+next\\s+=\\s+self\\.database\\.seed_automatic_expiry\\(head,\\s+\\&index,\\s+next,\\s+restored_cut,\\s+restore_at\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&self\\.database\\.options\\.due_reporter\\s+\\{\\s+for\\s+\\(enrollment,\\s+generation\\)\\s+in\\s+index\\.wakeup_conversions_due\\(next\\)\\.await\\?\\s+\\{\\s+reporter\\.arm_wakeup_conversion\\(self\\.database\\.options\\.database,\\s+enrollment,\\s+generation\\)\\.await\\?;\\s+\\}\\s+if\\s+let\\s+Some\\(at_micros\\)\\s+=\\s+index\\.next_automatic_expiry\\(next\\)\\.await\\?\\s+\\{\\s+reporter\\.arm_row_expiry\\(self\\.database\\.options\\.database,\\s+at_micros\\)\\.await\\?;\\s+\\}\\s+\\}\\s+Ok\\(Some\\(\\(pre_roots,\\s+next\\)\\)\\)",
+        "a parked restore arms its first row expiry from the roots it returns, before the head names them": "let\\s+next\\s+=\\s+self\\.database\\.seed_automatic_expiry\\(head,\\s+\\&index,\\s+next,\\s+restored_cut,\\s+restore_at\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&self\\.database\\.options\\.due_reporter\\s+\\{\\s+if\\s+let\\s+Some\\(at_micros\\)\\s+=\\s+index\\.next_automatic_expiry\\(next\\)\\.await\\?\\s+\\{\\s+reporter\\.arm_row_expiry\\(self\\.database\\.options\\.database,\\s+at_micros\\)\\.await\\?;\\s+\\}\\s+\\}\\s+Ok\\(Some\\(\\(pre_roots,\\s+next\\)\\)\\)",
         "a parked restore arms its dues after its receipt and before its private park": "receipt_seals::record_restore\\(\\s+self\\.publication\\.store\\.as_ref\\(\\),\\s+\\&options\\.domain,\\s+options\\.database,\\s+\\&retry,\\s+recorded\\.encode\\(\\)\\?,\\s+\\)\\.await\\?;[\\s\\S]*?self\\.deadlines\\s+=\\s+forks\\.stage_restored_row_deadlines\\([\\s\\S]*?let\\s+fence\\s*=\\s*Checkpoint::decode\\(&end\\.bytes\\(\\)\\)\\.ok_or_else\\(invalid_restore\\)\\?;\\s*let\\s*\\(park,\\s*stored\\)\\s*=\\s*root\\.store\\(forks\\.database\\.store\\.as_ref\\(\\),\\s*log,\\s*epoch,\\s*root\\.on\\(fence\\)\\?,\\s*end\\.end\\(\\)\\)\\.await\\?;\\s*self\\.stored\\s*=\\s*Some\\(stored\\);\\s*let\\s*sealed\\s+=\\s+log\\.seal_parked_rewind\\(working,[\\s\\S]*?forks\\.expose_restore\\(log,\\s+epoch,\\s+sealed,\\s+recorded,\\s+admission,\\s*self\\.stored\\.take\\(\\)\\)\\.await\\?;",
-        "a parked restore arms its deadlines before the head names them": "let\\s+restored\\s+=\\s+super::writer::row_deadlines::DeadlineEdits::stage_parked_restore\\(\\&index,\\s+pre_roots,\\s+rewind,\\s+taken,\\s+keys\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&self\\.database\\.options\\.due_reporter\\s+\\{\\s+(?://[^\\n]*\\s+)*for\\s+timer\\s+in\\s+\\&restored\\.armed\\s+\\{",
+        "a parked restore arms its deadlines before the head names them": "let\\s+restored\\s+=\\s+super::writer::row_deadlines::DeadlineEdits::stage_parked_restore\\(\\&index,\\s+pre_roots,\\s+rewind\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*if\\s+let\\s+Some\\(reporter\\)\\s+=\\s+\\&self\\.database\\.options\\.due_reporter\\s+\\{\\s+(?://[^\\n]*\\s+)*for\\s+timer\\s+in\\s+\\&restored\\.armed\\s+\\{",
         "a parked restore records the fires it brings back before the head names them": "for\\s+fired\\s+in\\s+\\&restored\\.refired\\s+\\{\\s+(?://[^\\n]*\\s+)*reporter\\.record_fired_row_deadline\\(",
         "a pool database never restores over a log without scoped heads": "if\\s+log\\.scoped_heads\\(\\)\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.database\\.options\\.due_reporter\\.is_some\\(\\)\\s+\\{\\s+(?://[^\\n]*\\s+)*return\\s+Err\\("
       }
@@ -170,14 +152,6 @@
       ],
       "require": {
         "the ledger entry carries the places its record owes": "versions:\\s+owed\\.versions\\(\\),\\s+places:\\s+owed\\.places\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/row-deadlines/src/ended_copies.rs"
-      ],
-      "require": {
-        "a wake holds an erase only by the digest of its place": "\\.filter\\(\\|\\(place,\\s+_\\)\\|\\s+places\\.names\\(\\&address\\.table,\\s+place\\)\\)"
       }
     },
     {
@@ -222,74 +196,74 @@
         "a turn from before an erase is one whose sequence is at or below it": "pub fn holds_turn_from\\(&self, through: u64\\) -> bool \\{ self\\.reservations\\.range\\(\\.\\.=through\\)\\.next\\(\\)\\.is_some\\(\\) \\}"
       }
     },
-  {
-   "paths": [
-    "rust/crates/cell-due/src/selected_move.rs"
-   ],
-   "require": {
-    "a removal at a move asks the head that selects it": "self\\.guard\\.check\\(\\)\\.await\\?;\\s*if self\\.head\\.selects\\(\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}"
-   }
-  },
-  {
-   "paths": [
-    "rust/crates/cell-due/src/fired_dues.rs"
-   ],
-   "require": {
-    "a finisher removes only the write it read before it checked the move": "if let Some\\(\\(bytes, tag\\)\\) = self\\.store\\.get_tagged\\(&key\\)\\.await\\?[^{]*\\{\\s*guard\\.check\\(\\)\\.await\\?;\\s*self\\.store\\.delete_tagged\\(&REMOVABLE\\.removable_tag\\(&tag\\)\\?\\)\\.await\\?;"
-   }
-  },
-  {
-   "paths": [
-    "rust/crates/log/src/deadline.rs"
-   ],
-   "require": {
-    "a settled disposal is proof only once its writer's last write has landed": "leases\\.after_late_writes\\(\\)\\.filter\\(\\|landed\\| landed\\.judge\\(now\\) == crate::DeadlineVerdict::Past\\)\\.map\\(\\|_\\| Self \\{ database \\}\\)"
-   },
-   "forbid": {
-    "no head is proof that nothing reads the database": "pub fn \\w+\\([^)]*Head>?\\) -> (?:Option<)?Self"
-   }
-  },
-  {
-   "paths": [
-    "rust/crates/reclaim-ledger/src/collection.rs"
-   ],
-   "require": {
-    "a released loss is proof only once the last write of its fenced writer has landed": "if self\\.ending != DisposalEnd::DeclaredLoss \\{ return None; \\}\\s*rtdb_log::deadline::UnreadHead::of_settled\\(self\\.database, self\\.lease_deadline, now\\)"
-   }
-  },
-  {
-   "paths": [
-    "rust/crates/erasure/src/passes/collection.rs"
-   ],
-   "require": {
-    "the record of an ended database carries the leases of its fenced writer": "let leases = rtdb_log::WitnessedDeadline::after_key_lease\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\)\\?;\\s*let record = FinalRetirement::from_keys\\(db_id, ending, leases, retired\\)\\?;"
-   }
-  },
-{
- "paths": [
-  "rust/crates/row-deadlines/src/lib.rs"
- ],
- "require": {
-  "an index without its secret is damaged and never empty": "async fn subkeys\\(&self\\) -> Result<Arc<DatabaseSubkeys>> \\{\\s*self\\.secrets\\(\\)\\?\\.open\\(self\\.database, self\\)\\.await\\?\\.ok_or_else\\(",
-  "a page of the deadline index is stored sealed for its own name": "let key = self\\.page_key\\(name\\);\\s*let sealed = self\\.written_subkeys\\(\\)\\.await\\?\\.seal\\(&key, &bytes\\)\\?;\\s*self\\.create\\(&key, sealed\\)\\.await\\?;",
-  "a root of the deadline index is stored sealed": "let sealed = self\\.written_subkeys\\(\\)\\.await\\?\\.seal\\(&self\\.root_place\\(\\), &root\\.encode\\(\\)\\)\\?;\\s*let digest = digest\\(&sealed\\);\\s*self\\.create\\(&self\\.key\\(digest, \\\"roots\\\"\\), sealed\\)\\.await\\?;"
- }
-},
-{
- "paths": [
-  "rust/crates/row-deadlines/src/store.rs"
- ],
- "require": {
-  "a timer names its row only by a digest under a key of the database": "TimerId\\(uuid::Builder::from_custom_bytes\\(self\\.0\\.keyed_name\\(&slot\\)\\)\\.into_uuid\\(\\)\\)"
- }
-},
-{
- "paths": [
-  "rust/crates/keys/src/database_secret.rs"
- ],
- "require": {
-  "the secret of a database is created once and read back": "let \\(database, record\\) = \\(self\\.database, self\\.record\\);\\s*let keys = \\|\\| match &self\\.secrets\\.0 \\{\\s*Source::Service \\{ keys, \\.\\. \\} => Ok\\(keys\\),\\s*(?://[^\\n]*\\n\\s*)?Source::Memory => Err\\(unordered\\(\\)\\),\\s*\\};\\s*match ask \\{\\s*Ask::Open \\| Ask::ReadBack => \\{\\s*self\\.opened = self\\.secrets\\.open\\(database, record\\)\\.await\\?;\\s*return Ok\\(Told::Opened\\(self\\.opened\\.is_some\\(\\)\\)\\);\\s*\\}\\s*Ask::Key => series\\(keys\\(\\)\\?, database\\)\\.create\\(GENERATION\\)\\.await\\?,\\s*Ask::Store => \\{\\s*let keys = keys\\(\\)\\?;\\s*let secret = random_key\\(keys\\.entropy\\(\\)\\)\\?;\\s*let generation = series\\(keys, database\\)\\.name\\(GENERATION\\);\\s*let wrapped = keys\\.wrap\\(generation, &secret, &wrapping\\(database, &record\\.name\\(\\)\\)\\)\\.await\\?;\\s*record\\.create\\(wrapped\\.into\\(\\)\\)\\.await\\?;\\s*\\}\\s*\\}\\s*Ok\\(Told::Done\\)"
- }
-}
+    {
+      "paths": [
+        "rust/crates/cell-due/src/selected_move.rs"
+      ],
+      "require": {
+        "a removal at a move asks the head that selects it": "self\\.guard\\.check\\(\\)\\.await\\?;\\s*if self\\.head\\.selects\\(\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/fired_dues.rs"
+      ],
+      "require": {
+        "a finisher removes only the write it read before it checked the move": "if let Some\\(\\(bytes, tag\\)\\) = self\\.store\\.get_tagged\\(&key\\)\\.await\\?[^{]*\\{\\s*guard\\.check\\(\\)\\.await\\?;\\s*self\\.store\\.delete_tagged\\(&REMOVABLE\\.removable_tag\\(&tag\\)\\?\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/deadline.rs"
+      ],
+      "require": {
+        "a settled disposal is proof only once its writer's last write has landed": "leases\\.after_late_writes\\(\\)\\.filter\\(\\|landed\\| landed\\.judge\\(now\\) == crate::DeadlineVerdict::Past\\)\\.map\\(\\|_\\| Self \\{ database \\}\\)"
+      },
+      "forbid": {
+        "no head is proof that nothing reads the database": "pub fn \\w+\\([^)]*Head>?\\) -> (?:Option<)?Self"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/collection.rs"
+      ],
+      "require": {
+        "a released loss is proof only once the last write of its fenced writer has landed": "if self\\.ending != DisposalEnd::DeclaredLoss \\{ return None; \\}\\s*rtdb_log::deadline::UnreadHead::of_settled\\(self\\.database, self\\.lease_deadline, now\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "the record of an ended database carries the leases of its fenced writer": "let leases = rtdb_log::WitnessedDeadline::after_key_lease\\(self\\.time\\.witness_scope\\(\\)\\.await\\?\\)\\?;\\s*let record = FinalRetirement::from_keys\\(db_id, ending, leases, retired\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/lib.rs"
+      ],
+      "require": {
+        "an index without its secret is damaged and never empty": "async fn subkeys\\(&self\\) -> Result<Arc<DatabaseSubkeys>> \\{\\s*self\\.secrets\\(\\)\\?\\.open\\(self\\.database, self\\)\\.await\\?\\.ok_or_else\\(",
+        "a page of the deadline index is stored sealed for its own name": "let key = self\\.page_key\\(name\\);\\s*let sealed = self\\.written_subkeys\\(\\)\\.await\\?\\.seal\\(&key, &bytes\\)\\?;\\s*self\\.create\\(&key, sealed\\)\\.await\\?;",
+        "a root of the deadline index is stored sealed": "let sealed = self\\.written_subkeys\\(\\)\\.await\\?\\.seal\\(&self\\.root_place\\(\\), &root\\.encode\\(\\)\\)\\?;\\s*let digest = digest\\(&sealed\\);\\s*self\\.create\\(&self\\.key\\(digest, \\\"roots\\\"\\), sealed\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/store.rs"
+      ],
+      "require": {
+        "a timer names its row only by a digest under a key of the database": "TimerId\\(uuid::Builder::from_custom_bytes\\(self\\.0\\.keyed_name\\(&slot\\)\\)\\.into_uuid\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/database_secret.rs"
+      ],
+      "require": {
+        "the secret of a database is created once and read back": "let \\(database, record\\) = \\(self\\.database, self\\.record\\);\\s*let keys = \\|\\| match &self\\.secrets\\.0 \\{\\s*Source::Service \\{ keys, \\.\\. \\} => Ok\\(keys\\),\\s*(?://[^\\n]*\\n\\s*)?Source::Memory => Err\\(unordered\\(\\)\\),\\s*\\};\\s*match ask \\{\\s*Ask::Open \\| Ask::ReadBack => \\{\\s*self\\.opened = self\\.secrets\\.open\\(database, record\\)\\.await\\?;\\s*return Ok\\(Told::Opened\\(self\\.opened\\.is_some\\(\\)\\)\\);\\s*\\}\\s*Ask::Key => series\\(keys\\(\\)\\?, database\\)\\.create\\(GENERATION\\)\\.await\\?,\\s*Ask::Store => \\{\\s*let keys = keys\\(\\)\\?;\\s*let secret = random_key\\(keys\\.entropy\\(\\)\\)\\?;\\s*let generation = series\\(keys, database\\)\\.name\\(GENERATION\\);\\s*let wrapped = keys\\.wrap\\(generation, &secret, &wrapping\\(database, &record\\.name\\(\\)\\)\\)\\.await\\?;\\s*record\\.create\\(wrapped\\.into\\(\\)\\)\\.await\\?;\\s*\\}\\s*\\}\\s*Ok\\(Told::Done\\)"
+      }
+    }
   ]
 }

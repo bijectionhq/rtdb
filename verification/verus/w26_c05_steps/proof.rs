@@ -8,8 +8,6 @@ mod auth_step;
 mod pg_type_step;
 #[path = "../../../rust/crates/pg-codec/src/bind_step.rs"]
 mod bind_step;
-#[path = "../../../rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs"]
-mod layout_visibility;
 
 use pg_type_step::PgType;
 

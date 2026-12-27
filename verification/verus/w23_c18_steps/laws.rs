@@ -37,15 +37,6 @@ proof fn bounded_reservation_covers_each_selected_position(row: usize, len: usiz
 {
 }
 
-proof fn frameless_comparison_requires_retirement_at_the_same_seat(history: bool, key: bool, retired: bool)
-    requires receipt_step::comparable_spec(false, retired),
-        receipt_step::seat_spec(history, key) is Matched,
-    ensures retired, history, key,
-        receipt_step::seat_spec(false, key) is ForeignHistory,
-        receipt_step::seat_spec(history, false) is WrongKey,
-{
-}
-
 proof fn assigned_census_time_survives_a_second_observation(grant: Option<i64>, at: i64, floor: i64)
     ensures judgment_step::census_time_spec(grant, judgment_step::census_time_spec(grant, at, floor), floor)
         == judgment_step::census_time_spec(grant, at, floor),

@@ -1,6 +1,6 @@
 // What a raise of the history floor keeps (`spec/history.allium` `RaiseFloor`, `rtdb_writer` `raise_floor`).
 use crate::raise_step::{clamps_further, collection_owed, limits_raise, lowest, needs_record, raise_end, unfinished, within_head};
-use crate::raise_step::{PinReport, WakeupWindow, pin_report, wakeup_log, wakeup_window, roll_past_cut};
+use crate::raise_step::{PinReport, pin_report, roll_past_cut};
 use vstd::prelude::*;
 
 verus! {
@@ -18,16 +18,6 @@ fn a_retry_requires_a_distinct_present_cut(raised: Option<u64>) {
     let empty = roll_past_cut(Some(None), raised);
     assert(!missing && !same);
     assert(empty <==> raised is Some);
-}
-
-fn restore_uses_the_seated_log_and_requested_cap(head: u64, floor: u64, cap: u64, seated: u64, fresh: u64) {
-    let placed = wakeup_log(true, Some(seated), Some(fresh));
-    let local = wakeup_log(false, Some(seated), Some(fresh));
-    let current = wakeup_window(head, floor, None);
-    let restore = wakeup_window(head, floor, Some(cap));
-    assert(placed is None && local == Some(seated));
-    assert(current == WakeupWindow::Live(head, floor));
-    assert(restore == WakeupWindow::Checkpoint(cap));
 }
 
 proof fn the_lowest_is_below_each(holds: Seq<u64>, n: int, j: int)

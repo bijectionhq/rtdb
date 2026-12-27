@@ -110,17 +110,43 @@ pub(super) fn asked_row(view: &View<'_>, table: &TableRef, key: &[u8], now: Time
     use rtdb_history::row_deadline::ended_slot::has_ended;
     let (folded, armed_at) = folded_slots(view, table, Some(key))?;
     let Some((row, slots)) = folded.into_iter().find(|(row, _)| row.table == *table) else { return Ok(AskedRow::default()) };
-    let (every, standing) = (view.reads.retained(table, row.iid), RowHistories::standing(view.reads, table, row.iid, Timestamp::MIN));
+    let (every, standing) = (view.reads.retained(table, row.iid), standing_versions(view, table, row.iid));
     let slices = view.head.row_slices(table, every?, view.cut);
-    let standing = unmasked(view, table, standing?).iter().filter(|event| matches!(event.operation, StoredOperation::Put(_)))
-        .map(|event| EraseMark {
-            time: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
-        }).collect();
+    let standing = standing?;
     let held = slots.into_iter().filter_map(|(role, armed)| {
         let ended = deadlines_step::clock_ended(armed_at.get(&armed.event_id).map(|at| has_ended(*at, now.0, &slices)));
         Some((HeldDeadline { row_key: key.to_vec(), role, armed: view.reads.deadline_identity(armed)? }, ended))
     }).collect();
     Ok(AskedRow { held, standing })
+}
+
+/// The versions that a row can still show and that no erase takes.
+fn standing_versions(view: &View<'_>, table: &TableRef, iid: rtdb_value::id::Iid) -> Result<BTreeSet<EraseMark>> {
+    let standing = RowHistories::standing(view.reads, table, iid, Timestamp::MIN)?;
+    Ok(unmasked(view, table, standing).iter().filter(|event| matches!(event.operation, StoredOperation::Put(_)))
+        .map(|event| EraseMark {
+            time: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
+        }).collect())
+}
+
+/// The rows that the erases among `effects` leave without a version, though none of the versions was visible. The effect of an
+/// erase that takes the visible version says so itself. A change interest on such a row has no event in the folded table, so
+/// nothing else tells that it ends.
+pub(in crate::transact) fn emptied_rows(
+    view: &View<'_>, effects: &[Effect],
+) -> Result<BTreeSet<rtdb_history::row_deadline::RowAddress>> {
+    let mut erased = BTreeMap::<(&TableRef, &Vec<u8>, rtdb_value::id::Iid), BTreeSet<EraseMark>>::new();
+    for effect in effects {
+        let Effect::EraseVersions { table, id: rtdb_value::id::EntityId::Binary(key), iid, versions, ends_visible: false, .. } = effect
+            else { continue };
+        if db_writer::typed_data_table(table) { erased.entry((table, key, *iid)).or_default().extend(versions); }
+    }
+    let rows = all_read(erased.into_iter().map(|((table, key, iid), erased)| {
+        let taken: Vec<_> = standing_versions(view, table, iid)?.iter().map(|version| erased.contains(version)).collect();
+        let gone = deadlines_step::row_gone(erased.len(), rtdb_history::row_deadline::removal::names_row(&taken));
+        Ok(gone.then(|| rtdb_history::row_deadline::RowAddress { table: table.clone(), row_key: key.clone() }))
+    }))?;
+    Ok(rows.into_iter().flatten().collect())
 }
 
 /// Whether an erase may name a version of the row at `key` of `table`. No deadline of another row ends by the clock. Rows that

@@ -82,40 +82,15 @@ fn context_step_invariants_hold(name_len: usize, table_count: usize) {
     }
 }
 
-/// Deadline steps keep 1-based writer ordinals and 0-based feed indices inverse,
-/// bound idle lane advancement strictly below `at` and at most `head`, keep check windows
-/// ordered (`end >= since`), and reject schema changes from keyed location matching.
-fn deadlines_step_invariants_hold(index: usize, after: u64, at: u64, head: u64, since: i64, now: i64) {
+/// Deadline steps remove an empty slot and keep a held one, fire a slot at its very instant, and check a row over an
+/// ordered window (`end >= since`).
+fn deadlines_step_invariants_hold(since: i64, now: i64) {
     let rm = deadlines_step::slot_map_action(true);
     let ins = deadlines_step::slot_map_action(false);
-    let adm = deadlines_step::open_lane_table_and_members_admitted(true, false);
-    assert((rm is Remove) && (ins is Insert) && !adm);
-    if let Some(ord) = deadlines_step::feed_index_to_ordinal(index) {
-        let back = deadlines_step::ordinal_to_feed_index(ord);
-        assert(back == Some(index));
-    }
-    let zero_ord = deadlines_step::ordinal_to_feed_index(0u64);
-    assert(zero_ord is None);
-    if let Some(through) = deadlines_step::idle_lane_advance_target(after, at, head, false, false) {
-        assert(at >= 1 && through > after && through <= head && through <= at - 1);
-    }
-    let blocked = deadlines_step::idle_lane_advance_target(after, at, head, true, false);
-    assert(blocked is None);
-    let plan_both = deadlines_step::lane_retention_plan(false);
-    let plan_through = deadlines_step::lane_retention_plan(true);
-    let erase_wake = deadlines_step::staged_erase_wakes_lane(true, 4u64, 5u64);
-    let bound = deadlines_step::unnamed_erase_through_bound(at, head);
-    assert((plan_both is CheckAfterAndThrough) && (plan_through is CheckThroughOnly) && erase_wake && bound <= at && bound <= head);
-    if let Some(lost) = deadlines_step::birth_loss_version(at, head, after) {
-        assert(lost > after && lost <= at && lost <= head);
-    }
+    assert((rm is Remove) && (ins is Insert));
     let due_eq = deadlines_step::armed_slot_is_due(now, now);
-    let scan_start = deadlines_step::restore_unnamed_scan_start(after);
-    let eff = deadlines_step::idle_lane_effective_after(after, head);
     let win = deadlines_step::deadline_row_check_window(since, now);
-    let schema_ev = deadlines_step::matches_keyed_event_location(true, true, true);
-    let lane_ev = deadlines_step::lane_event_matches(true, true, false);
-    assert(due_eq && scan_start >= after && eff >= after && eff >= head && win.0 == since && win.1 >= since && win.1 >= now && !schema_ev && !lane_ev);
+    assert(due_eq && win.0 == since && win.1 >= since && win.1 >= now);
 }
 
 /// Collection steps reject fixed-size lists and non-integer indices in `NTH`,

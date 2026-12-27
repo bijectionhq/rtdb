@@ -152,18 +152,18 @@ pub fn adapter_tx_write_rebind_eligible(
     tx_plain && other_sections_default && write_plain
 }
 
-/// Checks that a typed submit carries no fence lineage, erasure, wakeup, global, or sweep operations.
+/// Checks that a typed submit carries no fence lineage, erasure, interest edit, global, or sweep operations.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (no_fence_lineage && no_erases_or_wakeups && no_fence_or_global && no_sweeps_or_reclaims),
+        out == (no_fence_lineage && no_erases_or_interests && no_fence_or_global && no_sweeps_or_reclaims),
 ))]
 pub fn adapter_submit_rebind_eligible(
     no_fence_lineage: bool,
-    no_erases_or_wakeups: bool,
+    no_erases_or_interests: bool,
     no_fence_or_global: bool,
     no_sweeps_or_reclaims: bool,
 ) -> bool {
-    no_fence_lineage && no_erases_or_wakeups && no_fence_or_global && no_sweeps_or_reclaims
+    no_fence_lineage && no_erases_or_interests && no_fence_or_global && no_sweeps_or_reclaims
 }
 
 /// Checks that a typed table definition is non-temporal, non-expiring, unplaced and unstaged.
@@ -277,16 +277,15 @@ pub fn parallel_adapter_rebind_eligible(is_adapter: bool, unchanged_empty: bool)
 /// Whether a prepared append can defer building its history entry until commit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (metadata_empty && erasure_none && retirements_none && other_sections_default && owner_sections_ok),
+        out == (metadata_empty && erasure_none && other_sections_default && owner_sections_ok),
 ))]
 pub fn can_defer_entry_parts(
     metadata_empty: bool,
     erasure_none: bool,
-    retirements_none: bool,
     other_sections_default: bool,
     owner_sections_ok: bool,
 ) -> bool {
-    metadata_empty && erasure_none && retirements_none && other_sections_default && owner_sections_ok
+    metadata_empty && erasure_none && other_sections_default && owner_sections_ok
 }
 
 /// Whether `index_reads` must prefetch row histories for a written table.
@@ -340,19 +339,6 @@ pub fn rebase_needs_applied_version(head_applied: u64, self_applied: u64) -> boo
 ))]
 pub fn erase_taint_already_folded(has_last_erase: bool, last_erase: u64, at: u64) -> bool {
     has_last_erase && last_erase >= at
-}
-
-/// Whether `prepare` must bind wakeup receipt keys for an unplaced typed write.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (!meta_placed && !keys_empty && writes_typed),
-))]
-pub fn prepare_needs_receipt_keys(
-    meta_placed: bool,
-    keys_empty: bool,
-    writes_typed: bool,
-) -> bool {
-    !meta_placed && !keys_empty && writes_typed
 }
 
 /// Whether staged owner sections must be attached to `tx.appended`.

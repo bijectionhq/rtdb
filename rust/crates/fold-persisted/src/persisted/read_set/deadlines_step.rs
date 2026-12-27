@@ -1,4 +1,4 @@
-//! Wakeup retention, durable deadline cuts and restored arming identities.
+//! Durable deadline cuts and restored arming identities.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -29,33 +29,6 @@ pub open spec fn settled<T>(original: T, recorded: Option<Option<T>>) -> Option<
 pub open spec fn live<T>(armed: T, same: Option<bool>) -> Option<T> {
     if same == Some(true) { Some(armed) } else { None }
 }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !loaded,
-))]
-pub(crate) fn needs_keys(loaded: bool) -> bool {
-    !loaded
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match layout {
-        Some(value) => Some((id, (principal, value))),
-        None => None,
-    },
-))]
-pub(crate) fn layout_entry<I, P, L>(id: I, principal: P, layout: Option<L>) -> Option<(I, (P, L))> {
-    match layout {
-        Some(value) => Some((id, (principal, value))),
-        None => None,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if keys + layouts <= u64::MAX { keys + layouts } else { u64::MAX as int },
-))]
-pub(crate) fn retained(keys: u64, layouts: u64) -> u64 {
-    if layouts > u64::MAX - keys { u64::MAX } else { keys + layouts }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -12,7 +12,7 @@ use super::page_start::PageStart;
 use rtdb_typed::changes::{WriterChangeCursor, owed};
 use rtdb_value::{coord::Version, lex_native::compare};
 #[cfg(verus_keep_ghost)]
-use rtdb_value::lex::{before, leads, order, trails};
+use rtdb_value::lex::before;
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::iter::IteratorSpec};
 
@@ -40,17 +40,6 @@ pub(crate) open spec fn same_declaration_spec(
 pub(crate) open spec fn is_due(start: WriterChangeCursor, at: Version, receipt: Seq<u8>) -> bool {
     at.0 > start.stands_in().0
         || (at.0 == start.stands_in().0 && (start.taken() matches Some(taken) && !before(receipt, taken@)))
-}
-
-/// The event lies after a cursor whose own receipt is settled.
-pub(crate) open spec fn is_after(cursor: WriterChangeCursor, at: Version, receipt: Seq<u8>) -> bool {
-    at.0 > cursor.stands_in().0
-        || (at.0 == cursor.stands_in().0 && (cursor.taken() matches Some(taken) && before(taken@, receipt)))
-}
-
-/// The scan from a cursor names the event. It takes the receipt of the cursor again where the flag says so.
-pub(crate) open spec fn is_scanned(from: (WriterChangeCursor, bool), at: Version, receipt: Seq<u8>) -> bool {
-    if from.1 { is_due(from.0, at, receipt) } else { is_after(from.0, at, receipt) }
 }
 
 /// A page that ends at `end` holds the event, if it owes it.
@@ -93,48 +82,6 @@ pub(super) fn end_of(through: u64, last: Option<(Version, [u8; 32])>) -> WriterC
         Some((at, receipt)) => WriterChangeCursor::event(at, receipt),
         None => WriterChangeCursor::commit(Version(through)),
     }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> one.stands_in().0 > other.stands_in().0
-        || (one.stands_in().0 == other.stands_in().0 && (other.taken() matches Some(than)
-            && (one.taken() matches Some(taken) ==> before(than@, taken@)))),
-))]
-fn stands_later(one: WriterChangeCursor, other: WriterChangeCursor) -> bool {
-    let (version, than) = (one.version(), other.version());
-    if version.0 != than.0 { return version.0 > than.0; }
-    match (one.receipt(), other.receipt()) {
-        (Some(taken), Some(than)) => matches!(compare(taken.as_slice(), than.as_slice()), Ordering::Greater),
-        (None, Some(_)) => true,
-        (_, None) => false,
-    }
-}
-
-/// Where the scan of a lane starts. The lane has settled what it took at `lane`, and the page as a whole starts at `page`.
-/// The flag says that the scan takes the receipt of its start again. The scan names exactly the events that both leave open.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.1 ==> out.0.taken() is Some,
-    forall|at: Version, receipt: Seq<u8>| #[trigger] is_scanned(out, at, receipt)
-        <==> is_due(page, at, receipt) && is_after(lane, at, receipt),
-))]
-pub(super) fn scan_start(page: WriterChangeCursor, lane: WriterChangeCursor) -> (WriterChangeCursor, bool) {
-    let start = if stands_later(page, lane) { (page, page.receipt().is_some()) } else { (lane, false) };
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|at: Version, receipt: Seq<u8>| #[trigger] is_scanned(start, at, receipt)
-            <==> is_due(page, at, receipt) && is_after(lane, at, receipt) by {
-            if page.taken() is Some && lane.taken() is Some {
-                let (taken, than) = (page.taken()->0@, lane.taken()->0@);
-                if before(than, taken) {
-                    if !before(receipt, taken) { leads(than, taken, receipt); }
-                } else if before(than, receipt) {
-                    trails(taken, than, receipt);
-                    order(taken, receipt);
-                }
-            }
-        }
-    }
-    start
 }
 
 /// The last event of a page that may hold `most` new ones, where the page leaves others out. `events` are what follows the
@@ -195,7 +142,7 @@ pub(super) fn generation_end(start: PageStart, at: u64, generation: u64, end: u6
 }
 
 /// A schema event must be owed at the page start and reached by its end.
-/// The returned cursor lets the caller check the lane against that very receipt.
+/// The returned cursor lets the caller check its own cursor against that very receipt.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Some <==> (is_due(start, at, receipt@) && is_reached(end, at, receipt@)),
     out matches Some(cursor) ==> cursor.stands_in() == at && cursor.taken() == Some(receipt),
@@ -329,9 +276,6 @@ mod tests {
                 let (first, second) = (reached(middle, at, &receipt), due(middle, at, &receipt));
                 assert!(first || second);
                 assert_eq!(first && second, middle.version() == at && middle.receipt() == Some(receipt));
-            }
-            for lane in (0..3).flat_map(cursors) {
-                assert_eq!(stands_later(middle, lane), middle > lane);
             }
         }
     }

@@ -16,9 +16,9 @@ mod snapshot_w32_step;
 use snapshot_step::Closing;
 
 const MAGIC: &[u8; 8] = b"RTDBTMEM";
-const FORMAT: u16 = 22;
+const FORMAT: u16 = 23;
 const FULL_MAGIC: &[u8; 8] = b"RTDBTFUL";
-const FULL_FORMAT: u16 = 23;
+const FULL_FORMAT: u16 = 24;
 
 struct SnapshotDigest;
 
@@ -570,7 +570,7 @@ impl MaterializedSnapshot {
         for at in self.history.range(..floor).map(|(&at, _)| at) {
             ended.note(&cuts.remove(&at).expect("a collected cut exists"));
         }
-        if family.names_keys_at(own, Version(floor)) && self.pins.tells_no_more(floor, head) { ended.end_floor_commit(&mut cuts); }
+        if family.names_keys_at(own, Version(floor)) && self.pins.tells_no_more(floor) { ended.end_floor_commit(&mut cuts); }
         ended.drop_from(&mut cuts);
         family.release_keys(own, first_told(&cuts), head.time.max(self.pins.witnessed_lower()));
         (cuts, family)
@@ -578,7 +578,7 @@ impl MaterializedSnapshot {
 
     fn encode(&self, out: &mut Vec<u8>) -> Result<()> {
         let head = self.history.get(&self.head).ok_or_else(invalid)?;
-        let floor = self.pins.floor(self.head, &head.state);
+        let floor = self.pins.floor(self.head);
         let (cuts, family) = self.reclaimed(floor, &head.state);
         snapshot_write!(out, (
             self.birth.stored(), floor, self.head, self.window, self.limits,
@@ -702,12 +702,11 @@ fn encode_entry_with_mode(entry: &Entry, out: &mut impl std::io::Write, mode: Sn
 fn encode_state(state: &State, out: &mut impl std::io::Write) -> Result<()> {
     let catalog = Catalog {
         definitions: state.tables.values().map(|table| table.def.clone()).collect(),
-        enrollments: state.wakeups.enrollments().cloned().collect(),
-        progress: state.wakeup_progress.iter().map(|(key, value)| (key.clone(), value.clone())).collect(),
+        interests: state.interests.declared().cloned().collect(),
     };
     let dropped: Vec<_> = state.dropped.iter().map(|(table, info)| (table, &info.visibility, info.placed)).collect();
     snapshot_write!(out, (catalog.encode().map_err(|_| invalid())?, state.ancestry.0, state.time, state.incarnation, state.custody_edep,
-        state.generation_floors.entries(), &state.named_globals, state.wakeup_lane_origin, &*state.deadlines, &state.expiries,
+        state.generation_floors.entries(), &state.named_globals, &*state.deadlines, &state.expiries,
         dropped));
     Ok(())
 }
@@ -779,7 +778,7 @@ fn encode_changes(entry: &Entry, out: &mut impl std::io::Write) -> Result<()> {
         &entry.erased.labels, entry.erased.inherited, &entry.erased.series, entry.feed.len()));
     for event in entry.feed.iter() {
         snapshot_write!(out, (event.series_ordinal, &event.change, &event.removal.units, event.removal.masked,
-            event.removal.masks_image, event.removal.masked_put, &event.visibility, &event.column_coordinates));
+            event.removal.masks_image, event.removal.masked_put, &event.visibility));
     }
     Ok(())
 }
@@ -830,8 +829,8 @@ fn decode_entry_with_mode(
 
 /// The state that a cut opens with, and the definitions whose tables follow it.
 fn decode_state(input: &mut &[u8], at: u64) -> Result<(State, Vec<Defined>)> {
-    let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, wakeup_lane_origin, deadlines, expiries, dropped):
-        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, _, BTreeMap<RowAddress, Slots>, _, Vec<(TableName, Option<ScopeTagColumn>, bool)>) =
+    let (catalog, ancestry, time, incarnation, custody_edep, floors, named_globals, deadlines, expiries, dropped):
+        (Vec<u8>, Digest, Option<Timestamp>, _, _, BTreeMap<[u8; 32], GenerationFloor>, _, BTreeMap<RowAddress, Slots>, _, Vec<(TableName, Option<ScopeTagColumn>, bool)>) =
         snapshot_read!(input);
     let dropped: imbl::OrdMap<TableName, Dropped> = dropped
         .into_iter()
@@ -840,11 +839,11 @@ fn decode_state(input: &mut &[u8], at: u64) -> Result<(State, Vec<Defined>)> {
     if !snapshot_step::timed_soundly(time.is_some(), at) { return Err(invalid()); }
     let catalog = Catalog::decode(&catalog).map_err(|_| invalid())?;
     let mut state = State {
-        ancestry: ancestry::Ancestry(ancestry), time, incarnation, custody_edep, named_globals, wakeup_lane_origin, expiries, dropped,
-        wakeups: Arc::new(WakeupRegistry::from_enrollments(catalog.enrollments)?),
-        wakeup_progress: catalog.progress.into_iter().collect(), ..State::default()
+        ancestry: ancestry::Ancestry(ancestry), time, incarnation, custody_edep, named_globals, expiries, dropped,
+        interests: Arc::new(InterestRegistry::new(catalog.interests)?), ..State::default()
     };
     raise_addresses(&mut state, floors, deadlines);
+    if !state.pairs_interests() { return Err(invalid()); }
     Ok((state, catalog.definitions))
 }
 
@@ -920,8 +919,8 @@ fn decode_changes(input: &mut &[u8], state: State) -> Result<Entry> {
     let (delta, expiry_transfers, changes, by_table, labels, inherited, series, count): (_, _, _, _, _, _, _, usize) = snapshot_read!(input);
     let mut feed = Vec::new();
     for _ in 0..count {
-        let (series_ordinal, change, units, masked, masks_image, masked_put, visibility, column_coordinates) = snapshot_read!(input);
-        feed.push(StoredChange { series_ordinal, change, removal: Removal { units, masked, masks_image, masked_put }, visibility, column_coordinates });
+        let (series_ordinal, change, units, masked, masks_image, masked_put, visibility) = snapshot_read!(input);
+        feed.push(StoredChange { series_ordinal, change, removal: Removal { units, masked, masks_image, masked_put }, visibility });
     }
     Ok(Entry { state: Arc::new(state), delta, expiry_transfers, changes,
         erased: ErasedAddresses { by_table, labels, inherited, series }, feed: Arc::new(feed) })

@@ -255,36 +255,22 @@ pub enum ReleasePinAction {
     CloseTombstone,
 }
 
-/// Computes the next retained floor from `old`, `requested`, the minimum active
-/// hold/fork blocker `min_blocker`, and an optional `wakeup` horizon.
-/// Never lowers `old` and never exceeds `requested`, `min_blocker`, or `wakeup`
+/// Computes the next retained floor from `old`, `requested` and the minimum active
+/// hold/fork blocker `min_blocker`.
+/// Never lowers `old` and never exceeds `requested` or `min_blocker`
 /// whenever those lie at or above `old`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out >= old,
         out == {
-            let bound = if requested <= min_blocker { requested } else { min_blocker };
-            let limit = match wakeup {
-                Some(r) => if r < bound { r } else { bound },
-                None => bound,
-            };
+            let limit = if requested <= min_blocker { requested } else { min_blocker };
             if old < limit { limit } else { old }
         },
-        (requested >= old && min_blocker >= old && (wakeup matches Some(r) ==> r >= old))
-            ==> (out <= requested && out <= min_blocker && (wakeup matches Some(r) ==> out <= r)),
-        out == old || out == requested || out == min_blocker || (wakeup matches Some(r) && out == r),
+        (requested >= old && min_blocker >= old) ==> (out <= requested && out <= min_blocker),
+        out == old || out == requested || out == min_blocker,
 ))]
-pub fn retained_floor_step(
-    old: u64,
-    requested: u64,
-    min_blocker: u64,
-    wakeup: Option<u64>,
-) -> u64 {
-    let limit = match wakeup {
-        Some(after) => if requested <= after { requested } else { after },
-        None => requested,
-    };
-    let clamped = if limit <= min_blocker { limit } else { min_blocker };
+pub fn retained_floor_step(old: u64, requested: u64, min_blocker: u64) -> u64 {
+    let clamped = if requested <= min_blocker { requested } else { min_blocker };
     if old >= clamped { old } else { clamped }
 }
 
@@ -448,25 +434,6 @@ pub fn snapshot_pin_in_bounds(
         None => true,
     };
     after_ok && at_ok
-}
-
-/// Checks whether a wakeup frontier allows the floor commit to be told no more.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> match wakeup_ver {
-            Some(v) => v != floor || !wakeup_has_ordinal,
-            None => true,
-        },
-))]
-pub fn tells_no_more_wakeup(
-    wakeup_ver: Option<u64>,
-    wakeup_has_ordinal: bool,
-    floor: u64,
-) -> bool {
-    match wakeup_ver {
-        Some(v) => v != floor || !wakeup_has_ordinal,
-        None => true,
-    }
 }
 
 /// Computes the first commit version whose changes are still told (`ended_rows::first_told`).

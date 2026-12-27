@@ -74,7 +74,6 @@ pub struct RolledLeft {
 pub struct Policy {
     pub same_holds: bool,
     pub same_floor: bool,
-    pub same_slots: bool,
     pub same_pin: bool,
 }
 
@@ -141,9 +140,9 @@ pub fn keeps_rolled(left: RolledLeft) -> bool {
 
 /// Whether a prepared floor and trim may go on the head: nothing that they were judged under changed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (policy.same_holds && policy.same_floor && policy.same_slots && policy.same_pin),
+    out == (policy.same_holds && policy.same_floor && policy.same_pin),
 ))]
-pub fn stays_in_force(policy: Policy) -> bool { policy.same_holds && policy.same_floor && policy.same_slots && policy.same_pin }
+pub fn stays_in_force(policy: Policy) -> bool { policy.same_holds && policy.same_floor && policy.same_pin }
 
 /// Whether a checkpoint certifies the cut. A cut of the writer's own segment names a seal, `own`, and the checkpoint is of that
 /// position and that chain. Any other cut names none, and its checkpoint is compared with the fold alone.

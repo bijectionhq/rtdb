@@ -13,8 +13,6 @@ pub open spec fn ledger(tag: u8) -> bool { tag == 0 }
 pub open spec fn local_section(slots: usize, rows: usize, receipts: usize) -> Option<bool> {
     if slots == 0 { Some(false) } else if rows + receipts == 0 { Some(true) } else { None }
 }
-
-pub open spec fn allowed(declared: bool, out_of_order: bool) -> bool { declared && !out_of_order }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -32,13 +30,6 @@ pub(crate) fn seek_start(lower: Option<usize>) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (signed && !invalid_column),
-))]
-pub(crate) fn accept_route(signed: bool, invalid_column: bool) -> bool {
-    signed && !invalid_column
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (previous is None),
 ))]
 pub(crate) fn fresh_route<T>(previous: Option<T>) -> bool {
@@ -52,13 +43,6 @@ pub(crate) fn local_layout(slots: usize, rows: usize, receipts: usize) -> Option
     if slots == 0 { Some(false) }
     else if rows == 0 && receipts == 0 { Some(true) }
     else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == allowed(declared, out_of_order),
-))]
-pub(crate) fn accept_column(declared: bool, out_of_order: bool) -> bool {
-    declared && !out_of_order
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

@@ -5,12 +5,12 @@ set_option autoImplicit false
 /-!
 # A trim leaves every checkpoint that a reader still asks for
 
-The deadline index of a database holds one checkpoint of its wakeups for each version at which they changed. A restore, a
+The deadline index of a database holds one checkpoint of its declared change interests for each version at which they changed. A restore, a
 fork, an image and the successor of a declared loss each ask for the newest checkpoint at or below a version. A checkpoint
-that is gone reads as "this database has no wakeup", so a reader cannot see the loss.
+that is gone reads as "this database has no change interest", so a reader cannot see the loss.
 
 A trim at a bar keeps the newest checkpoint at or below the bar and every later one
-(`RowDeadlineIndex::trim_wakeup_cuts_below`). It has three callers:
+(`RowDeadlineIndex::trim_interest_cuts_below`). It has three callers:
 
 * `RetentionPlan::prepare` and `WriterCore::trim_row_deadline_history`: the bar is the lower of the restorable floor and
   `WriterCore::loss_start`, the version of the newest root that the register publishes.
@@ -153,7 +153,7 @@ def two (c : Nat) : Prop := c = 3 ∨ c = 9
 
 /-- The trim as it was: at the floor alone. The floor follows the head, so it can pass the newest registered root. The
 successor of a declared loss starts at that root, at five, and finds no checkpoint, though one stood at three. -/
-theorem a_trim_past_the_newest_root_loses_the_wakeups :
+theorem a_trim_past_the_newest_root_loses_the_interests :
     Newest two 5 3 ∧ ∀ c, ¬ Newest (Trim two 10) 5 c := by
   refine ⟨⟨Or.inl rfl, by decide, ?_⟩, ?_⟩
   · intro other there under
@@ -180,7 +180,7 @@ theorem a_late_birth_below_the_floor_must_be_refused :
   omega
 
 #print axioms every_reader_finds_its_checkpoint
-#print axioms a_trim_past_the_newest_root_loses_the_wakeups
+#print axioms a_trim_past_the_newest_root_loses_the_interests
 #print axioms a_late_birth_below_the_floor_must_be_refused
 
 end RTDB.Reclaim.CheckpointTrim

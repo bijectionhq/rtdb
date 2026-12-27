@@ -23,14 +23,12 @@ const DOMAIN: &[u8] = b"rtdb/decision/v1\0";
 impl RefusalClass {
     /// `None` for a refusal the writer never records.
     pub fn of(refusal: &Refusal) -> Option<Self> {
-        use rtdb_value::error::{ConflictKind, Kind};
         match refusal {
             Refusal::OutsideWindow(WindowSide::Early) => Some(Self::OutsideEarly),
             Refusal::OutsideWindow(WindowSide::Late) => Some(Self::OutsideLate),
             Refusal::ClockExhausted => Some(Self::ClockExhausted),
             Refusal::Fence(_) => Some(Self::Fence),
-            Refusal::Wakeup(error) => Self::of_cause(error.is(&Kind::Conflict(ConflictKind::WakeupSourcesRetired)), refusal),
-            Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
+            Refusal::Interest(_) | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } | Refusal::NotAfterPredecessor { .. } | Refusal::LeadsTooFar
             | Refusal::BasisRetired { .. } | Refusal::BasisAfterPredecessor { .. } | Refusal::AssertFailed { .. }
             | Refusal::CounterBound { .. } | Refusal::CounterType { .. } | Refusal::ZeroVector { .. } | Refusal::RowDeadline { .. } | Refusal::Expired { .. }
             | Refusal::RowAbsent { .. } | Refusal::UnknownTable { .. } | Refusal::IndexBuilding { .. } | Refusal::StageHeld { .. }
@@ -46,15 +44,7 @@ impl RefusalClass {
             | Refusal::Duplicate { .. } | Refusal::ConstraintAboveWriter | Refusal::UniqueUnread(_)
             | Refusal::ScopedHoldersUnread(_) | Refusal::ScopedEvidenceMoved | Refusal::ArmObservationsUnread(_)
             | Refusal::IncarnationChanged | Refusal::UnitIdTooShort
-            | Refusal::HoldUnfound { .. } => Self::of_cause(false, refusal),
-        }
-    }
-
-    fn of_cause(sources_retired: bool, refusal: &Refusal) -> Option<Self> {
-        match decision_step::recorded(sources_retired, refusal.bound_denial().is_some()) {
-            decision_step::Recorded::SourcesRetired => Some(Self::SourcesRetired),
-            decision_step::Recorded::Capacity => Some(Self::Capacity),
-            decision_step::Recorded::Never => None,
+            | Refusal::HoldUnfound { .. } => refusal.bound_denial().is_some().then_some(Self::Capacity),
         }
     }
 }
@@ -121,7 +111,7 @@ mod tests {
         seen.push(commitment(&binding(5, 1), &key, &Outcome::Applied { evidence: &base, admission: None }).unwrap());
         seen.push(commitment(&binding(6, 1), &RetryIdentity::perpetual([8; 16]).unwrap(), &Outcome::Applied { evidence: &base, admission: None }).unwrap());
         for class in [RefusalClass::OutsideEarly, RefusalClass::OutsideLate, RefusalClass::ClockExhausted,
-            RefusalClass::Capacity, RefusalClass::Fence, RefusalClass::SourcesRetired]
+            RefusalClass::Capacity, RefusalClass::Fence]
         {
             seen.push(commitment(&binding(6, 1), &key, &Outcome::Refused(class)).unwrap());
         }

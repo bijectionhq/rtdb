@@ -59,7 +59,7 @@ pub(crate) open spec fn ledger_owner<T>(database: T, purpose: Follow<T>) -> T {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out is Err <==> crate::due_kind::asks_about_a_step_here(kind),
-        out == Ok(None) <==> (kind is RowDeadline || kind is WakeupConversion || kind is RowExpiry
+        out == Ok(None) <==> (kind is RowDeadline || kind is RowExpiry
             || kind is HeldCopies || kind is IndexExpiry),
         out == Ok(Some(Work::Erase)) <==> kind is Erasure,
         out == Ok(Some(Work::Collect)) <==> (kind is Collect || kind is PinExpiry),
@@ -76,7 +76,7 @@ pub(crate) fn request_for(kind: DueKind) -> Result<Option<Work>, ()> {
         DueKind::ScopeJob => Ok(Some(Work::CloseHold)),
         DueKind::Awake => Ok(Some(Work::SettleHoldLease)),
         DueKind::AfterErase => Ok(Some(Work::AfterErase)),
-        DueKind::RowDeadline | DueKind::WakeupConversion | DueKind::RowExpiry
+        DueKind::RowDeadline | DueKind::RowExpiry
         | DueKind::HeldCopies | DueKind::IndexExpiry => Ok(None),
         DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth
         | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),

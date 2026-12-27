@@ -1706,15 +1706,6 @@ struct RecordingPoolWork {
 impl rtdb_cell::node_dues::PoolDueWork for RecordingPoolWork {
     async fn serve_woken(&self, db: Db) { self.ops.lock().push(format!("serve:{db}")); }
 
-    async fn convert_wakeup_due(&self, _: Db, _: &rtdb_row_deadlines::EventTimer) -> Result<bool> {
-        panic!("this fixture does not install keyed wakeup custody")
-    }
-    async fn convert_wakeup_firings(
-        &self, _: Db, _: Uuid, _: rtdb_value::coord::Version,
-    ) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
-        panic!("this fixture does not install keyed wakeup custody")
-    }
-
     async fn maintain(&self, db: Db, _work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
         self.ops.lock().push(format!("maintain:{db}"));
         Ok(rtdb_cell_due::due_runner::FireOutcome::Done)

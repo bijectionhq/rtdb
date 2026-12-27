@@ -2,36 +2,10 @@
 
 use crate::flush_plan;
 use crate::restore_plan;
-use crate::start_step::{Start, member_start, prior_progress, quiet_checkpoint};
 use crate::writer_plan;
 use vstd::prelude::*;
 
 verus! {
-
-/// A pending slot cannot prove quiet history, and a failure of either read remains a failure.
-fn unread_history_never_justifies_a_jump(root: u64, reason: u64, initial: u64) {
-    let pending = quiet_checkpoint::<u64, u64>(root, Ok(true));
-    let unread = quiet_checkpoint(root, Err(reason));
-    let progress = prior_progress(Err(reason), initial);
-    assert(pending == Ok(None));
-    assert(unread == Err(reason));
-    assert(progress == Err(reason));
-}
-
-/// Checking the idle interval starts at the least position covering both enrollment and the host cursor.
-/// A retired wake can never justify such a check, even if the host has caught up.
-fn the_host_owes_nothing_before_a_continuity_check(
-    retained: bool, consumed: u64, complete: u64, enrolled_at: u64, candidate: u64,
-) {
-    match member_start(retained, consumed, complete, enrolled_at) {
-        Start::OwnCursor => assert(!retained),
-        Start::OwesEarlier(through) => assert(retained && complete < through && through == consumed),
-        Start::CheckAfter(after) => {
-            assert(retained && consumed <= complete && complete <= after && enrolled_at <= after);
-            assert(complete <= candidate && enrolled_at <= candidate ==> after <= candidate);
-        }
-    }
-}
 
 /// A waiting derived publication or an upcoming log roll forces a finishing cut to drain,
 /// and a failed cut step never keeps a next task or skips failure recovery.
@@ -68,7 +42,7 @@ fn a_forced_stamp_never_uses_append_witness(
     assert(!round_w);
     let skips = writer_plan::skips_deadline_decode(facts);
     assert(skips ==> (facts.has_decision && facts.no_expiries && facts.no_head_removals
-        && facts.no_wakeup_edits && facts.no_retirement_section));
+        && facts.no_interest_edits));
 }
 
 /// Without live rows or batch times no flush cut is due even for a park trigger,

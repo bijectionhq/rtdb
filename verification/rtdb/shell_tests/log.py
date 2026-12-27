@@ -1175,7 +1175,6 @@ class LogShellTests(ShellCase):
             (policy, "same_pin: self.database.pinned_floor_time() == prepared.pin,", "same_pin: true,"),
             (policy, "if !stays_in_force(now) { return Ok(false); }", ""),
             (policy, "RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,", "true,"),
-            (policy, "== prepared.slots,", "!= prepared.slots,"),
             (policy, "observed, prepared.floor, at, prepared.trim.as_ref()", "observed, prepared.floor, Lsn(prepared.floor.position), None"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))

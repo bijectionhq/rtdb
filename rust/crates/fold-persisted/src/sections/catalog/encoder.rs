@@ -48,13 +48,14 @@ use vstd::prelude::*;
 /// Encoder 18 left out of the summary of a cold manifest each bound that was zero.
 /// Encoder 19 left out of a grouped expiry its generation, its time and its live erase where they were zero, and the version zero
 /// of a custody dependency.
-/// Encoder 20 left out each number, flag and empty value that was zero in the series, the versions of the tables, the owner counters, a
-/// wakeup's retirement, a text record, a decimal and a kept refusal, and the scope of a derived file.
+/// Encoder 20 left out each number, flag and empty value that was zero in the series, the versions of the tables, the owner
+/// counters, a text record, a decimal and a kept refusal, and the scope of a derived file.
 /// Encoder 21 stored a column of a page of puts by what the query declared for it, unless the page held only plain columns of
 /// which none began with a null. The column beside it could so make the type of a column of nulls. It also named a file without its
 /// ordinal, so one date of one merge had one file, whatever its size.
 /// Encoder 22 wrote series blocks of the form `RTDBTS03`, which had room for null cells and for a mask of their own.
-pub const FOLD_ENCODER: u64 = 23;
+/// Encoder 23 kept coordinates of declared columns beside the signed address of a row.
+pub const FOLD_ENCODER: u64 = 24;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

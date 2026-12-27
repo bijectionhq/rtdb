@@ -14,7 +14,6 @@
   "required_functions": {
     "proof::mark_step::EraseMark::of_row": "rust/crates/fold-core/src/erasure/mark_step.rs",
     "proof::mark_step::EraseMark::covers": "rust/crates/fold-core/src/erasure/mark_step.rs",
-    "proof::mark_step::EraseMark::is_since": "rust/crates/fold-core/src/erasure/mark_step.rs",
     "proof::mark_step::takes_effect_at": "rust/crates/fold-core/src/erasure/mark_step.rs",
     "proof::laws::only_what_stood_before_the_erase_is_taken": "verification/verus/mark_order/laws.rs",
     "proof::laws::the_place_tells_what_a_cut_had_not_seen": "verification/verus/mark_order/laws.rs",
@@ -102,23 +101,6 @@
         {
           "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
           "function": "of_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_reflected_erase_is_told_as_seen": {
-      "defect": "An erase that took effect right above the cut counts as seen by it.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
-          "find": "\n        self.version > cut || (self.version == cut && self.ordinal == u64::MAX)\n",
-          "replace": "\n        self.version > cut\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/mark_step.rs",
-          "function": "is_since",
           "category": "postcondition not satisfied"
         }
       ]

@@ -15,8 +15,7 @@
     "rust/crates/sql-indexes/src/ordered.rs",
     "rust/crates/value/src/id.rs",
     "rust/crates/columnar/src/entity_id.rs",
-    "rust/crates/sql-indexes/src/spatial.rs",
-    "rust/crates/row-deadlines/src/wakeup_debt.rs"
+    "rust/crates/sql-indexes/src/spatial.rs"
   ],
   "flags": [
     "--no-external-by-default",

@@ -12,7 +12,7 @@ pub(super) enum Ordered {
     /// It has an effect, so it says nothing.
     ByEffect,
     ProcedureDenial,
-    Wakeup,
+    Interest,
     /// Nothing gives it a place in the order.
     Unfounded,
 }
@@ -36,15 +36,15 @@ pub(super) open spec fn dense(ordinals: Seq<u32>) -> bool {
 }
 
 /// Why a frame is ordered. `bare` says that a denial comes with no operation and no write.
-pub(super) open spec fn founded(denial: bool, bare: bool, needs: bool, reacts: bool) -> Ordered {
+pub(super) open spec fn founded(denial: bool, bare: bool, needs: bool, declares: bool) -> Ordered {
     if denial && !bare {
         Ordered::Unfounded
     } else if !needs {
         Ordered::ByEffect
     } else if denial {
         Ordered::ProcedureDenial
-    } else if reacts {
-        Ordered::Wakeup
+    } else if declares {
+        Ordered::Interest
     } else {
         Ordered::Unfounded
     }
@@ -161,11 +161,11 @@ pub(super) fn needs_order(effectless: bool, manifest: bool, metadata: bool, fenc
     effectless && !manifest && !metadata && !fences
 }
 
-/// Why a frame is ordered, where `denial` says that its alternative denies a procedure and `reacts` that it edits a wakeup.
+/// Why a frame is ordered, where `denial` says that its alternative denies a procedure and `declares` that it edits a change interest.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == founded(denial, ops == 0 && writes == 0, needs, reacts),
+    ensures out == founded(denial, ops == 0 && writes == 0, needs, declares),
 ))]
-pub(super) fn order_of(denial: bool, ops: usize, writes: usize, needs: bool, reacts: bool) -> Ordered {
+pub(super) fn order_of(denial: bool, ops: usize, writes: usize, needs: bool, declares: bool) -> Ordered {
     if denial && (ops != 0 || writes != 0) {
         return Ordered::Unfounded;
     }
@@ -174,8 +174,8 @@ pub(super) fn order_of(denial: bool, ops: usize, writes: usize, needs: bool, rea
     }
     if denial {
         Ordered::ProcedureDenial
-    } else if reacts {
-        Ordered::Wakeup
+    } else if declares {
+        Ordered::Interest
     } else {
         Ordered::Unfounded
     }

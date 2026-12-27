@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseMark, ErasedIids, Slot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal, restored_wake::{Told, told_of}};
+use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, ordered::StructFields, time::Interval, timestamp::Timestamp,
@@ -278,8 +278,8 @@ impl HeadState {
         ended
     }
 
-    /// The rows of `tables` that the inherited `masks` take a version from, read before the masks apply. A wakeup that
-    /// consumed such a version can keep a copy of it, also where the row has changed since, so the visible version decides
+    /// The rows of `tables` that the inherited `masks` take a version from, read before the masks apply. An interest that
+    /// selected such a version can keep a copy of it, also where the row has changed since, so the visible version decides
     /// nothing here. A subject that this history never held names no row.
     pub async fn rows_under_masks(
         &self, storage: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
@@ -295,30 +295,6 @@ impl HeadState {
             rows.extend(keys.into_iter().map(|key| ErasedRow { table: table.clone(), key }));
         }
         Ok(rows)
-    }
-
-    /// What the masks of this head take from the rows of `tables` at `cut` ([`told_of`]). A restore to `cut` wakes the
-    /// wakeups of the rows that are named, as each erase above it did in the history that the restore undoes.
-    pub async fn rows_consumed_at(
-        &self, storage: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
-        tables: &BTreeSet<TableRef>, cut: rtdb_value::coord::TimedCut,
-    ) -> Result<ConsumedRows> {
-        let (masks, _left) = self.snapshot().whole_masks(Some(tables), memory).await?;
-        let mut consumed = ConsumedRows::default();
-        for table in tables {
-            if !self.snapshot().contains_table(table) { continue; }
-            let Some(erased) = masks.table(table) else { continue };
-            let subjects: BTreeSet<_> = erased.affected_rows().collect();
-            let keys = crate::persisted::consumed_row_keys(self, storage, memory, table, &subjects, cut).await?;
-            for (iid, row) in keys {
-                match told_of(row.consumed, row.key.is_some(), erased.erased_since(iid, cut.basis.position())) {
-                    Told::Place => consumed.rows.extend(row.key.map(|key| ErasedRow { table: table.clone(), key })),
-                    Told::Enrollments => { consumed.unnamed.insert(table.clone()); }
-                    Told::Nobody => {}
-                }
-            }
-        }
-        Ok(consumed)
     }
 }
 
@@ -451,16 +427,8 @@ fn evidence_bytes(table: &TableRef, row: &RowLookup) -> u64 {
     row_lookup_step::row_bytes(table.schema.len(), table.table.len(), row.place.len(), row.projections.len(), groups) as u64
 }
 
-/// What the erases took from the rows that the wakeups had consumed at a cut.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ConsumedRows {
-    pub rows: Vec<ErasedRow>,
-    /// The tables that lost a row whose place nothing names any more. How many rows, and which, is told to nobody.
-    pub unnamed: BTreeSet<TableRef>,
-}
-
 /// The address of one row an erase ends at its owner without a row effect naming it (SHARD-v2 R73): its table and typed storage
-/// key, which locate the wakeup interests whose selection holds it. No content.
+/// key, which locate the change interests whose selection holds it. No content.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ErasedRow {
     pub table: TableRef,

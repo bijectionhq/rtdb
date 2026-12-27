@@ -6,7 +6,6 @@ use std::{ops::{Bound, RangeBounds, RangeInclusive}, sync::Arc};
 
 use prost::Message;
 use rtdb_history::change_positions::HashRangeIndex;
-use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
 use rtdb_value::{ coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
 };
 use rtdb_domain::{
@@ -32,10 +31,7 @@ pub(crate) struct RowAddressHistory {
     /// The databases this line continues, oldest first. A record keeps the id of the database whose log signed it.
     continued: Vec<Continuation>,
     commits: Map<Version, Arc<RowAddresses>>,
-    keyed: Map<TableRef, Map<KeySelector, PlacePostings>>,
-    /// The address of each erase of a row, by the row's table and place. It can leave a column out, and then no posting of the
-    /// column names the erase.
-    erases: Map<TableRef, Map<Iid, Map<(Version, [u8; 32]), ()>>>,
+    keyed: Map<TableRef, PlacePostings>,
 }
 
 impl RowAddressHistory {
@@ -84,14 +80,8 @@ impl RowAddressHistory {
         let version = addresses.version();
         self.remove(version);
         for (table, row) in addresses.keyed_rows() {
-            if row.erases_in(table) {
-                self.erases.entry(table.clone()).or_default().entry(row.place_digest).or_default().insert((version, row.writer_receipt), ());
-            }
-            let keys = self.keyed.entry(table.clone()).or_default();
-            for (key, hash) in row.coordinates() {
-                keys.entry(key).or_default().entry(row.place_digest).or_default()
-                    .insert(hash, (version, row.writer_receipt));
-            }
+            self.keyed.entry(table.clone()).or_default().entry(row.place_digest).or_default()
+                .insert(row.row_hash, (version, row.writer_receipt));
         }
         self.commits.insert(version, Arc::new(addresses));
     }
@@ -101,18 +91,10 @@ impl RowAddressHistory {
     }
 
     pub(crate) fn keyed(
-        &self, table: &TableRef, place: Iid, key: &KeySelector, range: KeyHashRange, first: Bound<Position>, through: Version,
+        &self, table: &TableRef, place: Iid, range: KeyHashRange, first: Bound<Position>, through: Version,
     ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
-        self.keyed_windows(table, place, key, [(range, first)], WriterChangeCursor::commit(through))
-    }
-
-    pub(crate) fn keyed_windows(
-        &self, table: &TableRef, place: Iid, key: &KeySelector,
-        windows: impl IntoIterator<Item = (KeyHashRange, Bound<Position>)>, through: WriterChangeCursor,
-    ) -> impl Iterator<Item = (Version, &KeyedRowAddress)> {
-        let last = (through.version(), through.receipt().unwrap_or([u8::MAX; 32]));
-        self.keyed.get(table).and_then(|keys| keys.get(key)).and_then(|places| places.get(&place))
-            .map(|postings| postings.read_windows(windows, last)).into_iter().flatten()
+        self.keyed.get(table).and_then(|places| places.get(&place))
+            .map(|postings| postings.read(range, first, (through, address_history_step::last_receipt()))).into_iter().flatten()
             .map(move |(version, receipt)| (version, self.posted(version, receipt)))
     }
 
@@ -121,66 +103,15 @@ impl RowAddressHistory {
         self.commits[&version].keyed_row(receipt).expect("a keyed posting keeps its signed address")
     }
 
-    pub(crate) fn contains_firing_cursor(
-        &self, table: &TableRef, place: Iid, key: &KeySelector, lane: &Lane<WriterChangeCursor>,
-        through: WriterChangeCursor,
-    ) -> bool {
-        let last = through.receipt().map(|receipt| (through.version(), receipt));
-        let windows = lane.windows().filter(|(_, after)| *after < through).map(|(range, after)| {
-            let first = last.map_or_else(|| after.unconsumed(), Bound::Included);
-            (range, first)
-        });
-        self.keyed_windows(table, place, key, windows, through).next().is_some()
-    }
-
-    /// The newest posting in `windows` through `through` that `retired` does not name: a retired source never wakes a
-    /// lane again.
-    pub(crate) fn newest_keyed(
-        &self, table: &TableRef, place: Iid, key: &KeySelector,
-        windows: impl IntoIterator<Item = (KeyHashRange, Bound<Position>)>, through: Version,
-        retired: impl Fn(Version, [u8; 32]) -> bool,
-    ) -> Option<(Version, &KeyedRowAddress)> {
-        let postings = self.keyed.get(table)?.get(key)?.get(&place)?;
-        let (version, receipt) = postings.newest_in_windows(windows, (through, address_history_step::last_receipt()),
-            |(version, receipt)| address_history_step::can_wake(retired(version, receipt)))?;
-        Some((version, self.posted(version, receipt)))
-    }
-
-    /// The newest commit in `(after, through]` that erased a row of `place` and signed no lane of `key` for it.
-    pub(crate) fn newest_unnamed_erase(
-        &self, table: &TableRef, place: Iid, key: &KeySelector, after: Version, through: Version,
-    ) -> Option<Version> {
-        if !address_history_step::search_erases(after.0, through.0, *key == KeySelector::RowId) { return None; }
-        let erases = self.erases.get(table)?.get(&place)?;
-        let last = address_history_step::last_receipt();
-        let window = (Bound::Excluded((after, last)), Bound::Included((through, last)));
-        erases.range(window).rev().find_map(|(position, ())| {
-            let (version, receipt) = *position;
-            let named = self.posted(version, receipt).coordinate(key).is_some();
-            address_history_step::unnamed_erase(version.0, named).map(Version)
-        })
-    }
-
-    #[allow(clippy::expect_used, reason = "`record` posts every coordinate of a commit's rows, and an entry goes only with its last posting. A posting left behind would wake a lane for a commit that is gone.")]
+    #[allow(clippy::expect_used, reason = "`record` posts the hash of a commit's rows, and an entry goes only with its last posting. A posting left behind would name a row of a commit that is gone.")]
     fn remove(&mut self, version: Version) {
         let Some(addresses) = self.commits.remove(&version) else { return; };
         for (table, row) in addresses.keyed_rows() {
-            let keys = self.keyed.get_mut(table).expect("the commit registered its keyed table");
-            for (key, hash) in row.coordinates() {
-                let places = keys.get_mut(&key).expect("the commit registered its key selector");
-                let postings = places.get_mut(&row.place_digest).expect("the commit registered its keyed place");
-                postings.remove(hash, (version, row.writer_receipt));
-                if postings.is_empty() { places.remove(&row.place_digest); }
-                if places.is_empty() { keys.remove(&key); }
-            }
-            if keys.is_empty() { self.keyed.remove(table); }
-            if let Some(places) = self.erases.get_mut(table) {
-                if let Some(erases) = places.get_mut(&row.place_digest) {
-                    erases.remove(&(version, row.writer_receipt));
-                    if erases.is_empty() { places.remove(&row.place_digest); }
-                }
-                if places.is_empty() { self.erases.remove(table); }
-            }
+            let places = self.keyed.get_mut(table).expect("the commit registered its keyed table");
+            let postings = places.get_mut(&row.place_digest).expect("the commit registered its keyed place");
+            postings.remove(row.row_hash, (version, row.writer_receipt));
+            if postings.is_empty() { places.remove(&row.place_digest); }
+            if places.is_empty() { self.keyed.remove(table); }
         }
     }
 
@@ -344,7 +275,6 @@ mod tests {
                 RowSlot { table: table.clone(), writer_receipt: [receipt; 32] },
             ]).unwrap().with_keyed_rows(vec![KeyedRowAddress {
                 writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place, row_hash: hash,
-                column_coordinates: [("tenant".into(), u32::from(receipt))].into(),
             }]).unwrap()
         };
         history.record(commit(3, 9, 1));
@@ -352,96 +282,14 @@ mod tests {
         history.record(commit(5, 1, 1));
         let mut history = RowAddressHistory::try_decode(&history.encode().unwrap()).unwrap();
         let ids = |history: &RowAddressHistory, first| {
-            history.keyed(&table, place, &KeySelector::RowId, KeyHashRange::new(1, 2).unwrap(), first, Version(8))
+            history.keyed(&table, place, KeyHashRange::new(1, 2).unwrap(), first, Version(8))
                 .map(|(version, row)| (version, row.writer_receipt[0])).collect::<Vec<_>>()
         };
         assert_eq!(ids(&history, Bound::Unbounded), [(Version(3), 9), (Version(5), 1)]);
         assert_eq!(ids(&history, Bound::Excluded((Version(3), [9; 32]))), [(Version(5), 1)]);
-        let merged = history.keyed_windows(&table, place, &KeySelector::RowId, [
-            (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((Version(3), [9; 32]))),
-            (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
-        ], WriterChangeCursor::commit(Version(8))).map(|(at, row)| (at, row.writer_receipt[0])).collect::<Vec<_>>();
-        assert_eq!(merged, [(Version(4), 3), (Version(5), 1)]);
-        let windows = [
-            (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((Version(5), [1; 32]))),
-            (KeyHashRange::new(16, 17).unwrap(), Bound::Unbounded),
-        ];
-        let (_, newest) = history.newest_keyed(&table, place, &KeySelector::RowId, windows, Version(8), |_, _| false).unwrap();
-        assert_eq!((newest.row_hash, newest.writer_receipt), (16, [3; 32]));
-        let unretired = history.newest_keyed(&table, place, &KeySelector::RowId, windows, Version(8),
-            |at, receipt| (at, receipt) == (Version(4), [3; 32]));
-        assert!(unretired.is_none(), "a retired posting never wakes its lane");
-        let by_tenant = |history: &RowAddressHistory| {
-            history.keyed(&table, place, &KeySelector::DeclaredColumn("tenant".into()),
-                KeyHashRange::new(3, 10).unwrap(), Bound::Unbounded, Version(8))
-                .map(|(at, row)| (at, row.writer_receipt[0])).collect::<Vec<_>>()
-        };
-        assert_eq!(by_tenant(&history), [(Version(3), 9), (Version(4), 3)]);
         history.trim_below(Version(4));
-        assert_eq!(by_tenant(&history), [(Version(4), 3)]);
         assert_eq!(ids(&history, Bound::Unbounded), [(Version(5), 1)]);
         history.rewind(Version(4));
         assert!(ids(&history, Bound::Unbounded).is_empty());
-    }
-
-    #[test]
-    fn a_keyed_prefix_stops_at_its_exact_receipt_inside_the_commit() -> Result<()> {
-        let table = TableRef::new("app", "jobs");
-        let place = Iid([8; 16]);
-        let at = Version(4);
-        let receipts = [(3, 1), (4, 17), (5, 1)];
-        let slots = receipts.into_iter().map(|(receipt, _)| RowSlot {
-            table: table.clone(), writer_receipt: [receipt; 32],
-        }).collect();
-        let rows = receipts.into_iter().map(|(receipt, hash)| KeyedRowAddress {
-            writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place,
-            row_hash: hash, column_coordinates: Default::default(),
-        }).collect();
-        let mut history = RowAddressHistory::begun(Version(0), Version(0)).unwrap();
-        history.record(RowAddresses::from_local_slots([7; 16], at, slots)?.with_keyed_rows(rows)?);
-        let windows = [
-            (KeyHashRange::new(1, 2).unwrap(), Bound::Excluded((at, [3; 32]))),
-            (KeyHashRange::new(17, 18).unwrap(), Bound::Unbounded),
-        ];
-        let read = |through| history.keyed_windows(&table, place, &KeySelector::RowId, windows, through)
-            .map(|(version, row)| (version, row.writer_receipt)).collect::<Vec<_>>();
-        assert_eq!(read(WriterChangeCursor::event(at, [4; 32])), [(at, [4; 32])]);
-        assert_eq!(read(WriterChangeCursor::commit(at)), [(at, [4; 32]), (at, [5; 32])]);
-        Ok(())
-    }
-
-    #[test]
-    fn a_firing_cursor_cannot_end_on_an_already_consumed_receipt_in_a_merged_lane() -> Result<()> {
-        use rtdb_typed::changes::lanes::{LaneCount, LaneProgress, Layout};
-
-        let table = TableRef::new("app", "jobs");
-        let place = Iid([8; 16]);
-        let at = Version(4);
-        let receipts = [(3, 1), (5, u32::MAX)];
-        let slots = receipts.into_iter().map(|(receipt, _)| RowSlot {
-            table: table.clone(), writer_receipt: [receipt; 32],
-        }).collect();
-        let rows = receipts.into_iter().map(|(receipt, hash)| KeyedRowAddress {
-            writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: place,
-            row_hash: hash, column_coordinates: Default::default(),
-        }).collect();
-        let mut history = RowAddressHistory::begun(Version(0), Version(0)).unwrap();
-        history.record(RowAddresses::from_local_slots([7; 16], at, slots)?.with_keyed_rows(rows)?);
-
-        let split = Layout { generation: Version(2), count: LaneCount::try_from(2)? };
-        let progress = LaneProgress::new(WriterChangeCursor::commit(Version(1)));
-        let owed = WriterChangeCursor::event(at, [3; 32]);
-        let settled = WriterChangeCursor::event(at, [5; 32]);
-        let upper = progress.lane(split, split.count.covering(u32::MAX).start()).unwrap();
-        let progress = progress.advance(split, &upper, settled, Version(5))?;
-        let merged = Layout { generation: Version(6), count: LaneCount::ONE };
-        let lane = progress.lane(merged, 0).unwrap();
-        let accepts = |through| history.contains_firing_cursor(&table, place, &KeySelector::RowId, &lane, through);
-        assert!(accepts(owed));
-        assert!(accepts(WriterChangeCursor::commit(at)));
-        assert!(!accepts(settled));
-        assert!(!accepts(WriterChangeCursor::event(at, [4; 32])));
-        assert!(!accepts(WriterChangeCursor::commit(Version(3))));
-        Ok(())
     }
 }

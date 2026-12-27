@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for the bounds of a wait, the counts of an owner's partial and the postings of a firing's sources.",
+  "summary": "Pure decisions for the bounds of a wait and the counts of an owner's partial.",
   "caller_sources": [
     "rust/crates/log/src/wall_gap.rs",
-    "rust/crates/text-epochs/src/epochs/partials.rs",
-    "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
+    "rust/crates/text-epochs/src/epochs/partials.rs"
   ],
   "flags": [
     "--edition",
@@ -19,9 +18,7 @@
     "proof::partials_step::narrowed": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::moved": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
     "proof::partials_step::whole_count": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
-    "proof::partials_step::is_within": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
-    "proof::firing_sources_w36_step::waits_for_custody": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_w36_step.rs",
-    "proof::firing_sources_w36_step::is_posting": "rust/crates/writer/src/pipeline/writer/firing_sources/firing_sources_w36_step.rs"
+    "proof::partials_step::is_within": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs"
   },
   "controls": {
     "w36_c09_wall_gap_counted_us": {

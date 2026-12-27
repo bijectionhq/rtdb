@@ -1003,27 +1003,6 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
     }
 }
 
-pub struct DecodedWakeupDebt {
-    pub database: DatabaseId,
-    pub place: rtdb_typed::submit::wakeup_lane::WakeupDebtSelection,
-}
-
-impl TryFrom<proto::WakeupDebtRequest> for DecodedWakeupDebt {
-    type Error = Status;
-
-    fn try_from(request: proto::WakeupDebtRequest) -> std::result::Result<Self, Status> {
-        use rtdb_typed::submit::wakeup_lane::{WakeupDebtSelection, wakeup_id};
-
-        let database = database(&request.database_id)?;
-        let table = typed_wire::table(request.table.as_ref())?;
-        let id = wakeup_id(&request.wakeup_id)
-            .ok_or_else(|| invalid_request_status("Wakeup debt requires a nonzero wakeup UUID"))?;
-        let place = WakeupDebtSelection::new(table.table_ref(), &request.place, id)
-            .ok_or_else(|| invalid_request_status("Wakeup debt requires a valid exact place"))?;
-        Ok(Self { database, place })
-    }
-}
-
 /// The database of a footprint read. No database has the all-zero id, so it names a mistake of the caller and not a database
 /// that is not the caller's.
 fn measured(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {

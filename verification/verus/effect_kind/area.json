@@ -24,7 +24,7 @@
   },
   "controls": {
     "a_whole_erase_passes_unseen": {
-      "defect": "A typed row is erased whole, and no address names the change to a wakeup.",
+      "defect": "A typed row is erased whole, and no address names the change to a declared interest.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/record_effect/kind.rs",

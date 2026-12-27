@@ -978,7 +978,7 @@ struct FeedBackend {
     pin_commands: Arc<Mutex<Vec<(u64, rtdb_history::history_pin::CursorPinCommand)>>>,
     restored: Option<(u64, u64)>,
     refused: Option<proto::refusal::Reason>,
-    keyed_lane: Option<rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>>,
+    signs_keys: bool,
     /// The head at which every live witnessed interest is invalidated; none: the port admits no witness.
     witness_invalidated_at: Option<u64>,
     /// The floor position the writer raised the head to, and the floors a read answers (none: the feed carries none).
@@ -1011,7 +1011,7 @@ impl FeedBackend {
             pin_commands: Default::default(),
             restored: None,
             refused: None,
-            keyed_lane: None,
+            signs_keys: false,
             witness_invalidated_at: None,
             floor: Arc::new(tokio::sync::watch::channel(0).0),
             floors: Default::default(),
@@ -1103,15 +1103,9 @@ impl change_feed::ChangeFeedPort for FeedBackend {
         Ok(WatchedWitness::new(WitnessInterest::new(evidence, None, positioned), &keys))
     }
 
-    async fn admit_keyed(
-        &self, admission: &Admission<Vec<u8>>, rows: &rtdb_adapter_api::typed::changes::keyed::KeyedRows,
-        after: rtdb_typed::changes::WriterChangeCursor,
-    ) -> Outcome<rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>> {
-        let lane = self.keyed_lane.as_ref().filter(|lane| after <= lane.retained_after()
-            && rows.binding.is_some_and(|(_, guard)| lane.guard() == guard))
-            .ok_or(proto::refusal::Reason::Unindexed(proto::Empty {}))?;
-        self.admit(admission, &rows.selection).await?;
-        Ok(lane.clone())
+    async fn admit_keyed(&self, admission: &Admission<Vec<u8>>, keyed: &rtdb_typed::changes::KeyedSelection) -> Outcome<()> {
+        if !self.signs_keys { return Err(proto::refusal::Reason::Unindexed(proto::Empty {})); }
+        self.admit(admission, keyed.rows()).await
     }
 
     async fn admit_held_witness(
@@ -1459,7 +1453,7 @@ async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
     let backend = FeedBackend::at(4);
     let (commands, mut replies) = open_feed(&backend, feed_open(2), 1 << 20);
     register(&commands, 11, at_home());
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 11, after: 2, lapses_at_micros: None, after_event: None, lane_cursor: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 11, after: 2, lapses_at_micros: None, after_event: None }));
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
     assert_eq!((page.after, page.through), (2, Some(cut(4))));
     assert_eq!(page.groups.len(), 1);
@@ -1499,9 +1493,8 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
     let rows = proto::interest::KeyedRows {
         table: at_home().table,
         place: Bytes::from_static(b"home"),
-        key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
-        lane_range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
-        ..Default::default()
+        range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
+        ids_only: false,
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {
         interest: Some(proto::Interest { id: Some(11), target: Some(Target::KeyedRows(rows)) }), authority_handle: Some(0),
@@ -1513,33 +1506,23 @@ async fn a_keyed_wire_interest_never_admits_an_ordinary_selection() {
 }
 
 #[tokio::test]
-async fn a_bound_keyed_registration_returns_its_guard_and_complete_constituent_frontier() {
+async fn a_keyed_registration_starts_at_the_feed_cursor() {
     use proto::{changes_command::Command, changes_reply::Outcome, interest::Target};
-    use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
-    use rtdb_value::{coord::Version};
-    use rtdb_domain::{cell::KeyHashRange};
 
-    let range = KeyHashRange::new(17, 100).unwrap();
-    let lane = Lane::uniform(range, WriterChangeCursor::commit(Version(2)), Version(3));
-    let backend = FeedBackend { keyed_lane: Some(lane.clone()), ..FeedBackend::at(4) };
+    let backend = FeedBackend { signs_keys: true, ..FeedBackend::at(4) };
     let open = proto::ChangesOpen { event_pages: Some(proto::ChangePageOptions::default()), ..feed_open(2) };
     let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
     let selection = proto::interest::KeyedRows {
         table: at_home().table,
         place: Bytes::from_static(b"home"),
-        key: Some(proto::ChangeKeySelector { by: Some(proto::change_key_selector::By::RowId(proto::Empty {})) }),
-        lane_range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
-        wakeup: uuid::Uuid::from_u128(1).as_bytes().to_vec().into(),
-        lane: Some(proto::WakeupLaneGuard { start: Some(17), layout_generation: Some(3), revised_at: Some(3) }),
-        ..Default::default()
+        range: Some(proto::CoordinateRange { start: Some(17), end: 100 }),
+        ids_only: false,
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(Command::RegisterInterest(proto::RegisterInterest {
         interest: Some(proto::Interest { id: Some(11), target: Some(Target::KeyedRows(selection)) }), authority_handle: Some(0),
     })) })).unwrap();
-    let Outcome::Registered(registered) = next_outcome(&mut replies).await else { panic!("expected an admitted lane") };
-    assert_eq!(registered.id, 11);
-    assert_eq!(registered.after, 2);
-    assert_eq!(registered.lane_cursor, Some(rtdb_adapter_api::typed::changes::keyed::lane_cursor_to_wire(&lane, 11)));
+    let Outcome::Registered(registered) = next_outcome(&mut replies).await else { panic!("expected an admitted interest") };
+    assert_eq!((registered.id, registered.after), (11, 2));
 }
 
 #[tokio::test]
@@ -1602,7 +1585,7 @@ async fn a_feed_holds_far_more_than_sixty_four_interests_and_matches_each_by_pla
         register(&commands, id, proto::Selection { places: vec![place], ..items_selection() });
     }
     for id in 0..1000u64 {
-        assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id, after: 0, lapses_at_micros: None, after_event: None, lane_cursor: None }));
+        assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id, after: 0, lapses_at_micros: None, after_event: None }));
     }
     backend.head.send_replace(9);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
@@ -1618,7 +1601,7 @@ async fn a_feed_waits_for_an_advance_and_reads_only_after_its_position() {
     let backend = FeedBackend::at(3);
     let (commands, mut replies) = open_feed(&backend, feed_open(3), 1 << 20);
     register(&commands, 1, at_home());
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 3, lapses_at_micros: None, after_event: None, lane_cursor: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 3, lapses_at_micros: None, after_event: None }));
     assert!(poll!(replies.next()).is_pending(), "nothing after the head: the feed waits");
     backend.head.send_replace(5);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
@@ -1876,7 +1859,7 @@ async fn an_every_place_interest_is_admitted_by_its_own_chain_under_a_narrower_f
     register(&commands, 1, at_home());
     register_as(&commands, 2, every_item(), 2);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, .. })));
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: None, after_event: None, lane_cursor: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: None, after_event: None }));
     register(&commands, 3, every_item());
     let Outcome::InterestRefused(proto::InterestRefused { id: 3, refusal }) = next_outcome(&mut replies).await else {
         panic!("an interest without a chain of its own does not borrow another's")
@@ -1896,8 +1879,8 @@ async fn a_lapsed_authority_ends_exactly_its_interests() {
     admit_test_authority(&commands, &mut replies, 2, b"long").await;
     register_as(&commands, 1, at_home(), 1);
     register_as(&commands, 2, at_home(), 2);
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 0, lapses_at_micros: Some(100), after_event: None, lane_cursor: None }));
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: Some(1_000), after_event: None, lane_cursor: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 0, lapses_at_micros: Some(100), after_event: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: Some(1_000), after_event: None }));
     register_as(&commands, 3, at_home(), 1);
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 3, .. })));
     backend.now.send_replace(99);

@@ -4,11 +4,10 @@
 
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut},
-    error::Anomaly,
     retry_identity::RetryIdentity,
     timestamp::Timestamp,
 };
-use rtdb_typed::submit::{Evidence, Refusal};
+use rtdb_typed::submit::Evidence;
 use crate::transaction_api::settlement::Outcome;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -52,51 +51,11 @@ impl Receipt {
         ||| self.adapter matches Some(Evidence::Validated { .. })
         ||| self.adapter matches Some(Evidence::Unrecorded(_))
     }
-
-    pub open spec fn missing_refusal(&self) -> Option<Anomaly> {
-        match (self.adapter, self.outcome) {
-            (None, Outcome::Refused { error }) => Some(error),
-            _ => None,
-        }
-    }
 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Receipt {
-    /// Only a refusal without a recorded adapter result can supply
-    /// derived evidence. Inspecting its kind needs no allocation.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == match self.missing_refusal() { Some(e) => Some(&e), None => None },
-    ))]
-    pub(crate) fn frameless_refusal(&self) -> Option<&Anomaly> {
-        match (&self.adapter, &self.outcome) {
-            (None, Outcome::Refused { error }) => Some(error),
-            _ => None,
-        }
-    }
-
-    /// Derive only missing refusal evidence at the answer boundary.
-    /// A projected answer has the same eligibility for every original cut.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.missing_refusal() matches Some(e) ==> call_requires(project, (&e,)),
-        ensures
-            out == (Self { adapter: out.adapter, ..self }),
-            out.request_local() == self.request_local(),
-            self.missing_refusal() is None ==> out == self,
-            self.missing_refusal() matches Some(e) ==>
-                exists|r: Option<Refusal>| #[trigger] call_ensures(project, (&e,), r)
-                    && out.adapter == match r { Some(f) => Some(Evidence::Refused(f)), None => None },
-    ))]
-    pub(crate) fn project_answer<F: Fn(&Anomaly) -> Option<Refusal>>(mut self, project: F) -> Self {
-        if let Some(error) = self.frameless_refusal() {
-            if let Some(refusal) = project(error) {
-                self.adapter = Some(Evidence::Refused(refusal));
-            }
-        }
-        self
-    }
-
     /// Return the original decision as this lookup's response.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (Receipt { replayed: true, ..self }),

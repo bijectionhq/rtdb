@@ -7,18 +7,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What one version says of the images that an erase takes.
-#[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum TakenImage {
-    /// The erase does not take the version.
-    Kept,
-    /// The erase takes it, and it has the value.
-    Same,
-    /// The erase takes it, and it has another value.
-    Other,
-}
-
 /// What a version was to the change that ended it.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -111,19 +99,6 @@ pub(super) fn next_incarnation(held: u64) -> u64 {
     if held < u64::MAX { held + 1 } else { held }
 }
 
-/// The oldest version that a lane still has to read from, where the retained history no longer holds what follows it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Some <==> (after matches Some(at) && at < floor),
-        out matches Some(at) ==> after == Some(at),
-))]
-pub(super) fn lost_wakeup(after: Option<u64>, floor: u64) -> Option<u64> {
-    match after {
-        Some(at) => if at < floor { Some(at) } else { None },
-        None => None,
-    }
-}
-
 /// Whether a child keeps the recorded answers of its parent. A filtered branch can lack the rows that an answer tells of.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> !(branches && filtered),
@@ -202,35 +177,6 @@ pub(super) fn told_already(resumed: Option<u64>, at: u64, index: usize, skip: us
     match resumed {
         Some(first) => first == at && index < skip,
         None => false,
-    }
-}
-
-/// Whether the marker of an erase is told outside the lanes that a feed of a column follows. A marker without the column is in
-/// none of them.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (marker && followed != Some(true)),
-))]
-pub(super) fn marker_elsewhere(marker: bool, followed: Option<bool>) -> bool {
-    match followed {
-        Some(inside) => marker && !inside,
-        None => marker,
-    }
-}
-
-/// What a version says of the images that an erase takes.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Kept <==> !taken,
-        out is Same <==> (taken && same),
-        out is Other <==> (taken && !same),
-))]
-pub(super) fn taken_image(taken: bool, same: bool) -> TakenImage {
-    if !taken {
-        TakenImage::Kept
-    } else if same {
-        TakenImage::Same
-    } else {
-        TakenImage::Other
     }
 }
 

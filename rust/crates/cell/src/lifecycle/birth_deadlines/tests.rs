@@ -14,7 +14,7 @@ use rtdb_row_deadlines::{EventTimer, RowDeadlineTimer, TimerId};
 use rtdb_store::register::{CasOutcome, Cell, NodeId};
 use rtdb_typed::{
     model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-    submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term},
+    submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term, interest::{ChangeInterest, InterestEdit, Rearm}},
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
@@ -136,6 +136,12 @@ fn table() -> TableName { TableName::new("app", "bytes").unwrap() }
 
 fn row() -> RowAddress { RowAddress { table: table().table_ref(), row_key: rtdb_value::place::row_key(b"home", b"seat") } }
 
+/// The deadline of an interest on [`row`].
+fn followed() -> adapter::RowDeadlineAddress {
+    let row = row();
+    adapter::RowDeadlineAddress { key: Key { table: row.table, bytes: Bytes::from(row.row_key) }, role: "follow".into() }
+}
+
 /// Arms `role` at `at_micros` and answers the event the source armed it under. The first submission makes the row.
 async fn arm_role(writer: &WriterHandle, db: Uuid, key: u8, role: &str, at_micros: i64) -> Uuid {
     let mut ops = Vec::new();
@@ -191,6 +197,32 @@ async fn the_successor_of_a_lost_log_fires_the_deadlines_its_durable_point_cover
         timed.succeed(SOURCE, terms()).await;
         assert_eq!(timed.slot(SUCCESSOR, "lost").await, None, "a write above the durable point is lost with its deadline");
         timed.fires(SUCCESSOR, event, 20_000).await;
+    }
+}
+
+#[tokio::test]
+async fn the_successor_of_a_lost_log_arms_the_interests_of_its_durable_point() {
+    for lost_edit in [false, true] {
+        let timed = Timed::new();
+        timed.logs.create(SOURCE).await.unwrap();
+        let writer = timed.logs.writer(SOURCE, 1).await.unwrap();
+        arm_role(&writer, SOURCE, 1, "kept", 20_000).await;
+        submit_ops(&writer, SOURCE, 2, vec![Mutation::Interest(InterestEdit::Declare(ChangeInterest {
+            deadline: followed(), table: table(), places: None,
+        }))]).await;
+        writer.retained_root(None).await.unwrap();
+        if lost_edit {
+            submit_ops(&writer, SOURCE, 3, vec![Mutation::Interest(InterestEdit::Withdraw { deadline: followed() })]).await;
+        }
+        assert_eq!(timed.slot(SOURCE, "follow").await, None);
+        drop(writer);
+
+        timed.succeed(SOURCE, terms()).await;
+        let root = birth_object(timed.cell.store().as_ref(), SUCCESSOR).await.unwrap().unwrap();
+        let event_id = Rearm::Birth(logkeeper_contract::root_digest(&root.root)).event(&followed());
+        assert!(matches!(timed.slot(SUCCESSOR, "follow").await, Some(Slot::Armed(armed)) if armed.event_id == event_id));
+        let names = timed.registers.deadlines().timer_names("cell", Db(SUCCESSOR)).await.unwrap();
+        assert!(timed.timers(SUCCESSOR).await.contains(&names.id(&row(), "follow", event_id)));
     }
 }
 

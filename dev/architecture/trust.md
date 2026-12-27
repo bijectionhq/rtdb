@@ -41,7 +41,7 @@ The passive OTLP delivery function retries only through the original bound port 
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
 `AdmittedCapability::observed_roots` returns a capability-bound observation with the resolved leaf-root generation and both register positions from one freshness-validated snapshot.
 A root observation is fresh for `ROOT_SET_REFRESH` after its read began, counted through a host suspend (`rtdb_effects::HeldSince`), so a host that wakes later admits and signs nothing until it reads the roots again.
-A write also passes a fence of data at its decision: `FiringAuthority::require_current` refuses a Permit that was given under an earlier root set than the writer's node observes then.
+A write also passes a fence of data at its decision: `AdmissionRoots::require_current` (`rtdb_writer::writer::admission_roots`) refuses a Permit that was given under an earlier root set than the writer's node observes then.
 Lean `RTDB.Trust.RootStaleness` states both bounds.
 Rotation, removal and supersession are visible at the positions of their respective registers, while freshness and leaf expiry limit the use of an observation.
 `rtdb_domain::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
@@ -97,7 +97,6 @@ A record names its actor by one opaque `rtdb_domain::tenant::ActorKey` in place 
 `PermitOrigin` still tells a proved account under a configured grant, an actor under a chain and an account that was only named under a development rule, because each of them has its own authority; it cannot tell whether a recorded key is a holder's or an account's.
 The delegation of a family member read carries an account's opaque key, or nothing if the caller is the holder of the chain that the delegation carries. The receiver takes that key from the chain, so no peer can name another one.
 A tenant audience admits an opaque key that an account in it derives (`TenantSelectors::admits`).
-`RecordedConfiguredPolicy` finds the account of a recorded write by deriving the key of each account that the configuration lists.
 Every decoder requires it and none falls back to the name; a local name without an incarnation is no tenant member and no stable actor.
 `AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids, and refuses a grant to a name the configuration does not list. A node outside a cell refuses it when it decodes its configuration.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
@@ -153,18 +152,16 @@ No application-specific issuer topology and no Store-writer fence grant live in 
 
 ## What Trust does not interpret
 
-An application that embeds RTDB owns its principals, its grants, the authority of its wakeups and its delegation policies.
-Trust checks storage access: a verified right on an exact database birth, and whether an authority that was recorded still holds.
-Two values of the caller cross that boundary, and Trust carries both without reading them:
+An application that embeds RTDB owns its principals, its grants, the authority of what its handlers do and its delegation policies.
+Trust checks storage access: a verified right on an exact database birth.
+One value of the caller crosses that boundary, and Trust carries it without reading it:
 
 | Value | Made by | What Trust does with it |
 |---|---|---|
 | `receipt_namespace::OwnerId` | `rtdb_principal::receipt_owner` | It is the namespace of the owner's receipts. Trust knows no account, subject or key behind it. |
-| `consumer`, `attempt` and `effect` of `authorization::RecordedUse` | The caller that acts on a committed write | Each must have a nonzero byte. The writer's firing gate passes the enrollment, the firing and the selected effect of a wakeup. |
 
-`authorize_recorded_write` answers one question: whether the authority that admitted a committed write still holds under one observation.
-It answers Admitted, Revoked or Lagging, and it fails on evidence of another event, birth, realm or authority.
-What the caller does with a revoked or lagging write is the caller's own rule: `rtdb-host` maps the answer to the writer's `SourceClass`.
+A committed write is never judged again.
+Its record says who admitted it, and an application that must not act on the work of a revoked actor reads that and decides for itself.
 
 Trust still holds more than coarse storage access.
 The `Access` bits name the acts of the lifecycle API, a chain carries up to seven delegations, `copy_publication` binds a client's consent to one copy, and `receipt_namespace::candidate_for_capability` and `candidate_for_configured` still encode accounts and grants.
@@ -413,8 +410,8 @@ It records one digest for good, and each check compares its own kind of digest:
 | Digest | Made by | What is refused |
 |---|---|---|
 | Submit principal ID | `rtdb_principal::receipt_owner::owner_id` | Typed submissions that write or claim a fence |
-| Actor | `actor::terminal_revocation` over the actor's opaque key, which is the one that its records carry | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the wakeups for events that it wrote |
-| Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the wakeups for events written under it |
+| Actor | `actor::terminal_revocation` over the actor's opaque key, which is the one that its records carry | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders and copy exports |
+| Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it |
 | Operator | `OperatorActor::revocation_principal` | Every call of that operator |
 
 It never refuses a login, a read, a watch or a submission without a fence.
@@ -427,14 +424,14 @@ The times below start when Control has the row, which is before the answer to th
 |---|---|---|
 | Control: operator calls, lifecycle orders, copy exports, new keys and key lookups | It reads the rows for each call. | None: the next call. A call that Control has admitted already runs on. |
 | The writer of a database: typed submissions that write or claim a fence | It reads the rows one second after its last read ended. | A second and the time of a read and an append. While it cannot read the rows it goes on with those it has, without a limit. An incident tells of it once no read has succeeded for three minutes, and again every three minutes (`writer/revocations.rs`). |
-| The writer of a database: wakeups to the events of a revoked actor, credential or grant | The rows travel in the published grant roots, and a node acts on a read of them for at most 30 seconds from its start (`ROOT_SET_REFRESH`). | 30 seconds after the publication. A node that cannot read the roots for longer decides no such wakeup. |
+| The writer of a database: a write that was admitted under earlier roots | The rows travel in the published grant roots, and a node acts on a read of them for at most 30 seconds from its start (`ROOT_SET_REFRESH`). | 30 seconds after the publication. A node that cannot read the roots for longer admits no write. |
 
 The act publishes the roots before it answers, so an operator who has a success waits those 30 seconds at most.
 If the act could not publish them, its answer says that the revocation may stand.
 Every control process compares the rows with the published roots each minute and carries what is missing (`run_revocation_carry`).
 While one control process runs and reaches the store, that makes a minute and 30 seconds in all, and the time of the reads and writes themselves.
 Without them there is no limit: an incident tells of it once the carry failed for three minutes, and again every three minutes.
-A wakeup that was decided before is not undone, and the host that runs it may finish its work.
+A revocation undoes no commit, and it does not stop the row deadlines that a commit of the revoked actor armed, through a change interest or itself.
 
 Other rules bound a writer that cannot read the rows.
 If it cannot read the grant roots either, as when the whole store of Control's registers is away, it decides no write that carries a permit once its last read of them is 30 seconds old.

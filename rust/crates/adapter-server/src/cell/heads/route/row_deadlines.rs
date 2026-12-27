@@ -62,29 +62,6 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub async fn wakeup_debt(&self, request: DecodedWakeupDebt) -> Reply<(Cleared<proto::WakeupDebtObservation>, AnswerRelease)> {
-        let database = request.database.uuid();
-        let (admitted, pool, scope) = self.sealed_read_scope(database).await?;
-        rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;
-        let reader = self.heads.sealed_changes_reader.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        let read = self.heads.access.wakeup_debt(reader, &pool, admitted, &request.place).await
-            .map_err(sealed_changes::sealed_error())?;
-        self.confirm_reader(database, admitted, &pool, &scope).await?;
-        let (read, closure) = read.split();
-        let cut = read.through;
-        let release = self.sealed_read_release(database).await?;
-        Ok((closure.over(proto::WakeupDebtObservation {
-            through: Some(proto::Cut {
-                database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()), position: Some(cut.basis.position()),
-                time_micros: due_step::cut_time(cut.basis.position(), cut.system_time.0),
-            }),
-            slots_root: read.slots_root.map(|root| Bytes::copy_from_slice(&root)),
-            armed: Some(read.debt.armed()),
-            fired: Some(read.debt.fired()),
-            earliest_armed_at_micros: read.debt.earliest_armed_at_micros(),
-        }), release))
-    }
-
     pub(super) async fn read_pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<(Cleared<PendingRowDuesResponse>, AnswerRelease)> {
         let database = Uuid::from_bytes(request.database.0);
         let (admitted, pool, reader_scope) = self.sealed_read_scope(database).await?;

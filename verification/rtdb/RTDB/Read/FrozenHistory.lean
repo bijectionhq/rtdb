@@ -17,27 +17,23 @@ structure Pins where
   floor : Nat
   head : Nat
   holds : List (Nat × Nat)
-  wakeup : Option Nat
 
 /-- FrozenPins.floor includes every stored after, even without a fresh clock witness. -/
 def Pins.frozenFloor (p : Pins) : Nat :=
-  max p.floor (((p.holds.map Prod.snd) ++ p.wakeup.toList).foldr min p.head)
+  max p.floor ((p.holds.map Prod.snd).foldr min p.head)
 
 /-- Retention.collection_floor also sees live linked children. Requested position is head. -/
 def Pins.liveFloor (p : Pins) (forks : List Nat) : Nat :=
-  max p.floor (((p.holds.map Prod.snd) ++ forks).foldr min
-    (min (p.wakeup.getD p.head) p.head))
+  max p.floor (((p.holds.map Prod.snd) ++ forks).foldr min p.head)
 
 theorem independent_floor (p : Pins) : p.liveFloor [] = p.frozenFloor := by
   unfold Pins.liveFloor Pins.frozenFloor
-  rw [List.foldr_append, List.foldr_append]
-  cases p.wakeup <;> simp
+  rw [List.append_nil]
 
-/-- The shared Rust fold seeds with the requested cut capped by the wakeup.
+/-- The shared Rust fold seeds with the requested cut.
 The former live reduction first took the minimum of all feed and fork positions. -/
 def Pins.collectThrough (p : Pins) (forks : List Nat) (request : Nat) : Nat :=
-  max p.floor (((p.holds.map Prod.snd) ++ forks).foldl min
-    (min request (p.wakeup.getD request)))
+  max p.floor (((p.holds.map Prod.snd) ++ forks).foldl min request)
 
 private theorem reduce_min (xs : List Nat) (seed : Nat) :
     xs.foldl min seed = xs.foldr min seed := by
@@ -58,7 +54,7 @@ private theorem reduce_min (xs : List Nat) (seed : Nat) :
 theorem live_collection (p : Pins) (forks : List Nat) (request : Nat) :
     p.collectThrough forks request = { p with head := request }.liveFloor forks := by
   unfold Pins.collectThrough Pins.liveFloor
-  rw [reduce_min, Nat.min_comm request]
+  rw [reduce_min]
 
 theorem frozen_collection (p : Pins) : p.collectThrough [] p.head = p.frozenFloor :=
   (live_collection p [] p.head).trans (independent_floor p)
@@ -90,19 +86,16 @@ theorem floor_bounds (p : Pins) (legal : p.floor ≤ p.head) :
 the existing floor. A blocker never resurrects an already retired cut. -/
 theorem collection_interval (p : Pins) (forks : List Nat) (request c : Nat) :
     (p.collectThrough forks request ≤ c ∧ c ≤ p.head) ↔
-      p.floor ≤ c ∧ c ≤ p.head ∧ (request ≤ c ∨ p.wakeup.getD request ≤ c ∨
+      p.floor ≤ c ∧ c ≤ p.head ∧ (request ≤ c ∨
         ∃ x ∈ p.holds.map Prod.snd ++ forks, x ≤ c) := by
-  rw [Pins.collectThrough, reduce_min, Nat.max_le, blocker]
-  have h : min request (p.wakeup.getD request) ≤ c ↔
-      request ≤ c ∨ p.wakeup.getD request ≤ c := by omega
-  rw [h, or_assoc, and_assoc]
+  rw [Pins.collectThrough, reduce_min, Nat.max_le, blocker, and_assoc]
   exact and_congr Iff.rfl and_comm
 
 /-- Above the old floor a cut survives exactly when some blocker is at
 or below it, or it is the head. -/
 theorem kept_iff (p : Pins) (c : Nat) (old : p.floor ≤ c) :
     p.frozenFloor ≤ c ↔ p.head ≤ c ∨
-      ∃ x ∈ p.holds.map Prod.snd ++ p.wakeup.toList, x ≤ c := by
+      ∃ x ∈ p.holds.map Prod.snd, x ≤ c := by
   simp only [Pins.frozenFloor, Nat.max_le, old, true_and, blocker]
 
 structure Cell where
@@ -391,7 +384,7 @@ theorem after_release (s : Image) (name c key : Nat) (time valid : Int)
 namespace Controls
 
 private def held (extra : List (Nat × Nat)) : Image where
-  pins := ⟨42, 47, (1, 42) :: extra, none⟩
+  pins := ⟨42, 47, (1, 42) :: extra⟩
   restores := []
   closed := []
   history := fun c => if 42 ≤ c ∧ c ≤ 47 then
@@ -437,9 +430,9 @@ theorem equal_times :
   decide
 
 theorem other_blockers :
-    let p : Pins := ⟨42, 47, [], some 45⟩
+    let p : Pins := ⟨42, 47, [(1, 45)]⟩
     p.frozenFloor = 45 ∧ p.liveFloor [43] = 43 ∧
-    { p with wakeup := none }.frozenFloor = 47 := by
+    { p with holds := [] }.frozenFloor = 47 := by
   decide
 
 end Controls

@@ -194,13 +194,6 @@ pub mod proto {
             SetMinimum(SetMinimum),
         }
     }
-    pub mod wakeup_edit {
-        pub mod lost_history {
-            #[derive(Clone, Copy)]
-            #[repr(i32)]
-            pub enum Reason { Unspecified = 0, BelowFloor = 1, Inherited = 2, Unsigned = 3, Erased = 4 }
-        }
-    }
     pub struct Instant { pub kind: Option<instant::Kind> }
     pub mod instant {
         #[derive(Clone, Copy)]

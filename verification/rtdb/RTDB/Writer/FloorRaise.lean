@@ -60,17 +60,6 @@ def rollover (cut : Option (Option Nat)) (raised : Option Nat) : Prop :=
 theorem a_missing_cut_cannot_roll (raised : Option Nat) : ¬ rollover none raised := by
   simp [rollover]
 
-inductive WakeupWindow where
-  | live (head floor : Nat)
-  | checkpoint (cap : Nat)
-
-def wakeupWindow (head floor : Nat) : Option Nat → WakeupWindow
-  | none => .live head floor
-  | some cap => .checkpoint cap
-
-theorem a_restore_is_independent_of_the_live_window (cap head floor later raised : Nat) :
-    wakeupWindow head floor (some cap) = wakeupWindow later raised (some cap) := rfl
-
 def record (goal effective : Nat) (folded : Option Nat) : Prop :=
   max effective (folded.getD 0) < goal
 

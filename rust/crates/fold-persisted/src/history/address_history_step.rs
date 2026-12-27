@@ -13,14 +13,6 @@ pub open spec fn fork_start(signed: bool, at: u64) -> Option<(u64, u64)> {
 }
 
 pub open spec fn retained(through: u64, floor: u64) -> bool { floor <= through }
-
-pub open spec fn searches(after: u64, through: u64, row_id: bool) -> bool {
-    after < through && !row_id
-}
-
-pub open spec fn unnamed(version: u64, named: bool) -> Option<u64> {
-    if !named { Some(version) } else { None }
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -52,27 +44,6 @@ pub(super) fn add_turn(signed: bool, advances: bool) -> bool {
 ))]
 pub(super) fn keep_turn(through: u64, floor: u64) -> bool {
     through >= floor
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (searches(after, through, row_id)),
-))]
-pub(super) fn search_erases(after: u64, through: u64, row_id: bool) -> bool {
-    !row_id && after < through
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (!retired),
-))]
-pub(super) fn can_wake(retired: bool) -> bool {
-    !retired
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == unnamed(version, named),
-))]
-pub(super) fn unnamed_erase(version: u64, named: bool) -> Option<u64> {
-    if named { None } else { Some(version) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

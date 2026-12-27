@@ -49,19 +49,6 @@ pub open spec fn retry_prefix_spec<T>(shorter: Option<T>, unread: u64) -> Option
     if overflows_spec(unread) { shorter } else { None }
 }
 
-// lean-link: lineage_loss = RTDB.Writer.LineageLoss.afterCut
-pub open spec fn erased_after_spec(erased: u64, position: u64) -> bool {
-    position < erased
-}
-
-// lean-link: lineage_loss = RTDB.Writer.LineageLoss.warn
-pub open spec fn warn_table_spec(forgotten: bool, erased: Option<u64>, position: u64) -> bool {
-    match erased {
-        Some(mark) => forgotten || erased_after_spec(mark, position),
-        None => forgotten,
-    }
-}
-
 pub open spec fn rank_of(place: Option<usize>) -> usize {
     match place {
         Some(place) => place,
@@ -204,24 +191,4 @@ pub(crate) fn overflows(unread: u64) -> bool {
 ))]
 pub(super) fn retry_prefix<T>(shorter: Option<T>, unread: u64) -> Option<T> {
     if overflows(unread) { shorter } else { None }
-}
-
-/// Whether an erase of samples came after the cut that is restored.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == erased_after_spec(erased, position),
-))]
-pub(crate) fn erased_after(erased: u64, position: u64) -> bool {
-    erased > position
-}
-
-/// A retired entry can have taken the last place even from a table with no remaining mark.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == warn_table_spec(forgotten, erased, position),
-))]
-pub(super) fn warn_table(forgotten: bool, erased: Option<u64>, position: u64) -> bool {
-    if forgotten { return true; }
-    match erased {
-        Some(at) => erased_after(at, position),
-        None => false,
-    }
 }

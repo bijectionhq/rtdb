@@ -662,7 +662,7 @@ message SuspensionIdentity {
   ServingScope scope = 2;
 }
 
-// Why something is lost. A version whose changes the writer cannot name has one reason, the first of these that holds.
+// Why the writer cannot name the changes of a version: the first of these that holds.
 enum LossReason {
   LOSS_REASON_UNSPECIFIED = 0;
   // It is below the raised history floor.
@@ -671,15 +671,11 @@ enum LossReason {
   LOSS_REASON_INHERITED = 2;
   // It was committed before this line began to sign its row addresses.
   LOSS_REASON_UNSIGNED = 3;
-  // An erase took something of the table that nobody can name any more, not even its place. This is no reason of a version.
-  // It is told to a whole wakeup enrollment and says neither how much is lost nor where. The host rebuilds everything that
-  // the wakeup derived, at a cut no earlier than through.
-  LOSS_REASON_ERASED = 4;
 }
 
-// The changes at the start of its range that a firing gives up, because the writer cannot name them.
+// The changes at the start of the range of a page that the writer cannot name.
 message LostHistory {
-  // The last version given up, never past the firing's own cursor.
+  // The last version lost.
   optional uint64 through = 1;
   // The reason of that version.
   LossReason reason = 2;

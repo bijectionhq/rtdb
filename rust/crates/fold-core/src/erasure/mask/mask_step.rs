@@ -247,13 +247,3 @@ pub fn mask_is_empty(all_tables_empty: bool, has_closed_units: bool, left_out_em
 pub fn source_prefix_covers(mark_version: u64, through: u64) -> bool {
     mark_version <= through
 }
-
-/// Whether an exact version erase admitted at `admitted_version` could have removed a version
-/// written at `source_version` that existed at `cut`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (source_version <= cut && admitted_version > cut),
-))]
-pub fn erased_since_exact(source_version: u64, admitted_version: u64, cut: u64) -> bool {
-    source_version <= cut && admitted_version > cut
-}

@@ -68,7 +68,6 @@ impl TransactionRecord {
             retained_copies,
             effects: message.effects.into_iter().map(effect_of).collect::<Result<_>>()?,
             write_admission: None,
-            wakeup_retirements: None,
             receipt_namespace: message.receipt_namespace.map(|namespace| array(namespace, "receipt namespace")).transpose()?,
             admitted_at: timestamp_of(message.admitted_at, "a record's admission time")?,
             census_moment: timestamp_of(message.commit_ts, "a record's census moment")?,
@@ -192,7 +191,7 @@ impl ResolvedTransact {
 }
 
 /// Encodes `tx` for an entry's `TxBatch` payload without cloning `tx` or `tx.receipt`:
-/// owner sections carry metadata, write admission, and wakeup retirements outside the batch.
+/// owner sections carry metadata and write admission outside the batch.
 pub(super) fn encode_for_entry(tx: &ResolvedTransact) -> Result<Vec<u8>> {
     encode_tx(tx, false)
 }
@@ -907,8 +906,7 @@ mod tests {
     #[test]
     fn every_declared_receipted_refusal_preserves_its_code_and_context() {
         let codes = REFUSAL_CODES.iter().map(|(_, code)| code.clone())
-            .chain([rtdb_value::error::ConflictKind::Conflict, rtdb_value::error::ConflictKind::WakeupSourcesRetired]
-                .map(|kind| rtdb_value::error::Kind::Conflict(kind).code()));
+            .chain([rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code()]);
         for code in codes {
             let error = Anomaly::from_code(code, "a definite refusal").with_context("before", 12.into());
             let original = Outcome::Refused { error: error.clone() };
@@ -1046,7 +1044,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(),
             },
             metadata, effects, receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),
-            request: Some(request), adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
+            request: Some(request), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
         }
     }
 

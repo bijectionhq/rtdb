@@ -130,7 +130,7 @@ impl Effect {
         }
     }
 
-    /// The row that this effect changes, by its table and storage key: what a wakeup is matched with, and what the commit
+    /// The row that this effect changes, by its table and storage key: what a change interest is matched with, and what the commit
     /// signs an address of ([`crate::transact::db_writer`]). Both read it here, so no change is matched and left unnamed.
     ///
     /// An erase that reached no version changed no row. A put without a typed key names no row, as do the effects that keep

@@ -48,7 +48,6 @@ carried_by! {
     FenceEdits => crate::history::FenceEdits,
     FencesEnrolled => crate::history::FencesEnrolled,
     InstantSeriesDelta => crate::history::InstantSeriesDelta,
-    WakeupRetirements => crate::history::WakeupRetirements,
     LineageMask => crate::history::lineage_mask::LineageMask,
     CustodyEdep => crate::history::custody_edep::CustodyEdep,
     EdepHeadRestore => crate::history::custody_edep::EdepHeadRestore,

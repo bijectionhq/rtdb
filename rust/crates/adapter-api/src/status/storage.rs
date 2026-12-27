@@ -33,7 +33,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::RestoreGivenUp(_) => Because::KeyExhausted,
 
         Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::HistoryTruncated(_)
-        | Reason::CutRetired(_) | Reason::Undone(_) | Reason::EraseRetired(_) | Reason::HistoryLost(_) => Because::HistoryTrimmed,
+        | Reason::CutRetired(_) | Reason::Undone(_) | Reason::EraseRetired(_) => Because::HistoryTrimmed,
 
         Reason::BasisAfterPredecessor(_) | Reason::LogRegressed(_) => Because::BasisAhead,
 
@@ -43,7 +43,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
 
         Reason::Unauthorized(_) | Reason::Forbidden(_) | Reason::Withheld(_) | Reason::ImmutableLineage(_)
         | Reason::GrantRootRotationNotAuthorized(_) | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_)
-        | Reason::FenceEnrolledCellMove(_) | Reason::WakeupAuthorityRevoked(_) | Reason::NoStableActor(_)
+        | Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
         | Reason::LifecycleCapabilityRequired(_) | Reason::BirthPoolUncovered(_) => Because::ScopeDenied,
 
         Reason::Gone(_) | Reason::UnknownTable(_) | Reason::NoDecision(_) | Reason::CutUnsealable(_)
@@ -60,7 +60,7 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::InvalidPredicate(_) | Reason::Unsupported(_) | Reason::InvalidMutation(_)
         | Reason::IncompatibleDefinition(_) | Reason::InvalidReadWitness(_) | Reason::ErasedAggregateField(_)
         | Reason::UnitIdTooShort(_) | Reason::CertificateRequired(_) | Reason::ReservationDisabled(_) | Reason::MemberIpv4(_)
-        | Reason::KeyColumnChanged(_) | Reason::PublicationWrongDatabase(_) | Reason::ClientAdmissionTagInvalid(_)
+        | Reason::PublicationWrongDatabase(_) | Reason::ClientAdmissionTagInvalid(_)
         | Reason::ClientAdmissionTagTooLarge(_) | Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_)
         | Reason::SplitChildRejected(_) | Reason::ZeroVector(_) => Because::InvalidRequest,
 
@@ -70,9 +70,9 @@ pub fn unapplied_class(reason: &Reason) -> OutcomeClass {
         | Reason::Erased(_) | Reason::Expired(_) | Reason::RowAbsent(_) | Reason::PoolNotEmpty(_)
         | Reason::Duplicate(_)
         | Reason::UnitErasedSinceDecision(_) | Reason::GenerationBelowFloor(_)
-        | Reason::IncarnationChanged(_) | Reason::RankedContinuationStale(_) | Reason::WakeupFiringNotPending(_)
-        | Reason::FusionImageConflict(_) | Reason::LayoutGenerationStale(_)
-        | Reason::WakeupSourcesRetired(_) | Reason::ScopedEvidenceMoved(_) | Reason::VersionMismatch(_)
+        | Reason::IncarnationChanged(_) | Reason::RankedContinuationStale(_)
+        | Reason::FusionImageConflict(_)
+        | Reason::ScopedEvidenceMoved(_) | Reason::VersionMismatch(_)
         | Reason::DatabaseIdTaken(_) | Reason::NothingLost(_) => Because::GuardConflict,
 
         Reason::Unavailable(_) | Reason::IncompleteHistory(_) | Reason::NotWriter(_) | Reason::Redirect(_) | Reason::Moved(_)

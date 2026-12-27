@@ -6,8 +6,7 @@
     "rust/crates/reclaim-ledger/src/collection/keeper_release.rs",
     "rust/crates/tx/src/adapter/frame.rs",
     "rust/crates/cell/src/lifecycle/seats/wake.rs",
-    "rust/crates/database/src/attached.rs",
-    "rust/crates/adapter-server/src/data/service/wakeup_lanes.rs"
+    "rust/crates/database/src/attached.rs"
   ],
   "flags": [
     "--edition",
@@ -17,15 +16,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::keyed_step::wakes_whole": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::place_stands": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::is_unbound": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::starts_range": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::stated": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::layout_within": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::guard_form": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::is_receipt": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::cursor_form": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
     "proof::slots_step::slots_of": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::open_limit": "rust/crates/cell/src/agent/admission/slots_step.rs",
     "proof::slots_step::queue_limit": "rust/crates/cell/src/agent/admission/slots_step.rs",
@@ -65,172 +55,14 @@
     "proof::catalog_step::snapshot_room": "rust/crates/database/src/attached/catalog_step.rs",
     "proof::catalog_step::finds": "rust/crates/database/src/attached/catalog_step.rs",
     "proof::catalog_step::supersedes": "rust/crates/database/src/attached/catalog_step.rs",
-    "proof::laws::a_later_revision_keeps_the_layout": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::the_empty_commit_has_no_receipt": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::every_node_has_a_slot": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_segment_outside_a_journal_is_outside_its_parts": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::dense_ordinals_rise_and_never_fall": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_frame_gives_one_reason": "verification/verus/w18_c09_steps/laws.rs",
     "proof::laws::a_segment_continues_one_end": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::laws::an_empty_snapshot_weighs_its_container": "verification/verus/w18_c09_steps/laws.rs",
-    "proof::keyed_step::enrollment_host": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::keyed_step::enrollment_loss": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-    "proof::laws::enrollment_host_and_erasure": "verification/verus/w18_c09_steps/laws.rs"
+    "proof::laws::an_empty_snapshot_weighs_its_container": "verification/verus/w18_c09_steps/laws.rs"
   },
   "controls": {
-    "w18_c09_keyed_wakes_whole": {
-      "defect": "Asks for the whole wake of an interest inside a lane.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    wakeup && !in_lane\n",
-          "replace": "    wakeup\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "wakes_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_place_stands": {
-      "defect": "Takes an empty place.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    length != 0 && length <= most\n",
-          "replace": "    length <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "place_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_is_unbound": {
-      "defect": "Drops a lane that is stated without its wakeup.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    no_wakeup && no_lane\n",
-          "replace": "    no_wakeup || no_lane\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "is_unbound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_starts_range": {
-      "defect": "Takes the guard of an earlier range.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    guard == range\n",
-          "replace": "    guard <= range\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "starts_range",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_stated": {
-      "defect": "Takes version zero for a revision.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "if version == 0 { None } else { Some(version) }",
-          "replace": "Some(version)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "stated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_layout_within": {
-      "defect": "Takes a layout newer than the revision.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "if version <= revised { Some(version) } else { None }",
-          "replace": "Some(version)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "layout_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_guard_form": {
-      "defect": "Tells a bad layout as a missing revision.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "            None => GuardForm::NoLayout,",
-          "replace": "            None => GuardForm::NoRevision,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "guard_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_is_receipt": {
-      "defect": "Takes a short receipt.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    length == 32\n",
-          "replace": "    length <= 32\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "is_receipt",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w18_c09_keyed_cursor_form": {
-      "defect": "Takes a cursor inside a commit for its end.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "is_receipt(length) {\n            CursorForm::Event",
-          "replace": "is_receipt(length) {\n            CursorForm::Commit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "cursor_form",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w18_c09_slots_slots_of": {
       "defect": "Leaves a small node without a slot.",
       "mutate": [
@@ -890,57 +722,6 @@
         {
           "file": "rust/crates/database/src/attached/catalog_step.rs",
           "function": "supersedes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "enrollment_skips_genesis": {
-      "defect": "Begin the enrollment lookup after the first commit.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "    (Some(0), None)\n",
-          "replace": "    (Some(1), None)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "enrollment_host",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "enrollment_accepts_cursor_expiry": {
-      "defect": "Accept an ordinary loss as enrollment-wide erasure.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "if erased { stated(Some(through)) } else { None }",
-          "replace": "stated(Some(through))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "enrollment_loss",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "enrollment_erased_at_zero": {
-      "defect": "Report the empty version as erased.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "find": "if erased { stated(Some(through)) } else { None }",
-          "replace": "if erased { Some(through) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs",
-          "function": "enrollment_loss",
           "category": "postcondition not satisfied"
         }
       ]

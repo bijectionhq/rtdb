@@ -18,7 +18,7 @@ use rtdb_value::{hash::Digest, retry_identity::RetryIdentity, timestamp::Timesta
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::{Branch, Mutation, Refusal, RowDeadlineEdit, RowDeadlineEdited, Submit, new_units, wakeup_lane::WakeupMutation};
+use super::{Branch, Mutation, Refusal, RowDeadlineEdit, RowDeadlineEdited, Submit, new_units, interest::InterestEdit};
 use crate::{generation_floor::{GenerationFloor, GenerationFloors}, judge::BatchOutcome};
 
 /// A requester's value, one for each retry key, that nobody can compute from what the log and the receipts hold. It is random,
@@ -126,7 +126,7 @@ pub struct ArmEffects {
     /// The edit of each deadline receipt, in its order.
     pub deadlines: Vec<RowDeadlineEdit>,
     #[serde(with = "crate::checkpoint::self_describing")]
-    pub wakeups: Vec<WakeupMutation>,
+    pub interests: Vec<InterestEdit>,
     /// The digests of the units it closes, those no stored row carries included.
     pub closed: BTreeSet<KeyId>,
     /// The earliest time its erases were asked for ([`super::erase_requested`]).
@@ -158,7 +158,7 @@ impl ArmEffects {
     /// Adds what the writes of `op` do not show, beside its deadline and the floors.
     fn note(&mut self, op: &Mutation) {
         match op {
-            Mutation::Wakeup(edit) => self.wakeups.push(edit.clone()),
+            Mutation::Interest(edit) => self.interests.push(edit.clone()),
             Mutation::Erase(erase) => self.closed.extend(erase.units.iter().map(|unit| KeyId::of(unit))),
             _ => {}
         }

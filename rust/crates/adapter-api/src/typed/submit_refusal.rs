@@ -172,7 +172,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::ReservationDeferred { .. } => unresolved(Gap::DeferredReservation),
         tx::Refusal::Unauthorized => Reason::Forbidden(Empty {}),
         tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
-        tx::Refusal::Wakeup(ref error) => crate::status::reason_for_anomaly(error),
+        tx::Refusal::Interest(ref error) => crate::status::reason_for_anomaly(error),
         tx::Refusal::GlobalChanged => Reason::AssertFailed(Default::default()),
         tx::Refusal::GlobalChangedAt { guard } => Reason::AssertFailed(refusal::AssertFailed { guard_index: index(guard), ..Default::default() }),
         tx::Refusal::BindingClosed { mutation, binding_ref_index, .. } => {
@@ -218,7 +218,6 @@ pub fn recorded_refusal_class(reason: &proto::refusal::Reason) -> Option<tx::dec
         Reason::OutsideWindow(window) => window_class(window.side()),
         Reason::ClockExhausted(_) => Some(RefusalClass::ClockExhausted),
         Reason::CapacityExceeded(_) => Some(RefusalClass::Capacity),
-        Reason::WakeupSourcesRetired(_) => Some(RefusalClass::SourcesRetired),
         _ => None,
     }
 }
@@ -374,9 +373,6 @@ fn submit_refusal_received(reason: &Reason) -> Result<Option<tx::Refusal>, Statu
         Reason::CapacityExceeded(cause) => return capacity_received(cause),
         Reason::Forbidden(_) => tx::Refusal::Unauthorized,
         Reason::Unsupported(cause) => tx::Refusal::Unsupported { feature: cause.feature.clone().into() },
-        Reason::WakeupSourcesRetired(_) | Reason::WakeupAuthorityRevoked(_) => {
-            tx::Refusal::Wakeup(Box::new(crate::status::anomaly_of_reason(reason)))
-        }
         Reason::ScopedEvidenceMoved(_) => tx::Refusal::ScopedEvidenceMoved,
         Reason::IncarnationChanged(_) => tx::Refusal::IncarnationChanged,
         Reason::UnitIdTooShort(_) => tx::Refusal::UnitIdTooShort,
@@ -391,13 +387,10 @@ mod tests {
 
     #[test]
     fn a_recorded_refusal_keeps_its_signed_class_on_the_wire() {
-        use rtdb_value::error::{Anomaly, ConflictKind, Kind};
         use tx::{Refusal, SubmitSite, WindowSide, decision::RefusalClass};
 
-        let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupSourcesRetired).code(), "retired");
         for refusal in [
             Refusal::OutsideWindow(WindowSide::Early), Refusal::OutsideWindow(WindowSide::Late), Refusal::ClockExhausted,
-            Refusal::Wakeup(retired.into()),
         ] {
             let (reason, _) = submit_refusal_to_wire(DatabaseId([1; 16]), &refusal);
             assert_eq!(recorded_refusal_class(&reason), RefusalClass::of(&refusal));

@@ -64,8 +64,6 @@ fn table_state_machine_invariants_hold(row: u32, count: usize, entry: usize, acc
 
 /// History fold guards, checkpoint claim checks, ceiling watermarks, and reader wait verdicts.
 fn history_state_machine_invariants_hold(a: u64, b: u64, c: u64, d: u64, t: i64) {
-    let riw = history_step::reflection_in_window(a, a, b);
-    assert(!riw);
     let cte0 = history_step::changed_tables_eligible(None, a);
     assert(!cte0);
     let cte1 = history_step::changed_tables_eligible(Some(a), a);

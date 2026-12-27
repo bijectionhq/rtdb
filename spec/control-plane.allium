@@ -422,15 +422,6 @@ value PendingRowDuesPage {
     read: List<FiredKey>
 }
 
-value WakeupDebtObservation {
-    holder: Bytes
-    through: Integer
-    slots_root: Bytes?
-    armed: Integer
-    fired: Integer
-    earliest_armed_at_micros: Integer?
-}
-
 value RangeCursor {
     range_id: String
     at: Integer
@@ -1439,7 +1430,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The pool's rtdb.admin.v1.Admin listener admits CreateDatabase, DeleteDatabase, ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase under the host's database administration grants and dispatches the lifecycle's create, drop, fork, restore, suspend and resume.
 -- A principal with the grant to create alone orders none of the others.
 -- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
--- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement, and has no row deadline and no wakeup. It needs no Attach.
+-- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement, and has no row deadline and no change interest. It needs no Attach.
 -- ResumeDatabase names the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence.
 -- RestoreDatabase needs no suspension. In one call it suspends the database that serves, compares the fence with the head that the caller judged, restores under exactly that suspension, and resumes.
 -- A head other than the judged one is refused HeadMoved, and nothing is undone. Without a judged head every commit behind the target is undone.
@@ -2274,17 +2265,17 @@ rule AttachPublishesAReservedFork {
     -- The fork request names the purpose. A request that names none is refused, a replay under another purpose does not reopen the birth, and a child that continues its parent takes no filter.
     -- A named fork and the undone history a restore keeps are branches, and a loss successor continues.
     -- A caller that asks for a continuing child stops the parent itself. RTDB does not check that it did.
-    -- A child that branches inherits no row deadline and no wakeup. Its parent keeps every duty accepted at the cut, and no event of a branch is delivered to the parent's consumers.
+    -- A child that branches inherits no row deadline and no change interest. Its parent keeps every duty accepted at the cut, and no event of a branch is delivered to the parent's consumers.
     -- The ordered history of a branch still holds the parent's armings, so its birth records the version that ends them, and no restore of the branch and no successor of it arms one.
     -- A child that continues the database, as a loss successor does, owns each row deadline live at the inherited cut, armed at its instant under an event of the child.
     -- A deadline that had fired and was not handled at the cut is live, so it fires again in the child. One handled, moved, cancelled or removed with its row by the cut is not inherited.
     -- One plan says for each way in which history goes on from a cut (a branch, a continuing fork, the successor of a loss, the replacement of a lost region, a restore) what becomes of each thing that the database owed there: taken over with its timer, named as lost, ended with a reason, or a refusal (rtdb_history::succession).
     -- So each child, a branch too, arms the end of every prepared index that its cut defines, and a restore arms those that it brings back. A child that is still parked and can hold a row that expires is woken once, and its park then names the first one.
-    -- A continuing child opens only the last parent wakeup checkpoint through the inherited version folded from the registered birth.
+    -- A continuing child opens only the last interest checkpoint of the parent through the inherited version folded from the registered birth.
+    -- It takes every change interest declared at that cut over, with its slot armed once under an event of the child, because a change that the parent had yet to tell is not known any more.
     -- If the parent's floor passed that version before the child has a head, the birth is refused as a retired cut.
-    -- The child projection checks that each inherited slot contains only the wakeup purpose and its target is empty.
-    -- A keyed lane whose wake is pending at that checkpoint keeps the wake and its cursor in the child. Its first page there says what is lost through the birth. Any other keyed lane was owed nothing and starts at the birth.
-    -- The slots, the starts of the keyed lanes and the child origin precede the single wakeup checkpoint in the Cold birth.
+    -- The child projection checks that each target slot is empty.
+    -- The slots, the interests and the child origin precede the single interest checkpoint in the Cold birth.
     -- Cell.Attach decodes the reserved child, exact timed parent cut, effective child feed key, original fork retry key, optional name and grants before dispatch.
     -- An empty feed key selects the child database id, as it does on Fork.
     -- Control compares the requested cut and feed with the prepared birth before placement or receipt replay, even when the caller skipped reservation discovery.
@@ -3116,188 +3107,109 @@ entity ArmedDeadlinePage {
     }
 }
 
-value WakeupEnrollmentDecision {
-    -- The stock owner is the authenticated principal of the enrollment, independent of any writer whose changes match the interest.
-    -- The live enrollment consumes one entry from its owner and database stock.
-    owner_matches: Boolean
-    enrollment_exists: Boolean
+value ChangeInterestDeclaration {
+    -- A change interest names one row deadline, by its live row and purpose, a source table and the places of it whose changes count.
+    -- The address of the deadline identifies the interest. There is no second id, no cursor and no layout.
+    -- It is charged to the authenticated principal of the declaration, whoever writes the matching changes.
+    held: Boolean
+    owned: Boolean
     same_selection: Boolean
-    owner_stock: Integer
-    database_stock: Integer
+    row_live: Boolean
+    purpose_free: Boolean
+    row_has_room: Boolean
+    principal_interests: Integer
+    database_interests: Integer
     admitted: Boolean
-    owner_delta: Integer
+    principal_delta: Integer
     database_delta: Integer
 }
 
-rule AWakeupEnrollmentSpendsTheEnrollersStock {
-    when: WakeupEnrollmentJudged(decision)
+rule AChangeInterestIsDeclaredOnceAtADeadline {
+    -- Declaring the same interest again changes nothing. Another selection at the same address is a conflict, and another principal is refused.
+    -- The interest keeps one of the places that its row has for deadlines, also while nothing is armed there.
+    when: ChangeInterestDeclared(declaration)
     ensures:
-        if decision.enrollment_exists:
-            decision.admitted = (decision.owner_matches and decision.same_selection)
-            decision.owner_delta = 0
-            decision.database_delta = 0
+        if declaration.held:
+            declaration.admitted = (declaration.owned and declaration.same_selection)
+            declaration.principal_delta = 0
+            declaration.database_delta = 0
         else:
-            decision.admitted = (decision.owner_stock < 32 and decision.database_stock < 256)
-            if decision.admitted:
-                decision.owner_delta = 1
-                decision.database_delta = 1
+            declaration.admitted = (declaration.row_live and declaration.purpose_free and declaration.row_has_room and declaration.principal_interests < 32 and declaration.database_interests < 256)
+            if declaration.admitted:
+                declaration.principal_delta = 1
+                declaration.database_delta = 1
 }
 
-rule AWakeupWithdrawalReturnsTheEnrollersStock {
-    when: WakeupWithdrawalJudged(decision)
-    requires: decision.enrollment_exists
+value ChangeInterestSlot {
+    -- The slot of a declared interest is quiet, armed, or fired. A fired one says whether a matching change came after its fire.
+    before: String
+    after: String
+    matched: Boolean
+    cancelled: Boolean
+    event_matches: Boolean
+    changed_since_fire: Boolean
+    same_event: Boolean
+    row_removed: Boolean
+    withdrawn: Boolean
+    interest_stands: Boolean
+    in_matching_commit: Boolean
+}
+
+rule AMatchingCommitArmsTheDeadlineOfAnInterest {
+    -- The commit that changes a selected place arms the deadline, due at once, in its own append.
+    -- Any number of matching rows of one commit arm it once, and while it is armed a later match changes nothing.
+    -- A match after the fire is kept with the fired event, so the event that a handler works on never changes under it.
+    -- The commit's own edits stand before its changes are matched, so a declaration hears the changes of its own commit and a withdrawal does not.
+    -- The change says no more than that something matched. The handler reads its source at a cut of its own, and how far it has read is the application's to keep.
+    when: ChangeInterestObserved(slot)
+    requires: slot.matched and slot.interest_stands
     ensures:
-        decision.admitted = decision.owner_matches
-        if decision.admitted:
-            decision.owner_delta = -1
-            decision.database_delta = -1
-}
-
-value WakeupSlotTransition {
-    -- R73 uses the database's wakeup-purpose deadline slot for the interest and member place or keyed lane.
-    -- A matching owner commit while a wake is owed raises the greatest observed change position and preserves the exact event.
-    -- A cursor commit consumes only the exact pending event it names.
-    -- R74 partitions an opted-in wakeup place into disjoint hash ranges, with one guarded cursor per lane.
-    -- A count change is a Repartition in the selected arm of a Submit, ordered at the version of that Submit.
-    -- The new layout preserves each hash's exclusive frontier and uses the published version as its generation.
-    -- Same-count publication validates the common layout witness at the ordered predecessor.
-    -- Boundary postings use the layout supplied by the selected arm.
-    -- An advance extends a covered prefix and cannot lower the frontier of an already advanced range.
-    -- A replacement invalidates the old cursor guards even when a successor retains a predecessor's start hash.
-    -- The ordered advance stages its new frontier and replacement wake together with the handler effects.
-    -- One reserved deadline root authenticates the successor partition, slot projection and fired index at the deciding version.
-    -- Rewind selects the partition, constituent cursors and slots from the same checkpoint at or below the R60 cap.
-    -- The restore receipt's marker becomes the revision of every reopened guard, even if the cursor or hash bounds equal those before the restore.
-    -- Guards of an unwritten partition use the latest restore marker or birth until a later enrollment or edit supplies their revision.
-    -- A public lane mutation addresses a wakeup, exact place, layout generation and lane revision.
-    -- The signed request records these guards and the exact firing and consumed writer receipt of an advance.
-    -- The hosted writer stages the selected arm's lane commands with its decided receipt index in the handler append reservation.
-    -- The embedded database applies the same guarded lane decision to its cloned state and publishes lane cursors and dues with the handler state.
-    -- A fork starts its own keyed change line at birth and retains the selected checkpoint's count.
-    -- Ordinary inherited wakes receive a child-scoped event.
-    -- The durable enrollment binds its authenticated principal, key selector and explicit lane count.
-    -- Hosted Submit admits a keyed enrollment only with signed receipt history and an available deadline index.
-    -- The selected arm's enrollment supplies its bound column for that arm's signed receipts and lane observations.
-    -- While a declared column remains enrolled, the table must preserve its definition and the column's value on every protected row.
-    -- Before the first lane edit, its cursor covers exactly the commits preceding enrollment, and enrollment is the initial guard revision.
-    -- Reads and lane edits derive the selector and layout from the enrollment and open progress at the same deadline root.
-    -- A hosted lane open reads the keeper deadline root under the current writer epoch.
-    -- The open requires the enroller and the exact current layout generation and revision before returning the selected cursor.
-    -- Standalone Changes on a declared column requires an active enrollment indexing that key from the request's lower cut.
-    -- The hosted subscription lapses if it can no longer certify that same coverage before and after a page.
-    -- An ordinary enrollment cannot supply a keyed lane, and its unkeyed advance cannot settle a keyed lane.
-    -- The Data capabilities advertise typed.keyed-wakeups-fixed-fanout for the base serving path with signed receipt history.
-    -- A keyed pending due carries the wakeup id, layout generation, lane start and member place under the keyed wakeup address prefix.
-    -- LookupWakeupLane binds the addressed database and finds the current R74 lane using the slot address and exact UUID of a RowDueEvent.
-    -- One deadline root selects the pending firing, the enrollment layout and the member's exclusive hash frontiers.
-    -- A lane reopened by a restore uses the restore marker generation and keeps its receipt frontiers.
-    -- LookupWakeupLane returns the enrollment key selector, the exact lane range and guard, and all exclusive receipt-frontier windows.
-    -- Bound registration and lane edits recheck the returned generation and revision when they are used.
-    -- For a wakeup without a key LookupWakeupLane takes the cursor that its host keeps, and says where the host can start to read for the pending wake.
-    -- The event of a wake that a commit arms at an empty slot is a digest of the version and the address. So a commit that the head still names as a change of the place, and that gives this event, armed the wake.
-    -- The wakeup checkpoint before that commit has the empty slot, so nothing was owed there, and the position that the host had consumed by then.
-    -- The host starts just before that commit if its cursor covers that position and neither a restore nor a definition that changes what it is owed lies in between. The floor does not matter then.
-    -- A host that consumed ahead of its cursor is told so: it still owes itself what lies in between.
-    -- Everything else is answered with the cursor of the host: a commit that the head no longer names, a wake that a consume in parts, a restore, a fork or an erase of an ancestor armed.
-    -- LookupWakeupLayout binds the addressed database, current incarnation and enroller to the selected layout and seals evidence for an unrestricted reader's ordered Publish guard.
-    -- Lookup requires the enroller and unrestricted read authority.
-    -- A firing that no longer occupies the pending slot refuses WakeupFiringNotPending.
-    -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.
-    -- Lookup, CheckFiring and Advance all match the event UUID of a fired-pending slot in the current layout generation.
-    -- Only a successor with a matching event beyond its own constituent frontier gets a new due.
-    -- A receipt at the frontier of its own hash window is already covered regardless of any other window's frontier.
-    -- The writer matches the signed key coordinate of each written receipt against the active enrollment and its covered lane.
-    -- Every affected lane contributes one observation at the deciding version to the same reserved deadline root, including when a firing is already pending.
-    -- Seeding a due seeks the newest matching receipt at each covered prefix without visiting the receipts before it.
-    -- A declared column key supplied by an active enrollment is immutable for a row in the ordered predecessor.
-    -- The embedded predecessor binds distinct declared key columns from the active registry at its own cut.
-    -- The hosted writer captures the protected columns from its committed deadline root and binds them against the ordered predecessor's definitions.
-    -- A new predecessor capture discards the previous cut's held key evidence.
-    -- Withdrawal releases the constraint when the last active enrollment using the column leaves the registry.
-    -- Every retained valid-time slice supplies the same key evidence before a put can publish a replacement.
-    -- A delete followed by a put in one arm does not remove that arm's key guard.
-    -- HotKeySerialHandlerBound is one committed handler at a time for a single wakeup, place and key.
-    -- Separate lanes give no ordering guarantee between their handlers.
-    -- The authenticated enroller submits the advance in the selected write branch.
-    -- A stale event ends the decision before the handler's writes are appended.
-    -- If its position does not cover the greatest observed change position, the replacement is immediately eligible to fire.
-    -- The slot and fired index retain the same event through pool moves.
-    -- A checkpoint at the deciding version authenticates the slot and the enrollment stock under that same reserved root.
-    -- Restore selects the latest checkpoint no later than its exact retained version.
-    -- A fork inherits from its exact retained version and publishes its projected slots with its Cold birth.
-    -- A filtered birth inherits owed wakes only for selected places and gives each a child generation.
-    changed_at: Integer
-    observed_before: Integer
-    observed_after: Integer
-    pending_before: Boolean
-    preserved_event: Boolean
-    consumed_through: Integer
-    fired_event_matches: Boolean
-    consumed: Boolean
-    replacement_eligible: Boolean
-    in_owner_decision: Boolean
-    roots_visible: Boolean
-    owner_append_committed: Boolean
-}
-
-value WakeupSelection {
-    -- The enrolled table and member selector constrain the places seen by the owner at its deciding frame.
-    -- A hash range constrains the changed typed storage keys at each selected place.
-    -- The owner groups its own effects by table and logical place, then sweeps the touched hashes and enrolled range starts in order.
-    -- Each matched interest and place contributes one slot observation, regardless of the number of matching writes.
-    enrolled_before: Boolean
-    enrolled_by_commit: Boolean
-    withdrawn_by_commit: Boolean
-    enrolled_for_match: Boolean
-    member_matches: Boolean
-    range_matches: Boolean
-    observations: Integer
-}
-
-rule AWakeupSelectionUsesTheCommitsEnrollmentEdits {
-    -- Match the owner's resolved changes only after applying that commit's selected enrollments and withdrawals.
-    when: WakeupSelectionJudged(selection)
-    ensures:
-        selection.enrolled_for_match = ((selection.enrolled_before or selection.enrolled_by_commit) and not selection.withdrawn_by_commit)
-}
-
-rule AWakeupSelectionContributesAtMostOneObservation {
-    when: WakeupSelectionJudged(selection)
-    ensures:
-        if selection.enrolled_for_match and selection.member_matches and selection.range_matches:
-            selection.observations = 1
+        if slot.before = "quiet":
+            slot.after = "armed"
+            slot.in_matching_commit = true
         else:
-            selection.observations = 0
+            slot.same_event = true
+        if slot.before = "fired":
+            slot.changed_since_fire = true
 }
 
-rule AWakeupSlotCoalescesMatchingCommits {
-    when: WakeupSlotObserved(transition)
+rule ACancelOfAFiredInterestLosesNoLaterChange {
+    -- A handler ends its event with the ordinary cancel of a row deadline, in the submission that records its effects. There is no other settlement.
+    -- If a change matched after the fire, the same append arms the deadline again under the next event, so no change is lost between the handler's read and its commit.
+    -- The next event is a digest of the one before it, so a replay and a failover give the same one.
+    -- A stale event refuses the submission before any of its writes.
+    -- A caller cannot set or move the deadline of an interest, because its time belongs to the changes.
+    when: ChangeInterestCancelled(slot)
+    requires: slot.cancelled
     ensures:
-        transition.observed_after >= transition.changed_at
-        transition.observed_after >= transition.observed_before
-        if transition.pending_before:
-            transition.preserved_event = true
+        if not slot.event_matches:
+            slot.after = slot.before
+        else if slot.changed_since_fire:
+            slot.after = "armed"
+            slot.same_event = false
+        else:
+            slot.after = "quiet"
+        slot.interest_stands = true
 }
 
-rule AWakeupTransitionSettlesWithTheOwnerCommit {
-    -- The owner contributes at most one observation and cursor advance for a custody key at its deciding frame.
-    -- A matching change made by the cursor commit itself is judged before the cursor consumes the old generation.
-    -- The updated slot roots are reserved against that exact append and become visible with the append.
-    -- For a single owner, the append authority supplies the resolved transaction to the matcher and uses its decision in that frame.
-    -- The embedded owner runs the same wakeup decision on its resolved writes and installs the resulting slots in its published snapshot.
-    -- An answered retry has no frame to stage.
-    when: WakeupAppendStaged(transition)
-    ensures:
-        transition.in_owner_decision = true
-        if transition.roots_visible:
-            transition.owner_append_committed = true
+rule AChangeInterestEndsWithItsRow {
+    -- Whatever ends the row ends its interests: a delete, an expiry, an erase of any scope, a table drop and an inherited erase.
+    -- So an interest needs no owner to clean it up. A withdrawal by its principal ends it too, with the event that it holds, and a repeat changes nothing.
+    -- A commit first ends the slots of the rows that it removes, then takes its deadline edits, then its interest edits and matches.
+    when: ChangeInterestEnded(slot)
+    requires: slot.row_removed or slot.withdrawn
+    ensures: slot.interest_stands = false
 }
 
-rule AWakeupCursorRearmsForUncoveredWork {
-    when: WakeupSlotConsumed(transition)
+rule AnEraseOrARewindTellsTheInterestsThatItConcerns {
+    -- An erase is a change of the places that it takes a version from. Where it can name a table and no place, every interest on that table is told.
+    -- A restore brings the interests declared at its cut back and arms every one of them once, under an event of its marker, because what matched above the cut is undone.
+    -- A child that continues its parent does the same under an event of its birth. A child that branches has none.
+    -- A handler therefore never learns what was undone or erased. It is told to look again, and it compares.
+    when: ChangeInterestsReopened(slot)
     ensures:
-        transition.consumed = transition.fired_event_matches
-        transition.replacement_eligible = (transition.consumed and transition.consumed_through < transition.observed_before)
+        slot.after = "armed"
+        slot.same_event = false
 }
 
 value FiredIndexEntry {
@@ -3468,11 +3380,10 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
     -- The admitted PendingRowDues request decodes its database and selection before lookup, and the continuation remains bound to that selection, cell and pool.
     -- The capture keeps the admitted reader scope separately from the owner, range and hash selection.
-    -- Home holds ordinary row and wakeup deadline slots.
+    -- Home holds the row deadline slots, those of declared change interests among them. A quiet one is no due.
     -- Before paging or signing tickets for a restricted reader, it resolves the winning row and its declaration from the admitted owner image under the committed erase mask.
     -- A missing declaration or label cannot establish public visibility for a restricted reader.
     -- For an unrestricted reader, HOME still checks the winning row for liveness under the committed erase mask.
-    -- A synthetic wakeup address has no user row. Only an unrestricted reader may see its interest wake.
     -- The in-process engine applies the same checks to the next armed deadline and to each pending slot before counting it.
     -- The first 64 disclosed events form a default page, and limits above 128 are refused. A clipped page needs one more disclosed event.
     -- The live watermark may cross an ordinary commit. A firing behind the last disclosed key belongs to a later pass.
@@ -3505,42 +3416,6 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
                 and (page.after == null or k > page.after)
         for d in page.dues:
             d in page.read
-}
-
-rule WakeupDebtProjectionMatchesSlotRoot {
-    -- The authoritative slot-root fold maintains one projection keyed by table, enrollment and exact canonical place.
-    -- Each transition updates counts and ordered armed due entries from the old and new states of each changed wakeup-purpose slot.
-    -- The ordinary address and all keyed generations participate, including superseded slots until they are retired.
-    -- Creation, firing, conversion, retirement, restore and fork publish the projection with their resulting slots.
-    when: WakeupSlotRootStaged(armed_count, fired_count, due_entries, armed_slots, fired_slots, ordered_armed_dues)
-
-    ensures:
-        armed_count = armed_slots.length
-        fired_count = fired_slots.length
-        due_entries = ordered_armed_dues
-}
-
-rule WakeupDebtReadsOneSlotRoot {
-    -- Data.WakeupDebt selects one database, table, enrollment identifier and exact member place.
-    -- One exact counter lookup and at most one ordered first-due seek supply the observation independently of the size of the slot tree.
-    -- A root transition that retires a superseded firing and arms its successor exposes the successor immediately.
-    -- The reply identifies the same holder, cut and slot root, whose root can change while its cut stays fixed.
-    -- Two zero counts certify the absence of slots for the tuple at the observed root.
-    -- The result makes no independent statement about receipts or enrollment existence.
-    -- Restricted readers are refused before slot access; scope and custody are rechecked before delivery.
-    -- Terminal fired-only evidence and uncovered legacy enrollments cannot certify an observation.
-    when: WakeupDebtObserved(observation, holder, holder_cut, slot_root, armed_times, fired_slots)
-
-    ensures:
-        observation.holder = holder
-        observation.through = holder_cut
-        observation.slots_root = slot_root
-        observation.armed = armed_times.length
-        observation.fired = fired_slots.length
-        observation.armed = 0 implies observation.earliest_armed_at_micros = null
-        observation.armed > 0 implies observation.earliest_armed_at_micros in armed_times
-        for at in armed_times:
-            observation.earliest_armed_at_micros <= at
 }
 
 rule MembershipDisplacedOnlyByForeignPresentRecord {
@@ -3862,7 +3737,7 @@ invariant NoDeadlineOutlivesItsRow {
     -- An append that was not written takes back the timers it armed, and a fire that found its event ended takes back its fired entry.
     -- Every deadline that the live head names has a timer, in every order of events and after any crash.
     -- A publication arms the timer before the head names the deadline, a parked restore included.
-    -- The same holds for the conversions of superseded wakeup firings and for the first automatic expiry. They are armed once the restore's receipt is stored, so no declared loss gives that restore up afterwards.
+    -- The same holds for the first automatic expiry. It is armed once the restore's receipt is stored, so no declared loss gives that restore up afterwards.
     -- A restore that its caller left pending hides the head. The next due of the database finishes it before it reads the head, so no deadline waits for a caller.
     -- A parked restore is answered only after the pool's timers and fired entries were reconciled with the restored head; if that head cannot be read, the restore fails and its retry reconciles them.
     -- Every arm writes the timer's register, also where the timer already stands.

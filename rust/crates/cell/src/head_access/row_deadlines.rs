@@ -12,8 +12,7 @@ use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSel
 use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
-use rtdb_typed::submit::wakeup_lane::{WakeupDebt, WakeupDebtSelection};
-use rtdb_value::{coord::{TimedCut, WriterEpoch}, error::{Anomaly, Kind, UnsupportedKind}, scope::ScopeFilter};
+use rtdb_value::{coord::WriterEpoch, error::{Anomaly, Kind, UnsupportedKind}, scope::ScopeFilter};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest, Sha256};
@@ -104,13 +103,6 @@ pub struct PendingRowDues {
     pub watermark: Option<PendingWatermark>,
 }
 
-pub struct WakeupDebtRead {
-    pub holder: Db,
-    pub through: TimedCut,
-    pub slots_root: Option<[u8; 32]>,
-    pub debt: WakeupDebt,
-}
-
 #[derive(Debug)]
 pub enum PendingRowDuesError {
     Read(SealedChangesError),
@@ -151,12 +143,8 @@ fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rt
     })
 }
 
-/// The placement coordinate of a due's row (SHARD-v2 R78, [`PendingScope`]): its cell's, and 0 for a row at home and for a
-/// wakeup custody address, which lies at its member place's anchor cell.
+/// The placement coordinate of a due's row (SHARD-v2 R78, [`PendingScope`]): its cell's, and 0 for a row at home.
 fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress) -> Result<u32> {
-    if rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_some() {
-        return Ok(0);
-    }
     Ok(row_deadlines_step::coordinate_or_home(row_cell_at_head(head, &row.table, &row.row_key)?.coordinate()))
 }
 
@@ -470,25 +458,6 @@ impl HeadAccess {
         self.open_pending_row_dues(reader, pool, database, scope).await?.page(resume, limit).await
     }
 
-    /// Certify the selected wakeup's slot debt from exactly one authoritative deadline holder.
-    pub async fn wakeup_debt(
-        &self, reader: &SealedChangesReader, pool: &str, database: AdmittedDatabase, place: &WakeupDebtSelection,
-    ) -> std::result::Result<Cleared<WakeupDebtRead>, SealedChangesError> {
-        let read = self.row_deadline_read(reader, pool, database, false).await?;
-        let head = read.view.handle().applied_head().await?;
-        let admission = read.view.handle().admit_replica_read(&head, Some(head.cut().basis.position())).await?;
-        let head = admission.mask(&head);
-        let holder = Db(database.uuid());
-        let tables = std::slice::from_ref(&place.ordinary().table);
-        head.check_erasure_pending(head.cut(), tables).await?;
-        let roots = read.roots;
-        let index = RowDeadlineIndex::new(self.registers.deadlines(), &reader.views.opener().settings().memory, self.cell.as_str(), holder);
-        let debt = index.wakeup_debt(roots, place).await?;
-        read.confirm().await?;
-        let debt = WakeupDebtRead { holder, through: head.cut(), slots_root: roots.slots, debt };
-        Ok(read.view.handle().clear_family(&InflightBasis::of(&head), None, debt).await?)
-    }
-
     pub async fn open_pending_row_dues<'a>(
         &'a self, reader: &'a SealedChangesReader, pool: &str, database: AdmittedDatabase, scope: PendingScope<'a>,
     ) -> std::result::Result<PendingDuesRead<'a>, PendingRowDuesError> {
@@ -551,16 +520,14 @@ impl PendingDuesRead<'_> {
         Ok(rendered)
     }
 
-    /// Whether the row of `due` is visible to this reader and its deadline has not ended.
-    async fn due_stands(&self, due: &FiredRow) -> Result<bool> {
-        if let Some(admits) = self.scope.wakeup(&due.row, &due.role) {
-            return Ok(admits);
-        }
+    /// Whether the row of `due` is visible to this reader and its deadline has not ended. The deadline of a declared interest ends
+    /// with the slot that keeps the interest, and the folded deadlines never hold it.
+    async fn due_stands(&self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, due: &FiredRow) -> Result<bool> {
         Ok(self.row_visible(&due.row).await?
-            && !deadline_has_ended(
+            && (!deadline_has_ended(
                 &self.head, &self.read.view.handle().files(), &due.row, &due.role, due.slot.fired_at_micros,
                 &self.asked, &self.reader.views.opener().settings().memory,
-            ).await?)
+            ).await? || index.slots(roots, &due.row).await?.keeps_interest(&due.role)))
     }
 
     async fn row_visible(&self, row: &RowAddress) -> Result<bool> {
@@ -676,7 +643,7 @@ impl PendingDuesRead<'_> {
                 last = scanned.len();
                 for row in scanned {
                     fired_after = Some(row.key());
-                    if scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.due_stands(&row).await? {
+                    if scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.due_stands(index, roots, &row).await? {
                         rows.push(list(row));
                         if rows.len() > limit { break; }
                     }
@@ -699,7 +666,7 @@ impl PendingDuesRead<'_> {
                 deferred.sort_by_key(FiredRow::key);
                 let mut visible_deferred = Vec::new();
                 for row in deferred {
-                    if self.due_stands(&row).await? {
+                    if self.due_stands(index, roots, &row).await? {
                         visible_deferred.push(list(row));
                         if visible_deferred.len() > limit { break; }
                     }
@@ -973,7 +940,7 @@ mod tests {
         use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
         use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
-        use rtdb_value::{coord::Cut, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
+        use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
 
         let database = [1; 16];
         let table = TableRef::new("app", "jobs");
@@ -1025,7 +992,7 @@ mod tests {
         use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
         use rtdb_history::row_deadline::armings::FoldedRow;
         use rtdb_row_deadlines::{ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadlines_table};
-        use rtdb_value::{coord::Cut, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
+        use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, ordered::StructFields, place::row_key, position::{TransactionKey, TxId}, time::Interval, value::Value};
 
         let database = [1; 16];
         let table = TableRef::new("app", "jobs");

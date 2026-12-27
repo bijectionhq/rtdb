@@ -39,10 +39,8 @@
     "proof::dispatch_step::replan_after": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
     "proof::addresses_step::is_ledger": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::seek_start": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
-    "proof::addresses_step::accept_route": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::fresh_route": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::local_layout": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
-    "proof::addresses_step::accept_column": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::table_parts": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::row_flags": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
     "proof::addresses_step::read_cell": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
@@ -595,23 +593,6 @@
         }
       ]
     },
-    "w19_c18_addresses_accept_route": {
-      "defect": "Accepts an unsigned route.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
-          "find": "    signed && !invalid_column\n}",
-          "replace": "    signed || !invalid_column\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
-          "function": "accept_route",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w19_c18_addresses_fresh_route": {
       "defect": "Overwrites duplicate point routes.",
       "mutate": [
@@ -642,23 +623,6 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
           "function": "local_layout",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c18_addresses_accept_column": {
-      "defect": "Accepts repeated column names.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
-          "find": "    declared && !out_of_order\n}",
-          "replace": "    declared || !out_of_order\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/sections/addresses_step.rs",
-          "function": "accept_column",
           "category": "postcondition not satisfied"
         }
       ]

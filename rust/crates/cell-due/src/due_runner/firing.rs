@@ -470,12 +470,6 @@ impl DueRunner {
                 }
                 DuePurpose::ScopeJob { due, at_micros }
             }
-            DueKind::WakeupConversion => {
-                let (db, enrollment, generation) = marker.wakeup_conversion_subject()
-                    .ok_or_else(|| malformed("wakeup conversion"))?;
-                let Some(_permit) = self.wake_permit().await else { return Ok(FireOutcome::NotYet) };
-                return self.executor.convert_wakeup_firings(db, enrollment, generation).await;
-            }
             DueKind::IndexExpiry => {
                 let db = db()?;
                 let Some(body) = timers.marker_body(claimed).await? else { return Ok(FireOutcome::NotYet) };

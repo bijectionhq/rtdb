@@ -50,6 +50,7 @@
     "typed.first-expiry",
     "typed.fuse-source-projection",
     "typed.generation-floor",
+    "typed.change-interests",
     "typed.generation-lease",
     "typed.generation-units",
     "typed.generation-units-multi",
@@ -60,8 +61,6 @@
     "typed.held-unit-erasure",
     "typed.indexed-sealed-changes",
     "typed.join",
-    "typed.keyed-wakeups",
-    "typed.keyed-wakeups-fixed-fanout",
     "typed.live-min-witness",
     "typed.live-section-repair",
     "typed.observation-standing",
@@ -105,10 +104,6 @@
     "typed.unwitnessed-read",
     "typed.vector-closed-distance",
     "typed.vector-route",
-    "typed.wakeup-debt",
-    "typed.wakeup-dues",
-    "typed.wakeup-lane-lookup",
-    "typed.wakeup-member-start",
     "units.home-prefix"
   ]
 }

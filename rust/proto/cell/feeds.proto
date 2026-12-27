@@ -5,7 +5,7 @@ package rtdb.cell.v1;
 import "cell/heads.proto";
 import "cell/lifecycle.proto";
 import "data/evidence.proto";
-import "data/wakeups_and_deadlines.proto";
+import "data/row_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 

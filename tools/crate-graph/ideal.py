@@ -114,7 +114,7 @@ USES = {
     'resolve': 'eval keys plan query sql tx unit-store',  # It implements the writer's resolution port over the query engine.
     'cell-records': 'database head-look',  # Birth records use the shared attachment access contract.
     'cell-membership': 'cell-records',
-    'cell-due': 'cell-records cell-membership database',  # Wakeup conversion reads the attached database head.
+    'cell-due': 'cell-records cell-membership database',  # A due reads the attached database head.
     'cell': 'cell-records cell-membership cell-due database pool-feed head-look',
     'auth': 'outbound principal trust',
     'principal': 'trust',

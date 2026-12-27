@@ -4,9 +4,8 @@ use super::predecessor_step;
 use super::*;
 use std::borrow::Cow;
 use rtdb_typed::{
-    changes::DeclaredWakeupKey,
     erase::binding::{AdoptionEvidence, BindingTime, check_probe_batch},
-    submit::{VersionAt, WitnessError, wakeup_lane::{DeclaredWakeupKeys, LayoutToken, LayoutWitness}},
+    submit::{VersionAt, WitnessError},
 };
 
 /// Merge nearby requests through one tree iterator. Bound the work across sparse gaps.
@@ -62,7 +61,6 @@ pub(super) struct PredecessorView<'a> {
     observed_arm: Option<rtdb_typed::submit::Branch>,
     adoption: AdoptionEvidence,
     binding_time: BindingTime,
-    wakeup_keys: BTreeMap<TableName, Vec<DeclaredWakeupKey>>,
     /// The units of every row version this view handed the judge, its guard selections included: what the decision's
     /// receipt depends on ([`MemoryReceipt`]).
     read_units: std::cell::RefCell<BTreeSet<KeyId>>,
@@ -195,14 +193,11 @@ impl<'a> PredecessorView<'a> {
         binding_time: BindingTime, principal: Digest, commit_time: Timestamp,
     ) -> Result<Self, Refusal> {
         let units = Self::collect_erased_unit_versions(db, &submit.erased_units(), erased);
-        let enrolled_keys = DeclaredWakeupKeys::from_interests(db.state.wakeups.enrollments().map(|entry| &entry.interest));
-        let wakeup_keys = enrolled_keys.bind(|table| db.state.tables.get(table).map(|stored| &stored.def.def))
-            .map_err(|error| Refusal::Wakeup(Box::new(error)))?;
         let adoption = Self::collect_adoption_evidence(db, submit, family, visibility);
         let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, family, erased, scope, principal, retry_key: &submit.retry_key, commit_time, changes: BTreeMap::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, adoption, wakeup_keys, binding_time, read_units: Default::default(), folded: Default::default(),
+            units, observed_arm: None, adoption, binding_time, read_units: Default::default(), folded: Default::default(),
         };
         view.read_guards(submit.selection_guards());
         Ok(view)
@@ -608,9 +603,6 @@ impl Predecessor for PredecessorView<'_> {
         Ok(None)
     }
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
-    fn declared_wakeup_keys(&self, table: &TableName) -> &[DeclaredWakeupKey] {
-        self.wakeup_keys.get(table).map_or(&[], Vec::as_slice)
-    }
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
         let Some(data) = self.db.state.tables.get(table) else { return Ok(None); };
@@ -696,11 +688,6 @@ impl Predecessor for PredecessorView<'_> {
             .as_ref().map_err(|error| *error)
     }
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, WitnessError> {
-        let codec = TokenSealer::new(self.db.id);
-        let layout = GuardToken::open(sealed).map_err(|_| WitnessError::Invalid)?;
-        if codec.generation::<LayoutToken>(layout).is_ok() {
-            return self.layout_witness_conflict(&codec, layout);
-        }
         let witness = self.db.open_witness(sealed).map_err(|_| WitnessError::Invalid)?;
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| WitnessError::Invalid)?;
         if let Some(premise) = witness.footprint().place_census_premise() {
@@ -760,13 +747,7 @@ impl Predecessor for PredecessorView<'_> {
     fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<HeldDeadline>, Refusal> {
         let row = RowAddress { table: table.table_ref(), row_key: key.to_vec() };
         if !self.db.state.deadlines.contains_key(&row) { return Ok(Vec::new()); }
-        let nothing_left = !erased.is_empty() && self.db.state.tables.get(table).is_some_and(|table| {
-            table.rows.get(key).is_some_and(|events| {
-                let taken: Vec<_> = table.visible(events, |event| event.erased(self.erased))
-                    .map(|(_, event)| erased.contains(&version_at(event.version))).collect();
-                !rtdb_history::row_deadline::removal::names_row(&taken)
-            })
-        });
+        let nothing_left = self.db.state.erase_leaves_nothing(table, key, erased, self.erased);
         let row_ended = self.db.state.deadline_row_ended(&row, self.erased, self.commit_time);
         if !predecessor_step::ended_deadlines_triggered(nothing_left, row_ended) { return Ok(Vec::new()); }
         self.row_deadlines(table, Some(key))
@@ -808,25 +789,6 @@ impl PredecessorView<'_> {
                 self.note(table, std::iter::once(row.as_ref()));
             }
         }
-    }
-
-    fn layout_witness_conflict(&self, codec: &TokenSealer, sealed: &[u8]) -> Result<Option<Version>, WitnessError> {
-        let invalid = |_| WitnessError::Invalid;
-        let bytes = codec.open::<LayoutToken>(0, &self.db.key, sealed).map_err(invalid)?;
-        let witness = LayoutWitness::decode(&bytes).map_err(invalid)?;
-        let at = Version(self.db.head);
-        let valid = predecessor_step::layout_witness_context_valid(
-            witness.principal == self.principal,
-            self.scope == &ScopeFilter::Unrestricted,
-            witness.observed.0,
-            at.0,
-        );
-        if !valid { return Err(WitnessError::Invalid); }
-        let unchanged = predecessor_step::layout_witness_unchanged(
-            self.db.state.incarnation == witness.incarnation,
-            self.db.wakeup_layout(witness.id) == Some((witness.principal, witness.layout)),
-        );
-        Ok((!unchanged).then_some(at))
     }
 
     fn series_answer_conflict(

@@ -32,18 +32,6 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_layout_witness_checks_the_original_observation_and_generation(self):
-        image = "the layout image binds the read cut and owner to the named generation and count"
-        read = "the restored layout checks its lane count and visibility at the witnessed cut"
-        for law, original, mutant in (
-            (image, "observed: self.observed.0", "observed: self.layout.generation.0"),
-            (image, "principal: self.principal", "principal: [0; 32]"),
-            (read, "LaneCount::try_from(count)", "LaneCount::try_from(1_u32)"),
-            (read, "visible_layout(id.as_u128(), generation.0, observed.0)", "visible_layout(id.as_u128(), observed.0, generation.0)"),
-        ):
-            with self.subTest(original=original):
-                self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
-
     def test_stored_refusals_reject_partial_disclosure_and_oversized_owners(self):
         bound = "the stored capacity disclosure validates both contributor lists and withholds only the empty message"
         stage = "a held stage checks the stored owner against the lease limit before returning the refusal"
@@ -146,7 +134,7 @@ class TransactionShellTests(ShellCase):
             (opening, "self.check_custody_edep_binding()?;", ""),
             (opening, "self.validate_admission()?;", ""),
             (opening, "frame.check_metadata_digest(self.metadata.submit_digest()?)?;", ""),
-            (opening, "restored.is_some(), self.receipt.sources_retired()", "restored.is_some(), false"),
+            (opening, "if restored.is_some() { self.decoded_request()?; }", ""),
             (opening, "restored_floors(restored.as_ref(),", "restored_floors(None,"),
             (opening, "opened_step::expected_floors(floors.is_empty(), &floors)", "Some(&floors)"),
             (opening, "self.receipt.adapter == restored", "true"),
@@ -179,7 +167,7 @@ class TransactionShellTests(ShellCase):
             (planning, "history_read(typed, removals.removes(row), erased.len())", "history_read(typed, false, 0)"),
             (planning, "HistoryRead::Read => true,", "HistoryRead::Read => false,"),
             (planning, "HistoryRead::ConsultLedger => erase_names_row(view, table, &row.row_key),", "HistoryRead::ConsultLedger => false,"),
-            (survivors, "erased.contains(version)", "!erased.contains(version)"),
+            (survivors, "self.standing.iter().map(|version| erased.contains(version))", "self.standing.iter().map(|version| !erased.contains(version))"),
             (survivors, "deadlines_step::ends_slot(nothing_left, *ended)", "deadlines_step::ends_slot(false, *ended)"),
             (clock, "has_ended(*at, now.0, &slices)", "has_ended(*at, i64::MAX, &slices)"),
             (clock, "armed: view.reads.deadline_identity(armed)? }, ended", "armed }, ended"),
@@ -652,17 +640,14 @@ class TransactionShellTests(ShellCase):
              "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = entry.decode_section::<EventAdmission>()?;",
              "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = None;"),
             ("only an authenticated entry or owner share opens recorded admission",
-             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.wakeup_retirements = entry.decode_section::<WakeupRetirements>()?;\n        tx.check_owner_sections()?;",
-             "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.wakeup_retirements = entry.decode_section::<WakeupRetirements>()?;\n        tx.check_owner_sections()?;"),
+             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;",
+             "tx.write_admission = None;\n        tx.receipt.admission = tx.write_admission.clone();\n        tx.receipt.decision = entry.decode_section::<DecisionBinding>()?.map(|binding| rtdb_typed::submit::decision::Binding::from_bytes(&binding.0));\n        tx.check_owner_sections()?;"),
             ("fresh and reopened admissions select nonrefused instant edits or application rows",
              "if self.receipt.admission != self.write_admission { return Err(invalid_record()); }\n", ""),
             ("every owner-section check includes the write admission check",
              "        self.check_write_admission()?;\n", ""),
             ("every owner-section check includes the write admission check",
              "        if self.receipt.decision.is_some() && self.decision_outcome().is_none() { return Err(invalid_record()); }\n", ""),
-            ("a wakeup retirement rides only the frameless sources-retired refusal",
-             "if !retired || self.adapter_frame.is_some() || !self.effects.is_empty() || !self.metadata.is_empty() {",
-             "if !retired || self.adapter_frame.is_some() {"),
             ("stage stamps only application events and excludes engine bookkeeping",
              "&& *table != receipts_table()).then_some(table)", ").then_some(table)"),
             ("Arrow puts carry only the ordered application admission",
@@ -708,71 +693,6 @@ class TransactionShellTests(ShellCase):
              "if !Arc::ptr_eq(&current.read, &replica.read) {"),
         ):
             self.check_rejected_replacements("exact-replica-admission", law, original, (mutant,))
-
-    def test_wakeup_debt_controls(self):
-        shell = "wakeup-debt"
-        exact_place = "every wakeup-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses"
-        bounded = "hosted reads the exact count and at most one first due at the same slot root through the shared observation"
-        custody = "hosted checks live custody and returns the same slot root and cut that supplied both states"
-        hosted_scope = "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering"
-        embedded = "embedded admits unrestricted visibility and uses the same bounded exact-place observation"
-        reconstruction = "embedded slot replacement and retention update the captured projection and restore rebuilds it"
-        for law, original, mutants in (
-            (exact_place, "None => WakeupDebtAddress::Ordinary,", ("None => return None,",)),
-            (exact_place, "Some((_, _, generation, start)) => WakeupDebtAddress::Keyed(generation, start),",
-             ("Some((_, _, generation, start)) if generation == current => WakeupDebtAddress::Keyed(generation, start),",)),
-            (exact_place, "WakeupDebtSelection::new(row.table.clone(), place, id)?",
-             ('WakeupDebtSelection::new(row.table.clone(), b"place", id)?',
-              "WakeupDebtSelection::new(table.clone(), place, id)?")),
-            (exact_place, "match slots.get(WAKEUP_PURPOSE)?", ('match slots.get("ordinary")?',)),
-            ("the persisted fold applies debt edits to the same slot root as the slot replacements",
-             "self.edit_wakeup_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await",
-             ("", "self.edit_wakeup_debt(base, debt_changes, upgrade_debt, &mut separate_root).await")),
-            ("conversion retires the superseded slot and stages its successor rows in one fold",
-             "rows.insert(wake.row, slots);", ("",)),
-            ("conversion retires the superseded slot and stages its successor rows in one fold",
-             "BTreeMap::from([(old_address.row().clone(), Slots::default())])", ("BTreeMap::new()",)),
-            ("a fork routes the resulting slots through the debt-maintaining fold",
-             "self.stage_rows(child, slots).await", ("Ok(child)",)),
-            ("a restore routes the rewound slots through the debt-maintaining fold",
-             "self.edit_rows(base.as_ref(), changes, DeadlineTransition::Transaction, checkpoint.is_some(), &mut edits).await?;", ("",)),
-            (bounded, "let counts = self.debt_counts(&root, place).await?;",
-             ("let _ = self.all_slots(roots).await?;\n        let counts = self.debt_counts(&root, place).await?;",)),
-            (bounded, "let earliest = if counts.has_armed() { self.first_armed_due(&root, place).await? } else { None };",
-             ("let earliest = self.first_armed_due(&root, place).await?;",
-              "let earliest = if counts.has_armed() { self.first_armed_due(other, place).await? } else { None };")),
-            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
-             "edits.insert(due_key(change, at), None);", ("",)),
-            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
-             "key.extend_from_slice(&ordered_instant(at));", ("key.extend_from_slice(&ordered_instant(!at));",)),
-            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
-             "key.extend_from_slice(&start.to_be_bytes());", ("",)),
-            ("the due seek takes the first entry within the exact place prefix", "visit_prefix(&self.pages, root, prefix.clone(),",
-             ("visit_prefix(&self.pages, root, vec![WAKEUP_DEBT],",)),
-            ("the due seek takes the first entry within the exact place prefix",
-             "first = Some(at);\n            Ok(false)",
-             ("first = Some(at);\n            Ok(true)",)),
-            ("no missing counter certifies zero for an uncovered legacy enrollment",
-             "if counts.is_none() && !self.debt_covered(&root).await?", ("if false",)),
-            ("legacy coverage is built from the same authoritative slot projection before count edits",
-             "apply_change(counts.entry(change.place.clone()).or_default(), &change, edits)?;", ("",)),
-            (embedded, "self.counts.get(place).copied().unwrap_or_default()", ("self.rows.iter().fold(WakeupDebtCounts::default(), fold)",)),
-            (embedded, ".next().filter(|(selected, _, _)| selected == place)", (".last().filter(|(selected, _, _)| selected == place)", ".next()")),
-            (embedded, "rtdb_typed::submit::wakeup_lane::require_read_scope(Some(scope))?;\n        self.require_live()?;\n        Ok(self.state.deadlines.wakeup_debt(place))",
-             ("self.require_live()?;\n        Ok(self.state.deadlines.wakeup_debt(place))",)),
-            (reconstruction, "state.deadlines = DeadlineSlots::from_rows(restored);", ("",)),
-            (reconstruction, "WakeupDebtChange::between(row, &before, next)", ("None",)),
-            (hosted_scope, "rtdb_typed::submit::wakeup_lane::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;", ("",)),
-            (hosted_scope, "self.confirm_reader(database, admitted, &pool, &scope).await?;", ("",)),
-            (custody, "let roots = read.roots;", ("let roots = unverified_roots;",)),
-            (custody, "through: head.cut(), slots_root: roots.slots", ("through: current_cut, slots_root: roots.slots",)),
-            (custody, "        read.confirm().await?;\n", ("",)),
-            (custody, "Ok(read.view.handle().clear_family(&InflightBasis::of(&head), None, debt).await?)", ("Ok(Cleared::checked(debt))",)),
-            ("the wire cut uses the database identity and cut of the selected holder",
-             "database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()),",
-             ("database_id: Bytes::copy_from_slice(&request.database.0),",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_inherited_text_erasure_corrects_the_held_cut_with_its_mask(self):
         shell = "text-statistics-epoch"
@@ -1044,8 +964,8 @@ class TransactionShellTests(ShellCase):
             (exact, "encoding().serialize_into(&mut bytes, self)", ("encoding().serialize_into(&mut bytes, &())",)),
             (exact, "authenticated.len() > DerivedReadToken::MAX_BYTES", ("false",)),
             ("the writer opens the same sealed evidence as the live reader",
-             "let opened = match tokens::open_derived_witness(database, keys, sealed).await {",
-             ("let opened = match rtdb_index::witness::WitnessEvidence::decode(sealed) {",)),
+             "let opened = tokens::open_derived_witness(database, keys, sealed).await;",
+             ("let opened = rtdb_index::witness::WitnessEvidence::decode(sealed);",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
@@ -1063,7 +983,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered decision routes authenticated witness evidence to its complete-commit judge",
-            "Some(Ok(OpenedWitness::Derived(witness))) => witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?,",
+            "Some(Ok(witness)) => witnessed_changes(self.view, &self.definitions, witness, request.visibility.read_scope(), None)?,",
             ("Some(Ok(OpenedWitness::Derived(_))) => WitnessCheck::Checked { first: None, expiry: None },",),
         )
 
@@ -1369,8 +1289,8 @@ class TransactionShellTests(ShellCase):
              "(uses_text, answer.def.valid_time(), matches!(selection.valid, ValidSelect::At(_)))",
              ("(false, false, true)",)),
             ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
-             "FeedWait::begin(observed, witnessed, through, watch.control_progress());",
-             ("FeedWait::begin(observed, None, through, watch.control_progress());",)),
+             "FeedWait::begin(observed, witnessed, through);",
+             ("FeedWait::begin(observed, None, through);",)),
             ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
              "watch.touched(fold, after, through) || self.applied_router_touches(&watch, fold, after, through).await",
              ("watch.touched(fold, observed, through)",)),
@@ -1847,12 +1767,6 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "row-deadline-head", "the seal clears active slots, freezes pending slots and removes the append reservation",
             retire, (retire.replace("slots: None", "slots: roots.slots"), retire.replace("fired: roots.fired", "fired: None")),
-        )
-
-    def test_publishing_a_row_due_cannot_clear_the_pending_slot(self):
-        self.check_rejected_replacements(
-            "row-deadline-head", "firing replaces the armed slot with the same event still pending",
-            "*slot = Slot::FiredPending(fired);", ('self.0.remove(role);',),
         )
 
     def test_lineage_attachment_mutants(self):
@@ -2633,7 +2547,7 @@ class TransactionShellTests(ShellCase):
     def test_witness_authority_comes_from_the_predecessor(self):
         self.check_rejected_replacements(
             "witness-owners", "the ordered judge derives witnessed guards from the predecessor",
-            "witnessed_changes(view, &self.definitions, witness, request.visibility.read_scope(), None)?",
+            "witnessed_changes(self.view, &self.definitions, witness, request.visibility.read_scope(), None)?",
             ("WitnessCheck::Checked { first: None, expiry: None }",))
         self.check_rejected_replacements(
             "witness-owners", "the single-log witness cannot stand for a placed history",
@@ -3868,12 +3782,12 @@ class TransactionShellTests(ShellCase):
             ("a change to a definition needs a caller that may write every label",
              "return Err(Refusal::InvalidMutation { mutation }); }\n                judged.require_change(Written::EveryRow)?;\n",
              "return Err(Refusal::InvalidMutation { mutation }); }\n"),
-            ("an edit of a row deadline is judged on the row that the deadline ends",
+            ("an edit of a row deadline or a declared interest is judged on the row that the deadline ends",
              "        judged.require_ended_writes(column, ended, || Ok(overlay.slices(&table, &key.bytes)?.into_owned()))?;\n",
              ""),
-            ("an edit of a row deadline is judged on the row that the deadline ends",
-             "    for edit in &row_deadlines {",
-             "    for edit in row_deadlines.iter().filter(|edit| edit.armed.is_some()) {"),
+            ("an edit of a row deadline or a declared interest is judged on the row that the deadline ends",
+             ".chain(interests.iter().map(|(_, edit)| edit.deadline())) {",
+             ") {"),
             ("a removal is judged on the label of each version that it ends",
              "judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?;",
              ""),
@@ -3968,11 +3882,11 @@ class TransactionShellTests(ShellCase):
     def test_no_deadline_is_armed_on_an_absent_row(self):
         shell = "row-lifetime"
         for law, original, replacement in (
-            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
-             "if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }", ""),
-            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+            ("a deadline is armed and an interest is declared only on a row live at the commit in the batch's own overlay",
+             "if !present { return Err(Refusal::RowAbsent { mutation }); }", ""),
+            ("a deadline is armed and an interest is declared only on a row live at the commit in the batch's own overlay",
              "Some(table) => overlay.row(&table, &key.bytes)?.is_some(),", "Some(table) => overlay.stored(&table, &key.bytes)?.is_some(),"),
-            ("a deadline is armed only on a row live at the commit in the batch's own overlay",
+            ("a deadline is armed and an interest is declared only on a row live at the commit in the batch's own overlay",
              "            None => false,\n        };\n        if !present", "            None => true,\n        };\n        if !present"),
             ("the batch's overlay answers a row only live at the commit's time",
              ("let stored = self.stored(table, key)?;\n"
@@ -4335,7 +4249,7 @@ class TransactionShellTests(ShellCase):
     def test_anchored_receipt_recovery_rejects_substitution(self):
         for law, original, mutants in (
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
-             "&& !stored.receipt.sources_retired()", ("",)),
+             "|| stored.receipt.adapter.is_none()", ("",)),
             ("retained decoding borrows the body at the checked slot",
              "!same_slot(key.as_bytes(), namespace, stored.receipt.key.as_bytes(), stored.receipt_namespace)",
              ("false", "!same_slot(key.as_bytes(), namespace, key.as_bytes(), stored.receipt_namespace)")),
@@ -4756,12 +4670,6 @@ class TransactionShellTests(ShellCase):
     def test_a_row_deadline_fire_cannot_remove_the_pending_slot_at_publication(self):
         self.check_rejected_replacements(
             "row-deadline-head",
-            "firing replaces the armed slot with the same event still pending",
-            "*slot = Slot::FiredPending(fired);",
-            ("self.0.remove(role);", ""),
-        )
-        self.check_rejected_replacements(
-            "row-deadline-head",
             "the fired slot is included in the prepared index roots",
             "self.stage_rows(roots, BTreeMap::from([(row.clone(), slots)])).await?",
             ("self.stage_rows(roots, BTreeMap::from([(row.clone(), Slots::default())])).await?",),
@@ -4783,49 +4691,6 @@ class TransactionShellTests(ShellCase):
             "return Ok(FeedChangeKind::RowDue { fired_root });",
             ("",),
         )
-
-    def test_a_wakeup_slot_coalesces_changes_and_rearms_when_the_cursor_is_behind(self):
-        coalescing = "a matching commit coalesces into one wakeup slot at its custody address (R73)"
-        rearm = "consuming the exact firing re-arms immediately if the cursor is behind (R73)"
-        for law, original, mutants in (
-            (coalescing, "match self.0.entry(WAKEUP_PURPOSE.to_owned())",
-             ("match self.0.entry(changed_at.to_string())",)),
-            (coalescing, "*observed_through = (*observed_through).max(changed_at);",
-             ("*observed_through = changed_at;", "")),
-            (rearm, "if !slot_step::wakes_again(slot.shown(), event_id.as_u128(), consumed_through, observed_through)? {",
-             ("if true {", "if false {")),
-            (rearm, "let armed = Armed { at_micros: 0, event_id };",
-             ("let armed = Armed { at_micros: i64::MAX, event_id };",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
-
-    def test_an_owner_cannot_defer_the_wakeup_slot_outside_its_commit(self):
-        law = "the owner frame stages one wakeup per custody key before the same append binds its roots (R73)"
-        for original, mutants in (
-            ("roots = edits.stage(&index, roots, &mut timers, &mut refired, &mut ended).await.map_err(before_append)?;",
-             ("roots = before;",)),
-            ("let append = bind(roots)", ("let append = bind(before)",)),
-            ("let armed = edit.apply(wakeups.version(), slots)?;", ("let armed = None;",)),
-            ("index.stage_rows_ending(roots, rows, self.transition)",
-             ("index.stage_rows_ending(roots, BTreeMap::new(), self.transition)",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
-        transition = "both decisions observe their own rows before consuming the exact wakeup firing (R73)"
-        for original, mutants in (
-            ("slots.observe_wakeup(version.0, || self.next_event)",
-             ("Ok(None)", "slots.observe_wakeup(0, || self.next_event)")),
-            ("slots.consume_wakeup(event, through.0, || self.next_event)", ("Ok(None)",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", transition, original, mutants)
-
-    def test_a_wakeup_is_decided_with_its_source_append(self):
-        law = "the unsharded owner projects its resolved transaction into the prepared deadline append (R73)"
-        for original, mutants in (
-            ("let decision = owner.decide(tx, write.wakeup_edits, &write.erased_series)?;", ("let decision = WakeupDecision::new(write.version);",)),
-            ("wakeups::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)", ("Ok(())",)),
-            ("application = Self::with_wakeups(application, decision);", ("let _ = decision;",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
     def test_a_retired_put_attachment_is_refused_before_any_write_loses_it(self):
         for law, original, mutants in (
@@ -5116,40 +4981,6 @@ class TransactionShellTests(ShellCase):
             "if !untyped_may_write(table) {", ("if false {",),
         )
 
-    def test_a_wakeup_matches_after_applying_its_enrollment_edits(self):
-        law = "the owner matches the selected branch's row effects against its edited enrollment registry (R73)"
-        for original, mutants in (
-            ("self.select_edits(principal, ops, &mut decision)?;", ("",)),
-            ("self.after(&decision.enrollments, at)", ("self.after(&[], at)",)),
-            ("observe(&registry.as_ref().unwrap_or(self).interests, &mut decision)?;", ("observe(&self.interests, &mut decision)?;",)),
-            ("entries.insert(interest.id, AdmittedInterest::new(*principal, interest.clone(), at));", ("",)),
-            ("entries.remove(id);", ("",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
-
-    def test_a_wakeup_cursor_guard_binds_the_enroller_and_selected_frame(self):
-        law = "the cursor must name its own enrollment and consume its firing in the selected append (R73)"
-        self.check_rejected_replacements("row-deadline-head", law,
-            "let ops = submission.applied_ops(*branch).ok_or_else(invalid_frame)?;\n                Some((*submission.principal(), ops))",
-            ("let ops = submission.applied_ops(rtdb_typed::submit::Branch::Primary).ok_or_else(invalid_frame)?;\n                Some((*submission.principal(), ops))",))
-        guard = "the wakeup advance uses the same enroller and slot guard in both decisions (R73)"
-        for original, mutants in (
-            ("entry.require_principal(principal)?;", ("",)),
-            ("decision.consume(address, *event, *through)?;", ("",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", guard, original, mutants)
-        self.check_rejected_replacements("row-deadline-head", "the owner principal must match the charged wakeup enrollment (R73)",
-            "if enroller != principal {", ("if false {",))
-
-    def test_a_wakeup_restore_and_its_checkpoint_use_the_deciding_slot_root(self):
-        law = "the wakeup checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)"
-        for original, mutants in (
-            ("index.stage_rewind(roots, rewind.clone()).await?",
-             ("(roots, BTreeMap::new())",)),
-            ("index.record_wakeup_cut(next, wakeups.version()).await?", ("next",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
-
     def test_a_fork_inherits_slots_through_its_create_only_head_put(self):
         law = "a birth installs its prospective slots with the digest of the exact child root in one create-only put (R73)"
         self.check_rejected_replacements(
@@ -5158,38 +4989,6 @@ class TransactionShellTests(ShellCase):
             ("Birth { annex, opaque_root_digest: NO_ROOT, feed_key }",
              "Birth { annex: Bytes::new(), opaque_root_digest: root_digest(&root), feed_key }"),
         )
-
-    def test_a_wakeup_has_one_public_submit_path(self):
-        self.check_rejected_replacements(
-            "row-deadline-head", "public wakeup edits lower into the selected Submit mutation (R73)",
-            "Some(Op::Wakeup(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),",
-            ("Some(Op::Wakeup(_)) => Err(DataSubmitError::RequiresOrderedControl),",),
-        )
-
-    def test_a_wakeup_interest_matches_a_group_of_changes_once(self):
-        law = "a wakeup interest is considered once per changed table and member after grouping its rows (R73)"
-        for original, mutants in (
-            ("groups.entry((table, place))", ("groups.entry((table, key))",)),
-            ("if interests.enrolled.precedes(&interest.id.into(), at) { continue; }", ("",)),
-            ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
-            ("first_within(&hashes, next, range.start(), range.end())", ("first_within(&hashes, 0, range.start(), range.end())",)),
-            ("if !met { continue; }", ("",)),
-            (".ok_or_else(invalid_key)?;\n                decision.observe(address);", (".ok_or_else(invalid_key)?;",)),
-        ):
-            self.check_rejected_replacements("row-deadline-head", law, original, mutants)
-
-    def test_an_embedded_wakeup_settles_with_its_rows_and_receipt(self):
-        shell = "row-deadline-head"
-        self.check_rejected_replacements(shell,
-            "the embedded decision validates the wakeup before publishing its rows and receipt (R73)",
-            "state.apply_wakeups(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),\n                &ErasedAddresses::default(), &lost)", ("Ok(())",))
-        law = "the embedded owner selects and applies through the shared wakeup decision (R73)"
-        for original, mutant in (
-            ("self.wakeups.decide(at, selected, |interests, decision|", "self.wakeups.decide(at, None, |interests, decision|"),
-            ("edit.apply(observed.version(), &mut slots)?;", ""),
-            ("self.deadlines.replace(row.clone(), slots);", ""),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_an_adapter_submission_commits_only_inside_its_window_on_its_assigned_time(self):
         judged = "a history window refuses an assigned time below not_before as Early and at or past before as Late"
@@ -6287,15 +6086,15 @@ class TransactionShellTests(ShellCase):
                 before + "if let Write::Put { table, row } = &write && !table.is_retention_hold() {",
                 (before + "if let Write::Put { table, row } = &write {", before + "if let Write::Put { table, row } = &write && false {"),
             )
-        append = "an accepted selected wakeup appends even without row writes or results"
+        append = "an accepted declared interest appends even without row writes or results"
         sorted_as = "every operation has the sort that tells whether a record must hold it"
-        for sort in ("Self::Wakeup(_) => Sort::Wakeup,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
+        for sort in ("Self::Interest(_) => Sort::Interest,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
                      "Self::SettleOwnerCounter(_) => Sort::SettleCounter,"):
             self.check_rejected_replacements(shell, sorted_as, sort, (sort.split(" => ")[0] + " => Sort::Plain,",))
         self.check_rejected_replacements(
             shell, append,
             "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))",
-            ("&& ! cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Wakeup(_)))",
+            ("&& ! cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Interest(_)))",
              "&& cancelled.is_empty() && erasures.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|_| true)"),
         )
         self.check_rejected_replacements(
@@ -6756,9 +6555,6 @@ class TransactionShellTests(ShellCase):
              ("",)),
             ("replay refuses a transaction owner section, a write admission among them, without its batch",
              "                | SectionFamily::FenceEdits\n",
-             ("",)),
-            ("replay refuses a transaction owner section, a write admission among them, without its batch",
-             "                | SectionFamily::WakeupRetirements\n",
              ("",)),
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, mutants)

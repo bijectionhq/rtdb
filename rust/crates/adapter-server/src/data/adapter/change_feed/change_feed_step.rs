@@ -75,13 +75,6 @@ pub(crate) fn pool_permitted(same: Option<bool>) -> bool {
     match same { Some(matches_pool) => matches_pool, None => true }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (same_key && same_range),
-))]
-pub(crate) fn lane_matches(same_key: bool, same_range: bool) -> bool {
-    same_key && same_range
-}
-
 /// Retain the first signer, even when later authorities contribute unsigned releases.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if prior.0 || !candidate.0 { prior.1 } else { candidate.1 },

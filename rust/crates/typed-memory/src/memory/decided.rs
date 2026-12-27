@@ -12,7 +12,7 @@ use rtdb_value::{retry_identity::RetryIdentity, table_versions::VersionMask};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decided_w29_step;
 
-const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v6\0\0\0";
+const FORM: &[u8; 32] = b"rtdb.memory/decided-submit/v7\0\0\0";
 /// What the names of all its forms begin with.
 const FORMS: &[u8] = b"rtdb.memory/decided-submit/v";
 
@@ -206,7 +206,7 @@ impl DecidedSubmit {
         let (form, mut input) = bytes.split_first_chunk::<32>().ok_or_else(invalid)?;
         if form != FORM {
             if !form.starts_with(FORMS) { return Err(invalid()); }
-            return Err(super::snapshot::other_format("another form of a decided submission", "form v6 of a decided submission"));
+            return Err(super::snapshot::other_format("another form of a decided submission", "form v7 of a decided submission"));
         }
         let input = &mut input;
         let (predecessor, principal, database_id, retry_key, window, fence_lineage, parts, cover, fingerprint):
@@ -274,7 +274,7 @@ impl MemoryDatabase {
         let carries = family.reflect(id, &self.state).map_err(unavailable)?;
         let advance = version_change(decided.applied_writes(), decided.erases());
         let (state, effects) = self.stage(decided, &advance, carries, &erased)?;
-        self.commit(decided, state, effects, &mut family, &erased).map_err(older_wakes)?;
+        self.commit(decided, state, effects, &mut family, &erased)?;
         self.settle_pins(&decided.principal, &decided.request.retry_key, decided.branch() == Some(Branch::Primary));
         Ok(decided.answer())
     }
@@ -321,22 +321,19 @@ impl MemoryDatabase {
         Ok((state, effects))
     }
 
-    /// Decides the wakeups of `state` over the writes of `decided` and over the samples that its erase takes.
-    fn react(
-        &self, decided: &DecidedSubmit, state: &mut State, effects: &mut Effects, erased: &BTreeSet<KeyId>,
-    ) -> Result<(), Refusal> {
-        let position = decided.head().cut.through;
-        let edits: Vec<_> = decided.arm.wakeups.iter().cloned().map(Mutation::Wakeup).collect();
+    /// Decides the change interests of `state` over the writes of `decided` and over the samples that its erase takes.
+    fn react(&self, decided: &DecidedSubmit, state: &mut State, effects: &Effects) -> Result<()> {
+        let edits: Vec<_> = decided.arm.interests.iter().cloned().map(Mutation::Interest).collect();
         let selected = (!edits.is_empty()).then_some((decided.principal, edits.as_slice()));
         // The samples that this submit's erase takes, which no write of it names.
         let closed: BTreeSet<_> = effects.closed.iter().chain(&decided.arm.closed).copied().collect();
         let lost = if closed.is_empty() { BTreeSet::new() } else {
             self.history.values().flat_map(|entry| entry.erased_series(&closed)).collect()
         };
-        state.apply_wakeups(position, selected, &decided.writes, self, &mut effects.feed, erased, super::Taken::Own(&decided.writes),
-                &ErasedAddresses::default(), &lost)
-                .map_err(|error| Refusal::Wakeup(Box::new(error)))?;
-        Ok(())
+        let decision = state.decide_interests(
+            decided.head().cut.through, selected, &decided.writes, &ErasedAddresses::default(), &lost,
+        )?;
+        state.apply_interests(decision)
     }
 
     /// Records the erase of `decided` in the ledger of the family. Answers the units that it closed.
@@ -361,7 +358,7 @@ impl MemoryDatabase {
         Ok(own_closed)
     }
 
-    /// Publishes a staged decision with its receipt. Only the wakeup edits can still refuse, before anything changes.
+    /// Publishes a staged decision with its receipt. Only the interest edits can still refuse, before anything changes.
     pub(super) fn commit(
         &mut self, decided: &DecidedSubmit, mut state: State, mut effects: Effects, family: &mut purge::Family,
         erased: &BTreeSet<KeyId>,
@@ -371,10 +368,8 @@ impl MemoryDatabase {
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         state.generation_floors.join(&decided.arm.raised());
         state.custody_edep = decided_step::custody_edep_next(state.custody_edep, decided.cover, decided.stamps_state());
-        if decided_step::should_apply_wakeups(
-            decided.branch().is_some(), decided.arm.wakeups.is_empty(), state.wakeups.is_empty(),
-        ) {
-            self.react(decided, &mut state, &mut effects, erased)?;
+        if decided_step::decides_interests(decided.branch().is_some(), decided.arm.interests.is_empty(), state.interests.is_empty()) {
+            self.react(decided, &mut state, &effects).map_err(|error| Refusal::Interest(Box::new(error)))?;
         }
         let erasures = decided.own_erasures();
         let own_closed = match erasures {
@@ -437,19 +432,6 @@ fn add_held_series(reached: &mut BTreeSet<TableName>, entry: &super::Entry, clos
 /// The history window that a record names by its two bounds. Bounds that no request can name are refused.
 fn window_of((not_before, before): Window) -> Result<HistoryWindow> {
     HistoryWindow::from_bounds(not_before, before).ok().flatten().ok_or_else(invalid)
-}
-
-/// A record that ends a firing which this engine never made comes from the journal of an older build. That build woke no lane
-/// for some erases, so its next firing had another name. Nothing is damaged, and the record is refused as another form.
-fn older_wakes(refusal: Refusal) -> Refusal {
-    match refusal {
-        Refusal::Wakeup(cause) if cause.is(&Kind::Conflict(rtdb_value::error::ConflictKind::WakeupFiringNotPending)) =>
-            Refusal::Wakeup(Box::new(super::snapshot::other_format(
-                "a journal of an older build, which did not wake an interest for every erase; take a checkpoint with that build before the upgrade",
-                "a journal in which every erase wakes its interests",
-            ))),
-        refusal => refusal,
-    }
 }
 
 fn invalid() -> Anomaly {

@@ -3886,7 +3886,6 @@ dependencies = [
  "rtdb-budget",
  "rtdb-cell-membership",
  "rtdb-cell-records",
- "rtdb-database",
  "rtdb-effects",
  "rtdb-history",
  "rtdb-keys",

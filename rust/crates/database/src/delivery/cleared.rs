@@ -44,11 +44,6 @@ impl<T> Answer<T> {
 /// owes no closure check. Each case names the whole content of the reply it exempts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NoErasable {
-    /// The declared key column's name, the lane's hash range and the change positions a wakeup has consumed.
-    /// A position is a commit version with the digest of a table name, a row address and an ordinal, never of a value.
-    WakeupLane,
-    /// A wakeup's lane count and layout generation.
-    WakeupLayout,
     /// The positions and times below which a database no longer restores or retains history, and who holds them.
     HistoryFloors,
     /// Where databases are served and how far their signed logs reach: routes, scopes, head versions, positions, seals,
@@ -207,7 +202,7 @@ mod tests {
 
     #[test]
     fn a_reply_no_erase_reaches_holds_no_custody() {
-        let (value, grants) = Cleared::unerasable(3, NoErasable::WakeupLayout).into_parts();
+        let (value, grants) = Cleared::unerasable(3, NoErasable::FenceRegister).into_parts();
         assert_eq!((value, grants.len()), (3, 0));
     }
 }

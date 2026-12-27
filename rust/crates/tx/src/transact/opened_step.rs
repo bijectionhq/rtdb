@@ -8,10 +8,6 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(crate) open spec fn needs_request(framed: bool, retired: bool) -> bool {
-    framed || retired
-}
-
 pub(crate) open spec fn opens_agree(receipt: bool, floors: bool) -> bool {
     receipt && floors
 }
@@ -69,13 +65,6 @@ pub(crate) fn erase_source<T, F: FnOnce() -> T>(framed: bool, read: F) -> Option
 ))]
 pub(crate) fn sweep_write(delete: bool, end: bool, fold: bool) -> bool {
     delete || end || fold
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == needs_request(framed, retired),
-))]
-pub(crate) fn open_request(framed: bool, retired: bool) -> bool {
-    framed || retired
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

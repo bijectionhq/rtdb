@@ -307,51 +307,6 @@ impl WriteView<'_> {
         Ok(frame)
     }
 
-    /// Every transaction the entry committed at `version` holds, as the log retains it: the firing gate's per-source
-    /// read. `None` for an entry beyond this log's retention.
-    pub(super) async fn committed_transactions(
-        &self, version: Version,
-    ) -> Result<Option<Vec<rtdb_tx::transact::ResolvedTransact>>> {
-        let facts = self.database.db_log.record_facts();
-        self.with_committed_entry(version, |record, sections| {
-            rtdb_tx::log_entry::committed_transactions(record, sections, facts)
-        }).await
-    }
-
-    async fn read_log_entry_bytes(log: &rtdb_log::segment_log::SegmentLog, at: Lsn) -> Result<Option<bytes::Bytes>> {
-        use futures::StreamExt;
-        use rtdb_log::segment_log::ScanError;
-
-        match log.records(at..=at).next().await {
-            Some(Ok((read, bytes))) if evidence_step::committed_entry_matches(read.0, at.0) => Ok(Some(bytes)),
-            Some(Ok(_)) | Some(Err(ScanError::Gap | ScanError::Regressed)) => Err(Anomaly::from_code(
-                crate::errors::CUT_UNSEALABLE, "The committed entry is not at its position in this log",
-            ).with_context("position", at.0.into())),
-            Some(Err(ScanError::Trimmed { .. })) | None => Ok(None),
-            Some(Err(ScanError::Read(error))) => Err(rtdb_log::segment_log::segment_log_error(error)),
-        }
-    }
-
-    /// Reads the entry committed at `version` from the committed replay prefix, else from the log. `None` for an entry
-    /// beyond this log's retention: below its floor, trimmed, or inherited from a fork parent.
-    async fn with_committed_entry<T>(
-        &self, version: Version,
-        read: impl FnOnce(&rtdb_format::log_record::ContinuingRecord, &rtdb_history::Entry) -> Result<T>,
-    ) -> Result<Option<T>> {
-        let state = self.database.require_prefix()?;
-        let Some(at) = state.stream.lsn(version) else { return Ok(None) };
-        if !own_birth::readable(at.0, state.head.0, state.log_floor.0) { return Ok(None); }
-        let log = &self.database.db_log;
-        // A fenced writer can still answer from its committed replay prefix.
-        // Entries below the opened root's replay boundary still need a log read.
-        if let Some((record, sections)) = state.retained_entries(at, at).and_then(|mut entries| entries.next()) {
-            return read(record, sections).map(Some);
-        }
-        let Some(bytes) = Self::read_log_entry_bytes(log, at).await? else { return Ok(None) };
-        let entry = log.decode(at, &bytes)?;
-        read(&entry.record, &entry.sections).map(Some)
-    }
-
     /// Resolves the Home log position that the stream maps to the requested version.
     pub(super) fn cut_lsn(&self, version: Version) -> Result<Lsn> {
         let state = self.database.require_prefix()?;

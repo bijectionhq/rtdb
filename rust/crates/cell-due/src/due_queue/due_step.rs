@@ -1,6 +1,6 @@
 //! Pure verified decision steps carved from `cell-due/src/due_queue.rs`.
 //!
-//! Covers binary bucket-digit validation, wakeup/kind marker validation, non-negative time
+//! Covers binary bucket-digit validation, kind marker validation, non-negative time
 //! normalization, expiry extension comparison, claimed-job matching, shard split/merge gating,
 //! due-batch cutoff checks, retime deadline/turn updates, summary refresh rules, and unindex
 //! read checks.
@@ -18,7 +18,6 @@ use vstd::prelude::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum DueKindTag {
     RowDeadline,
-    WakeupConversion,
     AfterErase,
     ScopeJob,
     IndexExpiry,
@@ -54,26 +53,10 @@ pub fn bucket_digit_valid(byte: u8) -> bool {
     byte == b'0' || byte == b'1'
 }
 
-/// Validates a wakeup-conversion marker's kind, hex token widths, non-nil enrollment, and positive generation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == (is_wakeup_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil && generation != 0),
-))]
-pub fn wakeup_subject_valid(
-    is_wakeup_kind: bool,
-    enrollment_hex_ok: bool,
-    gen_hex_ok: bool,
-    enrollment_nil: bool,
-    generation: u64,
-) -> bool {
-    is_wakeup_kind && enrollment_hex_ok && gen_hex_ok && !enrollment_nil && generation != 0
-}
-
 /// Validates kind-specific structural requirements for a marker parsed from a subject index.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         tag is RowDeadline ==> out == has_row_subj,
-        tag is WakeupConversion ==> out == has_wakeup_subj,
         tag is AfterErase ==> out == is_after_erase,
         tag is ScopeJob ==> out == is_scope_job,
         tag is IndexExpiry ==> out == has_index_expiry_token,
@@ -82,14 +65,12 @@ pub fn wakeup_subject_valid(
 pub fn marker_kind_valid(
     tag: DueKindTag,
     has_row_subj: bool,
-    has_wakeup_subj: bool,
     is_after_erase: bool,
     is_scope_job: bool,
     has_index_expiry_token: bool,
 ) -> bool {
     match tag {
         DueKindTag::RowDeadline => has_row_subj,
-        DueKindTag::WakeupConversion => has_wakeup_subj,
         DueKindTag::AfterErase => is_after_erase,
         DueKindTag::ScopeJob => is_scope_job,
         DueKindTag::IndexExpiry => has_index_expiry_token,

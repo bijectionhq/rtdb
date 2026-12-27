@@ -35,7 +35,7 @@ mod tail_sketches;
 
 pub use frontier::AppliedFrontier;
 pub use rewritten::Rewritten;
-pub use row_lookup::{ConsumedRows, ErasedRow, MaskedEvidence, RowEvidence, RowLookup, StoredKeptGroups};
+pub use row_lookup::{ErasedRow, MaskedEvidence, RowEvidence, RowLookup, StoredKeptGroups};
 
 use sketches::PublishedSketches;
 use tail_sketches::{TailSketches, tail_sketches};
@@ -668,11 +668,11 @@ impl HeadState {
             .map(|(table, _)| table.clone()).collect()
     }
 
-    /// The last version at which an erase whose ledger entry is retired can have taken effect, if a restore to `cut` can undo
-    /// its wake ([`loses_names`](rtdb_history::row_deadline::restored_wake::loses_names)). The restore reads the rows that the
-    /// masks left in the ledger.
+    /// The last version at which an erase whose ledger entry is retired can have taken effect, if a restore to `cut` can undo it
+    /// ([`loses_names`](rtdb_history::row_deadline::retired_erase::loses_names)). The masks that left rows in the ledger still
+    /// find them there, so they do not count.
     pub fn unnamed_erase_after(&self, cut: Version) -> Option<Version> {
-        self.erases_named_from(|_| false).filter(|unnamed| rtdb_history::row_deadline::restored_wake::loses_names(cut.0, unnamed.0))
+        self.erases_named_from(|_| false).filter(|unnamed| rtdb_history::row_deadline::retired_erase::loses_names(cut.0, unnamed.0))
     }
 
     pub fn reflected_erase_prefix(&self, database: [u8; 16]) -> Option<u64> {

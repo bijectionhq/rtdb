@@ -1,14 +1,21 @@
 {
-  "requires": ["boundary-basis", "staged-publication"],
+  "requires": [
+    "boundary-basis",
+    "staged-publication"
+  ],
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/live/state/staged.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/live/state/staged.rs"
+      ],
       "require": {
         "staging retains the checked transaction order": "let order = boundary::stage[(]predecessor, tx_key[)]\\s*[.]ok_or_else[(][^;]+[)][?];[\\s\\S]*?Ok[(]Self [{]\\s*order,\\s*tables,"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/live/state/index.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/live/state/index.rs"
+      ],
       "require": {
         "rows reach the live tables only through the grouped install": "fn with_writes[(][^)]*[)] -> Result<Self> [{]\\s*let mut next = self[.]clone[(][)];\\s*install::install[(]\\s*&mut next[.]active[.]tables, writes,\\s*[|]&staged[|] staged[.]tables[.]iter[(][)][.]map[(][|][(]table, write[)][|] [(]table, [(]write, staged[.]tx_key[(][)][.]system_time[)][)][)][.]collect[(][)],[\\s\\S]*?[)][?];\\s*Ok[(]next[)]",
         "one write is applied as a group of one": "pub fn apply[(]&self, staged: &StagedWrite[)] -> Result<Self> [{] self[.]apply_group[(]&\\[staged\\][)] [}]",
@@ -16,19 +23,25 @@
       }
     },
     {
-      "paths": ["rust/crates/log/src/seat.rs"],
+      "paths": [
+        "rust/crates/log/src/seat.rs"
+      ],
       "require": {
         "the reply is verified against the sending segment": "Ok\\(appended\\) => match appended\\.verify\\(&sent_segment, &bound, verifier\\.as_ref\\(\\)\\) \\{\\s*Ok\\(verified\\) => \\{\\s*guard\\.claim = verified\\.packet\\(\\)\\.expectation\\(\\);\\s*stand\\.retain_verified\\(guard\\.claim\\);"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
       "require": {
         "the captured writer is locally clear and serving": "fn authorized_writer\\(&self\\) -> Result<&Speculation> \\{\\s*self\\.require_locally_clear\\(\\)\\?;\\s*if let Some\\(writer\\) = self\\.seat\\.phase\\.serving\\(\\) \\{\\s*return Ok\\(writer\\);"
       }
     },
     {
-      "paths": ["rust/crates/log/src/segment_log.rs"],
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
       "require": {
         "historical packets and sibling origins have no sending authority": "!packets\\.iter\\(\\)\\.all\\(\\|packet\\|\\s*authority::speaks\\(\\s*packet\\.authority,\\s*packet\\.writer\\.ptr_eq\\(&Arc::downgrade\\(&self\\.writer\\)\\)\\s*&&\\s*packet\\.witnessed\\.ptr_eq\\(&Arc::downgrade\\(&self\\.witnessed\\)\\),\\s*sending_authority\\(&self\\.writer,\\s*&log,\\s*&current,\\s*&packet\\.stand,\\s*packet\\.end\\(\\)\\),\\s*\\)\\)\\s*\\{",
         "verified packet ends exactly at the expected record": "match authority::answered\\(same_origin, verified\\.at\\(\\)\\.0, verified\\.end\\(\\)\\.0, at\\.0, expected\\.0\\) \\{\\s+authority::Reply::Whole => return Ok\\(Self \\{ origin, verified: Some\\(verified\\) \\}\\),\\s+authority::Reply::Foreign => VerifiedAppendError::ExpectationMismatch,\\s+authority::Reply::OtherEnd => VerifiedAppendError::InvalidAck\\(\\s+AppendVerificationError::EndMismatch \\{ expected, actual: verified\\.end\\(\\) \\},\\s+\\),\\s+\\};\\s+origin\\.sent_stand\\.mark_unknown_claim\\(verified\\.packet\\(\\)\\.expectation\\(\\)\\);\\s+Err\\(refused\\)",
@@ -37,14 +50,18 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer/append.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
       "require": {
         "the sending writer and packet authority survive application": "let\\s*held\\s*=\\s*seat\\.require_settlement\\(&packets\\)\\.map_err\\(\\|_\\|\\s*no_writer\\(\\)\\)\\?;\\s*let\\s*owned\\s*=\\s*publish_order::owned\\(&group,\\s*held\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*database\\.require_live_seat\\(\\)\\?;\\s*Ok\\(owned\\)\\s*\\};\\s*still_owned\\(self\\.database\\)\\?;[\\s\\S]*?let\\s*owned\\s*=\\s*match\\s*still_owned\\(self\\.database\\)\\s*\\{\\s*Ok\\(owned\\)\\s*=>\\s*owned,\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(occupant\\)\\s*=\\s*occupant\\s*\\{\\s*occupant\\.withdraw\\(\\);\\s*\\}\\s*return\\s*Err\\(error\\);\\s*\\}\\s*\\};[\\s\\S]*?let\\s*installed\\s*=\\s*match\\s*self\\.database\\.install_committed\\(state,\\s*observed\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*owned\\.installed\\(\\),\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(occupant\\)\\s*=\\s*occupant\\s*\\{\\s*occupant\\.withdraw\\(\\);\\s*\\}\\s*return\\s*Err\\(error\\);\\s*\\}\\s*\\};[\\s\\S]*?let\\s*confirmed\\s*=\\s*kept\\.confirmed\\(still_owned\\(self\\.database\\)\\?\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let\\s*acknowledging\\s*=\\s*now\\(\\);",
         "unknown settlement cannot publish prepared effects": "let head = seat[.]settle_prepared[(]&packets, &self[.]records, self[.]witness_ceiling[)]\\s*[.]map_err[(][|]error[|] AppendFailed::Unknown[(]AttemptError::MayHold[(]error[)][)][)][?];\\s*let Self \\{ cut, frames, tail, restore_opening, records, \\.\\. \\} = self;\\s*let batch = super::submitted::bind_settled\\(\\s*cut, head, frames, tail, records\\.as_slice\\(\\), \\|\\(at, record\\)\\| \\(\\*at, record\\.plain_commit\\),\\s*\\)"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/flush.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
       "require": {
         "boundary checks both ends before appending": "(?s)fn cut_boundary[(][^{]+[{]\\s*let segment = SegmentStart::of\\(&self\\.database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.segment\\(\\)\\.genesis\\);\\s*let state = self\\.database\\.require_prefix\\(\\)\\?;\\s*let applied = rtdb_value::coord::Lsn\\(state\\.head\\.0\\);\\s*let promised = rtdb_value::coord::Lsn\\(end\\.0\\);\\s*let live = state\\.transactions\\.head\\(\\)\\.live\\(\\);\\s*let cut = segment\\.boundary\\(applied, promised, live\\.boundary\\(\\)\\)\\.map_err\\(\\|why\\| match why \\{\\s*BoundaryError::Exhausted => rtdb_log::segment_log::log_exhausted\\(\\),\\s*BoundaryError::Misplaced => Anomaly::from_code\\(crate::errors::FLUSH,[^}]+\\}\\)\\?;\\s*self\\.database\\.writes\\(\\)\\.append_section_group\\(writer_epoch, vec!\\[rtdb_history::Entry::single\\(&cut\\)\\?\\]\\)\\.await\\?;",
         "unsettled cuts defer policy and refuse park": "if !self\\.database\\.flush_read\\(\\)\\.settled_for_flush\\(writer_epoch\\)\\? \\{\\s*return match trigger \\{\\s*Trigger::Policy => Ok\\(None\\),\\s*Trigger::Park => Err\\(Anomaly::from_code\\(crate::errors::FLUSH_UNSETTLED,[^;]+;\\s*\\}\\s*let Some\\(start\\) = self\\.database\\.flush_start\\(self\\.database\\.require_prefix\\(\\)\\?, trigger\\)",
@@ -54,13 +71,17 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
       "require": {
         "section append rechecks the supplied authority": "fn append_section_group[(][^{]+[{]\\s*let entries = entries[.]into_iter[(][)][.]map[(]RecordSections::plain[)][.]collect::<Result<Vec<_>>>[(][)][?];\\s*self[.]append_entries[(]writer_epoch, entries[)][.]await\\s*[}][\\s\\S]*?fn append_files[(][^{]+[{]\\s*let files = RecordSections::files[(]files, self[.]database[.]db_log[.]database_id[(][)], writer_epoch[.]epoch[)][?];\\s*self[.]append_entries[(]writer_epoch, files[)][.]await[.]map_err[(]\\|error\\| [{]\\s*if error[.]code != crate::errors::SHARD_LATE [{] return error; [}]\\s*Anomaly::from_code[(]crate::errors::ROOT_OVERTAKEN,[^)]*[)]\\s*[}][)]\\s*[}][\\s\\S]*?fn append_root_record[(][^{]+[{]\\s*self[.]database[.]require_settled_epoch[(]writer_epoch[)][?];[^}]*?let admitted = self[.]database[.]require_prefix[(][)][?][.]admit_publication[(]next, root[.]named[(][)][.]clone[(][)][)][.]await[?];\\s*let Some[(]ready[)] = self[.]database[.]flush_read[(][)][.]publishable[(]root[)][.]await[?] else [{] return Ok[(]None[)] [}];\\s*let next = [^;]+;\\s*let record = RecordSections::root[(]admitted, ready, next, self[.]database[.]db_log[.]database_id[(][)], writer_epoch[.]epoch[)][?];\\s*match self[.]append_entries[(]writer_epoch, vec!\\[record\\][)][.]await [{]\\s*Err[(]error[)] if error[.]code == crate::errors::SHARD_LATE => Ok[(]None[)],\\s*appended => appended[.]map[(]Some[)],\\s*[}]\\s*[}][^{}]*?async fn append_entries[(][^{]+[{]\\s*self[.]database[.]require_settled_epoch[(]writer_epoch[)][?];\\s*let mut writes = [^;]+;\\s*for sections in entries [{]\\s*let mut write = self[.]reserve_control[(]writer_epoch, Record::Beacon[)][?];\\s*write[.]carry[(]sections[)];"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/replay.rs"],
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
       "require": {
         "an empty boundary still installs pending state": "[(]head, CutTip::Boundary [{] end: Lsn[(]end[.]0[)] [}], unflushed[)]\\s*[}]\\s*[}];\\s*self[.]cut = Some[(]PendingCut [{] at: position, hi, meta: Arc::clone[(]&head[.]meta[)], tip, chain: self[.]chain, consumed [}][)];",
         "own cut replay checks the completed transaction version": "FlushCut::Own \\{ through_tx, seal \\} => \\{\\s*let \\(hi, seal\\) = segment\\.restore_own\\(\\s*physical, self\\.transactions\\.head\\(\\)\\.live\\(\\)\\.latest_completed_tx\\(\\), through_tx, self\\.cut\\.is_some\\(\\), &seal,\\s*\\)\\.map_err\\(\\|why\\| match why \\{\\s*OwnError::WrongHead => invalid\\(\"A flush cut must freeze the live head\"\\),\\s*OwnError::Pending => invalid\\(\"A flush cut begins while another is unpublished\"\\),",
@@ -71,19 +92,25 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/replay.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/replay.rs"
+      ],
       "require": {
         "quarantine precedes installation of the returned state": "if let Err[(]error[)] = self[.]require_quarantine_clear[(][)][.]await [{]\\s*self[.]seat[.]phase[.]reoccupy[(]occupant[)];\\s*return Err[(]error[)];\\s*[}]\\s*self[.]install_committed[(]replayed,\\s*observed[)][.]await[?];"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/speculation.rs"],
+      "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
       "require": {
         "first prefetch and repair consume the write read plan": "(?s)let kernel = Request::Write\\(Box::new\\(request\\.clone\\(\\)\\)\\);\\s*let cut = self\\.head\\.cut\\(\\);\\s*let valid_from = rtdb_tx::decide::read_valid_from\\(&self\\.head, &kernel\\);\\s*let mut keys = dispatch_read_keys\\(&self\\.head, &kernel, authority\\)\\?;\\s*let repair = [^;]+;\\s*let mut reads = match repair \\{\\s*Some\\(\\(prior, mut missing\\)\\) => \\{\\s*missing\\.extend\\(keys\\.iter\\(\\)\\.filter\\(\\|key\\| !prior\\.contains\\(key\\)\\)\\.cloned\\(\\)\\);\\s*let fresh = prefetch_from\\(&self\\.head, buffers, &missing, cut, valid_from, admission\\)\\.await\\?;.*?prior\\.rebase\\(cut, fresh\\)\\?\\s*\\}\\s*None => \\{[^}]+?prefetch_from\\(&self\\.head, buffers, &keys, cut, valid_from, admission\\)\\.await\\?"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
       "require": {
         "selection requests both change evidence and ordinary seeks": "GuardRows::Seek\\(Some\\(&\\(through, _\\)\\)\\) => \\{\\s*keys.extend\\(change_keys\\(predicate, through\\)\\);\\s*keys.insert\\(ReadKey::BatchTime \\{ pos: through \\}\\);\\s*\\}\\s*GuardRows::Seek\\(None\\) => keys\\.extend\\(sought_keys\\(predicate, meta\\.visibility\\(&predicate\\.table\\.table_ref\\(\\)\\)\\)\\)",
         "selection reads precede arm reads": "(?s)predecessor\\.read_guards\\(request, submit\\.selection_guards\\(\\), assigned, answer_replays, submit\\.rows\\(\\)\\)\\?;.*?fn read_arm\\([^{]+\\{\\s*self\\.read_guards\\(request, request\\.submit\\.arm_observations\\(branch\\), assigned, answer_replays, BTreeSet::new\\(\\)\\)\\?;\\s*self\\.observed_arm = Some\\(branch\\);"
@@ -94,7 +121,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "a retained adapter request bypasses fresh judgment": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound, firing,\\s*\\}\\);\\s*\\}"
+        "a retained adapter request bypasses fresh judgment": "let stored = view\\.receipt_at\\(request\\.anchor, receipt_namespace, &request\\.key\\)\\?;\\s*if request\\.adapter\\.is_some\\(\\) \\{\\s*let canonical_request = request\\.canonical_request\\(\\)\\?;\\s*let vacant = match stored \\{\\s*Slot::Taken\\(stored\\) => \\{\\s*return adapter_resolve::retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, adapter_receipt_retention\\)\\s*\\.map\\(Decision::Answer\\);\\s*\\}\\s*Slot::Vacant\\(vacant\\) => vacant,\\s*\\};\\s*return adapter_resolve::resolve_adapter\\(view, vacant, adapter_resolve::AdapterResolve \\{\\s*request, position, time, census_moment, witnessed_lower, witnessed_upper, now,\\s*canonical_request, typed_places, counter_epoch, answer_replays,\\s*committed_fence_head, legal_erasure_bound,\\s*\\}\\);\\s*\\}"
       }
     },
     {
@@ -107,65 +134,85 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs"
+      ],
       "require": {
         "a retry compares only at the principal's own seat and reports the observed head for foreign history": "check_seat\\(cut, &adapter\\.principal, &adapter\\.submit, key\\)[\\s\\S]*?let log = LogId::of\\(cut\\.basis\\.database\\);\\s*let same_history = !receipt_admission_step::wrong_log\\(submit\\.database_id, log\\.bytes\\(\\)\\);\\s*let same_key = same_history && \\{\\s*let expected = rtdb_typed::submit::receipt_key\\(principal, &submit\\.retry_key\\);\\s*receipt_admission_step::matches_slot\\(\\s*matches!\\(&expected, RetryIdentity::Bounded\\(_\\)\\), expected\\.as_bytes\\(\\),\\s*matches!\\(key, RetryIdentity::Bounded\\(_\\)\\), key\\.as_bytes\\(\\),\\s*\\)\\s*\\};\\s*match receipt_step::seat\\(same_history, same_key\\) \\{\\s*Seat::ForeignHistory => \\{\\s*let \\(log, through, time\\) = receipt_admission_step::regressed_head\\(log, cut\\.basis\\.version\\(\\), cut\\.system_time\\);\\s*Err\\(Refusal::HistoryRegressed \\{ head: Head \\{ cut: LogCut \\{ log, through \\}, time \\} \\}\\)\\s*\\}\\s*Seat::WrongKey => Err\\(Refusal::EvidenceUnavailable\\),\\s*Seat::Matched => Ok\\(\\(\\)\\),",
         "adapter retry checks the slot before comparison and refuses an impossible miss": "let compared = check_slot\\(cut, adapter, &request\\.key\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*SubmitJudge::compare_receipt\\(Some\\(retained\\), adapter\\.work\\.as_ref\\(\\), \\|\\| crate::adapter::ordered_fingerprint\\(adapter, submit, request\\.client_admission_digest\\(\\)\\)\\)\\s*\\}\\);\\s*match compared \\{\\s*Ok\\(Some\\(original\\)\\) => Ok\\(original\\.into_replay\\(\\)\\),\\s*Err\\(refusal\\) => Ok\\(answer\\(&request\\.key, cut, Evidence::Unrecorded\\(refusal\\)\\)\\),\\s*Ok\\(None\\) => Err\\(invalid_record\\(\\)\\),"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/persisted/read_set.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
       "require": {
         "receipt history includes sought rows": "let histories = self\\.points\\.iter\\(\\)\\.chain\\(believed\\)\\.map\\([^;]+?\\.chain\\(self\\.ranges\\.iter\\(\\)\\.chain\\(&self\\.seeks\\)\\s*\\.flat_map\\([^;]+;\\s*for \\(table, events\\) in histories\\.filter\\(\\|\\(table, _\\)\\| \\*\\*table != receipts\\)",
         "unread receipt is a miss in the read set": "let\\s*row\\s*=\\s*slot::probe\\(&self\\.receipts,\\s*anchor,\\s*namespace\\.copied\\(\\),\\s*key\\)\\s*\\.map_err\\(\\|\\(anchor,\\s*namespace,\\s*key\\)\\|\\s*ReadKey::Receipt\\s*\\{\\s*anchor,\\s*namespace,\\s*key\\s*\\}\\)\\?;\\s*Ok\\(row\\.visible\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/state.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
       "require": {
         "the publication row carries the bound units": "(?s)tx\\.bind_receipt_units\\(set\\)\\?;.*?publication_intent: typed\\.and_then\\(\\|typed\\| typed\\.publication_intent\\),.*?stage_record\\(head, &tx, route,.*?StoredReceipt::new\\(tx, publication_intent\\),.*?let row = stored\\.row\\(tx\\.receipt_units\\(\\)\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/fold-core/src/temporal/time_map.rs"],
+      "paths": [
+        "rust/crates/fold-core/src/temporal/time_map.rs"
+      ],
       "require": {
         "receipt routing checks both names used to construct the receipt table": "fn receipts_table\\(\\) -> TableRef \\{ TableRef::new\\(RECEIPTS_TABLE\\.0, RECEIPTS_TABLE\\.1\\) \\}\\s*pub fn is_receipts_table\\(table: &TableRef\\) -> bool \\{\\s*super::table_class::matches_name\\(table, RECEIPTS_TABLE\\.0, RECEIPTS_TABLE\\.1\\)\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/erasure/event_step.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/erasure/event_step.rs"
+      ],
       "require": {
         "only receipts supply their decision position": "fn seen_of\\(receipt: bool, recorded: u64\\) -> Option<u64> \\{\\s*if receipt \\{ Some\\(recorded\\) \\} else \\{ None \\}\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/erasure.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/erasure.rs"
+      ],
       "require": {
         "receipt closure uses the recorded position": "match event_step::seen_of\\(is_receipts_table\\(table\\), header\\.version\\(\\)\\.transaction_version\\(\\)\\.0\\) \\{\\s*Some\\(recorded\\) => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_dependency\\(&unit\\.0, recorded\\)\\),\\s*None => units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes_in_memory\\(&unit\\.0\\)\\),\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/persisted/read_set/keys.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/keys.rs"
+      ],
       "require": {
         "receipt reads select the winner at the requested valid time": "let event = visible::selected_event\\(&self\\.events, self\\.at, None\\)\\?;",
         "a redacted receipt remains occupied at its recorded time": "visible::selected_receipt\\(&event\\.operation, event\\.header\\(\\)\\.version\\(\\)\\.transaction_version\\(\\)\\.0, event\\.system_from\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/receipts.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
       "require": {
         "repair precedes disclosure or absence": "let result = read\\(&reads\\);\\s*query::answer\\(result, reads\\.into_misses\\(\\)\\)",
         "the read footprint seeds the attachment": "(?s)fn bind_receipt_units\\([^{]+\\{[^}]*let mut entries = set\\.dependencies\\(\\);.*?self\\.receipt_units = entries;"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/receipts/retained.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/receipts/retained.rs"
+      ],
       "require": {
         "redaction cannot enter the absent arm": "Some\\(Retained::Redacted \\{ position, \\.\\. \\}\\) => ReceiptState::Redacted \\{ position \\},"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer/publication.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
+      ],
       "require": {
         "settling a retained publication finishes its erasure": "Ask::Settle => Told::Settled\\(heard\\(db\\.settle_earlier_decision\\(\\)\\.await\\)\\),[\\s\\S]*?async fn settle_earlier_decision\\(&mut self\\) -> Result<\\(\\)> \\{\\s*self\\.require_admitted\\(RequestKind::Write\\)\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\s*\\}"
       }

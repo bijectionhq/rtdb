@@ -60,10 +60,8 @@ impl State {
             let empty = kept.is_empty();
             state_step::keep_bucket(key, kept, empty).map(|(key, bucket)| (key.clone(), bucket))
         }).collect();
-        self.deadlines.retain(|row, _| {
-            let wakeup = rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_some();
-            state_step::deadline_stays(wakeup, !wakeup && filter.contains(&row.table, &row.row_key))
-        });
+        self.deadlines.retain(|row, _| filter.contains(&row.table, &row.row_key));
+        self.settle_interests();
         self.inherit_expiries(filter);
         Arc::make_mut(&mut self.carries).inherit(filter)
     }
@@ -173,12 +171,14 @@ impl State {
         let at = position.0;
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?.0;
         if let Recorded::Applied { row_deadlines, cancelled, .. } = &decided.recorded {
+            self.end_removed(&decided.writes, time, erased);
             for cancel in cancelled {
                 let row = RowAddress { table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec() };
                 let mut slots = self.deadlines.get(&row).cloned().unwrap_or_default();
                 slots.end(&cancel.address.role);
                 self.deadlines.replace(row, slots);
             }
+            if !cancelled.is_empty() { self.settle_interests(); }
             for (edit, receipt) in decided.arm.deadlines.iter().zip(row_deadlines) {
                 let mutation = receipt.mutation_ordinal as usize;
                 let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
@@ -347,7 +347,6 @@ impl State {
             // It has no address, so the sort puts it before the table's rows.
             feed.push(StoredChange {
                 series_ordinal: 0, removal: Default::default(), visibility: after.and_then(|table| table.visibility.clone()),
-                column_coordinates: Default::default(),
                 change: RowChange { table: name, place: Vec::new(), id: Vec::new(), before: Vec::new(), action: ChangeAction::Schema },
             });
         }
@@ -357,7 +356,7 @@ impl State {
                 series_ordinal += 1;
                 let table = self.tables.get(&edit.table).ok_or(Refusal::EvidenceUnavailable)?;
                 feed.push(StoredChange {
-                    series_ordinal, removal: Default::default(), visibility: table.visibility.clone(), column_coordinates: Default::default(),
+                    series_ordinal, removal: Default::default(), visibility: table.visibility.clone(),
                     change: RowChange {
                         table: edit.table.clone(), place: edit.place.clone(), id: edit.series_id.clone(),
                         before: Vec::new(), action: ChangeAction::InstantSeries(edit.clone()),
@@ -417,7 +416,7 @@ impl State {
             EventOperation::Erased => unreachable!("a batch writes no purged version"),
         };
         let removal = Removal { units, masked: false, masks_image, masked_put: false };
-        feed.push(StoredChange { series_ordinal: 0, removal, visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
+        feed.push(StoredChange { series_ordinal: 0, removal, visibility: storage.visibility.clone(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });
         storage.append(key, Event { version, at, owner: database, valid, operation }, erased, (at, time), delta, changed);

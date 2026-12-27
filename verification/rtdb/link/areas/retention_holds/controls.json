@@ -35,10 +35,10 @@
     "theorem": "link_fence_stands"
   },
   {
-    "name": "standing_suspension_forgets_the_wakeup_cursor",
+    "name": "a_retired_fence_still_holds",
     "file": "rust/crates/writer/src/retention/floor_step.rs",
-    "find": "window_lane_spec(after, Some(fence))",
-    "replace": "Some(fence)",
+    "find": "if fence_stands(fence, raised, retired) { Some(fence) } else { None }",
+    "replace": "if fence_stands(fence, raised, retired) { Some(fence) } else { Some(fence) }",
     "theorem": "link_fenced"
   },
   {

@@ -361,9 +361,6 @@ pub trait DueExecutor: Send + Sync {
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp>;
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
     async fn fire_row_deadline(&self, db: Db, timer: &rtdb_row_deadlines::EventTimer) -> Result<()>;
-    async fn convert_wakeup_firings(
-        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
-    ) -> Result<FireOutcome>;
 
     /// Finishes or takes back the restore that hides the head of `db`. Without one, it only makes sure that the restore which
     /// armed this due can hide the head no more. `due_since` is the time the due was armed for, which no later wait moves.
@@ -942,15 +939,6 @@ impl DueReporter for CellDueReporter {
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<rtdb_writer::due::NamedDeadlines>> + Send + 'a>> {
         Box::pin(row_deadlines::holds_deadline_of(&self.registers, cell, Db(log.database()), log, erased, memory))
-    }
-
-    fn arm_wakeup_conversion(
-        &self, database: Uuid, enrollment: Uuid, generation: rtdb_value::coord::Version,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move {
-            let marker = DueMarker::wakeup_conversion(self.pool.clone(), Db(database), enrollment, generation);
-            self.arm(database, DatabaseDue::new(marker, &self.armed_by)).await
-        })
     }
 
     fn arm_index_stage_expiry(

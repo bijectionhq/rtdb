@@ -1,6 +1,6 @@
-//! Composition laws for archives, wakeup edits and decision waves.
+//! Composition laws for archives and decision waves.
 
-use crate::{archive_step, decision_w31_step, decisions_w31_step};
+use crate::{archive_step, decisions_w31_step};
 use vstd::prelude::*;
 
 verus! {
@@ -31,22 +31,6 @@ proof fn bodies_take_room_in_either_order(room: int, one: int, other: int, prefi
     ensures
         archive_step::left_after(archive_step::left_after(room, one, prefix), other, prefix)
             == archive_step::left_after(archive_step::left_after(room, other, prefix), one, prefix),
-{
-}
-
-/// A lane is asked only of an enrollment that has lanes to edit.
-proof fn a_lane_that_is_asked_for_can_be_edited(whole: bool, keyed: bool)
-    requires decision_w31_step::asks_lane(whole, keyed),
-    ensures decision_w31_step::inside(keyed, None), decision_w31_step::inside(keyed, Some(true)),
-{
-}
-
-/// Once a table has a range, no later interest takes it away, and the order of two interests does not matter.
-proof fn a_range_stays(before: bool, one: bool, other: bool)
-    ensures
-        before ==> decision_w31_step::ranged_after(decision_w31_step::ranged_after(before, one), other),
-        decision_w31_step::ranged_after(decision_w31_step::ranged_after(before, one), other)
-            == decision_w31_step::ranged_after(decision_w31_step::ranged_after(before, other), one),
 {
 }
 

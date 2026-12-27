@@ -82,7 +82,6 @@
     "proof::evidence_step::evidence_uses_memory": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::signs_no_more_refusal": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::born_of_another_meta": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::evidence_step::committed_entry_matches": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::sealed_pack_read_window": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::recent_frame_eligible": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::decision_step::lags_an_erase_error": "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs",
@@ -1077,23 +1076,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
           "function": "born_of_another_meta",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_evidence_committed_entry_allows_lte": {
-      "defect": "committed_entry_matches accepts any read_lsn <= expected_lsn.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "find": "pub fn committed_entry_matches(read_lsn: u64, expected_lsn: u64) -> bool {\n    read_lsn == expected_lsn\n}",
-          "replace": "pub fn committed_entry_matches(read_lsn: u64, expected_lsn: u64) -> bool {\n    read_lsn <= expected_lsn\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-          "function": "committed_entry_matches",
           "category": "postcondition not satisfied"
         }
       ]

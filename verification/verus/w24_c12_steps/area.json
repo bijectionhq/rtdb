@@ -45,9 +45,6 @@
     "proof::key_home_step::distinct": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::unversioned": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::bucket_conflict": "rust/crates/deploy/src/providers/key_home_step.rs",
-    "proof::deadlines_step::needs_keys": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-    "proof::deadlines_step::layout_entry": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-    "proof::deadlines_step::retained": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
     "proof::deadlines_step::transaction": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
     "proof::deadlines_step::durable": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
     "proof::deadlines_step::pending": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
@@ -553,57 +550,6 @@
         {
           "file": "rust/crates/deploy/src/providers/key_home_step.rs",
           "function": "bucket_conflict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_deadlines_needs_keys": {
-      "defect": "Reloads only a populated wakeup registry.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    !loaded\n}\n",
-          "replace": "    loaded\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "needs_keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_deadlines_layout_entry": {
-      "defect": "Drops the enrolled principal's layout.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    match layout {\n        Some(value) => Some((id, (principal, value))),\n        None => None,\n    }\n}\n",
-          "replace": "    match layout {\n        Some(_) => None,\n        None => None,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "layout_entry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_deadlines_retained": {
-      "defect": "Undercharges a saturated registry.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    if layouts > u64::MAX - keys { u64::MAX } else { keys + layouts }\n}\n",
-          "replace": "    if layouts > u64::MAX - keys { keys } else { keys + layouts }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "retained",
           "category": "postcondition not satisfied"
         }
       ]

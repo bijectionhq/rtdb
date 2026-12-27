@@ -36,27 +36,11 @@ pub(in crate::transact) fn retry_adapter(
 /// Pass the validated commit image through the judge to its matching request.
 fn retained(stored: StoredReceipt) -> Result<RetainedReceipt<Receipt>> {
     let receipt = &stored.receipt;
-    if !receipt_step::comparable(receipt.adapter.is_some(), receipt.sources_retired()) {
+    if receipt.adapter.is_none() {
         return Err(crate::transact::receipts::conflicting_key());
     }
     crate::transact::outcome::check_adapter_receipt(receipt)?;
     Ok(RetainedReceipt::Comparable { fingerprint: stored.fingerprint, recorded: stored.receipt })
-}
-
-fn retirement(error: &Anomaly) -> bool {
-    error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired))
-}
-
-impl Receipt {
-    pub(in crate::transact) fn sources_retired(&self) -> bool {
-        self.frameless_refusal().is_some_and(retirement)
-    }
-
-    /// Only the firing gate's frameless refusal needs derived evidence.
-    /// Answer it from the stored outcome on the first reply and every retry.
-    pub fn into_answer(self) -> Self {
-        self.project_answer(|error| retirement(error).then(|| Refusal::Wakeup(Box::new(error.clone()))))
-    }
 }
 
 pub(super) fn check_slot(cut: Cut, adapter: &AdapterSubmission, key: &RetryIdentity) -> std::result::Result<(), Refusal> {
@@ -113,13 +97,10 @@ fn retry_seats_compare_the_lifetime_every_byte_and_the_whole_log() {
 
 #[cfg(test)]
 #[test]
-fn history_precedes_key_comparison_and_retirement_is_the_only_frameless_exception() {
-    use receipt_step::{Seat, comparable, seat};
+fn history_precedes_key_comparison() {
+    use receipt_step::{Seat, seat};
     assert!(matches!(seat(false, false), Seat::ForeignHistory));
     assert!(matches!(seat(false, true), Seat::ForeignHistory));
     assert!(matches!(seat(true, false), Seat::WrongKey));
     assert!(matches!(seat(true, true), Seat::Matched));
-    assert!(!comparable(false, false));
-    assert!(comparable(false, true));
-    assert!(comparable(true, false));
 }

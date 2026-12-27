@@ -15,13 +15,6 @@ pub(super) enum PinReport {
     Witness,
 }
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: writer_floor
-pub(super) enum WakeupWindow {
-    Live(u64, u64),
-    Checkpoint(u64),
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -49,11 +42,6 @@ pub(super) open spec fn pin_report_spec(held: u64, requested: u64, clamp: u64) -
 // lean-link: writer_floor = RTDB.Writer.FloorRaise.rollover
 pub open spec fn roll_past_cut_spec(cut: Option<Option<u64>>, raised: Option<u64>) -> bool {
     match cut { Some(previous) => previous != raised, None => false }
-}
-
-// lean-link: writer_floor = RTDB.Writer.FloorRaise.wakeupWindow
-pub(super) open spec fn wakeup_window_spec(head: u64, floor: u64, cap: Option<u64>) -> WakeupWindow {
-    match cap { Some(last) => WakeupWindow::Checkpoint(last), None => WakeupWindow::Live(head, floor) }
 }
 
 // lean-link: writer_floor = RTDB.Writer.FloorRaise.target
@@ -114,27 +102,6 @@ pub(super) fn roll_past_cut(cut: Option<Option<u64>>, raised: Option<u64>) -> bo
 pub(super) fn pin_report(held: u64, requested: u64, clamp: u64) -> PinReport {
     if !limits_raise(held, requested) { return PinReport::Outside; }
     if clamp == held { PinReport::Witness } else { PinReport::Below }
-}
-
-/// Placed lanes live elsewhere. A seated log takes precedence over a fresh reader.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if placed { None } else { match seated { Some(log) => Some(log), None => fresh } },
-))]
-pub(super) fn wakeup_log<T>(placed: bool, seated: Option<T>, fresh: Option<T>) -> Option<T> {
-    match (placed, seated) {
-        (true, _) => None,
-        (false, Some(log)) => Some(log),
-        (false, None) => fresh,
-    }
-}
-
-/// A restore reads the checkpoint at its cap, independently of the current head and floor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == wakeup_window_spec(head, floor, cap)))]
-pub(super) fn wakeup_window(head: u64, floor: u64, cap: Option<u64>) -> WakeupWindow {
-    match cap {
-        None => WakeupWindow::Live(head, floor),
-        Some(through) => WakeupWindow::Checkpoint(through),
-    }
 }
 
 /// A request past the head is refused even when a lower hold would clamp it.
@@ -216,13 +183,4 @@ fn a_pin_only_witnesses_a_strict_clamp_at_its_own_cursor() {
     assert!(matches!(pin_report(5, 7, 4), PinReport::Below));
     assert!(matches!(pin_report(7, 7, 7), PinReport::Outside));
     assert!(matches!(pin_report(8, 7, 8), PinReport::Outside));
-}
-
-#[test]
-fn a_capped_wakeup_read_ignores_the_live_floor() {
-    assert_eq!(wakeup_log(true, Some(1), Some(2)), None);
-    assert_eq!(wakeup_log(false, Some(1), Some(2)), Some(1));
-    assert_eq!(wakeup_log(false, None, Some(2)), Some(2));
-    assert!(matches!(wakeup_window(9, 6, None), WakeupWindow::Live(9, 6)));
-    assert!(matches!(wakeup_window(9, 6, Some(0)), WakeupWindow::Checkpoint(0)));
 }

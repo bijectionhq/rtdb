@@ -10,8 +10,7 @@ variable {A : Type}
 
 /- Passive projections of tx/proto/outcome.proto after leaf decoding.
    A denotes the recorded adapter payload without its redundant head.
-   The scope of this path is direct Submit (including its frameless firing
-   refusal). It excludes validation, unrecorded answers and owner shares.
+   The scope of this path is direct Submit. It excludes validation, unrecorded answers and owner shares.
    Request is the symbolic opening of the canonical comparison input.
    The receipt key denotes the scoped ledger identity under the same
    correspondence as Retained.Slot, never a recovery of principal bytes

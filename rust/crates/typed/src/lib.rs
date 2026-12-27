@@ -162,16 +162,14 @@ impl instant::Sample {
 /// Records with optional fields that require a self-describing checkpoint representation.
 pub mod checkpoint {
     use crate::{
-        changes::{ChangeCursor, lanes::LaneProgress},
         model::Defined,
-        submit::{Recorded, wakeup_lane::{AdmittedInterest, WakeupLaneAddress}},
+        submit::{Recorded, interest::DeclaredInterest},
     };
 
     #[derive(serde::Serialize, serde::Deserialize)]
     pub struct Catalog {
         pub definitions: Vec<Defined>,
-        pub enrollments: Vec<AdmittedInterest>,
-        pub progress: Vec<(WakeupLaneAddress, LaneProgress<ChangeCursor>)>,
+        pub interests: Vec<DeclaredInterest>,
     }
 
     /// Writes a value of a type with optional fields as its self-describing bytes, inside a form that is not.

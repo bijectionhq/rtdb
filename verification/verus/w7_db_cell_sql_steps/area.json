@@ -29,7 +29,6 @@
     "proof::serving_step::floor_raise_wakes": "rust/crates/database/src/serving/serving_step.rs",
     "proof::serving_step::witness_cause_time_source": "rust/crates/database/src/serving/serving_step.rs",
     "proof::adapter_changes_step::keyed_scan_limit": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-    "proof::adapter_changes_step::other_lane_erase_requires_check": "rust/crates/database/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::unsigned_erase_requires_check": "rust/crates/database/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::keyed_receipt_within_window": "rust/crates/database/src/feeds/adapter_changes_step.rs",
     "proof::adapter_changes_step::owner_cursor_past_complete": "rust/crates/database/src/feeds/adapter_changes_step.rs",
@@ -367,23 +366,6 @@
         {
           "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
           "function": "keyed_scan_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "adapter_changes_other_lane_checks_same_lane": {
-      "defect": "Other-lane erase check fails to skip erases in the same lane.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-          "find": "    erase_at > receipt_at && has_signed_route && !in_same_lane\n}",
-          "replace": "    erase_at > receipt_at && has_signed_route\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/feeds/adapter_changes_step.rs",
-          "function": "other_lane_erase_requires_check",
           "category": "postcondition not satisfied"
         }
       ]

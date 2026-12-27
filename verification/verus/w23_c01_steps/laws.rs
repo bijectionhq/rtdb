@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{control_step, ended_nodes_step, firing_authority_step, letters_step, outcome_step, purge_step};
+use crate::{admission_roots_step, control_step, ended_nodes_step, letters_step, outcome_step, purge_step};
 use vstd::prelude::*;
 
 verus! {
@@ -103,8 +103,8 @@ proof fn a_settled_log_line_has_no_hold(in_order: bool, holds: nat)
 /// A recorded policy does not move where a capability stands, and without one no configured grant stands.
 proof fn a_policy_moves_no_capability(roots: u64, one: Option<u64>, other: Option<u64>)
     ensures
-        firing_authority_step::stands_at(true, roots, one) == firing_authority_step::stands_at(true, roots, other),
-        firing_authority_step::stands_at(false, roots, None) is None,
+        admission_roots_step::stands_at(true, roots, one) == admission_roots_step::stands_at(true, roots, other),
+        admission_roots_step::stands_at(false, roots, None) is None,
 {
 }
 

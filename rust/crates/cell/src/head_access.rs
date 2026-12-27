@@ -60,7 +60,7 @@ pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATI
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use table_storage_totals::{ChangedHead, StorageTotals, TotalsAt, TotalsContents, TotalsCut};
 pub use row_deadlines::{
-    ARMED_DEADLINE_SCAN, DatabaseFiredDues, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, WakeupDebtRead,
+    ARMED_DEADLINE_SCAN, DatabaseFiredDues, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark,
 };
 pub use rtdb_cell_due::fired_dues::{FiredDatabasePosition, FiredDue, FiredDuePosition, FiredSelection, FiredTables};
 pub use rtdb_cell_due::listing_step::SILENT_DATABASES;

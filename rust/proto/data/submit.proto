@@ -6,7 +6,7 @@ import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
-import "data/wakeups_and_deadlines.proto";
+import "data/row_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -240,7 +240,8 @@ message Mutation {
     Retract retract = 9;
     PrepareIndex prepare_index = 10;
     UniqueCondition require_unique = 11;
-    WakeupEdit wakeup = 12;
+    // Requires typed.change-interests.
+    ChangeInterestEdit interest = 12;
     // Assert a guard at the ordered predecessor only if this arm is selected.
     // Requires typed.arm-observations. It does not choose or change the arm.
     Guard observe = 21;

@@ -104,7 +104,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "forbid": {
-        "the sized write loop never invokes legacy write or Exact sealing": "\\.plane\\(\\)\\.(?:write|write_wakeup|seal)\\("
+        "the sized write loop never invokes legacy write or Exact sealing": "\\.plane\\(\\)\\.(?:write|seal)\\("
       }
     },
     {

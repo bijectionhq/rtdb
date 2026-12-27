@@ -4,7 +4,6 @@
     "rust/crates/typed-memory/src/memory/controls.rs",
     "rust/crates/adapter-api/src/typed/outcome.rs",
     "rust/crates/adapter-api/src/typed/purge.rs",
-    "rust/crates/host/src/firing_authority.rs",
     "rust/crates/host/src/logkeeper_logs/ended_nodes.rs",
     "rust/crates/text/src/letters.rs"
   ],
@@ -40,7 +39,7 @@
     "proof::purge_step::leads_family": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::member_fits": "rust/crates/adapter-api/src/typed/purge_step.rs",
     "proof::purge_step::states_mask": "rust/crates/adapter-api/src/typed/purge_step.rs",
-    "proof::firing_authority_step::standing_version": "rust/crates/host/src/firing_authority_step.rs",
+    "proof::admission_roots_step::standing_version": "rust/crates/host/src/admission_roots_step.rs",
     "proof::ended_nodes_step::has_lasted": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
     "proof::ended_nodes_step::turn_of": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
     "proof::ended_nodes_step::is_named": "rust/crates/host/src/logkeeper_logs/ended_nodes/ended_nodes_step.rs",
@@ -551,14 +550,14 @@
       "defect": "Lets a capability stand at the version of the policy.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/firing_authority_step.rs",
+          "file": "rust/crates/host/src/admission_roots_step.rs",
           "find": "pub(crate) fn standing_version(capability: bool, roots: u64, policy: Option<u64>) -> Option<u64> {\n    if capability { Some(roots) } else { policy }\n}\n",
           "replace": "pub(crate) fn standing_version(capability: bool, roots: u64, policy: Option<u64>) -> Option<u64> {\n    policy\n}\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/firing_authority_step.rs",
+          "file": "rust/crates/host/src/admission_roots_step.rs",
           "function": "standing_version",
           "category": "postcondition not satisfied"
         }

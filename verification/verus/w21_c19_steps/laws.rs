@@ -83,10 +83,4 @@ proof fn an_index_boundary_is_due_exactly_when_reached(at: i64, start: i64)
 {
 }
 
-proof fn a_retained_window_keeps_its_unnamed_erases(after: u64, through: u64, floor: u64, version: u64)
-    requires history::searches(after, through, false), floor <= after < version <= through,
-    ensures history::retained(version, floor), history::unnamed(version, false) == Some(version),
-{
-}
-
 }

@@ -1,0 +1,101 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/submit/interest.rs"
+      ],
+      "require": {
+        "an interest needs the authority to read every row of its database": "if\\s*scope\\s*==\\s*Some\\(&ScopeFilter::Unrestricted\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*Err\\(Anomaly::from_code\\(Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\)\\.code\\(\\),",
+        "a commit ends the interests of the rows that it removes, then takes its own edits, and tells what remains": "next\\.0\\.retain\\(\\|deadline,\\s*_\\|\\s*!removes\\(&deadline\\.row\\(\\)\\)\\);[\\s\\S]*?for\\s*edit\\s*in\\s*edits\\(ops\\)\\s*\\{\\s*next\\.edit\\(principal,\\s*edit,\\s*&mut\\s*decision\\)\\?;\\s*\\}[\\s\\S]*?observe\\(&next,\\s*&mut\\s*decision\\)\\?;",
+        "a declaration is judged by the owner and the selection that stand at its address and by both quotas": "let\\s*held\\s*=\\s*self\\.0\\.get\\(deadline\\)\\.map\\(\\|entry\\|\\s*Held\\s*\\{\\s*owned:\\s*entry\\.principal\\s*==\\s*principal,\\s*same:\\s*entry\\.interest\\s*==\\s*\\*interest\\s*\\}\\);\\s*let\\s*owned\\s*=\\s*self\\.0\\.values\\(\\)\\.filter\\(\\|entry\\|\\s*entry\\.principal\\s*==\\s*principal\\)\\.count\\(\\);\\s*match\\s*interest_step::declares\\(held,\\s*owned,\\s*self\\.0\\.len\\(\\),\\s*MAX_PRINCIPAL_INTERESTS,\\s*MAX_DATABASE_INTERESTS\\)\\s*\\{",
+        "only its owner withdraws an interest": "if\\s*self\\.0\\.get\\(deadline\\)\\.is_some_and\\(\\|entry\\|\\s*entry\\.principal\\s*!=\\s*principal\\)\\s*\\{\\s*return\\s*Err\\(not_owned\\(\\)\\);\\s*\\}\\s*self\\.0\\.remove\\(deadline\\);",
+        "a changed key without a place tells every interest on its table": "None\\s*=>\\s*\\{\\s*unplaced\\.insert\\(table\\.clone\\(\\)\\);\\s*\\}[\\s\\S]*?self\\.observe_tables\\(decision,\\s*&unplaced\\);",
+        "a restore and a continuing birth arm every interest again": "for\\s*deadline\\s*in\\s*self\\.0\\.keys\\(\\)\\s*\\{\\s*slots\\.entry\\(deadline\\.row\\(\\)\\)\\.or_default\\(\\)\\.rearm_interest\\(deadline\\.role\\.clone\\(\\),\\s*rearm\\.event\\(deadline\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/row_deadlines/interests.rs"
+      ],
+      "require": {
+        "a transaction tells its interests of its rows, its series edits, the samples it erased and the tables it drops": "interests\\.observe_rows\\(decision,\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(Effect::changed_row\\)\\s*\\.chain\\(series\\.iter\\(\\)\\.map\\(\\|\\(table,\\s*key\\)\\|\\s*\\(table,\\s*key\\.as_slice\\(\\)\\)\\)\\)\\);\\s*interests\\.observe_places\\(decision,\\s*write\\.erased_series\\.iter\\(\\)\\.map\\(\\|\\(table,\\s*place\\)\\|\\s*\\(table,\\s*place\\.as_slice\\(\\)\\)\\)\\);[\\s\\S]*?interests\\.observe_tables\\(decision,\\s*&removals\\.tables\\);",
+        "an interest ends with a row whose last version an erase took": "removals\\.rows\\.extend\\(write\\.emptied_rows\\.iter\\(\\)\\.cloned\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/lib.rs"
+      ],
+      "require": {
+        "the append that changes an interest also records the checkpoint of its version": "let\\s*mut\\s*next\\s*=\\s*self\\.commit_deadline_edits\\(roots,\\s*base\\.as_ref\\(\\),\\s*edits\\.slots,\\s*edits\\.fired,\\s*None\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(decided\\)\\s*=\\s*decided\\.filter\\(\\|_\\|\\s*changed\\)\\s*\\{\\s*next\\s*=\\s*self\\.record_interest_cut\\(next,\\s*decided\\.at\\)\\.await\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "a restore below a retired erase names the earliest version that it still reaches": "let\\s*Some\\(unnamed\\)\\s*=\\s*head\\.unnamed_erase_after\\(Version\\(position\\)\\)\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?Err\\(match\\s*earliest_restore\\(unnamed\\.0,\\s*floor,\\s*self\\.restore_head\\(\\)\\?\\.0\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a commit that changes a row and signs no address of it is refused": "if owes_an_address\\(effect\\) && keyed_rows\\.len\\(\\) == signed \\{ return Err\\(crate::errors::invalid_record\\(\\)\\); \\}\\s*row_slots\\.push\\([^;]*;\\s*\\} else if address_admitted && owes_an_address\\(effect\\) \\{\\s*return Err\\(crate::errors::invalid_record\\(\\)\\);\\s*\\}",
+        "an address is owed for every row change that an interest or a feed is matched with": "effect\\.row_change\\(\\)\\.zip\\(effect\\.changed_row\\(\\)\\)\\.is_some_and\\(\\|\\(change, \\(table, key\\)\\)\\|\\s*change\\.owes_an_address\\(typed_data_table\\(table\\), rtdb_value::place::split_key\\(key\\)\\.is_some\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/record_effect.rs"
+      ],
+      "require": {
+        "each kind of effect that changes no row says so by name, so a new kind has to say whether it is told of": "Self::CountGroup \\{ \\.\\. \\} \\| Self::Place \\{ \\.\\. \\} \\| Self::CensusIndex \\{ \\.\\. \\} \\| Self::FamilyErase \\{ \\.\\. \\} \\| Self::RowsOwed \\{ \\.\\. \\}\\s*\\| Self::HeldCopies \\{ \\.\\. \\} \\| Self::FoldExpired \\{ \\.\\. \\} \\| Self::BindingPremise \\{ \\.\\. \\} \\| Self::LineageAttach\\(_\\) => None,\\s*\\}\\s*\\}\\s*/// What it is, apart from the rows",
+        "one function names the row that an effect changes, for the matcher and for the signer": "pub fn changed_row\\(&self\\) -> Option<\\(&TableRef, &\\[u8\\]\\)> \\{\\s*match self \\{\\s*Self::Put \\{ table, cells, \\.\\. \\} => match cells\\.get\\(\"_id\"\\) \\{\\s*Some\\(Value::Binary\\(key\\)\\) => Some\\(\\(table, key\\)\\),\\s*_ => None,\\s*\\},\\s*Self::EraseVersions \\{ versions, \\.\\. \\} if versions\\.is_empty\\(\\) => None,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the staged head names the places that an erase took a sample from and the rows that it emptied": "let erased_series = candidate\\.write\\(\\)\\.erased_series\\(\\)\\.clone\\(\\);\\s*let emptied_rows = candidate\\.write\\(\\)\\.emptied_rows\\(\\)\\.clone\\(\\);\\s*let decision = writer\\.pipeline\\.stage_decided\\(candidate\\)\\?;[\\s\\S]*?family_mask_read,\\s*erased_series,\\s*emptied_rows,\\s*decision: Some\\(decision\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/lineage_masks.rs"
+      ],
+      "require": {
+        "the mask of an inherited erase carries what it takes from the tables that interests follow": "let masked = self\\.masked_places\\(&head, &masks, version\\)\\.await\\?;[\\s\\S]*?append_lineage_mask\\(writer_epoch, sections, removals, masked\\)\\.await\\?;[\\s\\S]*?let rows = head\\.rows_under_masks\\(&self\\.buffers, &self\\.options\\.memory, masks, &followed\\)\\.await\\?;[\\s\\S]*?let \\(_, lost\\) = head\\.meta\\.instant_series\\(\\)\\.close_at\\(version, &closed\\)\\?;\\s*let series = lost\\.places\\.into_iter\\(\\)[\\s\\S]*?Ok\\(MaskedPlaces \\{ rows, series \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "an awake restore is refused below a retired erase before its record": "drive\\(lent\\(rewind_run::begin\\(false\\),\\s+port\\),[\\s\\S]*?match\\s+found\\.map_err\\(no_rewind\\)\\?\\s+\\{[\\s\\S]*?\\.append_restore\\([\\s\\S]*?impl\\s+AwakePort<'_,\\s+'_>\\s+\\{(?:(?!struct HiddenPort)[\\s\\S])*?Ask::Erases\\s+=>\\s+forks\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?,\\s*Ask::Name\\s+\\{\\s+position\\s+\\}\\s+=>\\s+forks\\.database\\.fork_history\\(\\)\\.require_named_erases\\(position,\\s+self\\.floor\\)\\?,",
+        "a parked restore is refused below a retired erase before its record": "drive\\(lent\\(rewind_run::begin\\(true\\),\\s+port\\),[\\s\\S]*?match\\s+found\\.map_err\\(no_rewind\\)\\?\\s+\\{[\\s\\S]*?let\\s+segment\\s+=\\s+attempt\\.reserve\\(at\\)\\.await\\?;[\\s\\S]*?impl\\s+HiddenPort<'_,\\s+'_>\\s+\\{[\\s\\S]*?Ask::Erases\\s+=>\\s+forks\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?,\\s*Ask::Name\\s+\\{\\s+position\\s+\\}\\s+=>\\s+forks\\.database\\.fork_history\\(\\)\\.require_named_erases\\(position,\\s+self\\.floor\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the append of a mask keeps the places that it takes from": "write\\.head_removals = removals;\\s*write\\.masked = masked;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head/row_lookup.rs"
+      ],
+      "require": {
+        "a mask names each row that it takes a version from, also one that has changed since": "let subjects: BTreeSet<_> = erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);\\s*let keys = crate::persisted::unmasked_row_keys\\(self, storage, memory, table, &subjects\\)\\.await\\?;"
+      }
+    }
+  ]
+}

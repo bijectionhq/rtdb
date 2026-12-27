@@ -148,7 +148,7 @@ fn ended_slots<'a>(
         .filter(move |(slot, _)| extent.slots.get(*slot as usize).is_some_and(|image| sample_retention_step::in_extent(first, last, image.start)))
 }
 
-/// What a closure took from readers. The places go to the wakeups that follow them and are not kept in the history.
+/// What a closure took from readers. The places go to the interests that select them and are not kept in the history.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LostSamples {
     pub places: BTreeSet<(rtdb_value::id::TableRef, Vec<u8>)>,
@@ -1337,12 +1337,6 @@ mod tests {
         let raise = |v: u64| crate::history::control_section(&crate::sections::HistoryFloorRaised { position: Version(v), time: v as i64 * 10 });
         assert_eq!(settled.fold_control(&raise(2), 9)?.instant_series(), settled.instant_series());
         assert_eq!(reopen(&settled.fold_control(&raise(7), 9)?)?.instant_series().retained_floor(), Version(7));
-        // The line of the series starts at its edits, and that of the rows does not.
-        use rtdb_typed::changes::{LossReason, LostHistory, WriterChangeCursor};
-        let after = WriterChangeCursor::commit(Version(1));
-        let below = Some(LostHistory { through: Version(4), reason: LossReason::BelowFloor });
-        assert_eq!(settled.series_line().lost(after, Version(4)), below);
-        assert_ne!(settled.named_line().lost(after, Version(4)), below);
 
         // The mark of an erase goes with the edits before it.
         let (series, _) = head.advance(cut(9))?.instant_series().close_at(Version(9), &[KeyId::of(&[1; 8])].into())?;

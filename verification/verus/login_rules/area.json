@@ -17,7 +17,6 @@
     "proof::login_step::in_block": "rust/crates/auth/src/login_step.rs",
     "proof::login_step::admitted": "rust/crates/auth/src/login_step.rs",
     "proof::principal_step::over_whole_database": "rust/crates/principal/src/principal_step.rs",
-    "proof::login_step::covers_write": "rust/crates/auth/src/login_step.rs",
     "proof::laws::no_rule_lets_nobody_in": "verification/verus/login_rules/laws.rs",
     "proof::laws::no_weaker_method_by_another_name": "verification/verus/login_rules/laws.rs",
     "proof::laws::a_chain_is_held_by_a_key": "verification/verus/login_rules/laws.rs",
@@ -197,23 +196,6 @@
         {
           "file": "rust/crates/principal/src/principal_step.rs",
           "function": "over_whole_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_label_replaces_write": {
-      "defect": "A grant without Write covers a write of the labels that it names.",
-      "mutate": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "find": "    writes && (all_labels || each_label_named)\n}",
-          "replace": "    all_labels || each_label_named\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/auth/src/login_step.rs",
-          "function": "covers_write",
           "category": "postcondition not satisfied"
         }
       ]

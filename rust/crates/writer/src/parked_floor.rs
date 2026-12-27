@@ -17,23 +17,19 @@ use rtdb_erase_ledger::erase_ledger::{ErasureReader, MaskingMarks};
 use rtdb_fold_persisted::{
     catalog::{PageCache, roots::Catalogs},
     durable_roots::{ColdImage, StoredRoots},
-    head::HeadState,
     meta::HeadLimits,
 };
 use rtdb_history::frame_facts::FrameFacts;
 use rtdb_keys::{KeyService, StorageDomain, lineage::LineageSecrets, names::LineageId};
 use rtdb_lineage::lineage_secrets;
-use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, log_error, restorable_floor::RestorableFloor};
+use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
 use rtdb_read_tiers::cache::CacheBudget;
-use rtdb_row_deadlines::{DeadlineStore, RowDeadlineIndex};
-use rtdb_store::register::Db;
 use rtdb_tx::replay::Committed;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use crate::retention::RetentionSnapshot;
 use rtdb_value::{
-    coord::Version,
     error::{Anomaly, Result},
     timestamp::Timestamp,
 };
@@ -57,7 +53,6 @@ pub struct ParkedFloorParts {
     pub adapter_receipt_retention: Duration,
     pub successors: Arc<dyn SuccessorSource>,
     pub masking_marks: Option<MaskingMarks>,
-    pub row_deadline_store: Option<DeadlineStore>,
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     pub frame_facts: &'static dyn FrameFacts,
     pub head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
@@ -84,7 +79,6 @@ pub struct ParkedFloor {
     adapter_receipt_retention: Duration,
     successors: Arc<dyn SuccessorSource>,
     masking_marks: Option<MaskingMarks>,
-    row_deadline_store: Option<DeadlineStore>,
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     frame_facts: &'static dyn FrameFacts,
     head_codec: &'static dyn rtdb_fold_persisted::HeadExtension,
@@ -110,7 +104,6 @@ impl ParkedFloor {
             adapter_receipt_retention,
             successors,
             masking_marks,
-            row_deadline_store,
             due_reporter,
             frame_facts,
             head_codec,
@@ -133,7 +126,6 @@ impl ParkedFloor {
             adapter_receipt_retention,
             successors,
             masking_marks,
-            row_deadline_store,
             due_reporter,
             frame_facts,
             head_codec,
@@ -217,10 +209,9 @@ impl ParkedFloor {
         };
         let fence = log.suspension_fence(head).await.map_err(log_error)?;
         let committed_head = state.transactions.head();
-        let after = self.wakeup_history_after(log, head, committed_head).await?;
         let snapshot = RetentionSnapshot { head: committed_head.clone(), buffers, stream: state.stream, end: state.head, fence };
         let (through, window) = (committed_head.cut().system_time, committed_head.meta.readable_window());
-        let lane = snapshot.lane(snapshot.held_lane(after, through, window).await?).await?;
+        let lane = snapshot.lane(snapshot.held_lane(through, window).await?).await?;
         snapshot.project(through, window, witnessed, lane).await
     }
 
@@ -261,23 +252,6 @@ impl ParkedFloor {
         };
         let state = Committed::from_cold(db_id, &catalogs, self.adapter_receipt_retention, &root).await?;
         Ok((state, buffers))
-    }
-
-    async fn wakeup_history_after(
-        &self,
-        log: &DatabaseLog,
-        observed: &Versioned<Head>,
-        head: &HeadState,
-    ) -> Result<Option<Version>> {
-        let Some(objects) = step::deadline_source(head.meta.placed(), self.row_deadline_store.as_ref()) else {
-            return Ok(None);
-        };
-        let retained = log.retained_deadline_slots(observed).await.map_err(log_error)?;
-        let Some((slots, fired)) = step::retained_roots(retained) else { return Ok(None); };
-        let index = RowDeadlineIndex::new(objects, &self.memory, log.db.cell.as_str(), Db(log.database()))
-            .with_lineage(head.snapshot().lineage_keys());
-        let (basis, floor) = step::history_versions(head.cut().basis.version(), head.meta.floor_version());
-        index.wakeup_history_after(RowDeadlineRoots { slots, fired }, basis, floor).await
     }
 }
 

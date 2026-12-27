@@ -62,20 +62,6 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 
-    def test_quiet_checkpoint_uses_the_wake_predecessor_and_its_own_progress(self):
-        found = "only the requested wake names the predecessor checkpoint"
-        progress = "member progress comes from the same root whose wakeup slot was quiet"
-        for law, original, mutant in (
-            (found, "address.wake_event(*at) == event", "true"),
-            (found, "at.and_then(Version::previous)", "at"),
-            (found, "index.wakeup_cut(roots, quiet_through)", "index.wakeup_cut(roots, through)"),
-            (progress, "index.slots(before, address.row())", "index.slots(roots, address.row())"),
-            (progress, "start_step::quiet_checkpoint(before, occupied)", "Ok(Some(before))"),
-            (progress, "index.member_progress(quiet, address)", "index.member_progress(roots, address)"),
-            (progress, "consumed: consumed.after()", "consumed: Version(0)"),
-        ):
-            self.check_rejected_replacements("authz-firing-gate", law, original, (mutant,))
-
     def test_only_a_keeper_lapse_or_erase_decision_opens_the_held_path(self):
         lapse = "only a keeper lapse opens the dated hold and the unbounded hold stays closed"
         seen = "a stamp refusal arms the hold and other observations pass through the member decision"
@@ -148,14 +134,10 @@ class WriterShellTests(ShellCase):
 
     def test_parked_projection_uses_the_movement_fence_and_checked_deadlines(self):
         floor = "the parked floor respects the move and suspension fences on its checked cold head"
-        holds = "the parked hold checks both retained deadline roots on the observed lineage and version window"
         for law, original, mutant in (
             (floor, "step::floor(moving, witnessed)", "step::floor(false, witnessed)"),
             (floor, "log.suspension_fence(head).await.map_err(log_error)?", "None"),
-            (floor, "snapshot.held_lane(after, through, window)", "snapshot.held_lane(None, through, window)"),
-            (holds, "retained_deadline_slots(observed).await.map_err(log_error)?", "retained_deadline_slots(observed).await.ok().flatten()"),
-            (holds, "head.cut().basis.version(), head.meta.floor_version()", "head.meta.floor_version(), head.meta.floor_version()"),
-            (holds, "RowDeadlineRoots { slots, fired }, basis, floor", "RowDeadlineRoots { slots, fired }, floor, basis"),
+            (floor, "snapshot.held_lane(through, window)", "snapshot.held_lane(Timestamp::MIN, window)"),
         ):
             self.check_rejected_replacements("floor-raise", law, original, (mutant,))
 
@@ -3871,17 +3853,10 @@ class WriterShellTests(ShellCase):
 
     def test_floor_retry_and_hold_sources_keep_their_evidence(self):
         retry = "only a distinct unpublished raise and an in-place roll permit one retry after an unreadable root"
-        source = "the live hold comes from the current local log and its observed head"
-        window = "a capped hold reads the matching checkpoint at zero floor and propagates missing evidence errors"
         report = "the clamp report only includes binding pins and needs a witness at the reported version"
         for law, original, mutant in (
             (retry, "if !raise_step::roll_past_cut(cut, raised)", "if !raise_step::roll_past_cut(cut, None)"),
             (retry, "finish_raised_floor(writer_epoch).await?;", "finish_raised_floor(writer_epoch).await;"),
-            (source, "placed, self.db_log.seat()", "false, self.db_log.seat()"),
-            (source, "self.wakeup_history_at(log, &observed, None)", "Ok(None)"),
-            (window, "cap.map(|v| v.0)", "None"),
-            (window, "index.wakeup_cut(roots, Version(end)).await?", "index.wakeup_cut(roots, Version(end)).await.ok().flatten()"),
-            (window, "checkpoint, Version(end), Version(0)", "checkpoint, Version(end), head.meta.floor_version()"),
             (report, "raise_step::pin_report(at, requested, clamp)", "raise_step::pin_report(at, requested, at)"),
             (report, "PinReport::Below => {}", "PinReport::Below => witnessed = true,"),
         ):
@@ -3891,7 +3866,7 @@ class WriterShellTests(ShellCase):
         admission = "the request is checked before clamping and the folded position rules out a second append"
         collection = "collection and answer retirement follow the observed effective floor"
         completion = "completion reads the first surviving batch and both independent floor witnesses"
-        holds = "every source contributes to the same minimum including wakeups and linked births"
+        holds = "every source contributes to the same minimum including pins and linked births"
         for law, original, mutant in (
             (admission, "if !raise_step::within_head(requested,", "if !raise_step::within_head(0,"),
             (admission, "raise_end(requested, clamp.map(|clamp| clamp.at))", "requested"),
@@ -3902,9 +3877,9 @@ class WriterShellTests(ShellCase):
             (collection, "history.collected_before, raised_to, floor.position", "history.collected_before, raised_to, raised_to"),
             (completion, "raised.time).await?", "raised.time).await.unwrap_or(None)"),
             (completion, "unfinished(expected, in_force, recorded)", "unfinished(expected, in_force, Some(in_force))"),
-            ("the retention snapshot receives the observed wakeup hold and window",
-             "held_lane(after, through, window)", "held_lane(None, through, window)"),
-            (holds, "hold(FloorHolder::Hold, after.0)", "hold(FloorHolder::Hold, u64::MAX)"),
+            ("the retention snapshot receives the observed window",
+             "held_lane(through, window)", "held_lane(Timestamp::MIN, window)"),
+            (holds, "hold(FloorHolder::Hold, self.held_at(head, pin).await?)", "hold(FloorHolder::Hold, u64::MAX)"),
             (holds, "hold(FloorHolder::ForkBirth, at);", "continue;"),
         ):
             self.check_rejected_replacements("floor-raise", law, original, (mutant,))

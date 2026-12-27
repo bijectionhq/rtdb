@@ -310,8 +310,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus\n        | Verb::LookupWakeupLane\n        | Verb::LookupWakeupLayout | Verb::ReadRecoveryCertificate => true,",
-          "replace": "pub(crate) fn needs_witness(verb: Verb) -> bool {\n    match verb {\n        Verb::Read | Verb::PlaceCensus\n        | Verb::LookupWakeupLane\n        | Verb::LookupWakeupLayout => true,"
+          "find": "Verb::Read | Verb::PlaceCensus | Verb::ReadRecoveryCertificate => true,\n        Verb::ReadIndex",
+          "replace": "Verb::Read | Verb::PlaceCensus => true,\n        Verb::ReadRecoveryCertificate | Verb::ReadIndex"
         },
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
@@ -333,12 +333,12 @@
       ]
     },
     "a_writer_read_is_a_change": {
-      "defect": "The lookup of a wakeup lane counts as a change.",
+      "defect": "The read of a recovery certificate counts as a change.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
           "find": "        Verb::PinFeed | Verb::ReleaseFeedPin",
-          "replace": "        Verb::LookupWakeupLane | Verb::PinFeed | Verb::ReleaseFeedPin"
+          "replace": "        Verb::ReadRecoveryCertificate | Verb::PinFeed | Verb::ReleaseFeedPin"
         }
       ],
       "expect": [
@@ -402,33 +402,6 @@
           "file": "rust/crates/adapter-server/src/protocol/verb/table.rs",
           "function": "is_order",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lookup_of_a_lane_has_the_verb_of_a_pin": {
-      "defect": "A lookup of a wakeup lane leaves as a call that changes a pin, without the witness that a read needs.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/protocol/verb/ingress_step.rs",
-          "find": "WriterRead::LookupWakeupLane => Verb::LookupWakeupLane,",
-          "replace": "WriterRead::LookupWakeupLane => Verb::PinFeed,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "a_writer_body_requires_a_unique_witness",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "a_writer_read_changes_nothing",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/ingress_route/laws.rs",
-          "function": "a_writer_read_needs_a_witness",
-          "category": "assertion failed"
         }
       ]
     },

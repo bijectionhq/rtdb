@@ -66,7 +66,7 @@ fn cancelled(wire: &proto::RowDeadlineCancelled) -> Result<RowDeadlineCancelled,
     })
 }
 
-fn address(wire: Option<&proto::RowDeadlineAddress>) -> Result<RowDeadlineAddress, Status> {
+pub(super) fn address(wire: Option<&proto::RowDeadlineAddress>) -> Result<RowDeadlineAddress, Status> {
     let wire = wire.ok_or_else(|| invalid("a deadline names its row"))?;
     let table = wire.table.as_ref().ok_or_else(|| invalid("a deadline names its table"))?;
     Ok(RowDeadlineAddress {

@@ -6,13 +6,9 @@
 
 pub mod errors;
 
-pub mod enrollments;
-mod lanes;
-pub use lanes::{LaneCursors, LaneHistory, StagedWakeupLanes};
-mod member;
-pub use member::GatedLane;
-mod wakeup_cuts;
-mod wakeup_debt;
+mod interests;
+pub use interests::DecidedInterests;
+mod interest_cuts;
 mod ended_copies;
 pub use ended_copies::{StoredIndex, Unreached};
 mod lost_page;
@@ -36,14 +32,14 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
-use rtdb_keys::{database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord}, lineage::LineageKeys};
+use rtdb_keys::database_secret::{DatabaseSecrets, DatabaseSubkeys, SecretRecord};
 use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots, head_snapshot::HeadRevision};
-use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneProgress}, submit::wakeup_lane::{WakeupLaneAddress, WakeupDebtChange}};
+use rtdb_typed::submit::interest::{DeclaredInterest, InterestRegistry, Rearm};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slot, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, RemovableFamily, RemovableKey, WriteDiscipline};
 use rtdb_store::value_envelope::{decode_value, encode_value};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -54,7 +50,7 @@ const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 const EXPIRY_DEADLINE_FORMAT: u32 = 6;
 const FOLDED_ROW_DEADLINE_FORMAT: u32 = 7;
 const BIRTH_FORMAT: u32 = 10;
-const INHERITED_FORMAT: u32 = 13;
+const INHERITED_FORMAT: u32 = 14;
 const NAMED_SLOT_FORMAT: u32 = 12;
 
 /// One automatic expiry of a typed row. Multiple valid-time slices can share a deadline.
@@ -293,27 +289,25 @@ pub struct InheritedDeadlines {
     ended_through: Option<Version>,
     /// The events that an erase of the lineage ended. The folded armings can still name them.
     masked: BTreeSet<Uuid>,
-    wakeups: Vec<InheritedWakeup>,
-}
-
-/// One enrollment at the last wakeup checkpoint through the inherited version, with the slots its child projects.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct InheritedWakeup {
-    enrollment: enrollments::WakeupEnrollment,
-    slots: Vec<(RowAddress, Slots)>,
-    /// Where the lanes start at each place of a keyed wakeup with a pending wake. The lanes of any other place start at the birth.
-    places: Vec<(WakeupLaneAddress, LaneProgress<WriterChangeCursor>)>,
+    /// The interests that stood at the version. The child arms each of them once.
+    interests: Vec<DeclaredInterest>,
 }
 
 impl InheritedDeadlines {
     /// What a database without a slot root holds.
     pub fn none(at: Version) -> Self {
-        Self { at, ended_through: None, masked: BTreeSet::new(), wakeups: Vec::new() }
+        Self { at, ended_through: None, masked: BTreeSet::new(), interests: Vec::new() }
     }
 
     /// The inherited version.
     pub fn at(&self) -> Version { self.at }
+
+    pub fn interests(&self) -> Result<InterestRegistry> { InterestRegistry::new(self.interests.iter().cloned()) }
+
+    /// The same with `standing` as the only interests.
+    pub fn with_interests(self, standing: &InterestRegistry) -> Self {
+        Self { interests: standing.declared().cloned().collect(), ..self }
+    }
 
     pub fn encode(&self) -> Result<Vec<u8>> { encode_value(INHERITED_FORMAT, self) }
 
@@ -334,20 +328,13 @@ pub struct ChildBirth {
 pub struct RestoredDeadlines {
     /// The slots live at `cut`.
     pub folded: WrittenArmings,
+    /// The interests that stood at `cut`, without those whose rows an erase took since. Each is armed once.
+    pub interests: InterestRegistry,
     pub cut: rtdb_value::coord::TimedCut,
     /// The version of the restore's record.
     pub marker: Version,
     /// The latest instant a deadline undone by the restore can have fired at.
     pub witnessed_upper: Timestamp,
-}
-
-#[cfg(test)]
-impl RestoredDeadlines {
-    /// A restore of wakeups alone.
-    fn wakeups(at: Version, cap: Timestamp, marker: Version) -> Self {
-        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], at.0), system_time: cap };
-        Self { folded: WrittenArmings::default(), cut, marker, witnessed_upper: cap }
-    }
 }
 
 /// The slot-index key range of every row of `table`.
@@ -514,7 +501,6 @@ struct DeadlineEdits {
 pub struct RowDeadlineIndex<'a> {
     pages: DeadlinePages<'a>,
     memory: &'a Arc<MemoryBudget>,
-    lineage: Option<LineageKeys>,
 }
 
 #[derive(Clone, Copy)]
@@ -531,7 +517,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// its page. A root that no head reaches therefore never becomes a head's root again
     /// (`RTDB.Erase.DeadlineSweep.content_names_lose_a_live_page` is what a name taken from the bytes would allow).
     pub fn new(store: &'a DeadlineStore, memory: &'a Arc<MemoryBudget>, cell: &str, database: Db) -> Self {
-        Self { pages: DeadlinePages::new(store, cell, database), memory, lineage: None }
+        Self { pages: DeadlinePages::new(store, cell, database), memory }
     }
 
     /// The index over roots that were read from `log`'s head at `seen`. It tells a lost page ([`errors::PAGE_LOST`]) from one that a
@@ -554,31 +540,16 @@ impl<'a> RowDeadlineIndex<'a> {
         let found = rtdb_cow_tree::scan(&self.pages, &root, key.clone()..strictly_after(key), self.memory).await?;
         let Some(found) = found.first() else { return Ok(None) };
         let (row, role): (RowAddress, String) = decode_value(NAMED_SLOT_FORMAT, &found.value)?;
-        let slot = self.read_slots(&root, &slot_key(&row)).await?.get(&role);
+        let slots = self.read_slots(&root, &slot_key(&row)).await?;
+        let slot = slots.get(&role);
         let same_id = match &slot {
             Some(slot) => self.names().await?.id(&row, &role, slot.schedule().event_id) == id,
             None => false,
         };
         if deadline_step::named_slot_matches(slot.is_some(), same_id) {
-            return Ok(slot.map(|slot| NamedSlot { row, role, slot }));
+            return Ok(slot.map(|slot| NamedSlot { interest: slots.keeps_interest(&role), row, role, slot }));
         }
         Err(invalid("A named deadline differs from its slot"))
-    }
-
-    /// The index with the keys that name a wakeup's place in its progress. Every other operation works without them.
-    pub fn with_lineage(mut self, keys: &LineageKeys) -> Self {
-        self.lineage = Some(keys.clone());
-        self
-    }
-
-    /// The keyed digest a wakeup's progress names `address`'s place by.
-    ///
-    /// Progress outlives the rows of its place, since a row that comes back must not deliver a consumed change again. A
-    /// place can equal an erased row's key, so no progress key holds one.
-    fn progress_place(&self, address: &WakeupLaneAddress) -> Result<(Uuid, Iid)> {
-        let (place, id) = WakeupLaneAddress::parts(&address.row().row_key).ok_or_else(|| invalid("Invalid wakeup address"))?;
-        let keys = self.lineage.as_ref().ok_or_else(|| invalid("Wakeup progress needs the lineage keys of its database"))?;
-        Ok((id, keys.change_place(&address.row().table, place)))
     }
 
     async fn scan_slot_page(&self, root: &RootRef, start: Vec<u8>) -> Result<(Vec<Row>, bool, Vec<u8>)> {
@@ -701,10 +672,7 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, root: &RootRef, tables: &BTreeSet<TableRef>, removed: &mut BTreeMap<RowAddress, Slots>,
     ) -> Result<()> {
         for table in tables {
-            let rows = self.read_table_rows(root, table).await?;
-            removed.extend(rows.into_iter()
-                .filter(|row| rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_none())
-                .map(|row| (row, Slots::default())));
+            removed.extend(self.read_table_rows(root, table).await?.into_iter().map(|row| (row, Slots::default())));
         }
         Ok(())
     }
@@ -746,33 +714,44 @@ impl<'a> RowDeadlineIndex<'a> {
     pub async fn stage_rows_ending(
         &self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
     ) -> Result<(RowDeadlineRoots, Vec<FiredRow>)> {
+        self.stage_slots(roots, changes, transition, None).await
+    }
+
+    /// [`Self::stage_rows_ending`] for a commit that `decided` which interests stand. Where one began or ended, the interests of
+    /// that version are kept for a restore to it. Without a decision, a change that begins or ends one is refused.
+    pub async fn stage_slots(
+        &self, roots: RowDeadlineRoots, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
+        decided: Option<DecidedInterests<'_>>,
+    ) -> Result<(RowDeadlineRoots, Vec<FiredRow>)> {
         let base = self.pages.root(roots.slots).await?;
         let mut edits = DeadlineEdits::default();
-        self.edit_rows(base.as_ref(), changes, transition, false, &mut edits).await?;
-        let next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, None).await?;
+        let changed = self.edit_rows(base.as_ref(), changes, transition, decided.map(|decided| decided.registry), &mut edits).await?;
+        let mut next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, None).await?;
+        if let Some(decided) = decided.filter(|_| changed) { next = self.record_interest_cut(next, decided.at).await?; }
         Ok((next, edits.ended))
     }
 
+    /// Edits the slots of the rows, and answers whether an interest changed.
     async fn edit_rows(
         &self, base: Option<&RootRef>, changes: BTreeMap<RowAddress, Slots>, transition: DeadlineTransition,
-        upgrade_debt: bool, edits: &mut DeadlineEdits,
-    ) -> Result<()> {
-        if changes.is_empty() { return self.edit_wakeup_debt(base, Vec::new(), upgrade_debt, &mut edits.slots).await; }
+        decided: Option<&InterestRegistry>, edits: &mut DeadlineEdits,
+    ) -> Result<bool> {
+        if changes.is_empty() { return Ok(false); }
         let names = self.written_names().await?;
-        let mut debt_changes = Vec::new();
+        let mut changed = false;
         for (row, next) in changes {
             let key = slot_key(&row);
             let before = self.read_before_slots(base, &key).await?;
             let action = deadline_step::slot_change_action(before == next, next.is_empty());
             if matches!(action, SlotChangeAction::Unchanged) { continue; }
-            debt_changes.extend(WakeupDebtChange::between(&row, &before, &next));
-            record_mask_armings(transition, &row, &before, &mut edits.slots);
+            changed |= interests::edit_interests(&row, &before, &next, decided, &mut edits.slots)?;
+            record_mask_armings(transition, &before, &next, &mut edits.slots);
             diff_named_slots(&names, &row, &before, &next, &mut edits.slots)?;
             diff_fired_slots(&row, &before, &next, edits)?;
             let slots = encode_slot_action(action, &row, &next)?;
             edits.slots.insert(key, slots);
         }
-        self.edit_wakeup_debt(base, debt_changes, upgrade_debt, &mut edits.slots).await
+        Ok(changed)
     }
 
     async fn read_before_slots(&self, base: Option<&RootRef>, key: &[u8]) -> Result<Slots> {
@@ -789,47 +768,28 @@ impl<'a> RowDeadlineIndex<'a> {
         Ok(RowDeadlineRoots { slots, fired })
     }
 
-    /// Rewinds the slots under their history cap. The arming events ended by an inherited mask stay ended.
+    /// Rewinds the slots under their history cap. The arming events ended by an inherited mask stay ended. An interest that stood at
+    /// the cut stands again with its deadline armed, since what its handler did after the cut is undone. A later one ends.
     pub async fn stage_rewind(
         &self, roots: RowDeadlineRoots, restored: RestoredDeadlines,
     ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
-        let RestoredDeadlines { mut folded, cut, marker, witnessed_upper } = restored;
+        let RestoredDeadlines { mut folded, interests, cut, marker, witnessed_upper } = restored;
         if let Some(ended) = self.birth(roots).await?.and_then(|birth| birth.ended_through) { folded.retain_above(ended); }
         let mut folded = folded.rows;
         self.drop_masked_armings(roots, &mut folded).await?;
         let base = self.pages.root(roots.slots).await?;
-        let mut edits = DeadlineEdits::default();
-        let mut before = self.all_slots(roots).await?;
-        let mut changes = BTreeMap::new();
-        let wakeup = self.wakeup_rewind(roots, cut.basis.version(), cut.system_time, marker).await?;
-        let checkpoint = self.apply_wakeup_rewind(roots, wakeup, marker, &mut before, &mut changes, &mut edits.slots).await?;
+        let before = self.all_slots(roots).await?;
+        let checkpoint = self.owes_interest_rewind(roots, marker).await?.then_some(marker);
         let mut restored = reconcile_restored_slots(
             folded, &before, cut.system_time, marker.0, cut.basis.position(), witnessed_upper,
         );
-        restored.extend(before.iter().filter(|(row, _)| rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_some())
-            .map(|(row, slots)| (row.clone(), slots.clone())));
-        changes.extend(before.into_keys().map(|row| (row, Slots::default())));
+        interests.rearm(Rearm::Restore(marker), &mut restored);
+        let mut changes: BTreeMap<_, _> = before.into_keys().map(|row| (row, Slots::default())).collect();
         changes.extend(restored.clone());
-        self.edit_rows(base.as_ref(), changes, DeadlineTransition::Transaction, checkpoint.is_some(), &mut edits).await?;
+        let mut edits = DeadlineEdits::default();
+        self.edit_rows(base.as_ref(), changes, DeadlineTransition::Transaction, Some(&interests), &mut edits).await?;
         let next = self.commit_deadline_edits(roots, base.as_ref(), edits.slots, edits.fired, checkpoint).await?;
         Ok((next, restored))
-    }
-
-    async fn apply_wakeup_rewind(
-        &self, roots: RowDeadlineRoots, wakeup: Option<wakeup_cuts::WakeupRewind>, marker: Version,
-        before: &mut BTreeMap<RowAddress, Slots>, changes: &mut BTreeMap<RowAddress, Slots>, slot_edits: &mut TreeEdits,
-    ) -> Result<Option<Version>> {
-        let Some(wakeup) = wakeup else { return Ok(None) };
-        self.edit_wakeup_rewind(roots, wakeup.historical, marker, slot_edits).await?;
-        for (row, slots) in wakeup.rows {
-            if slots.is_empty() {
-                before.remove(&row);
-                changes.insert(row, slots);
-            } else {
-                before.insert(row, slots);
-            }
-        }
-        Ok(Some(marker))
     }
 
     /// Removes from `folded` every arming whose event an inherited lineage mask ended in `roots`: it stays ended across a rewind
@@ -855,7 +815,7 @@ impl<'a> RowDeadlineIndex<'a> {
         rows.first().map(|row| decode_value(BIRTH_FORMAT, &row.value)).transpose()
     }
 
-    /// The first slot root of a child that branches from its parent: no deadline, no wakeup, and the mark that ends every
+    /// The first slot root of a child that branches from its parent: no deadline, no interest, and the mark that ends every
     /// inherited arming.
     pub async fn stage_branch_birth(&self, at: Version) -> Result<RowDeadlineRoots> {
         self.stage_birth(RowDeadlineRoots::default(), DeadlineBirth { purpose: ForkPurpose::Branch, ended_through: Some(at) }, TreeEdits::new()).await
@@ -863,35 +823,38 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// What a child that continues this database at `at` takes of the slots at `roots`, which stand at or above `at`.
     ///
-    /// `kept_from` is the lowest version that `roots` still keep a wakeup checkpoint for. Below it the checkpoint can be
-    /// trimmed, and then the slots look as if the database had no wakeup at `at`, so the read is refused.
+    /// `kept_from` is the lowest version that `roots` still keep an interest checkpoint for. Below it the checkpoint can be
+    /// trimmed, and then the slots look as if the database had no interest at `at`, so the read is refused.
     pub async fn inherited(&self, roots: RowDeadlineRoots, at: Version, kept_from: Version) -> Result<InheritedDeadlines> {
         if at < kept_from {
-            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The database keeps no wakeup checkpoint of this cut any more"));
+            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The database keeps no interest checkpoint of this cut any more"));
         }
         Ok(InheritedDeadlines {
             at,
             ended_through: self.birth(roots).await?.and_then(|birth| birth.ended_through),
             masked: self.masked_armings(roots).await?,
-            wakeups: self.inherited_wakeups(roots, at).await?,
+            interests: self.interests_at(roots, at).await?.declared().cloned().collect(),
         })
     }
 
     /// The first slot root of a child that continues `parent`.
     ///
     /// `folded` holds the armings the child's own registered image leaves live. The parent's slots add only what no
-    /// arming says: which armings a branch or an erase already ended, and the wakeup checkpoint.
+    /// arming says: which armings a branch or an erase already ended, and the interests that stood
+    /// at the cut.
     pub async fn stage_continued_birth(
         &self, parent: &InheritedDeadlines, mut folded: WrittenArmings, birth: ChildBirth,
     ) -> Result<RowDeadlineRoots> {
         if parent.at != birth.at { return Err(invalid("The inherited deadlines were taken at another version than the child's")); }
-        let child = self.stage_fork_wakeups(parent, birth.root).await?;
         let ended_through = parent.ended_through;
         if let Some(ended) = ended_through { folded.retain_above(ended); }
         let mut folded = folded.rows;
-        folded.retain(|row, _| WakeupLaneAddress::parts(&row.row_key).is_none());
         for roles in folded.values_mut() { roles.retain(|_, armed| !parent.masked.contains(&armed.event_id)); }
-        let child = self.stage_rows(child, continued_slots(folded, birth.child.0, birth.root, birth.at.0)).await?;
+        let mut slots = continued_slots(folded, birth.child.0, birth.root, birth.at.0);
+        let registry = parent.interests()?;
+        registry.rearm(Rearm::Birth(birth.root), &mut slots);
+        let decided = DecidedInterests { at: birth.at, registry: &registry };
+        let (child, _) = self.stage_slots(RowDeadlineRoots::default(), slots, DeadlineTransition::Transaction, Some(decided)).await?;
         let record = DeadlineBirth { purpose: ForkPurpose::Continue, ended_through };
         let masks = parent.masked.iter().map(|event| (masked_arming_key(*event), Some(Vec::new()))).collect();
         self.stage_birth(child, record, masks).await
@@ -1073,9 +1036,9 @@ impl<'a> RowDeadlineIndex<'a> {
         &self, observed: Option<[u8; 32]>, base: Option<&RootRef>, mut edits: TreeEdits, rewind_cut: Option<Version>,
     ) -> Result<Option<[u8; 32]>> {
         if deadline_step::apply_noop(edits.is_empty(), rewind_cut.is_some()) { return Ok(observed); }
-        if let Some(previous) = base.map(wakeup_cuts::inline_cut).transpose()?.flatten() {
-            if let std::collections::btree_map::Entry::Vacant(entry) = edits.entry(wakeup_cuts::cut_key(previous)) {
-                entry.insert(Some(wakeup_cuts::encode_cut(observed)?));
+        if let Some(previous) = base.map(interest_cuts::inline_cut).transpose()?.flatten() {
+            if let std::collections::btree_map::Entry::Vacant(entry) = edits.entry(interest_cuts::cut_key(previous)) {
+                entry.insert(Some(interest_cuts::encode_cut(observed)?));
             }
         }
         self.apply(observed, base, edits, rewind_cut).await
@@ -1114,12 +1077,10 @@ fn row_timer(row: &RowAddress, role: &str, at_micros: i64, event_id: Uuid) -> Ro
     }
 }
 
-fn record_mask_armings(transition: DeadlineTransition, row: &RowAddress, before: &Slots, slot_edits: &mut TreeEdits) {
-    // A mask ends the armings of the rows it erases. The slot of a wakeup is no row's: the mask only wakes it.
-    if matches!(transition, DeadlineTransition::LineageMask)
-                && rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::parts(&row.row_key).is_none()
-    {
-        for event in before.arming_events() {
+/// A mask ends the armings of the rows it erases. It can also arm an interest of a row that stays, with its deadlines.
+fn record_mask_armings(transition: DeadlineTransition, before: &Slots, next: &Slots, slot_edits: &mut TreeEdits) {
+    if matches!(transition, DeadlineTransition::LineageMask) {
+        for event in before.arming_events().filter(|event| !next.arming_events().any(|stands| stands == *event)) {
             slot_edits.insert(masked_arming_key(event), Some(Vec::new()));
         }
     }
@@ -1195,7 +1156,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEA
 mod tests {
     use super::*;
     use rtdb_value::id::Iid;
-    use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot, continued_deadline_event_id, restored_deadline_event_id};
+    use rtdb_history::row_deadline::{Slot, continued_deadline_event_id, restored_deadline_event_id};
     use rtdb_history::row_deadline::Edit;
 
     fn row(key: &[u8]) -> RowAddress {
@@ -1670,18 +1631,18 @@ mod tests {
         assert!(source.all_slots(masked).await.unwrap().is_empty());
         assert_eq!(masked.fired, None);
 
-        let masked = source.trim_wakeup_cuts_below(masked, Version(5)).await.unwrap();
+        let masked = source.trim_interest_cuts_below(masked, Version(5)).await.unwrap();
         let cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(db.0.into_bytes(), 5), system_time: Timestamp(30),
         };
         let folded = BTreeMap::from([(row.clone(), BTreeMap::from([("owner".into(), original), ("later".into(), later)]))]);
         let (rewound, restored) = destination.stage_rewind(masked, RestoredDeadlines {
-            folded: folded.clone().into(), cut, marker: Version(8), witnessed_upper: Timestamp(45),
+            folded: folded.clone().into(), interests: Default::default(), cut, marker: Version(8), witnessed_upper: Timestamp(45),
         }).await.unwrap();
         assert_eq!(restored[&row].get("owner"), None);
         assert_eq!(restored[&row].get("later"), Some(Slot::Armed(later)));
         let (_, restored_again) = destination.stage_rewind(rewound, RestoredDeadlines {
-            folded: folded.into(), cut, marker: Version(9), witnessed_upper: Timestamp(50),
+            folded: folded.into(), interests: Default::default(), cut, marker: Version(9), witnessed_upper: Timestamp(50),
         }).await.unwrap();
         assert_eq!(restored_again, restored);
     }
@@ -1796,14 +1757,14 @@ mod tests {
         let successor = RowDeadlineIndex::new(&objects, &memory, "cell", GRANDCHILD);
         let born = branch.stage_branch_birth(BORN.at).await.unwrap();
         assert!(branch.all_slots(born).await.unwrap().is_empty());
-        assert!(branch.wakeup_enrollments(born).await.unwrap().is_empty());
+        assert!(branch.interests(born).await.unwrap().is_empty());
 
         // The folded table of the branch still holds the parent's arming at version 5, beside its own at version 6.
         let roots = branch.stage_rows(born, BTreeMap::from([(row(b"own"), slots_of(9))])).await.unwrap();
         let live = || folded(&[(b"inherited", 1, 5), (b"own", 9, 6)]);
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([2; 16], 7), system_time: Timestamp(5) };
         let (rewound, restored) = branch.stage_rewind(roots, RestoredDeadlines {
-            folded: live(), cut, marker: Version(8), witnessed_upper: Timestamp(6),
+            folded: live(), interests: Default::default(), cut, marker: Version(8), witnessed_upper: Timestamp(6),
         }).await.unwrap();
         assert_eq!(restored.keys().cloned().collect::<Vec<_>>(), [row(b"own")]);
         assert_eq!(branch.birth(rewound).await.unwrap(), branch.birth(born).await.unwrap());
@@ -1830,7 +1791,7 @@ mod tests {
         assert!(child.all_slots(born).await.unwrap().is_empty());
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([2; 16], 5), system_time: Timestamp(5) };
         let (_, restored) = child.stage_rewind(born, RestoredDeadlines {
-            folded: live(), cut, marker: Version(8), witnessed_upper: Timestamp(6),
+            folded: live(), interests: Default::default(), cut, marker: Version(8), witnessed_upper: Timestamp(6),
         }).await.unwrap();
         assert!(restored.is_empty());
     }

@@ -50,7 +50,6 @@ pub enum DueKind {
     PinExpiry,
     RegisterDisposal,
     RowDeadline,
-    WakeupConversion,
     /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep, and seats a writer over one that died.
     RowExpiry,
     /// `held_copies/<db>`: armed before the record of every erase, and before the first held copy that goes ahead of one. Reach the
@@ -89,7 +88,7 @@ pub open spec fn several_per_database(kind: DueKind) -> bool {
 
 /// `DueMarker::from_index` reads the token of such a due and refuses one that is not of its form.
 pub open spec fn named_by_token(kind: DueKind) -> bool {
-    kind is RowDeadline || kind is WakeupConversion || kind is AfterErase || kind is ScopeJob || kind is IndexExpiry
+    kind is RowDeadline || kind is AfterErase || kind is ScopeJob || kind is IndexExpiry
 }
 
 /// The due was armed on this pool before a step of the life of a database, and asks what became of that step here.
@@ -131,7 +130,7 @@ impl DueKind {
     pub(crate) fn follows_database(self) -> bool {
         match self {
             Self::Awake | Self::Erasure | Self::Collect | Self::Maintenance | Self::PinExpiry
-            | Self::RowDeadline | Self::WakeupConversion | Self::RowExpiry | Self::HeldCopies | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
+            | Self::RowDeadline | Self::RowExpiry | Self::HeldCopies | Self::AfterErase | Self::ScopeJob | Self::IndexExpiry => true,
             Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::RegisterDisposal | Self::Restore => false,
         }
@@ -144,7 +143,7 @@ impl DueKind {
         match self {
             Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
             Self::Awake | Self::Unbound | Self::Fork | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexExpiry
-            | Self::PinExpiry | Self::RowDeadline | Self::WakeupConversion | Self::RowExpiry | Self::HeldCopies | Self::AfterErase
+            | Self::PinExpiry | Self::RowDeadline | Self::RowExpiry | Self::HeldCopies | Self::AfterErase
             | Self::ScopeJob | Self::Restore => false,
         }
     }
@@ -169,7 +168,7 @@ impl DueKind {
             Self::Unbound => Some(Told { after: DAY, every: Some(WEEK) }),
             Self::Awake | Self::Fork | Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::Dispose | Self::Collect
             | Self::Maintenance | Self::IndexExpiry | Self::PinExpiry | Self::RegisterDisposal
-            | Self::RowDeadline | Self::WakeupConversion | Self::RowExpiry | Self::HeldCopies | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
+            | Self::RowDeadline | Self::RowExpiry | Self::HeldCopies | Self::ScopeJob => Some(Told { after: FAILING_AFTER, every: None }),
         }
     }
 
@@ -187,7 +186,7 @@ impl DueKind {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures several_per_database(self) ==> out))]
     pub(crate) fn keeps_id_when_retimed(self) -> bool {
         match self {
-            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal | Self::RowDeadline | Self::WakeupConversion
+            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal | Self::RowDeadline
             | Self::AfterErase | Self::ScopeJob | Self::Maintenance | Self::IndexExpiry | Self::HeldCopies => true,
             _ => false,
         }

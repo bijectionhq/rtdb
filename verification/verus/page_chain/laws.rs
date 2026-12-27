@@ -3,7 +3,7 @@ use crate::changes::{WriterChangeCursor, is_within};
 use crate::coord::Version;
 use crate::noted_erases::{NotedErase, note};
 use crate::opening::{Cursor, Opening, floor_of, last_passed, shows};
-use crate::page_span::{due, end_of, is_after, is_due, reached, scan_start};
+use crate::page_span::{due, end_of, is_due, reached};
 use crate::page_start::PageStart;
 use std::collections::BTreeMap;
 use vstd::prelude::*;
@@ -60,18 +60,6 @@ fn a_page_without_a_last_event_takes_its_commit_whole(through: u64, at: Version,
     let (first, second) = (reached(end, at, receipt), due(end, at, receipt));
     assert(first == (at.0 <= through));
     assert(second == !first);
-}
-
-/// A lane whose scan starts anew passes over no event that the page owes and the lane has not settled.
-fn a_lane_scan_leaves_no_event_out(page: WriterChangeCursor, lane: WriterChangeCursor, at: Version, receipt: &[u8; 32])
-    requires is_due(page, at, receipt@), is_after(lane, at, receipt@),
-{
-    let from = scan_start(page, lane);
-    assert(crate::page_span::is_scanned(from, at, receipt@));
-    proof {
-        if let Some(taken) = from.0.taken() { crate::lex::order(taken@, receipt@); }
-    }
-    assert(is_due(from.0, at, receipt@));
 }
 
 /// A page opens only where each history that it reads is whole after its cursor.

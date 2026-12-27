@@ -72,8 +72,7 @@ pub enum PinClass {
     Read,
     /// A hold that outlives its requester's process until its own expiry: a version pin or a workflow-retained hold.
     Durable,
-    /// A hold the database's host takes for its own machinery (a deployment, a fork reservation, a lagging wakeup,
-    /// a copy), outliving its requester's process until its own expiry. Its class is the host's reserve: no
+    /// A hold the database's host takes for its own machinery (a deployment, a fork reservation, a copy), outliving its requester's process until its own expiry. Its class is the host's reserve: no
     /// application pin occupies it, and no system hold takes an application pin's slot.
     System,
 }
@@ -1813,7 +1812,7 @@ mod tests {
         assert_eq!(fold_pin("fork", reservation, &full_durable, ONE_EACH, None).unwrap(), reservation, "application pins leave the system reserve whole");
         let full_system = BTreeMap::from([(String::from("fork"), reservation)]);
         assert_eq!(fold_pin("version", version, &full_system, ONE_EACH, None).unwrap(), version, "system holds never take an application pin's slot");
-        let refused = fold_pin("wakeup", HistoryPinState { at: Some(5), ..reservation }, &full_system, ONE_EACH, None).unwrap_err();
+        let refused = fold_pin("copy", HistoryPinState { at: Some(5), ..reservation }, &full_system, ONE_EACH, None).unwrap_err();
         assert_eq!(refused_class(&refused), Some(PinClass::System));
         assert_eq!(fold_pin("fork", HistoryPinState { class: PinClass::Durable, ..reservation }, &full_system, ONE_EACH, None).unwrap_err().code, CONFLICT);
     }

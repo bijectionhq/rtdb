@@ -3,19 +3,13 @@
 use crate::{
     asked_dues_step::{Follow, Ledger, ledger_owner, stripped},
     expiry_carries_step::{complete, visible},
-    opened_step::{needs_request, opens_agree},
+    opened_step::{opens_agree},
     statement_batch_step::{Command, query_kind, starts},
     witnesses_step::{adds_place, clocks, covers_all},
 };
 use vstd::prelude::*;
 
 verus! {
-
-proof fn opening_without_decoding_rules_out_retirement(framed: bool, retired: bool)
-    requires !needs_request(framed, retired),
-    ensures !framed && !retired,
-{
-}
 
 proof fn distinct_floor_maps_always_refuse_the_opening(receipt: bool)
     ensures !opens_agree(receipt, false),

@@ -218,12 +218,6 @@ pub fn admitted(shown: Shown, chain: bool, keyed: bool, roots: bool) -> Admitted
     }
 }
 
-/// Whether a grant covers a write of rows with some labels: it gives Write, and every label is one that it names.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (writes && (all_labels || each_label_named))))]
-pub fn covers_write(writes: bool, all_labels: bool, each_label_named: bool) -> bool {
-    writes && (all_labels || each_label_named)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

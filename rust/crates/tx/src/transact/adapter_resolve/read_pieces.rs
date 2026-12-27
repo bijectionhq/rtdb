@@ -98,18 +98,6 @@ pub(super) fn of_table<'a, K, T, M: Tables<K, Vec<T>>, N: FnOnce()>(
     }
 }
 
-/// What a table declares. The declarations are read whole, so a table under which none stands has none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    declared.held(*table) matches Some(held) ==> out@ == held@,
-    declared.held(*table) is None ==> out@.len() == 0,
-))]
-pub(super) fn listed<'a, K, T, M: Tables<K, Vec<T>>>(declared: &'a M, table: &K) -> &'a [T] {
-    match declared.get(table) {
-        Some(held) => held.as_slice(),
-        None => &[],
-    }
-}
-
 /// How many versions of a row stand beyond those that are listed. The rows are counted with the listing, so one without a count
 /// has none.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures

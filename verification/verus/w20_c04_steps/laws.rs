@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{batch_step, expression_step as step, lease_step, line_point, lowering_step, member_step};
+use crate::{batch_step, expression_step as step, lease_step, line_point, lowering_step};
 use vstd::prelude::*;
 
 verus! {
@@ -123,25 +123,6 @@ proof fn a_later_clock_leaves_no_more(deadline: i64, now: i64, later: i64)
 proof fn a_longer_window_ends_no_earlier(from: u128, short: u128, long: u128)
     requires short <= long,
     ensures lease_step::end(from, short) <= lease_step::end(from, long),
-{
-}
-
-
-
-/// The key of a member starts with the prefix of its wakeup, so a scan of the prefix finds it.
-proof fn a_member_key_keeps_every_prefix(space: Seq<u8>, wakeup: Seq<u8>, member: Seq<u8>)
-    requires member_step::starts_with(wakeup, space), member_step::starts_with(member, wakeup),
-    ensures member_step::starts_with(member, space),
-{
-    assert forall|j: int| 0 <= j < space.len() implies #[trigger] member[j] == space[j] by {
-        assert(member[j] == wakeup[j]);
-        assert(wakeup[j] == space[j]);
-    }
-}
-
-/// An enrollment by keys has lanes, so no consume without a lane takes a place of it.
-proof fn a_keyed_enrollment_takes_no_bare_consume(admitted: Option<bool>)
-    ensures !member_step::member(true, admitted),
 {
 }
 

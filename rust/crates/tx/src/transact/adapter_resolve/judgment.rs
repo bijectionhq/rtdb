@@ -40,14 +40,12 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
-    /// The firing gate's definite verdict: the Submit is decided as the frameless recorded refusal it names.
-    pub(in crate::transact) firing: Option<&'a super::super::FiringRefusal>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'v>, input: AdapterResolve<'_>) -> Result<Decision<'v>> {
-    let AdapterResolve { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, firing, .. } = input;
+    let AdapterResolve { request, position, time, census_moment, witnessed_lower, witnessed_upper, now, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let principal = &adapter.principal;
     let submit = &adapter.submit;
@@ -74,10 +72,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     if !submit.admits_fence_writes(&adapter.visibility) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
     }
-    request.require_wakeup_admission()?;
-    if let Some(firing) = firing {
-        return sources_retired(view, vacant, request, adapter, position, time, census_moment, now, input.canonical_request, firing);
-    }
+    request.require_interest_admission()?;
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
@@ -343,10 +338,6 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     let frame = batch.encode()?;
     let evidence = batch.evidence(adapter::batch_digest(&frame));
     let typed = TypedArtifacts {
-        selected: match batch.outcome() {
-            BatchOutcome::Writes { branch, .. } => Some(*branch),
-            BatchOutcome::Refused(_) => None,
-        },
         publication_intent: request.retained_publication_intent(),
     };
     // An erase's `t_e` is its witness ceiling (Logkeeper `Stamp`): every cutoff armed from it is bounded (R17).
@@ -386,56 +377,11 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             fingerprint, receipt, metadata, effects, receipt_namespace: None, admitted_at: now, census_moment,
             receipt_units, ended_labels: Default::default(), retained_copies, dated_units: Vec::new(),
             request: Some(recorded),
-            adapter_frame: Some(frame), write_admission: None, wakeup_retirements: None,
+            adapter_frame: Some(frame), write_admission: None,
             opened: super::super::opened::Opened::requested(&input.canonical_request).leaving(left), appended: None,
         },
         typed: Some(typed),
         author,
-        time,
-        vacant,
-    })
-}
-
-/// The firing gate's recorded refusal of a gated Submit some of whose consumed sources retired: a frameless entry with
-/// no metadata, no effect and no judged arm, whose only owner edits are the keyed retirements it carries. Its receipt is
-/// the typed Submit's own (key and ordered fingerprint), so an exact retry replays it and any other body conflicts.
-#[allow(clippy::too_many_arguments)]
-fn sources_retired<'v>(
-    view: &View<'v>, vacant: Vacant<'v>, request: &GuardedWrite, adapter: &super::super::AdapterSubmission, position: u64,
-    time: Option<GrantedTime>, census_moment: Option<Timestamp>, now: Timestamp, canonical_request: CanonicalRequest,
-    firing: &super::super::FiringRefusal,
-) -> Result<Decision<'v>> {
-    let fingerprint = match crate::adapter::ordered_fingerprint(adapter, &adapter.submit, request.client_admission_digest()) {
-        Ok(fingerprint) => fingerprint,
-        Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
-    };
-    let time = match GrantedTime::at_head(view.cut, now, time) {
-        Ok(assigned) => assigned,
-        Err(Ungranted::Uncovered) => return Err(invalid_record()),
-        Err(Ungranted::Refused(refusal)) => return Ok(Decision::Answer(answer(
-            &request.key, view.cut, Evidence::Unrecorded(Refusal::from(refusal)),
-        ))),
-    };
-    let floor = view.meta().census_fold().moment_time();
-    let (cut, census_moment) = time.retirement(view.cut, position, floor, census_moment).ok_or_else(invalid_record)?;
-    let receipt = Receipt {
-        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, replayed: false,
-        outcome: Outcome::Refused { error: crate::transact::firing_sources_retired() },
-        erasure: None, adapter: None, reservation_guard: None, admission: None, decision: None,
-        cancelled_deadlines: Vec::new(),
-    };
-    Ok(Decision::Append {
-        tx: ResolvedTransact {
-            fingerprint,
-            receipt, metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None, admitted_at: now,
-            census_moment,
-            receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
-            request: Some(RecordedRequest::of_canonical(request, &canonical_request, Answered::Refused)?), adapter_frame: None, write_admission: None,
-            wakeup_retirements: firing.retirements.clone(),
-            opened: super::super::opened::Opened::requested(&canonical_request), appended: None,
-        },
-        typed: None,
-        author: Author::Nobody,
         time,
         vacant,
     })
@@ -474,8 +420,7 @@ pub(in crate::transact) fn recorded_refusal(cause: &Refusal) -> Anomaly {
         (Some(RefusalClass::Capacity), _) => Anomaly::capacity_exceeded(),
         (Some(RefusalClass::OutsideEarly | RefusalClass::OutsideLate | RefusalClass::ClockExhausted), _) =>
             Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned"),
-        // A firing whose sources retired records its own refusal without a typed cause.
-        (Some(RefusalClass::Fence | RefusalClass::SourcesRetired) | None, _) => invalid_record(),
+        (Some(RefusalClass::Fence) | None, _) => invalid_record(),
     }
 }
 

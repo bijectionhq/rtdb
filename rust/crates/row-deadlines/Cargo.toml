@@ -1,6 +1,6 @@
 [package]
 name = "rtdb-row-deadlines"
-description = "RTDB row deadlines: folded row-deadline slots, expiry timers and wakeup lanes"
+description = "RTDB row deadlines: folded row-deadline slots, expiry timers and declared change interests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

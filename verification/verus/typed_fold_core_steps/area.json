@@ -31,7 +31,6 @@
     "proof::mask_step::left_out_retained_after_fill": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::mask_is_empty": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::mask_step::source_prefix_covers": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
-    "proof::mask_step::erased_since_exact": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
     "proof::filter_step::column_check_verdict": "rust/crates/typed/src/filter/filter_step.rs",
     "proof::filter_step::term_budget_step": "rust/crates/typed/src/filter/filter_step.rs",
     "proof::filter_step::in_values_len_valid": "rust/crates/typed/src/filter/filter_step.rs",
@@ -462,23 +461,6 @@
         {
           "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
           "function": "source_prefix_covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "erased_since_exact_includes_at_cut": {
-      "defect": "Counts an erase admitted at cut as after cut.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
-          "find": "    source_version <= cut && admitted_version > cut\n}",
-          "replace": "    source_version <= cut && admitted_version >= cut\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/erasure/mask/mask_step.rs",
-          "function": "erased_since_exact",
           "category": "postcondition not satisfied"
         }
       ]

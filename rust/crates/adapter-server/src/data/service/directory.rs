@@ -6,7 +6,7 @@ use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_adapter_api::carried::{self, RestoredForm};
 use crate::protocol::{PendingRowDuesResponse, Outcome, decode::data::{
-    TotalsBatch, DecodedTotalsRequest, DecodedFloorRequest, DecodedPendingRowDues, DecodedWakeupDebt,
+    TotalsBatch, DecodedTotalsRequest, DecodedFloorRequest, DecodedPendingRowDues,
 }};
 use crate::verbs::directory;
 
@@ -19,27 +19,6 @@ impl DataService {
             let decoded = DecodedPendingRowDues::try_from(body)?;
             let database_id = Bytes::copy_from_slice(&decoded.database.0);
             let answer = UnaryAnswer::from_read(heads.pending_row_dues(decoded).await, |result| pending_row_dues_reply(database_id, result));
-            released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
-        }).await
-    }
-
-    pub(super) async fn wakeup_debt(&self, request: Request<proto::WakeupDebtRequest>) -> Result<Response<proto::WakeupDebtReply>, Status> {
-        let request = self.unary_request(request, UnaryBudget::Uncharged)?;
-        read_right(&request.admitted)?;
-        let bytes = request.body.encoded_len();
-        require_read_request_budget(bytes)?;
-        let _charged = charge(request.admitted.memory(), bytes, 2)?;
-        self.unary_directory(Verb::WakeupDebt, request, None, |heads, body, _| async move {
-            use proto::wakeup_debt_reply::Outcome;
-
-            let decoded = DecodedWakeupDebt::try_from(body)?;
-            let answer = UnaryAnswer::from_read(heads.wakeup_debt(decoded).await, |result| {
-                let outcome = match result {
-                    Ok(observation) => Outcome::Observation(observation),
-                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::WakeupDebt, reason, true)),
-                };
-                proto::WakeupDebtReply { outcome: Some(outcome) }
-            });
             released_reply(answer, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
         }).await
     }

@@ -47,48 +47,6 @@ pub(crate) fn root_live(current: u64, issued: u64, now: i64, expires_at: i64) ->
     current == issued && expires_at > now
 }
 
-/// The decision on one recorded write under one authority observation.
-/// `Anomalous` is permanent and fails the caller's use; `Lagging` is a transient wait; `Revoked` is definite.
-// Verus compares the decision with spec equality; only the compiled crate derives the comparison and display traits.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) enum RecordedWriteDecision {
-    Anomalous,
-    Lagging,
-    Revoked,
-    Admitted,
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if !exact_event || !realm_matches || !same_authority {
-        RecordedWriteDecision::Anomalous
-    } else if accepted < admitted {
-        RecordedWriteDecision::Lagging
-    } else if actor_revoked || grant_revoked || grant_withdrawn {
-        RecordedWriteDecision::Revoked
-    } else {
-        RecordedWriteDecision::Admitted
-    },
-))]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn recorded_write_decision(
-    exact_event: bool, realm_matches: bool, same_authority: bool, admitted: u64, accepted: u64,
-    actor_revoked: bool, grant_revoked: bool, grant_withdrawn: bool,
-) -> RecordedWriteDecision {
-    let lagging = accepted < admitted;
-    let withdrawn = actor_revoked || grant_revoked || grant_withdrawn;
-    if !exact_event || !realm_matches || !same_authority {
-        RecordedWriteDecision::Anomalous
-    } else if lagging {
-        RecordedWriteDecision::Lagging
-    } else if withdrawn {
-        RecordedWriteDecision::Revoked
-    } else {
-        RecordedWriteDecision::Admitted
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (writes && exact_actor && recorded == observed),
 ))]
@@ -115,16 +73,6 @@ pub(crate) fn is_nonzero(bytes: &[u8]) -> bool {
         i += 1;
     }
     false
-}
-
-/// Whether a use of a recorded write carries a positive transaction id and nonzero consumer, attempt and effect ids.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (tx > 0 && nonzero(consumer@) && nonzero(attempt@) && nonzero(effect@)),
-))]
-pub(crate) fn valid_recorded_use(
-    tx: i64, consumer: &[u8; 16], attempt: &[u8; 16], effect: &[u8; 32],
-) -> bool {
-    tx > 0 && is_nonzero(consumer) && is_nonzero(attempt) && is_nonzero(effect)
 }
 
 /// Whether a database authorization that asks for Export satisfies the copy-export access and whole-label requirements.

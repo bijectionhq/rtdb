@@ -6,8 +6,6 @@ mod expression_step;
 mod lowering_step;
 #[path = "../../../rust/crates/blob/src/read_lease/lease_step.rs"]
 mod lease_step;
-#[path = "../../../rust/crates/row-deadlines/src/member/member_step.rs"]
-mod member_step;
 
 #[path = "../../../rust/crates/database/src/feeds/line_point.rs"]
 mod line_point;

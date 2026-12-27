@@ -216,8 +216,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "{ policy.same_holds && policy.same_floor && policy.same_slots && policy.same_pin }",
-          "replace": "{ policy.same_holds && policy.same_floor && policy.same_slots }"
+          "find": "{ policy.same_holds && policy.same_floor && policy.same_pin }",
+          "replace": "{ policy.same_holds && policy.same_floor }"
         }
       ],
       "expect": [

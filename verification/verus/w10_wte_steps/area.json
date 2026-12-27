@@ -35,12 +35,8 @@
     "proof::row_deadline_step::automatic_expiry_is_empty": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::needs_automatic_expiry_coverage": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::trim_should_stop": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::lane_cursor_needs_retained_check": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::rewind_applicable": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::reserve_missing_reporter": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::wakeup_layout_valid": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::head_epoch_matches": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-    "proof::row_deadline_step::keyed_custody_admitted": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::row_deadline_step::edits_require_deadline_store": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
     "proof::seat_step::look_needs_catch_up": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
@@ -309,12 +305,12 @@
         }
       ]
     },
-    "w10_row_deadline_step_can_skip_deadline_decode_ignores_wakeup_edits": {
-      "defect": "can_skip_deadline_decode skips decoding when wakeup edits are present.",
+    "w10_row_deadline_step_can_skip_deadline_decode_ignores_interest_edits": {
+      "defect": "can_skip_deadline_decode skips decoding when interest edits are present.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    skip_decode && !wakeup_edits && auto_empty && removals_empty && registry_empty\n}",
+          "find": "    skip_decode && !interest_edits && auto_empty && removals_empty && registry_empty\n}",
           "replace": "    skip_decode && auto_empty && removals_empty && registry_empty\n}"
         }
       ],
@@ -411,23 +407,6 @@
         }
       ]
     },
-    "w10_row_deadline_step_lane_cursor_needs_retained_check_skips_when_equal": {
-      "defect": "lane_cursor_needs_retained_check checks even when through equals lost_through.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    !has_lost || lost_through < through_version\n}",
-          "replace": "    !has_lost || lost_through <= through_version\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "lane_cursor_needs_retained_check",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w10_row_deadline_step_rewind_applicable_ignores_folded_rows": {
       "defect": "rewind_applicable skips staging when roots are default but folded rows exist.",
       "mutate": [
@@ -445,13 +424,13 @@
         }
       ]
     },
-    "w10_row_deadline_step_reserve_missing_reporter_ignores_conversions": {
-      "defect": "reserve_missing_reporter ignores pending wakeup conversions without a reporter.",
+    "w10_row_deadline_step_reserve_missing_reporter_ignores_timers": {
+      "defect": "reserve_missing_reporter reserves a reporter for a head that owes no timer.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    !has_reporter && (!timers_empty || !conversions_empty)\n}",
-          "replace": "    !has_reporter && !timers_empty\n}"
+          "find": "    !has_reporter && !timers_empty\n",
+          "replace": "    !has_reporter\n"
         }
       ],
       "expect": [
@@ -462,64 +441,13 @@
         }
       ]
     },
-    "w10_row_deadline_step_wakeup_layout_valid_strict_inequality": {
-      "defect": "wakeup_layout_valid rejects a layout whose generation equals the head version.",
+    "w10_row_deadline_step_edits_require_deadline_store_ignores_interests": {
+      "defect": "edits_require_deadline_store ignores interest edits.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn wakeup_layout_valid(generation: u64, at: u64) -> bool {\n    generation <= at\n}",
-          "replace": "pub fn wakeup_layout_valid(generation: u64, at: u64) -> bool {\n    generation < at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "wakeup_layout_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_head_epoch_matches_allows_greater": {
-      "defect": "head_epoch_matches accepts a newer observed epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn head_epoch_matches(observed_epoch: u64, authority_epoch: u64) -> bool {\n    observed_epoch == authority_epoch\n}",
-          "replace": "pub fn head_epoch_matches(observed_epoch: u64, authority_epoch: u64) -> bool {\n    observed_epoch >= authority_epoch\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "head_epoch_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_keyed_custody_admitted_ignores_placed": {
-      "defect": "keyed_custody_admitted admits keyed custody on a placed database.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "pub fn keyed_custody_admitted(is_placed: bool, has_row_addresses_schema: bool) -> bool {\n    !is_placed && has_row_addresses_schema\n}",
-          "replace": "pub fn keyed_custody_admitted(is_placed: bool, has_row_addresses_schema: bool) -> bool {\n    has_row_addresses_schema\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "function": "keyed_custody_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_row_deadline_step_edits_require_deadline_store_ignores_lanes": {
-      "defect": "edits_require_deadline_store ignores wakeup lane edits.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
-          "find": "    !edits_empty || !auto_entries_empty || has_wakeups || has_keyed || !lanes_empty\n}",
-          "replace": "    !edits_empty || !auto_entries_empty || has_wakeups || has_keyed\n}"
+          "find": "    !edits_empty || !auto_entries_empty || has_interests\n",
+          "replace": "    !edits_empty || !auto_entries_empty\n"
         }
       ],
       "expect": [
@@ -1193,13 +1121,13 @@
         }
       ]
     },
-    "w10_entry_step_orphan_qualifier_without_batch_ignores_retirements": {
-      "defect": "orphan_qualifier_without_batch ignores orphaned wakeup retirements.",
+    "w10_entry_step_orphan_qualifier_without_batch_ignores_binding": {
+      "defect": "orphan_qualifier_without_batch ignores an orphaned decision binding.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
-          "find": "        || has_binding\n        || has_retirements\n}",
-          "replace": "        || has_binding\n}"
+          "find": "        || has_admission\n        || has_binding\n}",
+          "replace": "        || has_admission\n}"
         }
       ],
       "expect": [

@@ -12,7 +12,7 @@ use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
 use rtdb_store::register::Db;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, schema::Framed, timestamp::Timestamp};
 
-use super::{WriterCore, erasure::unreflected_erase, writer::{fewer_rows, row_deadlines::wakeups::MaskedPlaces}};
+use super::{WriterCore, erasure::unreflected_erase, writer::{fewer_rows, row_deadlines::MaskedPlaces}};
 
 #[path = "lineage_masks_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -233,7 +233,7 @@ impl WriterCore {
     }
 
     /// The row deadlines of this database, with the roots that the head of its log holds.
-    async fn open_row_deadlines<'a>(&'a self, objects: &'a DeadlineStore) -> Result<(RowDeadlineIndex<'a>, RowDeadlineRoots)> {
+    pub(super) async fn open_row_deadlines<'a>(&'a self, objects: &'a DeadlineStore) -> Result<(RowDeadlineIndex<'a>, RowDeadlineRoots)> {
         let log = &self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
@@ -242,47 +242,20 @@ impl WriterCore {
         Ok((index, roots))
     }
 
-    /// What `masks` take from the tables that a wakeup of this database follows, so the record at `version` wakes it. The
+    /// What `masks` take from the tables that an interest of this database follows, so the record at `version` arms it. The
     /// rows that this database wrote itself are not here: the resolution of the erase names them, and is ordered before.
     async fn masked_places(
         &self, head: &HeadState, masks: &rtdb_fold_core::erasure::LineageErasures, version: rtdb_value::coord::Version,
     ) -> Result<MaskedPlaces> {
         let Some(objects) = &self.options.row_deadline_store else { return Ok(MaskedPlaces::default()); };
         let (index, roots) = self.open_row_deadlines(objects).await?;
-        let followed: BTreeSet<_> = index.wakeup_enrollments(roots).await?.iter()
-            .map(|enrollment| enrollment.interest.table.table_ref()).collect();
+        let followed: BTreeSet<_> = index.interests(roots).await?.declared().map(|entry| entry.interest.table.table_ref()).collect();
         if followed.is_empty() { return Ok(MaskedPlaces::default()); }
         let rows = head.rows_under_masks(&self.buffers, &self.options.memory, masks, &followed).await?;
         let closed = masks.closed_units().map(rtdb_value::key_id::KeyId).collect();
         let (_, lost) = head.meta.instant_series().close_at(version, &closed)?;
         let series = lost.places.into_iter().filter(|(table, _)| followed.contains(table)).collect();
-        Ok(MaskedPlaces { rows, series, unnamed: BTreeSet::new() })
-    }
-
-    /// What the erase masks take from the places that the wakeups of `roots` followed at `cut`, for the restore to it. Each
-    /// erase above the cut woke them, and the restore undoes that wake with the rest. An erase of samples leaves only a mark on
-    /// its table, so it wakes each place of the table that still has a series. A place that lost every series is named by
-    /// nothing, so every enrollment on the table is told of a loss as well. An erase whose ledger entry is retired names no row,
-    /// so where one can lie above the cut, every enrollment of every table is told. A restore is refused there before its
-    /// record (`ForkHistory::require_named_erases`), and the entry can still retire after that.
-    pub(super) async fn places_consumed_at(
-        &self, index: &RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots, cut: rtdb_value::coord::TimedCut,
-    ) -> Result<MaskedPlaces> {
-        let position = cut.basis.version();
-        let Some((_, historical)) = index.wakeup_cut(roots, position).await? else { return Ok(MaskedPlaces::default()); };
-        let followed: BTreeSet<_> = index.wakeup_enrollments(historical).await?.iter()
-            .map(|enrollment| enrollment.interest.table.table_ref()).collect();
-        if followed.is_empty() { return Ok(MaskedPlaces::default()); }
-        let head = self.erasure().masked(self.require_prefix()?.transactions.head())?;
-        let consumed = head.rows_consumed_at(&self.buffers, &self.options.memory, &followed, cut).await?;
-        let samples = head.meta.instant_series();
-        let series: BTreeSet<_> = samples.series.keys()
-            .filter(|key| followed.contains(&key.table)
-                && samples.erased_at(&key.table).is_some_and(|erased| step::erased_after(erased.0, position.0)))
-            .map(|key| (key.table.clone(), key.place.clone())).collect();
-        let mut unnamed = consumed.unnamed;
-        unnamed.extend(tables_told(&head, followed, position));
-        Ok(MaskedPlaces { rows: consumed.rows, series: series.into_iter().collect(), unnamed })
+        Ok(MaskedPlaces { rows, series })
     }
 
     async fn masked_deadline_rows(&self, masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<RowRemovals> {
@@ -325,15 +298,6 @@ impl WriterCore {
     }
 }
 
-/// The followed tables whose every enrollment is told of a loss after `position`, because nothing names the places that lost.
-fn tables_told(head: &HeadState, followed: BTreeSet<TableRef>, position: Version) -> Vec<TableRef> {
-    let samples = head.meta.instant_series();
-    let forgotten = head.unnamed_erase_after(position).is_some();
-    followed.into_iter()
-        .filter(|table| step::warn_table(forgotten, samples.erased_at(table).map(|at| at.0), position.0))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::{step, unreflected_erase};
@@ -346,14 +310,6 @@ mod tests {
         assert_eq!(step::after_models::<_, u8>(17, Ok(false)), Ok(Some(17)));
         assert_eq!(step::after_models::<_, u8>(17, Ok(true)), Ok(None));
         assert_eq!(step::after_models(17, Err(9)), Err(9));
-    }
-
-    #[test]
-    fn an_unknown_loss_reaches_even_tables_without_a_surviving_series() {
-        for mark in [None, Some(0), Some(7), Some(8)] {
-            assert!(step::warn_table(true, mark, 7));
-            assert_eq!(step::warn_table(false, mark, 7), mark == Some(8));
-        }
     }
 
     #[test]

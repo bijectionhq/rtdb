@@ -1,4 +1,4 @@
-//! What an edit, a firing, a consumption and a restore do with one deadline slot of a row.
+//! What an edit, a firing and a restore do with one deadline slot of a row.
 //!
 //! An event is named by its id as a number. Zero is the nil id, which names no event.
 
@@ -23,7 +23,8 @@ pub(super) enum Origin {
     Write,
     /// The restore at `marker` gave another id to the event that a write armed as `arming`.
     Restore { arming: u128, marker: u64 },
-    Wakeup,
+    /// A change that a declared interest selects.
+    Interest,
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
@@ -43,15 +44,12 @@ pub enum Refusal {
     StaleEvent,
 }
 
-/// Which slot of a wakeup a cut leaves.
+/// What stands in the slot of an interest once a caller ended its event.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum AtCut {
-    /// The one that stands at the cut.
-    Held,
-    /// The one that stands now.
-    Current,
-    /// The arming at the cut, under an id that nobody has seen.
+pub(super) enum InterestEnd {
+    Quiet,
+    /// It is armed for a change that the ended event did not cover.
     Again,
 }
 
@@ -88,9 +86,6 @@ pub(super) open spec fn asked_time(asked: Asked) -> Option<i64> {
 
 /// The slot fired, and no later than `cap`.
 pub(super) open spec fn fired_by(slot: Shown, cap: i64) -> bool { slot.fired matches Some(at) && at <= cap }
-
-/// Both name one arming, whether it fired or not.
-pub(super) open spec fn one_arming(one: Shown, other: Shown) -> bool { one.event == other.event && one.at == other.at }
 
 }
 
@@ -136,55 +131,38 @@ pub(super) fn fires(slot: Shown, event: u128, now: i64) -> bool {
     slot.fired.is_none() && slot.event == event && slot.at <= now
 }
 
-/// Whether the wake of an interest is needed again, once the firing of `event` has consumed the changes through `through`.
-/// `observed` is the newest change that the wake covers. Only the firing that waits is consumed, and once.
+/// What the end of `event` leaves in the slot of an interest that holds the event `current`. `again` says that a selected
+/// change was committed after the firing of `current`. An event that is gone can still be ended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Ok <==> slot.fired is Some && slot.event == event,
-    // The wake ends only if it covered nothing newer.
-    out matches Ok(again) ==> again == (through < observed),
-    out matches Err(refused) ==> refused is StaleEvent,
+    match out {
+        // No change that came after the firing is lost with its event.
+        Ok(InterestEnd::Again) => again && current == Some(event),
+        Ok(InterestEnd::Quiet) => current is None || (current == Some(event) && !again),
+        Err(refused) => refused is StaleEvent && current is Some && current != Some(event),
+    },
 ))]
-pub(super) fn wakes_again(slot: Shown, event: u128, through: u64, observed: u64) -> Result<bool, Refusal> {
-    if slot.fired.is_none() || slot.event != event { return Err(Refusal::StaleEvent); }
-    Ok(through < observed)
+pub(super) fn end_interest_event(current: Option<u128>, event: u128, again: bool) -> Result<InterestEnd, Refusal> {
+    match current {
+        None => Ok(InterestEnd::Quiet),
+        Some(held) if held != event => Err(Refusal::StaleEvent),
+        Some(_) => Ok(if again { InterestEnd::Again } else { InterestEnd::Quiet }),
+    }
 }
 
 /// Whether the arming of `event` for `at`, which stood at the cut of a restore to `cap`, is the one that `slot` came from. A slot
-/// that a later restore made is none of the cut. A wakeup is brought back by [`at_cut`].
+/// that a later restore made is none of the cut. An interest is armed again whatever its slot held.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (slot.at == at && match origin {
         Origin::Write => slot.event == event,
         Origin::Restore { arming, marker } => arming == event && marker <= cap,
-        Origin::Wakeup => false,
+        Origin::Interest => false,
     }),
 ))]
 pub(super) fn came_from(slot: Shown, origin: Origin, event: u128, at: i64, cap: u64) -> bool {
     slot.at == at && match origin {
         Origin::Write => slot.event == event,
         Origin::Restore { arming, marker } => arming == event && marker <= cap,
-        Origin::Wakeup => false,
-    }
-}
-
-/// Which slot of a wakeup stands after a restore to `cap`. `held` is the one of the history at the cut, and `now` the one of
-/// the history that the restore leaves.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    match out {
-        // A firing stays only if it was at or before the cut.
-        AtCut::Held => fired_by(held, cap) || (held.fired is None && (now matches Some(now) && now.fired is None && one_arming(held, now))),
-        AtCut::Current => now matches Some(now) && fired_by(now, cap) && one_arming(held, now),
-        // It fired after the cut, or its event is gone: the old id is spent.
-        AtCut::Again => !fired_by(held, cap)
-            && (now matches Some(now) ==> !one_arming(held, now) || (now.fired is Some && !fired_by(now, cap)) || held.fired is Some),
-    },
-))]
-pub(super) fn at_cut(held: Shown, now: Option<Shown>, cap: i64) -> AtCut {
-    match held.fired { Some(at) if at <= cap => return AtCut::Held, _ => {} }
-    let Some(now) = now else { return AtCut::Again };
-    if now.event != held.event || now.at != held.at { return AtCut::Again; }
-    match now.fired {
-        Some(at) => if at <= cap { AtCut::Current } else { AtCut::Again },
-        None => if held.fired.is_none() { AtCut::Held } else { AtCut::Again },
+        Origin::Interest => false,
     }
 }
 

@@ -10,7 +10,6 @@
     "proof::read_pieces::clock": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::piece": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::of_table": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-    "proof::read_pieces::listed": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::counted": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::show": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
     "proof::read_pieces::seen": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
@@ -75,23 +74,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
           "function": "of_table",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_declared_key_is_left_out": {
-      "defect": "The declarations of a table are passed over.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-          "find": "        Some(held) => held.as_slice(),\n        None => &[],",
-          "replace": "        Some(_) => &[],\n        None => &[],"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
-          "function": "listed",
           "category": "postcondition not satisfied"
         }
       ]

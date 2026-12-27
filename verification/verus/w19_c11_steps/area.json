@@ -1,10 +1,9 @@
 {
-  "summary": "Pure decisions for sample retention, digest buffering, log-space recovery, wakeup debt, router commits and table versions.",
+  "summary": "Pure decisions for sample retention, digest buffering, log-space recovery, router commits and table versions.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs",
     "rust/crates/typed/src/lib.rs",
     "rust/crates/writer/src/pipeline/writer/recovery/space.rs",
-    "rust/crates/row-deadlines/src/wakeup_debt.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
     "rust/crates/fold-persisted/src/history/table_versions.rs"
   ],
@@ -57,16 +56,6 @@
     "proof::space_step::timer_attempt": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::whole_units": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
     "proof::space_step::seconds": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
-    "proof::wakeup_debt_step::marker_present": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::needs_backfill": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::skip_edits": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::seed_counts": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::read_saved": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::store_count": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::family_tag": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::counts_suffix": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::due_suffix": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-    "proof::wakeup_debt_step::count_index": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
     "proof::router_step::admitted": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::calibration_order": "rust/crates/tx/src/transact/decide/router/router_step.rs",
     "proof::router_step::stage_pair": "rust/crates/tx/src/transact/decide/router/router_step.rs",
@@ -735,176 +724,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs",
           "function": "seconds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_marker_present": {
-      "defect": "Misses a single coverage marker.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    entries != 0\n}",
-          "replace": "    entries > 1\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "marker_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_needs_backfill": {
-      "defect": "Backfills an empty enrollment list.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    !covered && enrollments != 0\n}",
-          "replace": "    !covered\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "needs_backfill",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_skip_edits": {
-      "defect": "Drops an upgrade without changes.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    changes == 0 && !upgrade\n}",
-          "replace": "    changes == 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "skip_edits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_seed_counts": {
-      "defect": "Marks an uncovered base without visiting slots.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "pub(crate) fn seed_counts<T>(base: Option<T>, covered: bool) -> Option<Option<T>> {\n    if covered { None } else { Some(base) }\n}",
-          "replace": "pub(crate) fn seed_counts<T>(base: Option<T>, covered: bool) -> Option<Option<T>> {\n    if covered { None } else { Some(None) }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "seed_counts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_read_saved": {
-      "defect": "Reads an uncovered counter.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    base && covered\n}",
-          "replace": "    base\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "read_saved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_store_count": {
-      "defect": "Writes an empty count and removes live counts.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    !empty\n}",
-          "replace": "    empty\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "store_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_family_tag": {
-      "defect": "Swaps counter and due suffixes.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "pub(crate) fn family_tag(due: bool) -> u8 {\n    if due { 1 } else { 0 }\n}",
-          "replace": "pub(crate) fn family_tag(due: bool) -> u8 {\n    if due { 0 } else { 1 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "family_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_counts_suffix": {
-      "defect": "Seeks counters in the due family.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    family_tag(false)\n}",
-          "replace": "    family_tag(true)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "counts_suffix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_due_suffix": {
-      "defect": "Seeks due entries in the count family.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    family_tag(true)\n}",
-          "replace": "    family_tag(false)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "due_suffix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w19_c11_wakeup_debt_step_count_index": {
-      "defect": "Ignores an existing exact count.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "find": "    if rows == 0 { None } else { Some(0) }\n}",
-          "replace": "    None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/wakeup_debt/wakeup_debt_step.rs",
-          "function": "count_index",
           "category": "postcondition not satisfied"
         }
       ]

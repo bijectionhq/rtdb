@@ -1,22 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{firing_sources_step, members_step::{self, Stated}, prefetch_step, read_set_step, syntax_step, zone_step};
+use crate::{members_step::{self, Stated}, prefetch_step, read_set_step, syntax_step, zone_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A known place is terminal for this scan. An erased edit must not hide a matching edit in either order.
-fn a_named_edit_requires_the_entry(selected: bool, erased: bool) {
-    let first = firing_sources_step::series_edit(None, selected, erased);
-    let named = firing_sources_step::series_edit(first, true, false);
-    let last = firing_sources_step::series_edit(named, selected, erased);
-    assert(named == Some(firing_sources_step::Names::Place));
-    assert(last == named);
-    if let Some(name) = last {
-        let hidden = firing_sources_step::may_count_as_erased(name);
-        assert(!hidden);
-    }
-}
 
 /// Neither kind of count can fall back to the other address when its own is missing.
 fn missing_count_address(key: u64, name: u64) {
@@ -66,15 +53,6 @@ proof fn a_control_member_serves_no_data(stated: Stated)
         !members_step::weighed(stated.role),
         !members_step::draining(stated),
         !members_step::caching(stated),
-{
-}
-
-/// Edits of one place are of the same place as each other, so the first one found stands for all.
-proof fn edits_of_one_place_agree(wakeup: u128, place: Seq<u8>, one: u128, one_place: Seq<u8>, other: u128, other_place: Seq<u8>)
-    requires
-        firing_sources_step::one_place(one, one_place, wakeup, place),
-        firing_sources_step::one_place(other, other_place, wakeup, place),
-    ensures firing_sources_step::one_place(one, one_place, other, other_place),
 {
 }
 

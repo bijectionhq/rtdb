@@ -251,19 +251,27 @@ impl HeadAccess {
         Self::clear_rows(reader, source, head, standing, lineage).await
     }
 
+    /// Whether the event of `slot` still owes its owner something: its row stands, and no erase ended the deadline. A declared
+    /// interest lasts as long as its row, so an erase of older versions ends no event of it.
+    async fn slot_stands(
+        head: &CapturedHead, files: &rtdb_database::read_files::DatabaseFiles, slot: &NamedSlot,
+        asked: &rtdb_fold_persisted::read::WholeHeads, memory: &std::sync::Arc<MemoryBudget>,
+    ) -> Result<bool> {
+        if !row_deadlines::row_event_stands(head, files, &slot.row, |_| true).await? { return Ok(false) }
+        if slot.interest { return Ok(true) }
+        let seen_at = listed_deadlines_step::seen_at(match &slot.slot {
+            Slot::FiredPending(fired) => Some(fired.fired_at_micros),
+            Slot::Armed(_) => None,
+        });
+        Ok(!row_deadlines::deadline_has_ended(head, files, &slot.row, &slot.role, seen_at, asked, memory).await?)
+    }
+
     async fn clear_rows(
         reader: &SealedChangesReader, source: ForkSource, head: CapturedHead, standing: BTreeMap<usize, NamedSlot>, lineage: [u8; 16],
     ) -> Result<Judgement> {
         let (mut unmasked, asked) = (BTreeMap::new(), rtdb_fold_persisted::read::WholeHeads::default());
         for (at, slot) in standing {
-            let files = source.handle().files();
-            let seen_at = listed_deadlines_step::seen_at(match &slot.slot {
-                Slot::FiredPending(fired) => Some(fired.fired_at_micros),
-                Slot::Armed(_) => None,
-            });
-            if row_deadlines::row_event_stands(&head, &files, &slot.row, |_| true).await?
-                && !row_deadlines::deadline_has_ended(&head, &files, &slot.row, &slot.role, seen_at, &asked, &reader.views.opener().settings().memory).await?
-            {
+            if Self::slot_stands(&head, &source.handle().files(), &slot, &asked, &reader.views.opener().settings().memory).await? {
                 unmasked.insert(at, slot);
             }
         }

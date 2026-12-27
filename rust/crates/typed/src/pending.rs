@@ -1,9 +1,7 @@
 //! Scope of a pending deadline traversal, independent of its execution profile.
-use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowAddress, RowRange};
+use rtdb_history::row_deadline::RowRange;
 use rtdb_value::{coord::HOME_OWNER, scope::ScopeFilter};
 use sha2::{Digest as _, Sha256};
-
-use crate::submit::wakeup_lane::WakeupLaneAddress;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pending_step;
@@ -27,7 +25,7 @@ impl<T> PendingCut<T> {
 
 /// Selects pending dues by row, optional owner ordinal, and optional coordinate range.
 /// The Home owner has ordinal zero.
-/// A row uses its cell's coordinate, while Home rows and wakeup custody addresses use coordinate zero.
+/// A row uses its cell's coordinate, while Home rows use coordinate zero.
 #[derive(Clone, Copy, Debug)]
 pub struct PendingScope<'a> {
     pub rows: RowRange<'a>,
@@ -52,13 +50,6 @@ impl PendingScope<'_> {
     pub fn paging_context(&self, erasures: [u8; 32]) -> [u8; 32] {
         Sha256::new_with_prefix(b"rtdb.cell/pending-dues-context/v1\0")
             .chain_update(self.reader.read_fingerprint()).chain_update(erasures).finalize().into()
-    }
-
-    /// A synthetic wakeup slot has no winning user row. It requires the
-    /// same whole-database read authority as the wakeup itself.
-    pub fn wakeup(&self, row: &RowAddress, role: &str) -> Option<bool> {
-        let addressed = WakeupLaneAddress::parts(&row.row_key).is_some();
-        pending_step::wakeup_slot(addressed, role == WAKEUP_PURPOSE, *self.reader == ScopeFilter::Unrestricted)
     }
 }
 

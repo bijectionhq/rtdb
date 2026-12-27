@@ -206,7 +206,7 @@
 -- A pre-append idle Beacon superseded by in-flight policy widening rolls back locally without write recovery and maps to no idle advance or receipt witness RetrySoon.
 -- The writer appends a Beacon when its projected lower bound strictly advances the folded HeadWitness and the current line time, and the certificate verifies the signed groups offline solely from the durable header.
 -- An eligible open-window decision skips Stamp during preparation, refresh and ordered admission.
--- Eligibility requires a durable receipt miss, a batchable order without an explicit grant and no time, publication, fence, erasure, generation lease, wakeup edit or ticket guard.
+-- Eligibility requires a durable receipt miss, a batchable order without an explicit grant and no time, publication, fence, erasure, generation lease, interest edit or ticket guard.
 -- The sequencer covers the proposed ceiling, retained verified lower bound and census floor and steps strictly past the predecessor.
 -- The decision sees the retained lower bound as now even when reusing a pre-resolved candidate.
 -- The minimum assigned instant among proposals bounds every physical append in the group.
@@ -722,7 +722,6 @@ entity WriterState {
 
     invariant RefusedResolutionPublishesNoWrites {
         -- Resolution = Accepted { writes } | Refused(Refusal): a refused resolution owns and publishes no writes.
-        -- The firing gate's typed refused resolution carries exactly the owner's keyed lane retirements and zero row writes.
         staged_bytes >= 0
     }
 
@@ -870,7 +869,7 @@ rule GroupCommitQueuedWrites {
     -- A write whose lookup missed is settled by its append, which the log takes only right after the applied prefix. A decision that appends nothing is a refusal, and it says not applied only with the evidence. Without it the refusal keeps its reason and reports prior use unknown (RTDB.System.Multi.SuccessionTokens.never_absent, unseen).
     -- A guard-only request records nothing, so its refusal needs no evidence.
     -- A refusal before the lookup, such as an overload or a route refusal, decided nothing under the key and speaks only of its own send.
-    -- Every refusal after a missed lookup needs the evidence of the prefix that missed: the firing gate, a hold preparation, a premise, a fresh order and a failed append alike. The log refuses the append of a writer that a successor fenced, and that successor can have recorded the key.
+    -- Every refusal after a missed lookup needs the evidence of the prefix that missed: the check of the cell's roots, a hold preparation, a premise, a fresh order and a failed append alike. The log refuses the append of a writer that a successor fenced, and that successor can have recorded the key.
     -- In a burst, the append failure of a write staged with no head lease reports prior use unknown. So does every failure told to a retry that joined a deciding write, because it had no lookup of its own.
     -- A key whose horizon the retry floor reached is refused as expired before its row is read, so it is never reported absent. The write the retry joined needs none for its own answer.
     -- That answer is the current one once the writer has applied every row of its own that could redact or undo the receipt (RTDB.System.Multi.SuccessionTokens.checked_answer, burst_answer, replaced, unsettled).
@@ -1102,7 +1101,7 @@ rule GroupCommitQueuedWrites {
     -- Missing base history, scalar counts whose inputs changed, and whole-table and catalog changes are read at the speculative head.
     -- Acknowledgement preserves the retained suffix and the snapshot generation; withdrawal, recovery, control changes affecting decisions and new lineage erasures end it.
     -- Missing preparation or an incomplete suffix requires a full first round at the ordered predecessor.
-    -- A changed cut discards deadline settlements, wakeup layouts and coverage, and refreshed counts replace all corresponding clearance evidence.
+    -- A changed cut discards deadline settlements and coverage, and refreshed counts replace all corresponding clearance evidence.
     -- A reader outside the writer task resolves residuals, missing keys, deadline evidence, signed answer replays and reservation occupancy against the pinned predecessor.
     -- A batchable request missing receipt evidence or decision reads yields without taking a position, and later ready requests with distinct transaction keys may proceed at their exact speculative predecessors.
     -- Retries of a refreshing key remain behind its original request.
@@ -1270,10 +1269,10 @@ rule FlushOnBytesOrAge {
     -- A failed preparation appends no table entry and leaves the logged cut recoverable.
     -- After ordering the table publications the actor admits later writes while one worker prepares the frozen checkpoint, its frame chain, immutable pages and retirement evidence.
     -- For policy cuts the actor pairs an applied prefix with a keeper observation between groups.
-    -- While writes continue, the next worker resolves wakeup holds, recorded times and surviving versions on that prefix, prepares the deadline directory trim and certifies the root.
+    -- While writes continue, the next worker resolves recorded times and surviving versions on that prefix, prepares the deadline directory trim and certifies the root.
     -- The actor checks its epoch, segment, pending cut and tip, stream, catalog, previous publication and refreshed erase ledgers before advancing retention.
     -- A later batch may extend the same prefix without invalidating the searches.
-    -- A changed restore chain, window, raised floor, pin, reader lease, wakeup root or floor in force requires new searches.
+    -- A changed restore chain, window, raised floor, pin, reader lease, slot root or floor in force requires new searches.
     -- A policy root carries the floor held by pins admitted before publication, including pins newer than its frozen image.
     -- The actor may reuse immutable pages for those searches only while their publication basis still matches.
     -- A lost annex comparison requires fresh validation before any retirement is recorded.
@@ -1597,7 +1596,6 @@ entity Reordering {
 
 ---- Invariants
 
--- A recorded WakeupSourcesRetired refusal stages only lane state: its keyed retirements and their guard moves, never a row write.
 invariant RefusalNeverStagesWrites {
     for r in Resolution:
         r.kind == refused implies r.writes_count == 0
@@ -1614,76 +1612,13 @@ invariant SpeculativeReadObservesDecided {
 }
 
 
--- R74 fixed fan-out uses the writer that owns the existing ordered transaction and reserved deadline root.
--- The accepted Repartition, its Program head put, the wakeup checkpoint and its receipt publish together at v.
--- The logical repartition write changes only the by-ID layout and visits no place progress or deadline slot.
--- Matching postings at v use generation v, materializing the selected place's progress and its wake on first observation.
--- The exact frontier at each hash is conserved and its carried cursor remains an order position.
--- Each pre-boundary advance records a cursor strictly below its committing version, so its frontier is at most Complete(v-2).
--- A fork birth seed immediately before v can equal Complete(v-1), below every eligible child receipt.
--- An advance changes its lane by the pointwise maximum of its windows and its certified cursor.
--- The consumed cursor precedes the settling frame and exceeds the lane's oldest frontier.
--- The writer validates an event cursor against a retained matching receipt and a complete cursor against the surviving retained cut.
--- A keyed owner scan applies each constituent window's start and the inclusive final writer receipt before opening candidates, including when that receipt ends inside a commit.
--- CheckFiring requires the same consumed cursor binding and retained prefix check before judging effects of the pending firing.
--- CheckFiring requires at least one owed event through a complete cursor.
--- An exact event cursor for CheckFiring must itself be owed after its own constituent frontier, including after a lane merge.
--- The ordered owner seals every event in the consumed prefix with its committed WriteAdmission and re-admits each event against the deciding authority.
--- An arm is gated when it carries a source-consuming edit (a keyed Advance or CheckFiring, or a non-keyed Advance) and any other effect-bearing mutation, a wakeup registry edit included.
--- A bare consume, whose only mutations are source-consuming edits and guards, is not gated.
--- A fresh decision runs the exact-retry dedupe, then request admission, then the structural lane check against the ordered predecessor, then the gate, then arm judgment, and an exact retry never reaches the gate.
--- Every attempt gates again: a lost-key re-decision and a displaced reservation never reuse a verdict.
--- All sources of one gated decision are decided against one grant-root observation, which never predates the Submit's own recorded admission.
--- A source is classified from the data that orders it: a source an ordered mask fact covers is Masked and retires; a source one of the writer's own orders committed (the expiry sweep, a bound reclamation, an index-stage expiry, a family erase resolution) is Owner and live; a source with a recorded admission is decided by the authority; a source with none retires.
--- A recorded source is Admitted, Revoked (by a terminal tombstone, or by a recorded policy revision whose effective policy no longer gives Write over its labels) or Lagging.
--- A configured or development source is withdrawn only by Write coverage under the effective policy whose digest equals the cell's latest recorded revision.
--- A Withhold (an unobserved or lagging authority, an observation behind the Submit's admission, or a busy custody read) is transient, records nothing and answers the grant roots unavailable.
--- A node whose configured policy differs from the recorded revision answers the definite configuration drift refusal, records nothing and retires nothing.
--- An anomaly dominates drift and Withhold, which dominate retirement.
--- A firing commits its selected arm only when every source admits the fire.
--- If a source is definitively revoked and the entire prefix is authenticated, the owner commits only the typed retirements of revoked sources and returns the definite re-evaluate refusal after that commit.
--- Recording that refusal requires an assigned instant and a legal census, like every other decision.
--- On clock exhaustion the response is unrecorded ClockExhausted and the prefix remains pending.
--- WakeupSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
--- An exact replay preserves its WakeupSourcesRetired outcome.
--- The stored receipt of that frameless refusal carries no adapter evidence; the fresh answer, an exact retry and every TxStatus project the recorded re-evaluate refusal from the receipt alone, and never store it.
--- A source with unverified evidence withholds both the effects and the retirements.
--- A keyed retirement is carried only by the frameless refused entry of the firing it refused, beside its transaction batch, with the one authority observation that justified it.
--- That entry has no frame, no metadata and no effect, and its recorded refusal is WakeupSourcesRetired.
--- Apply and replay fold the recorded retirement into the lane's place progress and never re-observe the authority.
--- A retirement names only owed events of a pending firing's lane, moves the lane guard to its version, keeps every frontier and leaves the wake pending.
--- An arm computed before a retirement of its lane carries the old guard and is refused by the structural check before the gate.
--- A non-keyed prefix includes every matching transaction at each commit that signed a change of the place.
--- The gate finds those commits by the signed row addresses of the place, so the versions between them neither cost a read nor count against its limit.
--- One gated decision takes at most `ChangeLimits::event_limit` sources: commits that changed the place for a non-keyed wakeup, unretired events of the lane for a keyed one.
--- A range over the limit is refused with LimitExceeded RowCount and passes in parts: each part is its own Submit, with an Advance to an earlier cursor under the wake that is pending then, and its own gate check.
--- An Advance leaves an uncovered change armed under a new event, and the next part starts where the consumed cursor ended, so no source is skipped and none is judged twice.
--- One commit that changed the place is one source however many of its rows it changed, so a non-keyed part that spans no more versions than the limit never exceeds it.
--- Before owner or admission classification the gate tests the member's signed writer events against predecessor masks by table, place, IID and ordinal.
--- A masked event refuses the entire firing, and unavailable prefix history withholds judgment.
--- A non-keyed gated firing with a refused source commits the same frameless recorded refusal with no retirement, so its refused commit stays in every later sealed prefix until a consume passes it.
--- A non-keyed wakeup's member progress is wakeup-cut state: every consume passes it in the consuming commit, a fresh slot starts it at the commit that created it, a restore takes it from the selected cut, a fork resets it and a withdrawal removes it.
--- A gated Advance over a range without a source is admitted when the signed row addresses cover the whole range, under the same one observation as a range that only the writer's own orders changed.
--- The signed addresses name every row that a write or an exact erase changed. A family erase that names no row of the place is not among them, and is the owner's own order.
--- A range can start with changes that the writer cannot name: below the raised history floor, in the history that a fork inherits, or before the line signed its row addresses. No caller can claim to have consumed them, whether or not the rest of the range holds a source.
--- A gated Advance over such a range states in `lost` what it gives up: the last such version, at most its own cursor, and the reason of that version. A version has one reason, the first that holds of below-floor, inherited and unsigned. The rest of the range is judged as every range is.
--- The writer derives that value from its own head and admits only an exact match. A loss that is not stated, or stated short, long or for another reason, is refused: as a retired cut with the current floor where the range starts below the floor, and as `rtdb/changes-unsigned` elsewhere. The refusal names the value to state, on the wire as HistoryLost.
--- A range whose start lies before the commit that armed the pending wake loses nothing up to that commit, if the writer proves it: the wake was armed at an empty slot, and nothing was owed there. The caller states no loss for it. One that states the loss of the whole range is admitted as before.
--- A statement where the writer can name every change is refused as NothingLost, and so is one in an arm without effects. So no caller gives up a change that the gate could have judged, and none gives one up unrecorded.
--- A place of a non-keyed wakeup has no progress of its own in a fork, so its first range there starts in the inherited history. A keyed lane with a pending wake keeps its cursor and its wake in a fork, so its first range starts there too. A keyed lane without a wake was owed nothing and starts at the birth.
--- The ordinary Changes feed can still show rows of an inherited or unsigned range, because it reads whole places. The gate cannot: neither their sources nor their admissions are in its log. `lost` says that the gate judged nothing there, not that nobody could read it.
--- The recorded request keeps `lost`. One statement covers its loss whatever the length, and only the judged part counts against the limit.
--- A CheckFiring cannot state a loss. A lane that starts in one first takes an Advance that states it.
--- The embedded database has no gate: it records the statement and does not judge it.
--- A cursor at or below the consumed one, a keyed event cursor or CheckFiring without an owed event, and a non-keyed cursor inside the versions a restore undid are refused.
--- A gated firing of a placed database is refused as incomplete, because the home's line does not name what another owner committed.
--- No retired cursor appears in a later sealed prefix, keyed feed page, due conversion or successor wake of its lane, and a firing cursor naming one is refused.
--- It records a wakeup cut at its version, so a restore at or after it selects a cut that contains it.
--- An advance drops each retired event cursor at or below the new frontier of the window containing its key hash.
--- Re-evaluation reads the remaining eligible events under a new firing and recomputes the whole arm and its guards.
+-- The writer decides the interests of a commit with its rows: it ends those of the rows that it removes, takes the edits of the selected arm, then names the changed places to those that remain.
+-- A commit in which an interest begins or ends records an interest checkpoint at its version, so a restore at or after it selects the registry that stood there. A commit that only arms one records none, because a restore arms every interest that it finds.
+-- An ordinary write captures the registry from the predecessor's slot root. A commit that changes the registry is an append barrier for later speculative ones.
+-- No interest reads or judges the admission of the changes that it is told of. Whoever may write a place may arm the deadline of an interest on it.
+-- Every write that carries a recorded admission is still checked against the roots of its cell as they stand at its decision.
 -- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
 -- An ambiguous success resolves through the retained receipt and preserves the exact event identities in its committed root.
--- The due runner converts only the exact old slot and recomputes when a competing append or due wins the root CAS.
 
 -- The one writer admits unpublished bytes against the whole database limit.
 -- The cell and the writer require the configured Logkeeper quota to cover that limit on open.
@@ -1791,7 +1726,7 @@ entity CensusFencedTenure {
 -- The Park for an admitted pool Move drains ordered writes and selects the keeper Move envelope in its epoch-ending CAS.
 -- Previously admitted writer operations are ordered before that fence or are refused by the keeper.
 -- A restore reserves its deadline rewind in the append of its own record, so no crash separates the undone history from its deadlines.
--- A deadline rewind stages its reconciled slots, enrollments, lane progress, wakeup debt and restore checkpoint in one slot-tree update.
+-- A deadline rewind stages its reconciled slots, change interests and restore checkpoint in one slot-tree update.
 -- It stages the matching fired entries in one fired-tree update, with both roots settled by the same head publication.
 -- A pending row deadline keeps its stable identity while an adopted head waits for its published route.
 -- A burst may prepare the next contiguous append group concurrently while earlier batches are in flight, keeping waiters on the ordering owner so cancellation settles them in submission order.

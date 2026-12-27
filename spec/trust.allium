@@ -291,7 +291,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Assigned chains constrain Erase with the independent access bit 16.
 -- Rights, label coverage, reader projection, grant identity, expiry, the bearer credential and the target database never enter those bytes, so a narrowed or widened grant, a changed label set, a reissued chain, a rotated leaf key and a new credential of the same actor keep every earlier retry key resolvable.
 -- A receipt found in that namespace is disclosed only under the current credential's authorization and reader scope; a receipt it cannot disclose answers without deciding the key again.
--- The Data adapter scopes submission receipts, wakeup lanes, read marks and history pins to the same namespace, never to an account subject alone, which the same subject at another issuer or realm would share.
+-- The Data adapter scopes submission receipts, change interests, read marks and history pins to the same namespace, never to an account subject alone, which the same subject at another issuer or realm would share.
 -- Every configured local account carries an incarnation the operator assigns: a new one whenever the name is given to another person, the same one across password changes; the single root account has the fixed root incarnation.
 -- The cell's configured policy digest binds every local account's incarnation, so two nodes that disagree on one (and so on its namespace) never both hold the recorded revision and neither decides a configured read or write.
 -- Premise X-11 (rtdb.allium Premise ledger; StablePrincipal, 13 N-L), for local accounts and OIDC: an issuer-qualified OIDC subject and a local account's (name, incarnation) each name one person while any receipt decided under it, tenant audience, fence lineage or permit that names it is retained. OIDC issuers never reassign a subject; an operator never gives an existing incarnation to another person. A password change keeps the account, and so the namespace, by design.
@@ -1016,8 +1016,6 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Qualification classifies compiled framed request handlers, peer extensions, peer adapter, gRPC and Flight request methods, and C ABI exports as entrypoints.
 -- An entrypoint omitted from a deployment profile prevents qualification.
 
--- A keyed firing authenticates its pending UUID, lane generation, revision and consumed cursor before resolving its event set.
--- An omitted firing cursor refuses the edit before it can order effects.
 
 -- Database administration evaluates the caller's grant on the requested effect before accessing the database lifecycle.
 -- Denied Admin Create and Delete disclose the same refusal for an absent database and a private database.
@@ -1122,7 +1120,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Retained admission bytes must be canonical, including a single occurrence of a present tag even when duplicates decode identically.
 -- Typed version-one provenance binds the authority epoch, exact source and incarnation, and the authority's observed version.
 -- Configured and capability provenance carry a proved actor, while development authority records the opaque key of the named local account and the explicit rule.
--- A client tag grants no authority and changes no admission, revocation or wakeup decision.
+-- A client tag grants no authority and changes no admission or revocation decision.
 -- Consuming a capability write or erasure Permit yields its row scope and the provenance the writer records with each event.
 -- That provenance names the opaque key of the principal's proved actor, the verified chain member and the grant-root position that admitted the chain.
 -- A key-only actor must be the chain's stable assigned key in the exact cell, and an account actor must open in that cell's realm.
@@ -1131,18 +1129,9 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Canonical protobuf bytes alone are insufficient evidence of provenance.
 -- Append, replay and feed release verify the actor's opaque key, authority arm, authority identifier and authority coordinates before accepting recorded admission bytes.
 -- Re-authorization opens that evidence only in the authenticated target's realm.
--- Trust re-admits a recorded write for the exact event, birth and the caller's opaque consumer, attempt and effect against one authority observation for everything that the caller decides together.
--- The writer's firing gate passes a wakeup's enrollment, firing and selected effect as those three, and Trust does not interpret them.
--- It classifies each source as Admitted, Revoked or Lagging, and fails as an anomaly on any other evidence.
--- An event, birth or realm other than the exact target, or an admission under another epoch, source or incarnation, is an anomaly, never a wait.
--- A cell's authority cut is single: every admission it records carries the cut's one incarnation, so no successor import exists to wait for.
--- An observation below the recorded position in the same authority is Lagging, a transient wait.
--- Trust attributes a revocation only after establishing those event and authority bindings.
--- A matching actor tombstone, a matching admitting-authority tombstone, or a withdrawn configured grant makes the source Revoked, which is definite.
--- A configured or development grant is withdrawn exactly when the effective policy whose digest the grant-root stream recorded as its latest revision grants the actor no Write covering the event's labels.
--- An edit that keeps Write coverage never withdraws a grant, and a node's unrecorded policy never decides withdrawal.
--- A capability grant is withdrawn only by tombstone.
--- A rebind refusal established by authenticated absence at an original birth that has ended and a wakeup revocation refusal are definite.
+-- A committed write is never admitted again. Its recorded provenance says who admitted it, and what an application does with the work of an actor that was revoked since is the application's rule.
+-- A revocation does not end a row deadline that a commit of the revoked actor armed, through a change interest or itself.
+-- A rebind refusal established by authenticated absence at an original birth that has ended is definite.
 
 -- Control records the new authority's stream incarnation and every old authority's complete inventory before completing the cut.
 -- An empty family includes authenticated complete scan evidence.

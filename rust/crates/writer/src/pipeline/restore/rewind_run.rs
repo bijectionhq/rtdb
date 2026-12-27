@@ -19,7 +19,7 @@ pub enum Ask {
     Judge,
     /// Flush the head into a published root.
     Flush,
-    /// Judge again that the floor, the history and the lane keep the cut at this version.
+    /// Judge again that the floor and the history keep the cut at this version.
     Keep { position: u64 },
     /// Read the last log position that was given out, and the one that the record takes.
     Place,

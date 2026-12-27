@@ -8,10 +8,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether an edit of a wakeup can be stored: its deadline needs an index, and that index a seat.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> store && seat))]
-pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {
-    store && seat
+/// Whether an interest can be kept: its deadline needs an index and a timer, and that index a seat. The interests of a placed
+/// database have no one owner that sees each change.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> store && timer && seat && !placed))]
+pub(super) fn may_keep_interests(store: bool, timer: bool, seat: bool, placed: bool) -> bool {
+    store && timer && seat && !placed
 }
 
 /// Whether the witness of a serial decision still stands: the seat has the `same` opening as before the round, and the witness

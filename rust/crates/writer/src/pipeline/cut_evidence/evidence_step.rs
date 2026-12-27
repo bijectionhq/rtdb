@@ -90,15 +90,6 @@ pub fn born_of_another_meta(has_birth_edge: bool, succeeds_loss: bool) -> bool {
     has_birth_edge || succeeds_loss
 }
 
-/// Whether a committed log record returned by a point scan sits at the exact expected LSN.
-#[cfg_attr(verus_keep_ghost, verus_spec(matched =>
-    ensures
-        matched == (read_lsn == expected_lsn),
-))]
-pub fn committed_entry_matches(read_lsn: u64, expected_lsn: u64) -> bool {
-    read_lsn == expected_lsn
-}
-
 /// Computes the bounded page-read window `min(last - at + 1, page_cap)` without overflow for `at <= last`.
 #[cfg_attr(verus_keep_ghost, verus_spec(window =>
     requires

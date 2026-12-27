@@ -170,14 +170,6 @@ proof fn a_further_byte_never_lowers_the_tags(text: Seq<u8>, end: int)
 {
 }
 
-proof fn a_later_layout_serves_every_earlier_question(generation: u64, earlier: u64, later: u64)
-    requires
-        earlier <= later,
-        !row_deadlines_step::behind(Some(generation), later),
-    ensures !row_deadlines_step::behind(Some(generation), earlier),
-{
-}
-
 proof fn an_attach_is_no_other_intent(descendant: bool, must_exist: bool)
     requires append_step::compatible(must_exist, descendant, true),
     ensures

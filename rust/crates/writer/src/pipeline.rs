@@ -38,6 +38,7 @@ pub mod floor_raise;
 mod grant;
 pub(crate) use grant::ReportedEquivocation;
 pub use grant::{Drained, EquivocationRecorder, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission, retired_suspension};
+mod interests;
 mod lineage_masks;
 pub mod erasure;
 mod bound_reclaim;
@@ -153,9 +154,8 @@ pub struct WriterOptions {
     pub row_deadline_store: Option<rtdb_row_deadlines::DeadlineStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
-    /// The cell's grant-root observation the firing gate re-authorizes a gated wakeup arm's sources against. Without it
-    /// every gated arm withholds: the gate fails closed.
-    pub firing_authority: Option<Arc<dyn writer::firing_gate::FiringAuthority>>,
+    /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
+    pub admission_roots: Option<Arc<dyn writer::admission_roots::AdmissionRoots>>,
     /// Where the writer makes an equivocation durable before it answers. Without it the report waits for the acting cell.
     pub equivocations: Option<Arc<dyn EquivocationRecorder>>,
     /// The operator's records of destroyed keeper stores. A segment that no keeper can return is dropped without its records.
@@ -689,14 +689,9 @@ impl WriterCore {
         registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)
     }
 
-    async fn settle_seated_start(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    async fn settle_seated_start(&mut self) -> Result<()> {
         if let Some(seat) = self.db_log.seat() {
             writer::row_deadlines::settle(&seat.log).await?;
-            self.upgrade_wakeup_debt(&seat.log, writer_epoch).await?;
-            // An append arms the conversions it decides before its record; those a restore brings back follow its record.
-            if self.require_prefix()?.transactions.head().meta.last_restore_marker().is_some() {
-                self.arm_recovered_wakeup_conversions(&seat.log).await?;
-            }
         }
         Ok(())
     }
@@ -735,7 +730,7 @@ impl WriterCore {
             if let Some(at) = birth_at {
                 self.publish_scoped_birth_if_missing(at).await?;
             }
-            self.settle_seated_start(writer_epoch).await?;
+            self.settle_seated_start().await?;
             // No root of this writer may cover, and so let go, a restore the head does not name yet.
             self.settle_last_restore(writer_epoch).await?;
             self.flush_read().register_roots(writer_epoch, None).await?;

@@ -10,7 +10,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/status/admission.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/status/admission.rs"
+      ],
       "require": {
         "the exchange must fit the operation and open route before projecting its own detail": "let granted = match exchange \\{\\s*Exchange::GrantedFeed => true,\\s*Exchange::OnlySend \\| Exchange::Create => false,\\s*\\};\\s*if !step::projects_exchange\\(\\s*self\\.operation == Operation::Read, granted, self\\.route, self\\.error\\.as_ref\\(\\)\\.is_some_and\\(key_is_closed\\),\\s*\\) \\{\\s*return None;\\s*\\}\\s*let reply = exchange\\.projection\\(self\\.reply\\.as_ref\\(\\)\\?\\)\\?;",
         "an unverifiable header owns even its missing position": "(?s)Route::RetryUnverifiable => \\{\\s*let metadata = error\\.filter\\(\\|e\\| e\\.kind == error_wire::ErrorKind::ConflictRetryUnverifiable as i32\\);.*?Some\\(Reason::RetryUnverifiable\\(decision\\)\\) => Some\\(decision\\.position\\),.*?Decision::RetryUnverifiable\\(step::receipt_position\\(metadata\\.map\\(\\|e\\| e\\.receipt_position\\), body\\)\\)",
@@ -33,41 +35,24 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/service/wakeup_lanes.rs"],
-      "require": {
-        "The lane read decodes the host before consulting the keyed firing route": "fn lookup_wakeup_lane\\([^{]*\\{\\s*let request = self\\.unary_request\\(request, UnaryBudget::Read\\(2\\)\\)\\?;\\s*let body = &request\\.body;\\s*crate::protocol::decode::data::database\\(&body\\.database_id\\)\\?;\\s*let lookup = match member_wake\\(body\\)\\? \\{\\s*Some\\(wake\\) => Lookup::Member\\(wake\\),\\s*None => Lookup::Lane\\(wakeup_firing\\(body\\)\\?\\),\\s*\\};\\s*self\\.unary_writer_read\\(\\s*WriterRead::LookupWakeupLane, request, \\|body\\| \\(&body\\.database, body\\.writer_epoch, &body\\.database_id\\)",
-        "The scoped writer returns the matching lane or member answer and preserves typed history loss": "run\\(&admitted, call\\.bound_scope\\(\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*let reply = match lookup \\{\\s*Lookup::Lane\\(firing\\) => \\{\\s*let lane = run\\(&admitted, call\\.wakeup_lane_for_firing\\(firing\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(pre\\)\\?;\\s*wakeup_lane_lookup_to_wire\\(&lane\\)\\s*\\}\\s*Lookup::Member\\(wake\\) => \\{\\s*let start = run\\(&admitted, call\\.member_start\\(wake\\), RefusalEffect::NotApplied\\)\\.await\\?;\\s*member_start_to_wire\\(start\\.map_err\\(\\|error\\| match LostHistory::of_anomaly\\(&error\\) \\{\\s*Some\\(lost\\) => refused\\(Reason::HistoryLost\\(lost_history_to_wire\\(lost\\)\\)\\),\\s*None => pre\\(error\\),\\s*\\}\\)\\?\\)\\s*\\}\\s*\\};\\s*run\\(&admitted, call\\.bound_scope\\(\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*let release = read_release\\(&admitted, &call\\)\\.await\\?;\\s*Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(reply, NoErasable::WakeupLane\\), release\\)\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/adapter-api/src/typed/changes/keyed.rs"],
-      "require": {
-        "An enrollment sends the exact firing with a present empty host cursor": "let row = firing\\.address\\(\\)\\.row\\(\\);\\s*let \\(position, event\\) = keyed_step::enrollment_host\\(\\);\\s*proto::LookupWakeupLaneRequest \\{\\s*database_id,\\s*address: Some\\(proto::RowDeadlineAddress \\{\\s*table: Some\\(proto::Table \\{ schema: row\\.table\\.schema\\.clone\\(\\), name: row\\.table\\.table\\.clone\\(\\) \\}\\),\\s*row_key: row\\.row_key\\.clone\\(\\)\\.into\\(\\),\\s*purpose: rtdb_history::row_deadline::WAKEUP_PURPOSE\\.into\\(\\),\\s*\\}\\),\\s*event_id: bytes::Bytes::copy_from_slice\\(firing\\.event\\(\\)\\.as_bytes\\(\\)\\),\\s*host: Some\\(proto::ChangeCursor \\{ position, event \\}\\),",
-        "The writer must report the erased reason and exact frontier": "keyed_step::enrollment_loss\\(lost\\.reason == LossReason::Erased, lost\\.through\\.0\\)\\s*\\.map\\(Version\\)\\.ok_or_else\\(\\|\\| invalid\\("
-      }
-    },
-    {
-      "paths": ["rust/crates/adapter-server/src/data/service/wakeup_lanes.rs"],
-      "require": {
-        "The layout lookup binds the writer read to the supplied database and wakeup": "fn lookup_wakeup_layout\\([^{]*\\{\\s*let request = self\\.unary_request\\(request, UnaryBudget::Read\\(2\\)\\)\\?;\\s*let body = &request\\.body;\\s*crate::protocol::decode::data::database\\(&body\\.database_id\\)\\?;\\s*let id = rtdb_typed::submit::wakeup_lane::wakeup_id\\(&body\\.id\\)\\s*\\.ok_or_else\\([^\\n]*\\)\\?;\\s*self\\.unary_writer_read\\(\\s*WriterRead::LookupWakeupLayout, request, \\|body\\| \\(&body\\.database, body\\.writer_epoch, &body\\.database_id\\)",
-        "The same scoped layout supplies the released cut generation count and witness": "run\\(&admitted, call\\.bound_scope\\(\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*let read = run\\(&admitted, call\\.lookup_wakeup_layout\\(id\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(pre\\)\\?;\\s*run\\(&admitted, call\\.bound_scope\\(\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*let release = read_release\\(&admitted, &call\\)\\.await\\?;\\s*Ok\\(UnaryAnswer::cleared\\(Cleared::unerasable\\(proto::LookupWakeupLayoutReply \\{\\s*cut: Some\\(rtdb_adapter_api::typed::table_versions::cut_to_wire\\(read\\.cut\\)\\),\\s*layout_generation: Some\\(read\\.layout\\.generation\\.0\\),\\s*lane_count: Some\\(read\\.layout\\.count\\.get\\(\\)\\),\\s*witness: read\\.witness\\.into\\(\\),\\s*\\}, NoErasable::WakeupLayout\\), release\\)\\)"
-      }
-    },
-    {
       "paths": ["rust/crates/adapter-api/src/evidence/clock_bounds.rs"],
       "require": {
         "Clock diagnostics distinguish malformed bounds from a mismatched or unexpected seal": "fn reason\\(refusal: Refusal\\) -> &\\x27static str \\{\\s*match refusal \\{\\s*Refusal::Carried => \"Clock bounds evidence carries invalid X-7 bounds\",\\s*Refusal::Encoded => \"Cannot encode invalid X-7 clock bounds\",\\s*Refusal::Sealed => \"Cannot seal invalid X-7 clock bounds\",\\s*Refusal::Unbound => \"The clock bounds seal does not bind the reply cut and bounds\",\\s*Refusal::Unexpected => \"Unexpected pool seal on unsealed clock bounds evidence\",\\s*\\}\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/disposal.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/disposal.rs"
+      ],
       "require": {
         "A drop statement carries distinct dropped and listed databases and the optional restore identity": "DropStatement \\{\\s*dropped_database_id: statement\\.dropped\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*listed_database_id: statement\\.listed\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*hidden_restore_id: statement\\.restore\\.map\\(\\|id\\| id\\.to_vec\\(\\)\\),\\s*coverage: Some\\(match statement\\.coverage \\{",
         "All three coverages keep their own evidence": "Coverage::Family \\{ statement, fence_version \\} => drop_statement::Coverage::Family\\(Family \\{\\s*statement_digest: statement\\.to_vec\\(\\), fence_version: fence_version\\.map\\(\\|at\\| at\\.0\\),\\s*\\}\\),\\s*Coverage::TargetOnly => drop_statement::Coverage::TargetOnly\\(TargetOnly \\{\\}\\),\\s*Coverage::EndedBranch \\{ parent \\} => drop_statement::Coverage::EndedBranch\\(EndedBranch \\{\\s*parent_database_id: parent\\.as_bytes\\(\\)\\.to_vec\\(\\),\\s*\\}\\),\\s*\\}\\),"
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/audit.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/audit.rs"
+      ],
       "require": {
         "Typed audit values use their canonical writers and retain every list slot": "fn encode_typed_value\\(encoder: &mut CanonicalRowEncoder, value: &Value\\) \\{\\s*match value \\{\\s*Value::Null => encoder\\.write_null\\(\\),\\s*Value::Bool\\(v\\) => encoder\\.write_bool\\(\\*v\\),\\s*Value::Int64\\(v\\) => encoder\\.write_i64\\(\\*v\\),\\s*Value::Float64\\(v\\) => encoder\\.write_f64\\(v\\.0\\),\\s*Value::Decimal \\{ scale, unscaled \\} => encoder\\.write_decimal\\(\\*scale, \\*unscaled\\),\\s*Value::Utf8\\(v\\) => encoder\\.write_utf8\\(v\\),\\s*Value::Binary\\(v\\) \\| Value::Id\\(v\\) \\| Value::Geometry\\(v\\) => encoder\\.write_binary\\(v\\),\\s*Value::Timestamp\\(v\\) => encoder\\.write_timestamp\\(\\*v\\),\\s*Value::Vector\\(values\\) => \\{\\s*encoder\\.begin_list\\(values\\.len\\(\\)\\);\\s*for v in values \\{\\s*encoder\\.write_f32\\(v\\.0\\);\\s*\\}\\s*\\}\\s*Value::Point \\{ lon, lat \\} => encoder\\.write_point\\(lon\\.0, lat\\.0\\),\\s*Value::List\\(values\\) => \\{\\s*encoder\\.begin_list\\(values\\.len\\(\\)\\);\\s*for v in values \\{\\s*encode_typed_value\\(encoder, v\\);\\s*\\}\\s*\\}\\s*Value::Struct\\(fields\\)",
         "A typed struct counts only the exact named members it emits": "Value::Struct\\(fields\\) => \\{\\s*let non_null: Vec<_> = fields\\.iter\\(\\)\\.filter_map\\(\\|\\(name, value\\)\\| \\{\\s*audit_step::named_field\\(audit_step::Scope::Member, name, value, value\\.is_null\\(\\)\\)\\s*\\}\\)\\.collect\\(\\);\\s*encoder\\.begin_struct\\(non_null\\.len\\(\\)\\);\\s*for \\(name, val\\) in non_null \\{\\s*encoder\\.write_column_name\\(name\\);\\s*encode_typed_value\\(encoder, val\\);\\s*\\}\\s*\\}",
@@ -76,21 +61,27 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/purge.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/purge.rs"
+      ],
       "require": {
         "A purge seal writes its activation cell pool and receipt in that order": "let form = step::seal_form\\(self\\.activation, &self\\.cell, &self\\.pool, &self\\.receipt\\);\\s*super::cbor\\(\\|b\\| b\\.array\\(step::seal_items\\(\\)\\)\\.u64\\(form\\.activation\\)\\.str\\(form\\.cell\\)\\.str\\(form\\.pool\\)\\.bytes\\(form\\.receipt\\)\\)",
         "The purge reader checks arity and the final digest before releasing either name": "let mut decoder = Reader::new\\(bytes\\);\\s*if !step::is_seal\\(decoder\\.array\\(\\)\\?\\) \\{\\s*return None;\\s*\\}\\s*let form = step::Seal \\{\\s*activation: decoder\\.u64\\(\\)\\?, cell: decoder\\.str\\(\\)\\?, pool: decoder\\.str\\(\\)\\?, receipt: decoder\\.bytes\\(\\)\\?,\\s*\\};\\s*let seal = step::read_seal\\(form, decoder\\.finished\\(\\)\\)\\?;\\s*Some\\(Self \\{\\s*activation: seal\\.activation, cell: seal\\.cell\\.to_owned\\(\\), pool: seal\\.pool\\.to_owned\\(\\), receipt: seal\\.receipt,\\s*\\}\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/commit.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/commit.rs"
+      ],
       "require": {
         "Only an empty commit proof is omitted and all other proofs carry their four fields": "if \\*proof == CommitProof::default\\(\\) \\{ return None; \\}\\s*let \\(links, successor, successor_seal, held\\) = proof\\.encode\\(\\);\\s*Some\\(proto::CommitEvidence \\{\\s*links: links\\.into_iter\\(\\)\\.map\\(Into::into\\)\\.collect\\(\\), successor: successor\\.into\\(\\), successor_seal: successor_seal\\.into\\(\\),\\s*held: held\\.into\\(\\),\\s*\\}\\)",
         "Absence supplies the default and present evidence goes through the full decoder": "wire\\.map_or_else\\(\\|\\| Ok\\(CommitProof::default\\(\\)\\), \\|wire\\| \\{\\s*CommitProof::decode\\(&wire\\.links, &wire\\.successor, &wire\\.successor_seal, &wire\\.held\\)\\s*\\}\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/read_selection.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/read_selection.rs"
+      ],
       "require": {
         "The original request and signer scope are checked before pairing any signed bindings": "let bindings = certificate\\.read_selection\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;\\s*if !pool_step::bound_queries\\(queries\\.len\\(\\), bindings\\.queries\\.len\\(\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let statement = Signed::<ReadSelectionSeal>::from_bytes\\(&bindings\\.seal\\)\\?\\.verify\\(slot\\.key\\(\\)\\)\\?;\\s*if !pool_step::in_scope\\(statement\\.cell == cell, statement\\.pool == pool, statement\\.activation, slot\\.version\\(\\)\\)\\s*\\|\\| !selection_step::attests\\(statement\\.digest, digest\\(cut, certificate, query_digest\\(queries\\)\\)\\?\\)\\s*\\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let mut oids = BTreeMap::new\\(\\);\\s*let bindings = queries\\s*\\.iter\\(\\)\\s*\\.zip\\(&bindings\\.queries\\)\\s*\\.map\\(\\|\\(query, binding\\)\\| \\{\\s*let query = typed::query\\(query\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?\\.query;\\s*let expected: BTreeSet<_> = query\\.predicates\\(\\)\\.flat_map\\(\\|predicate\\| predicate\\.selected_tables\\(\\)\\)\\.collect\\(\\);",
         "Each placed query carries its exact tables ordered windows and strict scan certificate": "let windows = binding\\s*\\.windows\\s*\\.iter\\(\\)\\s*\\.map\\(\\|range\\| CellRange::new\\(range\\.start\\.ok_or_else\\(invalid\\)\\?, range\\.end\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*let exact = match &query\\.shape \\{\\s*rtdb_typed::query::Shape::StrictScan \\{ cells, \\.\\. \\} => Some\\(selection_step::sole_window\\(&windows\\) == Some\\(cells\\)\\),\\s*_ => None,\\s*\\};\\s*selection_step::admit_binding\\(\\s*tables\\.iter\\(\\)\\.map\\(\\|\\(name, _\\)\\| name\\)\\.eq\\(expected\\.iter\\(\\)\\),\\s*windows\\.is_sorted_by\\(\\|before, after\\| \\{\\s*pool_step::ordered_windows\\(before < after, before\\.end_wide\\(\\), after\\.start\\)\\s*\\}\\),\\s*binding\\.row_cells\\.len\\(\\),\\s*exact, certificate\\.scan_window\\.is_some\\(\\), queries\\.len\\(\\),\\s*\\)\\.map_err\\(\\|fault\\| match fault \\{\\s*selection_step::BindingFault::Malformed => invalid\\(\\),\\s*selection_step::BindingFault::ScanWindow => Invalid::ScanWindow\\.anomaly\\(\\),\\s*\\}\\)\\?;\\s*Ok\\(ReadBinding \\{\\s*tables: tables\\.into_iter\\(\\)\\.collect\\(\\),\\s*windows,\\s*row_cells: Vec::new\\(\\),\\s*\\}\\)",
@@ -109,7 +100,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/database_end.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/database_end.rs"
+      ],
       "require": {
         "The birth digest binds the database before its arbitrary length key": "digest\\.update\\(b\"rtdb\\.cell\\.v1/database-end/birth-key/v1\\\\0\"\\);\\s+digest\\.update\\(database\\.as_bytes\\(\\)\\);\\s+digest\\.update\\(birth_key\\);",
         "Shared cuts write their own arity, position and nullable time": "let \\(items, position, time\\) = database_end_step::write_shared\\(position, time\\);\\s+out\\.array\\(items\\)\\.u64\\(position\\);\\s+put_time\\(out, time\\);",
@@ -119,7 +112,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/cut.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/cut.rs"
+      ],
       "require": {
         "A held segment must have the complete signed name or the named genesis is decoded": "let segment = match held\\.and_then\\(\\|held\\| cut_step::held_segment\\(held, held\\.id\\(\\), &signed\\.segment_id\\)\\) \\{\\s+Some\\(held\\) => held\\.clone\\(\\),\\s+None => CertifiedSegment::decode\\(&signed\\.segment_id, &signed\\.genesis, self\\.writers\\)",
         "The cut standing comes from the signed tip of the scoped segment": "if !cut_step::segment_matches\\(segment\\.cell\\(\\) == self\\.cell, segment\\.database\\(\\) == self\\.database\\) \\{ return Err\\(Invalid::Identity\\.anomaly\\(\\)\\); \\}\\s+let tip = signed_tip\\(signed, &segment\\)\\?;\\s+let standing = reaches\\(tip, segment\\.opened_after\\(\\), cut\\.position\\)\\.ok_or_else\\(\\|\\| Invalid::Downgrade\\.anomaly\\(\\)\\)\\?;\\s+Ok\\(SignedThrough \\{ segment, standing, committed: tip\\.map\\(\\|tip\\| tip\\.commit\\) \\}\\)",
@@ -127,7 +122,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/floors.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/floors.rs"
+      ],
       "require": {
         "Inventory lengths are bounded before any retirement is opened": "if !admission_step::inventory_fits\\(\\s+floors\\.incarnations\\.len\\(\\), floors\\.targets\\.len\\(\\), MAX_INCARNATIONS, MAX_RESTORE_TARGETS,\\s+\\) \\{\\s+return Err\\(malformed\\(\\)\\);\\s+\\}\\s+let \\(first, rest\\) = floors\\.incarnations\\.split_first\\(\\)\\.ok_or_else\\(malformed\\)\\?;",
         "Every older entry advances the retirement chain from the live opening": "let mut newer = admission_step::Newer \\{ opened: live\\.opened, retired_at: None \\};\\s+let mut retired = Vec::with_capacity\\(rest\\.len\\(\\)\\);\\s+for entry in rest \\{\\s+let retirement = entry\\.retired\\.as_ref\\(\\)\\.ok_or_else\\(malformed\\)\\?;\\s+let cap = own_cut\\(database, retirement\\.cap\\.as_ref\\(\\)\\)\\?\\.position;\\s+let opened = opening\\(entry\\)\\?;\\s+let floor = own_cut\\(database, entry\\.floor\\.as_ref\\(\\)\\)\\?\\.position;\\s+newer = admission_step::step_back\\(\\s+newer, opened, retirement\\.marker, retirement\\.marker_version, cap, floor, live\\.floor,\\s+\\)\\.ok_or_else\\(malformed\\)\\?;\\s+retired\\.push\\(IncarnationFloor \\{ opened, floor, retired_cap: Some\\(cap\\) \\}\\);",

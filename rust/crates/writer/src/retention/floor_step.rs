@@ -109,10 +109,10 @@ pub open spec fn fence_stands(fence: u64, raised: Option<u64>, retired: bool) ->
     match raised { Some(bound) => !retired && bound <= fence, None => !retired }
 }
 
-/// The lower of `after` and a fence that stands.
+/// The fence, while it stands.
 // lean-link: retention_holds = RTDB.Writer.RetentionHolds.fenced
-pub open spec fn fenced(after: Option<u64>, fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
-    if fence_stands(fence, raised, retired) { window_lane_spec(after, Some(fence)) } else { after }
+pub open spec fn fenced(fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
+    if fence_stands(fence, raised, retired) { Some(fence) } else { None }
 }
 
 // lean-link: retention_holds = RTDB.Writer.RetentionHolds.searchOpening
@@ -141,7 +141,7 @@ pub fn need_births(recorded: Option<i64>, opening: i64) -> bool {
     match recorded { Some(time) => opening > time, None => true }
 }
 
-/// Merge the wakeup or suspension hold with the first reader of the window.
+/// Merge the suspension hold with the first reader of the window.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_lane_spec(after, standing)))]
 pub fn window_lane(after: Option<u64>, standing: Option<u64>) -> Option<u64> {
     match (after, standing) {
@@ -188,7 +188,7 @@ pub fn kept_floor(readable: u64, holds: &[u64], raised: Option<u64>) -> u64 {
     }
 }
 
-/// The lowest version that `after`, the wakeup lane, or the birth cut of a fork child in `births` needs. A birth cut holds
+/// The lowest version that `after`, an earlier hold, or the birth cut of a fork child in `births` needs. A birth cut holds
 /// while nothing after it was `decided`. A head that does not know what it decided keeps every one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lane(after, decided, births@, births@.len() as int)))]
 pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> Option<u64> {
@@ -216,19 +216,15 @@ pub fn lowest_lane(after: Option<u64>, decided: Option<u64>, births: &[u64]) -> 
     held
 }
 
-/// The lowest version that `after` or the `fence` of a standing suspension needs. A fence whose history is gone holds nothing:
+/// The version that the `fence` of a standing suspension needs. A fence whose history is gone holds nothing:
 /// an earlier build `raised` the floor past it, or its time was `retired`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fenced(after, fence, raised, retired)))]
-pub fn fenced_lane(after: Option<u64>, fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fenced(fence, raised, retired)))]
+pub fn fenced_lane(fence: u64, raised: Option<u64>, retired: bool) -> Option<u64> {
     let unraised = match raised {
         Some(raised) => raised <= fence,
         None => true,
     };
-    let lower = match after {
-        Some(after) => fence < after,
-        None => true,
-    };
-    if unraised && !retired && lower { Some(fence) } else { after }
+    if unraised && !retired { Some(fence) } else { None }
 }
 
 /// Whether the floor stays at `recorded`, the time of the commit that stood in the first moment after `opening`. The window
@@ -293,8 +289,8 @@ fn the_window_reader_and_suspension_both_hold_the_floor() {
     assert_eq!(window_lane(None, None), None);
     assert_eq!(window_lane(None, Some(0)), Some(0));
     assert_eq!(window_lane(Some(0), None), Some(0));
-    assert_eq!(window_lane(fenced_lane(Some(8), 3, None, false), Some(4)), Some(3));
-    assert_eq!(window_lane(fenced_lane(Some(8), 3, None, false), Some(2)), Some(2));
+    assert_eq!(window_lane(fenced_lane(3, None, false), Some(4)), Some(3));
+    assert_eq!(window_lane(fenced_lane(3, None, false), Some(2)), Some(2));
 }
 
 #[test]
@@ -318,11 +314,10 @@ fn a_birth_cut_holds_only_while_nothing_after_it_was_decided() {
 
 #[test]
 fn a_fence_holds_while_its_history_stands() {
-    assert_eq!(fenced_lane(None, 7, None, false), Some(7));
-    assert_eq!(fenced_lane(Some(9), 7, Some(7), false), Some(7), "a raise to the fence leaves it readable");
-    assert_eq!(fenced_lane(Some(5), 7, None, false), Some(5));
-    assert_eq!(fenced_lane(Some(9), 7, Some(8), false), Some(9), "a raise of an earlier build past the fence left nothing to hold");
-    assert_eq!(fenced_lane(None, 7, None, true), None);
+    assert_eq!(fenced_lane(7, None, false), Some(7));
+    assert_eq!(fenced_lane(7, Some(7), false), Some(7), "a raise to the fence leaves it readable");
+    assert_eq!(fenced_lane(7, Some(8), false), None, "a raise of an earlier build past the fence left nothing to hold");
+    assert_eq!(fenced_lane(7, None, true), None);
 }
 
 #[test]

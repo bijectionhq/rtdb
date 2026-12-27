@@ -1,4 +1,4 @@
-//! Where a hosted lane stands in the writer's receipts. Verus area `feed_delivery`.
+//! Where a reader of a hosted feed stands in the writer's receipts. Verus area `feed_delivery`.
 
 #![allow(unexpected_cfgs)]
 
@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 use rtdb_value::coord::Version;
 
-/// A hosted lane's exclusive cursor in the writer's signed receipt order.
+/// A hosted feed's exclusive cursor in the writer's signed receipt order.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]

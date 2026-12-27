@@ -28,7 +28,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, WhyEnded, feed_end, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, page::{NativeBudget, change_bytes}, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, WhyEnded, feed_end, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, envelope, feed_window, page::{NativeBudget, change_bytes}, may_hold_erased, prior_images, range_completeness, retain_latest_rows, span, surviving_slices, names_series},
     index_projection::{Image, index_targets, maintained_keys, staged_projections},
     erase::ErasedUnits,
     filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
@@ -42,7 +42,7 @@ use rtdb_typed::{
         ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
         IndexedGuardSelection, Mutation, Predecessor, Recorded, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
-        wakeup_lane::{WakeupRegistry, require_read_scope},
+        interest::{InterestRegistry, require_read_scope},
     },
     recorded_answer::{AnswerErasure, AnswerObservation, RecordedAnswer},
     total_basis::TotalBasis,
@@ -120,7 +120,7 @@ pub use retention::{CollectionPace, CursorPin, EvidenceRetention, IndexedSealedC
 pub use retention_step::StampRefusal;
 pub(crate) use retention_step::{ExpiryPlan, expiry_plan};
 
-use engine_step::{CountAction, Covered, PriorSight, TakenImage};
+use engine_step::{CountAction, Covered, PriorSight};
 use memory_w29_step::GapTouch;
 use table_versions::version_change;
 use rtdb_history::certificate::CutEvidence;
@@ -301,9 +301,9 @@ enum OrderedDecision {
 /// What a child takes from its parent. Only a child that takes the whole database can continue it.
 #[derive(Clone, Copy, Debug)]
 pub enum ForkShare<'a> {
-    /// The child continues the database: every row and every deadline and wakeup live at the cut.
+    /// The child continues the database: every row and every deadline and change interest live at the cut.
     Continue,
-    /// The child branches from the database: the rows the filter selects, or all, and no deadline or wakeup.
+    /// The child branches from the database: the rows the filter selects, or all, and no deadline or interest.
     Branch(Option<&'a ForkScopeFilter>),
 }
 
@@ -456,9 +456,8 @@ struct State {
     definitions: Arc<BTreeMap<TableName, Defined>>,
     sections: imbl::OrdMap<rtdb_index::section::SectionKey, HeadSection>,
     deadlines: deadlines::DeadlineSlots,
-    wakeups: Arc<WakeupRegistry>,
-    wakeup_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
-    wakeup_progress: imbl::OrdMap<rtdb_typed::submit::wakeup_lane::WakeupLaneAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,
+    /// Each has its slot among `deadlines`.
+    interests: Arc<InterestRegistry>,
     expiries: imbl::OrdSet<(i64, TableName, Vec<u8>)>,
     expiries_by_table: imbl::OrdMap<TableName, imbl::OrdSet<(i64, Vec<u8>)>>,
     carries: Arc<CarryBook>,
@@ -969,18 +968,6 @@ impl Entry {
         (event.change.table == *table && matches!(event.change.action, ChangeAction::Schema)).then_some(index)
     }
 
-    /// Whether `event` of this commit is the marker of an erase that named the row of `stored`, whose storage key is `key`.
-    fn marks_row(&self, event: &StoredChange, stored: &StoredChange, key: &[u8]) -> bool {
-        event.row() == stored.row() && matches!(event.change.action, ChangeAction::Erased)
-            && self.erased.of(&stored.change.table).any(|(erased, _)| erased == key)
-    }
-
-    /// Whether the erase behind the marker `event` ends the feed of a reader who is not told its name.
-    fn ends_unnamed(&self, event: &StoredChange, scope: &ScopeFilter, starts_empty: bool) -> bool {
-        let (reads, may_read) = self.erased.reads_row(&event.change.table, event.visibility.as_ref(), &event.change.place, scope);
-        erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End
-    }
-
     /// The place of each series that holds a sample under `units` here, or an edit that put one. A later edit of the same
     /// commit can have replaced it, and then no state holds it.
     fn erased_series(&self, units: &BTreeSet<KeyId>) -> BTreeSet<(TableName, Vec<u8>)> {
@@ -1102,7 +1089,6 @@ struct StoredChange {
     change: RowChange,
     removal: Removal,
     visibility: Option<ScopeTagColumn>,
-    column_coordinates: BTreeMap<String, u32>,
 }
 
 /// What a change needs to be shown again once an erasure reaches it or the images it ended.
@@ -1164,115 +1150,19 @@ impl<'a> CommitPuts<'a> {
 
 type FeedPosition = (u64, u64);
 
-/// The images that the erases of one commit take, by the way in which the commit names them.
-#[derive(Clone, Copy)]
-enum Taken<'a> {
-    /// The versions that the submission's own erases name.
-    Own(&'a [Write]),
-    /// The versions under the units of ancestors' erases that this commit resolves.
-    Inherited(&'a BTreeSet<KeyId>),
-}
-
-impl Taken<'_> {
-    fn takes(self, table: &TableName, key: &[u8], event: &Event) -> bool {
-        match self {
-            Self::Own(writes) => writes.iter().any(|write| matches!(write, Write::Erase { table: held, key: erased, versions, .. }
-                if held == table && erased == key && versions.contains(&version_at(event.version)))),
-            Self::Inherited(units) => event.erased(units),
-        }
-    }
-}
-
 #[derive(Clone, Default)]
 struct KeyedHistory {
-    postings: imbl::OrdMap<(TableName, Vec<u8>, KeySelector), HashRangeIndex<FeedPosition>>,
-    /// The marker of each erase of a row, by the row's table and place. It can leave a column out, and then no posting of the
-    /// column names the erase.
-    erases: imbl::OrdMap<(TableName, Vec<u8>), imbl::OrdSet<FeedPosition>>,
+    /// The changes of each place of a table, by the key hash of their rows.
+    postings: imbl::OrdMap<(TableName, Vec<u8>), HashRangeIndex<FeedPosition>>,
 }
 
 impl KeyedHistory {
-    fn capture(
-        feed: &mut [StoredChange], before: &State, after: &State, registry: &WakeupRegistry, keys: &RowIidKey,
-        erased: &BTreeSet<KeyId>, taken: Taken<'_>,
-    ) -> Result<()> {
-        let declared = Self::declared_keys(before, after, registry)?;
-        if declared.is_empty() { return Ok(()); }
-        for event in feed {
-            let change = &event.change;
-            let Some((columns, row)) = declared.get(&change.table)
-                .and_then(|columns| Self::changed_row(change, before, erased).map(|row| (columns, row))) else { continue; };
-            let table = change.table.table_ref();
-            for column in columns {
-                let name = column.column();
-                let encoded = column.encode_row(&row)?;
-                // A row that was deleted and put again can have another value in the column. An erase of images with different
-                // values names no lane of it, and every lane of the place hears of the erase.
-                if matches!(change.action, ChangeAction::Erased) && !Self::takes_only(before, change, taken, column, &encoded) { continue; }
-                event.column_coordinates.insert(name.to_owned(), keys.change_column_coordinate(&table, name, &encoded));
-            }
-        }
-        Ok(())
-    }
-
-    /// The columns that the wakeups of either state, or of the submission, read a key from.
-    fn declared_keys(
-        before: &State, after: &State, registry: &WakeupRegistry,
-    ) -> Result<BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredWakeupKey>>> {
-        rtdb_typed::submit::wakeup_lane::DeclaredWakeupKeys::from_interests(
-            before.wakeups.enrollments().chain(registry.enrollments()).map(|entry| &entry.interest),
-        ).bind(|table| after.tables.get(table).map(|stored| &stored.def.def))
-    }
-
-    /// The row whose columns name the lanes of `change`: the one it puts, or the newest readable one that it ended.
-    fn changed_row<'a>(change: &'a RowChange, before: &'a State, erased: &BTreeSet<KeyId>) -> Option<Cow<'a, Row>> {
-        if let ChangeAction::Put(row) = &change.action { return Some(Cow::Borrowed(row)); }
-        if let Some(row) = change.before.first() { return Some(Cow::Borrowed(row)); }
-        let table = before.tables.get(&change.table)?;
-        let history = table.rows.get(&rtdb_value::place::row_key(&change.place, &change.id))?;
-        history.iter().rev().filter(|event| !event.erased(erased)).find_map(|event| event.read_row(&table.def))
-    }
-
-    /// The value of the row that `event` put in `column`. An image that nobody can read has none.
-    fn value_of(event: &Event, def: &Defined, column: &rtdb_typed::changes::DeclaredWakeupKey) -> Option<Vec<u8>> {
-        event.read_row(def).and_then(|row| column.encode_row(&row).ok())
-    }
-
-    /// Whether every image that the erase `change` takes has the value `encoded` in `column`. A delete that it takes counts
-    /// with the value of the put below it, and an image that nobody can read counts as another value.
-    fn takes_only(
-        before: &State, change: &RowChange, taken: Taken<'_>, column: &rtdb_typed::changes::DeclaredWakeupKey, encoded: &[u8],
-    ) -> bool {
-        let key = rtdb_value::place::row_key(&change.place, &change.id);
-        let Some(table) = before.tables.get(&change.table) else { return false; };
-        let Some(history) = table.rows.get(&key) else { return false; };
-        let mut found = false;
-        // The value of the newest put so far. The history is read from the oldest event on.
-        let mut value = None;
-        for event in history.iter() {
-            if !matches!(event.operation, EventOperation::Delete(_)) {
-                value = Self::value_of(event, &table.def, column);
-            }
-            match engine_step::taken_image(taken.takes(&change.table, &key, event), value.as_deref() == Some(encoded)) {
-                TakenImage::Kept => {}
-                TakenImage::Same => found = true,
-                TakenImage::Other => return false,
-            }
-        }
-        found
-    }
-
     fn record(&mut self, version: u64, feed: &[StoredChange], keys: &RowIidKey) {
         for (index, event) in feed.iter().enumerate() {
             let change = &event.change;
             if matches!(change.action, ChangeAction::Schema) { continue; }
-            if matches!(change.action, ChangeAction::Erased) {
-                self.erases.entry((change.table.clone(), change.place.clone())).or_default().insert((version, index as u64 + 1));
-            }
-            for (selector, hash) in event.coordinates(keys) {
-                self.postings.entry((change.table.clone(), change.place.clone(), selector)).or_default()
-                    .insert(hash, (version, index as u64 + 1));
-            }
+            self.postings.entry((change.table.clone(), change.place.clone())).or_default()
+                .insert(row_id_coordinate(keys, change), (version, index as u64 + 1));
         }
     }
 
@@ -1280,35 +1170,18 @@ impl KeyedHistory {
         for (index, event) in feed.iter().enumerate() {
             let change = &event.change;
             if matches!(change.action, ChangeAction::Schema) { continue; }
-            self.forget_erase(change, (version, index as u64 + 1));
-            for (selector, hash) in event.coordinates(keys) {
-                let namespace = (change.table.clone(), change.place.clone(), selector);
-                if let imbl::ordmap::Entry::Occupied(mut held) = self.postings.entry(namespace) {
-                    held.get_mut().remove(hash, (version, index as u64 + 1));
-                    if held.get().is_empty() { held.remove(); }
-                }
+            if let imbl::ordmap::Entry::Occupied(mut held) = self.postings.entry((change.table.clone(), change.place.clone())) {
+                held.get_mut().remove(row_id_coordinate(keys, change), (version, index as u64 + 1));
+                if held.get().is_empty() { held.remove(); }
             }
         }
     }
 
-    fn forget_erase(&mut self, change: &RowChange, at: FeedPosition) {
-        if let imbl::ordmap::Entry::Occupied(mut held) = self.erases.entry((change.table.clone(), change.place.clone())) {
-            held.get_mut().remove(&at);
-            if held.get().is_empty() { held.remove(); }
-        }
-    }
-
-    fn read<'a>(&'a self, selection: &KeyedSelection, after: KeyedAfter<'a>, through: u64) -> impl Iterator<Item = FeedPosition> + 'a {
-        let (one, lane) = match after {
-            KeyedAfter::Page(cursor) => (Some((selection.range(), cursor)), None),
-            KeyedAfter::Lane(lane) => (None, Some(lane)),
-        };
-        let windows = one.into_iter().chain(lane.into_iter().flat_map(Lane::windows)).map(|(range, cursor)| {
-            let lower = (cursor.version().0, cursor.ordinal().map_or(u64::MAX, NonZeroU64::get));
-            (range, Excluded(lower))
-        });
-        self.postings.get(&(selection.rows().table.clone(), selection.place().to_vec(), selection.key().clone()))
-            .map(|postings| postings.read_windows(windows, (through, u64::MAX))).into_iter().flatten()
+    fn read(&self, selection: &KeyedSelection, after: ChangeCursor, through: u64) -> impl Iterator<Item = FeedPosition> + '_ {
+        let lower = (after.version().0, after.ordinal().map_or(u64::MAX, NonZeroU64::get));
+        let window = std::iter::once((selection.range(), Excluded(lower)));
+        self.postings.get(&(selection.rows().table.clone(), selection.place().to_vec()))
+            .map(|postings| postings.read_windows(window, (through, u64::MAX))).into_iter().flatten()
     }
 }
 
@@ -1327,22 +1200,16 @@ enum FeedOpening {
 enum FeedSelection<'a> {
     Ordinary(&'a Selection),
     Derived(&'a Selection),
-    Keyed(&'a KeyedSelection, KeyedAfter<'a>),
+    Keyed(&'a KeyedSelection),
 }
 
 impl<'a> FeedSelection<'a> {
     fn rows(self) -> &'a Selection {
         match self {
             Self::Ordinary(rows) | Self::Derived(rows) => rows,
-            Self::Keyed(keyed, _) => keyed.rows(),
+            Self::Keyed(keyed) => keyed.rows(),
         }
     }
-}
-
-#[derive(Clone, Copy)]
-enum KeyedAfter<'a> {
-    Page(ChangeCursor),
-    Lane(&'a Lane<ChangeCursor>),
 }
 
 #[derive(Default)]
@@ -1672,7 +1539,7 @@ impl MemoryDatabase {
     ) -> Result<Self> {
         self.admit_fork(at, family, now)?;
         let mut state = self.inherited_state(family, retained, share)?;
-        self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share)?;
+        self.pass_on_deadlines(Arc::make_mut(&mut state), id, at, share);
         let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let inherits = memory_w29_step::inherits_restores(
             matches!(share, ForkShare::Branch(_)), matches!(share, ForkShare::Branch(Some(_))),
@@ -1730,11 +1597,11 @@ impl MemoryDatabase {
         Ok(())
     }
 
-    /// Gives the deadlines and wakeups of `state` to the child `id` that goes on with the database, and ends them in a branch.
-    fn pass_on_deadlines(&self, state: &mut State, id: [u8; 16], at: u64, share: ForkShare<'_>) -> Result<()> {
+    /// Gives the deadlines and change interests of `state` to the child `id` that goes on with the database, and ends them in a branch.
+    fn pass_on_deadlines(&self, state: &mut State, id: [u8; 16], at: u64, share: ForkShare<'_>) {
         use rtdb_history::succession::{Owed, Succession};
 
-        if state.wakeups.is_empty() && state.deadlines.is_empty() { return Ok(()); }
+        if state.deadlines.is_empty() { return; }
         let succession = match share {
             ForkShare::Branch(_) => Succession::Branch,
             ForkShare::Continue => Succession::Continue,
@@ -1742,11 +1609,10 @@ impl MemoryDatabase {
         if succession.takes_over(Owed::RowDeadlines) {
             let birth = Sha256::new_with_prefix(b"rtdb/embedded-deadline-birth/v1\0")
                 .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
-            state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings)?;
+            state.continue_deadlines(DatabaseId(id), birth, Version(at), &self.masked_armings);
         } else {
             state.end_deadlines();
         }
-        Ok(())
     }
 
     /// Purges what the lineage erased from a child that nobody read yet.
@@ -1821,10 +1687,6 @@ impl MemoryDatabase {
         let retained = basis.into_coverage().as_ref();
         let selected = family::transition::FamilyCut { database: self.id, position: cap, time: retained.time };
         if !self.rewinds(selected)? { return self.stay_restored(keep); }
-        // A lane that is pending at the cap would have to tell again what lies below the floor.
-        if let Some(after) = engine_step::lost_wakeup(retained.wakeup_history_after().map(|after| after.0), self.retention.floor) {
-            self.retained(after)?;
-        }
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
         self.require_open(&family)?;
@@ -1833,7 +1695,7 @@ impl MemoryDatabase {
         let mut state = self.rewound_state(retained, &family)?;
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(DatabaseId(self.id));
-        self.restore_deadlines(&mut state, cap, marker, &erased)?;
+        self.restore_deadlines(&mut state, cap, marker, &erased);
         state.end_shown_erased(time, &erased);
         state.time = Some(time);
         state.incarnation = engine_step::next_incarnation(self.state.incarnation);
@@ -1949,39 +1811,8 @@ impl MemoryDatabase {
     pub fn keyed_changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ScopeFilter,
     ) -> Result<Changes> {
-        self.require_keyed_coverage(selection, cursor)?;
         self.read_change_page(FeedOpening::Live, cursor, through, limits,
-            Some(FeedSelection::Keyed(selection, KeyedAfter::Page(cursor))), ValidSelect::All, scope)
-    }
-
-    /// A lane page seeks every constituent frontier of the guarded lane that will consume it.
-    pub fn keyed_lane_changes(
-        &self, lane: &Lane<ChangeCursor>, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ScopeFilter,
-    ) -> Result<Changes> {
-        if !memory_step::lane_within_selection(
-            u64::from(lane.range().start()), lane.range().end(), u64::from(selection.range().start()), selection.range().end(),
-        ) {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                "The wakeup lane is outside the keyed feed range"));
-        }
-        self.require_keyed_coverage(selection, lane.retained_after())?;
-        self.read_change_page(FeedOpening::Live, lane.retained_after(), through, limits,
-            Some(FeedSelection::Keyed(selection, KeyedAfter::Lane(lane))), ValidSelect::All, scope)
-    }
-
-    fn require_keyed_coverage(&self, selection: &KeyedSelection, after: ChangeCursor) -> Result<()> {
-        self.require_ordinary_history()?;
-        if let KeySelector::DeclaredColumn(_) = selection.key()
-            && !self.state.wakeups.enrollments().any(|entry| {
-                entry.interest.table == selection.rows().table
-                    && entry.interest.keyed().is_some_and(|keyed| keyed.key() == selection.key())
-                    && ChangeCursor::Commit(entry.enrolled_at.previous_or_first()) <= after
-            })
-        {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
-                "The declared key was not indexed from the requested cursor"));
-        }
-        Ok(())
+            Some(FeedSelection::Keyed(selection)), ValidSelect::All, scope)
     }
 
     /// The latest whole-row updates in the covered interval, under the ordinary change feed's authority and mask.
@@ -2124,44 +1955,6 @@ impl MemoryDatabase {
                 (generation(entry) != Some(held)).then_some(before)
             })
             .unwrap_or(through)
-    }
-
-    /// Whether a later erase of the row that `stored` changed at `at` ends a feed of a declared column, because its marker is
-    /// in another range. A row that was deleted and put again can have another value in the column.
-    fn erased_off_the_range(
-        &self, keyed: &KeyedSelection, at: u64, stored: &StoredChange, scope: &ScopeFilter, starts_empty: bool,
-    ) -> bool {
-        let KeySelector::DeclaredColumn(column) = keyed.key() else { return false };
-        if matches!(stored.change.action, ChangeAction::Schema) { return false; }
-        let row = row_id_coordinate(&self.row_iids, &stored.change);
-        let Some(point) = rtdb_domain::cell::KeyHashRange::new(row, u64::from(row) + 1) else { return false };
-        let key = rtdb_value::place::row_key(&stored.change.place, &stored.change.id);
-        let table = &stored.change.table;
-        let later = self.keyed_history.postings.get(&(table.clone(), stored.change.place.clone(), KeySelector::RowId))
-            .map(|postings| postings.read_windows(std::iter::once((point, Excluded((at, u64::MAX)))), (self.head, u64::MAX)));
-        later.into_iter().flatten().any(|(at, ordinal)| {
-            let entry = &self.history[&at];
-            let event = &entry.feed[(ordinal - 1) as usize];
-            let followed = event.column_coordinates.get(column).map(|hash| keyed.range().contains(*hash));
-            engine_step::marker_elsewhere(entry.marks_row(event, stored, &key), followed)
-                && entry.ends_unnamed(event, scope, starts_empty)
-        })
-    }
-
-    /// The erases of a row of `place` in the commits of `(after, through]` that name no lane of `key`, in order.
-    fn unnamed_erases<'a>(
-        &'a self, table: &TableName, place: &[u8], key: &'a KeySelector, after: u64, through: u64,
-    ) -> impl DoubleEndedIterator<Item = (u64, &'a StoredChange)> + 'a {
-        let column = match key {
-            KeySelector::DeclaredColumn(column) if after < through => Some(column),
-            KeySelector::DeclaredColumn(_) | KeySelector::RowId => None,
-        };
-        column.and_then(|column| Some((column, self.keyed_history.erases.get(&(table.clone(), place.to_vec()))?))).into_iter()
-            .flat_map(move |(column, erases)| {
-                erases.range((Excluded((after, u64::MAX)), Included((through, u64::MAX))))
-                    .map(move |&(at, ordinal)| (at, &self.history[&at].feed[(ordinal - 1) as usize]))
-                    .filter(move |(_, event)| !event.column_coordinates.contains_key(column))
-            })
     }
 
     /// The schema events of `table` in the commits of the range, in order.
@@ -2341,11 +2134,11 @@ impl MemoryDatabase {
                     ((at, index as u64 + 1), entry.state.time.expect("a logged change has a system time"), event)
                 })
             }))),
-            FeedSelection::Keyed(keyed, after) => {
+            FeedSelection::Keyed(keyed) => {
                 let skip = cursor.ordinal().map_or(0, |ordinal| ordinal.get() as usize);
                 // A definition has no key, so every key range of the table is told of it.
                 let mut defined = self.schema_events(&keyed.rows().table, start, skip, through).peekable();
-                let mut keys = self.keyed_history.read(keyed, after, through).peekable();
+                let mut keys = self.keyed_history.read(keyed, cursor, through).peekable();
                 let positions = std::iter::from_fn(move || {
                     let schema = defined.peek().is_some_and(|schema| keys.peek().is_none_or(|key| schema < key));
                     if schema { defined.next() } else { keys.next() }
@@ -2384,9 +2177,6 @@ impl MemoryDatabase {
         let mut puts = CommitPuts::default();
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
-            if let FeedSelection::Keyed(keyed, _) = selection && self.erased_off_the_range(keyed, at, stored, scope, starts_empty) {
-                return ended();
-            }
             // An edit that lost its place can be of any place, so a reader of the table is told of it or ends. An earlier page
             // can have given a reader of labels the sample that the edit replaced.
             if let ChangeAction::InstantSeries(edit) = &stored.change.action && edit.names_no_series() {
@@ -2444,18 +2234,12 @@ impl MemoryDatabase {
             group.events.extend(again.into_iter().map(|Selected { change, replaced }| ReceiptedChange { receipt, change, transition: None, replaced }));
         }
         let through = next.version().0;
-        if let FeedSelection::Keyed(keyed, _) = selection {
-            for (at, stored) in self.unnamed_erases(&rows.table, keyed.place(), keyed.key(), after, through) {
-                let (reads, may_read) = self.history[&at].erased.reads_row(&rows.table, stored.visibility.as_ref(), &stored.change.place, scope);
-                if erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End { return ended(); }
-            }
-        }
         if next.ordinal().is_some() && let Some(partial) = groups.last_mut() {
             for event in &mut partial.events { event.transition = None; }
         }
         let range_completeness = match selection {
             FeedSelection::Ordinary(rows) | FeedSelection::Derived(rows) => range_completeness(rows, next.version(), next.ordinal().is_some()).collect(),
-            FeedSelection::Keyed(_, _) => Vec::new(),
+            FeedSelection::Keyed(_) => Vec::new(),
         };
         Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), cursor: next, groups, range_completeness })
     }
@@ -2983,7 +2767,7 @@ impl StoredChange {
     fn erase(table: &TableName, key: &[u8], visibility: &Option<ScopeTagColumn>, surviving: Vec<Row>) -> Vec<Self> {
         let Some((place, id)) = rtdb_value::place::split_key(key) else { return Vec::new() };
         let change = |before, action| Self {
-            series_ordinal: 0, removal: Default::default(), visibility: visibility.clone(), column_coordinates: Default::default(),
+            series_ordinal: 0, removal: Default::default(), visibility: visibility.clone(),
             change: RowChange { table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action },
         };
         let puts = surviving.iter().cloned().map(|row| change(Vec::new(), ChangeAction::Put(row))).collect::<Vec<_>>();
@@ -3014,12 +2798,6 @@ impl StoredChange {
             && ended.of(&self.change.table).any(|(key, _)| rtdb_value::place::split_key(key)
                 == Some((self.change.place.as_slice(), self.change.id.as_slice())))
             && erase_notice(ErasedRow { reads: false, may_read, named: true, starts_empty }) == EraseNotice::End
-    }
-
-    fn coordinates(&self, keys: &RowIidKey) -> impl Iterator<Item = (KeySelector, u32)> + '_ {
-        std::iter::once((KeySelector::RowId, row_id_coordinate(keys, &self.change))).chain(
-            self.column_coordinates.iter().map(|(column, hash)| (KeySelector::DeclaredColumn(column.clone()), *hash)),
-        )
     }
 
     #[allow(clippy::too_many_arguments)]

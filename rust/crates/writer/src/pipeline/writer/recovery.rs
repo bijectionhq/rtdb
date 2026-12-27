@@ -720,8 +720,6 @@ impl Writes<'_> {
                 self.database.seat.phase.recover(RecoveryCause::Reservation);
                 return Err(error);
             }
-            self.database.upgrade_wakeup_debt(&seat.log, writer_epoch).await?;
-            self.database.arm_recovered_wakeup_conversions(&seat.log).await?;
         }
         self.database.settle_last_restore(writer_epoch).await?;
         self.database.open_automatic_expiry().await?;

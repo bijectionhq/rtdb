@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/birth_deadlines.rs"
       ],
       "require": {
-        "a replacement arms what its image leaves live, at the certified version": "let armings = storage\\.reader_state\\(child\\.0\\)\\.await\\?\\.imported_birth_deadlines\\(imported\\)\\.await\\?;\\s*let birth = ChildBirth \\{ child, root: logkeeper_contract::root_digest\\(root\\), at: imported\\.birth_version\\(\\) \\};[\\s\\S]*?\\.stage_continued_birth\\(inherited, armings, birth\\)\\.await",
+        "a replacement arms what its image leaves live, at the certified version": "let \\(inherited, armings\\) = storage\\.reader_state\\(child\\.0\\)\\.await\\?\\.imported_birth_deadlines\\(imported, inherited\\.clone\\(\\)\\)\\.await\\?;\\s*let birth = ChildBirth \\{ child, root: logkeeper_contract::root_digest\\(root\\), at: imported\\.birth_version\\(\\) \\};[\\s\\S]*?\\.stage_continued_birth\\(&inherited, armings, birth\\)\\.await",
         "a birth arms the timers of every slot, expiring row and index stage it was born with": "let parked = matches!\\(head\\.value, Head::Sealed \\{ \\.\\. \\}\\);[\\s\\S]*?let RowDeadlineHead::Open\\(roots\\) = log\\.read_row_deadline_head\\(head\\)\\.await\\.map_err\\(log_error\\)\\? else \\{ return Ok\\(\\(\\)\\) \\};\\s*roots\\s*\\} else \\{[\\s\\S]*?reader\\.load_newest_root\\(\\)\\.await\\?;\\s*let owed = OwedAtBirth \\{\\s*roots,\\s*expiring_rows: parked && reader\\.may_hold_expiring_rows\\(\\)\\.await\\?,\\s*index_stages: reader\\.applied_index_stages\\([^;]*?\\)\\.await\\?,\\s*\\};[\\s\\S]*?arm_newborn\\(registers, &pool, log, succession, &owed, armed_by, memory\\)\\.await"
       }
     },
@@ -46,20 +46,11 @@
         "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
-        "what a child inherits is read whole from the parent's slots at one version": "at,\\s*ended_through: self\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\),\\s*masked: self\\.masked_armings\\(roots\\)\\.await\\?,\\s*wakeups: self\\.inherited_wakeups\\(roots, at\\)\\.await\\?,",
-        "a child that continues its parent arms every live arming, under the parent's masks and floor": "pub async fn stage_continued_birth\\([\\s\\S]*?if parent\\.at != birth\\.at \\{ return Err\\([\\s\\S]*?let ended_through = parent\\.ended_through;\\s*if let Some\\(ended\\) = ended_through \\{ folded\\.retain_above\\(ended\\); \\}\\s*let mut folded = folded\\.rows;\\s*folded\\.retain\\(\\|row, _\\| WakeupLaneAddress::parts\\(&row\\.row_key\\)\\.is_none\\(\\)\\);\\s*for roles in folded\\.values_mut\\(\\) \\{ roles\\.retain\\(\\|_, armed\\| !parent\\.masked\\.contains\\(&armed\\.event_id\\)\\); \\}\\s*let child = self\\.stage_rows\\(child, continued_slots\\(folded, birth\\.child\\.0, birth\\.root, birth\\.at\\.0\\)\\)\\.await\\?;",
+        "what a child inherits is read whole from the parent's slots at one version": "at,\\s*ended_through: self\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\),\\s*masked: self\\.masked_armings\\(roots\\)\\.await\\?,\\s*interests: self\\.interests_at\\(roots, at\\)\\.await\\?\\.declared\\(\\)\\.cloned\\(\\)\\.collect\\(\\),",
+        "a child that continues its parent arms every live arming and every declared interest, under the parent's masks and floor": "pub async fn stage_continued_birth\\([\\s\\S]*?if parent\\.at != birth\\.at \\{ return Err\\([\\s\\S]*?let ended_through = parent\\.ended_through;\\s*if let Some\\(ended\\) = ended_through \\{ folded\\.retain_above\\(ended\\); \\}\\s*let mut folded = folded\\.rows;\\s*for roles in folded\\.values_mut\\(\\) \\{ roles\\.retain\\(\\|_, armed\\| !parent\\.masked\\.contains\\(&armed\\.event_id\\)\\); \\}\\s*let mut slots = continued_slots\\(folded, birth\\.child\\.0, birth\\.root, birth\\.at\\.0\\);\\s*let registry = parent\\.interests\\(\\)\\?;\\s*registry\\.rearm\\(Rearm::Birth\\(birth\\.root\\), &mut slots\\);",
         "a continuing child records its parent's floor and masks": "let record = DeadlineBirth \\{ purpose: ForkPurpose::Continue, ended_through \\};\\s*let masks = parent\\.masked\\.iter\\(\\)\\.map\\(\\|event\\| \\(masked_arming_key\\(\\*event\\), Some\\(Vec::new\\(\\)\\)\\)\\)\\.collect\\(\\);\\s*self\\.stage_birth\\(child, record, masks\\)\\.await",
         "a branch takes no deadline and ends every inherited arming": "pub async fn stage_branch_birth\\(&self, at: Version\\) -> Result<RowDeadlineRoots> \\{\\s*self\\.stage_birth\\(RowDeadlineRoots::default\\(\\), DeadlineBirth \\{ purpose: ForkPurpose::Branch, ended_through: Some\\(at\\) \\}, TreeEdits::new\\(\\)\\)\\.await\\s*\\}",
         "a restore arms nothing a branch did not inherit": "if let Some\\(ended\\) = self\\.birth\\(roots\\)\\.await\\?\\.and_then\\(\\|birth\\| birth\\.ended_through\\) \\{ folded\\.retain_above\\(ended\\); \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/row-deadlines/src/wakeup_cuts.rs"
-      ],
-      "require": {
-        "a fork emits only the wakeup purpose into an empty child slot": "let forked = archived\\.fork_wakeup\\(birth\\);\\s*if forked\\.arming_events\\(\\)\\.count\\(\\) != usize::from\\(forked\\.get\\(WAKEUP_PURPOSE\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(invalid\\([^\\n]*\\)\\);\\s*\\}\\s*if !self\\.slots\\(child, row\\)\\.await\\?\\.is_empty\\(\\) \\|\\| slots\\.insert\\(row\\.clone\\(\\), forked\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid\\(",
-        "one child checkpoint seals the projected slots and birth origin together": "if child\\.slots\\.is_none\\(\\) \\{ return Ok\\(child\\); \\}\\s*let child = self\\.stage_rows\\(child, slots\\)\\.await\\?;\\s*let child = self\\.fork_wakeup_origin\\(child, position\\)\\.await\\?;\\s*self\\.record_wakeup_cut\\(child, position\\)\\.await\\s*\\}"
       }
     },
     {
@@ -68,7 +59,7 @@
       ],
       "require": {
         "only a child that continues the database reads its parent's deadlines": "if !succession\\.takes_over\\(Owed::RowDeadlines\\) \\{ return target\\.stage_branch_birth\\(position\\)\\.await; \\}[\\s\\S]*?ForkCut::DeclaredLoss \\{ lost, \\.\\. \\} => \\(Db\\(lost\\), true\\),",
-        "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = if lost \\{\\s*//[^\\n]*\\n\\s*let durable = \\(fork\\.parent == parent\\.0\\)\\.then_some\\(logkeeper_contract::Lsn\\(fork\\.at\\)\\);\\s*parent_log\\.lost_deadline_slots\\(&observed, durable\\)\\.await\\s*\\} else \\{\\s*parent_log\\.retained_deadline_slots\\(&observed\\)\\.await\\s*\\}\\.map_err\\(log_error\\)\\?;\\s*let armings = storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered\\)\\.await\\?;",
+        "a birth reads the parent's slots at the inherited cut and the armings of its own registered image": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let slots = if lost \\{\\s*//[^\\n]*\\n\\s*let durable = \\(fork\\.parent == parent\\.0\\)\\.then_some\\(logkeeper_contract::Lsn\\(fork\\.at\\)\\);\\s*parent_log\\.lost_deadline_slots\\(&observed, durable\\)\\.await\\s*\\} else \\{\\s*parent_log\\.retained_deadline_slots\\(&observed\\)\\.await\\s*\\}\\.map_err\\(log_error\\)\\?;[\\s\\S]*?let inherited = source\\.inherited\\(RowDeadlineRoots \\{ slots, fired: None \\}, position, kept_from\\)\\.await\\?;\\s*let \\(inherited, armings\\) =\\s*storage\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_birth_deadlines\\(registered, inherited\\)\\.await\\?;",
         "a prepared fork is born for the purpose it names, and a replay under another is refused": "let roots = self\\.birth_deadline_roots\\(&registered, &folded, Succession::from\\(fork\\.purpose\\)\\)\\.await\\?;[\\s\\S]*?if occupied && !\\(self\\.matches_existing_fork\\([^;]*?\\.await\\?\\s*&& self\\.born_for\\(child, &observed, fork\\.purpose\\)\\.await\\?\\)",
         "a child that continues its parent takes no filter": "match fork_shape\\(parent == child, fork\\.purpose == ForkPurpose::Continue, fork\\.filter\\.is_some\\(\\)\\) \\{[\\s\\S]*?ForkShape::FilteredContinuation => return refused\\("
       }
@@ -118,7 +109,7 @@
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a birth arms what its succession takes over": "\\} = timers\\(succession\\);[\\s\\S]*?if deadlines \\{ arm_slots\\([\\s\\S]*?if conversions \\{\\s*for \\(enrollment, generation\\) in index\\.wakeup_conversions_due\\(owed\\.roots\\)\\.await\\? \\{\\s*dues\\.push\\(DatabaseDue::new\\(DueMarker::wakeup_conversion\\([\\s\\S]*?if first_expiry && owed\\.expiring_rows \\{ dues\\.push\\(DatabaseDue::now\\(pool, db, DueKind::RowExpiry, armed_by\\)\\); \\}\\s*if index_stages \\{\\s*for expiry in &owed\\.index_stages \\{[\\s\\S]*?dues\\.push\\(DatabaseDue::named\\(DueMarker::index_expiry\\([\\s\\S]*?registers\\.arm_database_dues\\(&cell, db, Some\\(pool\\), &dues\\)\\.await\\?;"
+        "a birth arms what its succession takes over": "\\} = timers\\(succession\\);[\\s\\S]*?if deadlines \\{ arm_slots\\([\\s\\S]*?if first_expiry && owed\\.expiring_rows \\{ dues\\.push\\(DatabaseDue::now\\(pool, db, DueKind::RowExpiry, armed_by\\)\\); \\}\\s*if index_stages \\{\\s*for expiry in &owed\\.index_stages \\{[\\s\\S]*?dues\\.push\\(DatabaseDue::named\\(DueMarker::index_expiry\\([\\s\\S]*?registers\\.arm_database_dues\\(&cell, db, Some\\(pool\\), &dues\\)\\.await\\?;"
       }
     },
     {
@@ -128,6 +119,22 @@
       "require": {
         "a restore arms the ends of the index stages it brings back, before its record": "self\\.arm_restored_index_stages\\(Version\\(restore\\.position\\), restore\\.cap\\)\\.await\\?;\\s*let rewind = [\\s\\S]*?append_restore\\(",
         "a parked restore arms the ends of the index stages it brings back, before the head names them": "Ask::Stages\\s+=>\\s+forks\\.arm_restored_index_stages\\(Version\\(restore\\.position\\),\\s+restore\\.cap\\)\\.await\\?,[\\s\\S]*?log\\.seal_parked_rewind\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "cell reads the fold of the same registered fork before staging its deadlines": "fn fold_fork_birth\\([\\s\\S]*?registered: &RegisteredForkBirth,[\\s\\S]*?self\\.databases\\.opener\\(\\)\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_fork_birth\\(registered\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
+      "require": {
+        "writer checks the registered fork image through cold admission": "async fn opened_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[\\s\\S]*?Committed::from_cold\\([\\s\\S]*?&ColdRoot::Fork\\(birth\\.fork\\(\\)\\.clone\\(\\)\\)\\.opened_birth\\(\\)\\?,\\s*\\)\\.await\\s*\\}[\\s\\S]*?pub async fn folded_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[^{]*\\{\\s*Ok\\(Arc::clone\\(&self\\.opened_fork_birth\\(birth\\)\\.await\\?\\.transactions\\.head\\(\\)\\.meta\\)\\)"
       }
     }
   ]

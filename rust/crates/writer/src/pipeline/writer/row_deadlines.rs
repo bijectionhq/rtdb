@@ -2,14 +2,13 @@
 mod append_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_deadline_step;
-pub mod wakeups;
+mod interests;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use logkeeper_contract::{Head, HeadVersion, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
-use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, ExpiryDeadline, LaneCursors, LaneHistory, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
-use rtdb_history::row_deadline::{WAKEUP_PURPOSE, RowAddress};
-use rtdb_keys::lineage::LineageKeys;
+use logkeeper_contract::{Head, Lsn, Refusal, SegmentId, VerifiedAppendError, Versioned, WriteError};
+use rtdb_row_deadlines::{DeadlineStore, DeadlineTransition, DecidedInterests, ExpiryDeadline, RestoredDeadlines, RowDeadlineIndex, RowRemovals};
+use rtdb_history::row_deadline::RowAddress;
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{
@@ -24,15 +23,15 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::EntryBatch},
 };
-use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneWork, MemberProgress}}, submit::wakeup_lane::{EnrollmentEdit, WakeupLaneAddress, WakeupDecision, WakeupFiring, WakeupLaneLookup, WakeupRegistry}};
-use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result}, hash::Digest, id::{Iid, TableRef}};
+use rtdb_value::{coord::Version, error::{Anomaly, BusyKind, Kind, Result}, id::TableRef};
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority, WriterCore};
 use crate::acknowledged::Frame;
-use super::super::AppendAuthority;
 use append_step::{AfterCompare, AfterFailure, Compared, after_compare, after_failure, frees_position};
-use wakeups::KeyedObservations;
+pub use interests::MaskedPlaces;
+pub(super) use interests::OwnerInterests;
+use interests::InterestEdits;
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
 /// (NoDeadlineOutlivesItsRow), then its own deadline edits.
@@ -41,100 +40,24 @@ pub struct DeadlineEdits {
     edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>,
     transition: DeadlineTransition,
     automatic: AutomaticExpiryEdits,
-    wakeups: Option<WakeupDecision>,
-    /// The keyed rows that the frame changes, with the head before its group, which says how far an idle lane they wake moves up.
-    keyed: Option<(KeyedObservations, Arc<rtdb_fold_persisted::history::DbHead>)>,
+    /// What the record does with the interests of the database. It follows the removals and the deadline edits.
+    interests: Option<InterestEdits>,
     rewind: Option<Arc<RestoredDeadlines>>,
-    /// What the erase masks take from the places that the wakeups of the restored head follow. The rewound registry decides
-    /// the wakes.
-    taken: Option<(wakeups::MaskedPlaces, LineageKeys)>,
-    lanes: Vec<OwnerLaneEdit>,
-    /// The firing gate's keyed retirements recorded in a frameless refused entry, folded as recorded.
-    retirements: Vec<rtdb_fold_persisted::history::KeyedRetirement>,
-    /// The version of that refused entry.
-    retired_at: Version,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
     target: DueTarget,
 }
 
-/// A guarded edit of one wakeup place's lane partition and the owner's matching receipt evidence at this frame.
-pub struct OwnerLaneEdit {
-    pub address: WakeupLaneAddress,
-    pub principal: Digest,
-    pub commit: LaneCommit<WriterChangeCursor>,
-    pub at: Version,
-    pub place_digest: Iid,
-    pub receipts: Arc<rtdb_fold_persisted::history::IndexHead>,
-    pub predecessor: Arc<rtdb_fold_persisted::history::DbHead>,
-}
-
-#[async_trait::async_trait]
-impl LaneHistory for OwnerLaneEdit {
-    async fn newest_work(
-        &self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, observed: Version,
-    ) -> Result<Option<LaneWork<WriterChangeCursor>>> {
-        let work = self.receipts.newest_lane_work(&self.address.row().table, self.place_digest, key, lane, observed, self.at)?;
-        Ok(work.or_else(|| self.predecessor.named_line().lost_work(lane, observed.min(self.at))))
-    }
-}
-
-#[async_trait::async_trait]
-impl LaneCursors for OwnerLaneEdit {
-    async fn require_cursor(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()> {
-        let through_version = through.version();
-        self.predecessor.check_not_undone(through_version.0)?;
-        // The firing gate judged the statement, so an advance that gives up its whole range names no change.
-        let lost = self.commit.lost();
-        if row_deadline_step::lane_cursor_needs_retained_check(lost.is_some(), lost.map_or(0, |l| l.through.0), through_version.0) {
-            self.predecessor.check_retained_version(through_version)?;
-        }
-        if matches!(self.commit, LaneCommit::CheckFiring { .. }) {
-            self.check_firing_cursor(key, lane, through)
-        } else {
-            self.check_retained_receipt(key, lane, through)
-        }
-    }
-}
-
-impl OwnerLaneEdit {
-    fn check_firing_cursor(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()> {
-        let table = &self.address.row().table;
-        let oldest = lane.retained_after().version();
-        self.predecessor.check_not_undone(oldest.0)?;
-        self.predecessor.check_retained_version(oldest)?;
-        if lane.is_retired(through)
-            || !self.receipts.contains_keyed_firing_cursor(table, self.place_digest, key, lane, through)
-        {
-            return Err(wakeup_edit_refused("The firing cursor does not bind an unconsumed wakeup prefix"));
-        }
-        Ok(())
-    }
-
-    fn check_retained_receipt(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()> {
-        let table = &self.address.row().table;
-        let through_version = through.version();
-        if let Some(receipt) = through.receipt()
-            && !self.receipts.keyed_row_addresses(
-                table, self.place_digest, lane.range(), key, std::ops::Bound::Included((through_version, receipt)), through_version,
-            ).any(|(at, posting)| at == through_version && posting.writer_receipt == receipt)
-        {
-            return Err(wakeup_edit_refused("The cursor does not name a retained receipt in this wakeup lane"));
-        }
-        Ok(())
-    }
-}
-
 impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
-    fn from_append(write: &Append, restore: u64, wakeups: Option<&OwnerWakeups>, has_index: bool) -> Result<Option<Self>> {
+    fn from_append(write: &Append, restore: u64, interests: Option<&mut OwnerInterests>, has_index: bool) -> Result<Option<Self>> {
         if row_deadline_step::can_skip_deadline_decode(
             write.skip_deadline_decode,
-            write.wakeup_edits,
+            write.interest_edits,
             write.automatic_expiries.is_empty(),
             write.head_removals.is_empty(),
-            wakeups.is_none_or(|owner| owner.registry.is_empty()),
+            interests.as_ref().is_none_or(|owner| owner.is_empty()),
         ) {
             return Ok(None);
         }
@@ -143,79 +66,39 @@ impl DeadlineEdits {
             staged
         } else {
             let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections)? else {
-                return Self::from_control_append(write, wakeups, has_index);
+                return Self::from_control_append(write, interests, has_index);
             };
             decoded_tx = tx;
             &decoded_tx
         };
-        Self::from_resolved_tx(tx, write, restore, wakeups)
+        Self::from_resolved_tx(tx, write, restore, interests)
     }
 
-    fn control_edits_from_write(write: &Append, wakeups: Option<&OwnerWakeups>) -> Option<Self> {
-        let rewind = write.rewind.clone();
-        let taken = wakeups.filter(|_| rewind.is_some() && !write.masked.is_empty())
-            .map(|owner| (write.masked.clone(), owner.head.snapshot().lineage_keys().clone()));
-        row_deadline_step::control_edits_needed(rewind.is_some(), write.head_removals.is_empty()).then(|| Self {
-            taken,
-            removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
-            automatic: AutomaticExpiryEdits { removals: write.head_removals.clone(), ..Default::default() },
-            ..Self::transaction(RowRemovals::default(), Vec::new())
-        })
-    }
-
-    fn from_control_append(write: &Append, wakeups: Option<&OwnerWakeups>, has_index: bool) -> Result<Option<Self>> {
+    fn from_control_append(write: &Append, interests: Option<&mut OwnerInterests>, has_index: bool) -> Result<Option<Self>> {
         let restores = write.entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some();
         let rewind = write.rewind.clone();
         if !row_deadline_step::control_restore_consistent(has_index, restores, rewind.is_some()) { return Err(invalid_frame()); }
-        let woken = match wakeups {
-            Some(owner) if rewind.is_none() && !write.masked.is_empty() =>
-                Some((write.masked.decide(&owner.registry, write.version, owner.head.snapshot().lineage_keys())?, owner)),
-            _ => None,
+        let decided = match (interests, &rewind) {
+            (Some(owner), Some(rewind)) => { owner.rewind(rewind); None }
+            (Some(owner), None) => Some(owner.decide_mask(write.version, &write.head_removals, &write.masked)?),
+            (None, _) => None,
         };
-        let control = Self::control_edits_from_write(write, wakeups);
-        let Some(((decision, keyed), owner)) = woken else { return Ok(control); };
-        return Ok(Self::with_keyed(Self::with_wakeups(control, decision), keyed, owner));
-    }
-
-    fn apply_owner_wakeups(
-        mut application: Option<Self>,
-        tx: &rtdb_tx::transact::ResolvedTransact,
-        write: &Append,
-        owner: &OwnerWakeups,
-    ) -> Result<Option<Self>> {
-        let decision = owner.decide(tx, write.wakeup_edits, &write.erased_series)?;
-        let registry = decision.registry().unwrap_or(&owner.registry);
-        let keyed = KeyedObservations::of(registry.enrollments(), decision.version(), tx, owner.head.snapshot().lineage_keys());
-        for (address, principal, edit) in decision.lane_edits() {
-            owner.require_keyed_custody()?;
-            if !owner.can_arm { return Err(timer_unavailable()); }
-            let receipts = write.wakeup_receipts.as_ref().ok_or_else(invalid_frame)?;
-            let place_digest = owner.head.snapshot().lineage_keys().change_place(&address.row().table, &edit.place);
-            application = Some(Self::with_wakeup_lane(application, OwnerLaneEdit {
-                address: address.clone(), principal: *principal, commit: edit.commit, at: decision.version(),
-                place_digest, receipts: Arc::clone(receipts), predecessor: Arc::clone(&owner.head.meta),
-            }));
-        }
-        application = Self::with_wakeups(application, decision);
-        Ok(Self::with_keyed(application, keyed, owner))
+        let control = row_deadline_step::control_edits_needed(rewind.is_some(), write.head_removals.is_empty()).then(|| Self {
+            removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
+            automatic: AutomaticExpiryEdits { removals: write.head_removals.clone(), ..Default::default() },
+            ..Self::transaction(RowRemovals::default(), Vec::new())
+        });
+        Ok(Self::with_interests(control, decided))
     }
 
     fn from_resolved_tx(
-        tx: &rtdb_tx::transact::ResolvedTransact, write: &Append, restore: u64, wakeups: Option<&OwnerWakeups>,
+        tx: &rtdb_tx::transact::ResolvedTransact, write: &Append, restore: u64, interests: Option<&mut OwnerInterests>,
     ) -> Result<Option<Self>> {
-        if let Some(retired) = tx.wakeup_retirements() {
-            // The refused firing's only owner edits: no row, deadline, wakeup observation or lane advance applies.
-            let owner = wakeups.ok_or_else(timer_unavailable)?;
-            owner.require_keyed_custody()?;
-            return Ok(Some(Self {
-                retirements: retired.retirements.clone(), retired_at: write.version,
-                ..Self::transaction(RowRemovals::default(), Vec::new())
-            }));
-        }
         let mut application = Self::of_transaction(tx)?;
-        if let Some(owner) = wakeups {
-            application = Self::apply_owner_wakeups(application, tx, write, owner)?;
-        } else if write.wakeup_edits {
+        if let Some(owner) = interests {
+            let decided = owner.decide_transaction(tx, write)?;
+            application = Self::with_interests(application, Some(decided));
+        } else if write.interest_edits {
             return Err(timer_unavailable());
         }
         let automatic = AutomaticExpiryEdits::of_transaction(tx, write.automatic_expiries.clone(), restore)?;
@@ -228,32 +111,15 @@ impl DeadlineEdits {
 
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
         Self {
-            removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), wakeups: None,
-            rewind: None, taken: None, lanes: Vec::new(), retirements: Vec::new(), retired_at: Version(0), keyed: None,
-            target: DueTarget::Unsharded,
+            removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), interests: None,
+            rewind: None, target: DueTarget::Unsharded,
         }
     }
 
-    /// Add the wakeups the owner judged for this exact frame, even when it has no ordinary
-    /// deadline edits. Their roots are reserved with the frame that changes rows or advances a cursor.
-    pub fn with_wakeups(edits: Option<Self>, wakeups: WakeupDecision) -> Option<Self> {
-        if wakeups.slots().is_empty() && wakeups.enrollments().is_empty() { return edits; }
-        Some(Self {
-            wakeups: Some(wakeups),
-            ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()))
-        })
-    }
-
-    fn with_keyed(edits: Option<Self>, keyed: Option<KeyedObservations>, owner: &OwnerWakeups) -> Option<Self> {
-        let Some(keyed) = keyed else { return edits; };
-        Some(Self { keyed: Some((keyed, Arc::clone(&owner.head.meta))), ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new())) })
-    }
-
-    /// Include the lane edit in the same reservation as the transaction's other effects.
-    pub fn with_wakeup_lane(edits: Option<Self>, lane: OwnerLaneEdit) -> Self {
-        let mut edits = edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()));
-        edits.lanes.push(lane);
-        edits
+    /// Adds what the owner of the interests decided for this record, also where the record has no other deadline edit.
+    fn with_interests(edits: Option<Self>, interests: Option<InterestEdits>) -> Option<Self> {
+        let Some(interests) = interests.filter(|interests| !interests.is_empty()) else { return edits; };
+        Some(Self { interests: Some(interests), ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new())) })
     }
 
     fn of_transaction(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Self>> {
@@ -335,7 +201,7 @@ pub struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
 impl DeadlineBatch {
     fn needs_store(edits: &[Option<DeadlineEdits>]) -> bool {
         edits.iter().flatten().any(|e| row_deadline_step::edits_require_deadline_store(
-            e.edits.is_empty(), e.automatic.entries.is_empty(), e.wakeups.is_some(), e.keyed.is_some(), e.lanes.is_empty(),
+            e.edits.is_empty(), e.automatic.entries.is_empty(), e.interests.is_some(),
         ))
     }
 
@@ -347,9 +213,12 @@ impl DeadlineBatch {
     }
 
     pub(super) fn from_writes(
-        frames: &mut [Frame<Append>], objects: Option<&DeadlineStore>, restore: u64, wakeups: Option<&OwnerWakeups>,
+        frames: &mut [Frame<Append>], objects: Option<&DeadlineStore>, restore: u64, mut interests: Option<&mut OwnerInterests>,
     ) -> Result<Option<Self>> {
-        let edits = frames.iter().map(|frame| DeadlineEdits::from_append(&frame.write, restore, wakeups, objects.is_some())).collect::<Result<Vec<_>>>()?;
+        // Each record is decided over the interests that the one before it leaves.
+        let edits = frames.iter()
+            .map(|frame| DeadlineEdits::from_append(&frame.write, restore, interests.as_deref_mut(), objects.is_some()))
+            .collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
             if Self::needs_store(&edits) { return Err(timer_unavailable()); }
             return Ok(None);
@@ -357,14 +226,6 @@ impl DeadlineBatch {
         Self::record_armed_expiries(frames, &edits);
         Ok(edits.iter().any(Option::is_some).then_some(Self(edits)))
     }
-}
-
-/// The passive enrollment view of a single owner. Enrollment mutations are ordering barriers,
-/// so no other frame can change this view while the append authority owns a burst.
-pub(super) struct OwnerWakeups {
-    head: rtdb_tx::transact::HeadState,
-    registry: WakeupRegistry,
-    can_arm: bool,
 }
 
 /// One step of the sweep that takes the superseded pages of the deadline index ([`rtdb_row_deadlines::PageSweep`]). It holds
@@ -412,8 +273,8 @@ impl WriterCore {
     /// The version of the newest root the register publishes, or `None` while the newest root is not registered and
     /// in a pool that keeps no deadlines.
     ///
-    /// The successor of a declared loss starts there and takes the wakeups of that version. The restorable floor can stand
-    /// above it, since a floor follows the head, so a trim of the wakeup checkpoints stops at the lower of the two.
+    /// The successor of a declared loss starts there and takes the interests of that version. The restorable floor can stand
+    /// above it, since a floor follows the head, so a trim of the interest checkpoints stops at the lower of the two.
     pub(in crate::pipeline) async fn loss_start(&self) -> Result<Option<Version>> {
         if self.options().row_deadline_store.is_none() { return Ok(None); }
         let Some(newest) = self.require_prefix()?.newest_root().map(|root| root.root_publish.clone()) else { return Ok(None) };
@@ -449,7 +310,7 @@ impl WriterCore {
         let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
         if annex.has_pending_row_deadline_append() { return Ok(Some(observed)); }
         let roots = annex.row_deadlines;
-        let next = index.trim_wakeup_cuts_below(roots, floor).await?;
+        let next = index.trim_interest_cuts_below(roots, floor).await?;
         if next == roots { return Ok(Some(observed)); }
         let compared = log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, next)).await;
         match after_head_compare(&compared, false) {
@@ -457,145 +318,11 @@ impl WriterCore {
             AfterCompare::Again => Ok(None),
         }
     }
-
-    async fn upgrade_wakeup_debt_step(
-        log: &DatabaseLog, index: &RowDeadlineIndex<'_>, observed: rtdb_log::scoped_head::HeadObservation, authority: AppendAuthority,
-    ) -> Result<bool> {
-        if !row_deadline_step::head_epoch_matches(observed.writer_epoch.0, authority.epoch.0) {
-            return Err(rtdb_log::no_writer());
-        }
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
-            else { return Ok(true); };
-        let next = index.stage_wakeup_debt_upgrade(roots).await?;
-        if next == roots { return Ok(true); }
-        let compared = log.publish_head_roots(HeadRoots::of(observed.into_head()).map_err(rtdb_log::log_error)?.step(roots, next)).await;
-        match after_head_compare(&compared, false) {
-            AfterCompare::Done | AfterCompare::Fail => compared.map(|_| true).map_err(rtdb_log::write_error),
-            AfterCompare::Again => Ok(false),
-        }
-    }
-
-    pub(in crate::pipeline) async fn upgrade_wakeup_debt(&self, log: &DatabaseLog, authority: AppendAuthority) -> Result<()> {
-        let Some(objects) = &self.options().row_deadline_store else { return Ok(()); };
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
-        let mut observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        for _ in 0..8 {
-            if Self::upgrade_wakeup_debt_step(log, &index, observed, authority).await? {
-                return Ok(());
-            }
-            observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        }
-        Err(rtdb_log::log_error(Refusal::Busy))
-    }
-
-    pub(in crate::pipeline) async fn arm_recovered_wakeup_conversions(&self, log: &DatabaseLog) -> Result<()> {
-        let (Some(objects), Some(reporter)) = (&self.options().row_deadline_store, &self.options().due_reporter)
-            else { return Ok(()); };
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-            else { return Ok(()); };
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
-        for (enrollment, generation) in index.wakeup_conversions_due(roots).await? {
-            reporter.arm_wakeup_conversion(log.database(), enrollment, generation).await?;
-        }
-        Ok(())
-    }
-
-    pub(super) async fn open_wakeup_lane(
-        &self, address: &WakeupLaneAddress, principal: Digest, guard: LaneGuard,
-    ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
-        let WakeupHead { index, roots, at, .. } = self.keyed_read_head().await?;
-        index.open_wakeup_lane(roots, address, principal, at, guard).await
-    }
-
-    pub(super) async fn wakeup_lane_for_firing(
-        &self, firing: &WakeupFiring, principal: Digest,
-    ) -> Result<WakeupLaneLookup<WriterChangeCursor>> {
-        let WakeupHead { index, roots, at, .. } = self.keyed_read_head().await?;
-        index.wakeup_lane_for_firing(roots, firing, principal, at).await
-    }
-
-    pub(super) async fn lookup_wakeup_layout(&self, id: Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
-        let WakeupHead { log, index, roots, at } = self.keyed_read_head().await?;
-        let layout = index.wakeup_layout(roots, id, principal).await?;
-        if !row_deadline_step::wakeup_layout_valid(layout.generation.0, at.0) { return Err(invalid_frame()); }
-        let head = self.applied_head()?;
-        let cut = head.cut();
-        let incarnation = head.meta.incarnation_at(at.0);
-        let issuer = rtdb_unit_store::crypt::tokens::issuer(log.database(), Arc::clone(&self.tokens)).await?;
-        let read = rtdb_tx::transact::seal_layout_read(&issuer, cut, incarnation, principal, id, layout)?;
-        issuer.check_readable().await?;
-        Ok(read)
-    }
-
-    pub(super) async fn require_declared_key_history(
-        &self, table: &TableRef, key: &KeySelector, predecessor: Version,
-    ) -> Result<()> {
-        let WakeupHead { index, roots, .. } = self.keyed_read_head().await?;
-        if !index.covers_declared_key(roots, table, key, predecessor).await? {
-            return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
-                "The declared key was not indexed from the requested cursor"));
-        }
-        Ok(())
-    }
-
-    pub(super) async fn keyed_read_head(&self) -> Result<WakeupHead<'_>> {
-        self.require_wakeup_index()?;
-        let authority = self.authority()?;
-        let head = self.applied_head()?;
-        if head.meta.placed() {
-            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
-        }
-        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
-        let log = &seat.log;
-        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if !row_deadline_step::head_epoch_matches(observed.writer_epoch.0, authority.epoch.0) {
-            return Err(rtdb_log::no_writer());
-        }
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
-            else { return Err(rtdb_log::no_writer()); };
-        Ok(WakeupHead { log, index: self.wakeup_index(log, observed.head.version, &head)?, roots, at: head.cut().basis.version() })
-    }
-
-    fn wakeup_index<'a>(
-        &'a self, log: &'a DatabaseLog, seen: HeadVersion, head: &rtdb_tx::transact::HeadState,
-    ) -> Result<RowDeadlineIndex<'a>> {
-        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        Ok(RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()))
-            .with_lineage(head.snapshot().lineage_keys()).over(log, seen.into()))
-    }
 }
-
-impl WriterCore {
-    /// The deadline roots the firing gate reads at the writer's own committed head, and the version of the last record there:
-    /// the ordered predecessor of the decision it gates. A page of changes ends at that record too. It can be one that wrote
-    /// no batch, such as the mask of an ancestor's erase, and then it lies above the head's cut.
-    pub(super) async fn gate_read_head(&self) -> Result<WakeupHead<'_>> {
-        self.require_wakeup_index()?;
-        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
-        let log = &seat.log;
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-            else { return Err(rtdb_log::no_writer()); };
-        let head = self.applied_head()?;
-        Ok(WakeupHead { log, index: self.wakeup_index(log, observed.version, &head)?, roots, at: last_record(&head) })
-    }
-}
-
-/// The wakeups at one head of the writer's log, and the version they are read at.
-pub(super) struct WakeupHead<'a> {
-    pub(super) log: &'a DatabaseLog,
-    pub(super) index: RowDeadlineIndex<'a>,
-    pub(super) roots: RowDeadlineRoots,
-    pub(super) at: Version,
-}
-
-/// The version of the last record that `head` applied, whether or not it wrote a batch.
-pub(super) fn last_record(head: &rtdb_tx::transact::HeadState) -> Version { head.cut().frontier(head.applied_version()) }
 
 impl Authority {
-    pub(super) async fn open_owner_wakeups(&mut self) -> Result<()> {
-        let Some(head) = self.wakeup_head.take() else { return Ok(()); };
+    /// Reads the interests that stand below the next record, once for a burst. Every record of the burst then edits them here.
+    pub(super) async fn open_owner_interests(&mut self) -> Result<()> {
         let Some(writer) = self.deadline_writer() else { return Ok(()); };
         let log = &writer.seat.log;
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
@@ -603,62 +330,8 @@ impl Authority {
             return Err(rtdb_log::no_writer());
         };
         let index = RowDeadlineIndex::new(&writer.objects, &writer.memory, log.db.cell.as_str(), writer.db);
-        let registry = WakeupRegistry::from_enrollments(index.wakeup_enrollments(roots).await?.into_iter().map(Into::into))?;
-        self.owner_wakeups = Some(OwnerWakeups { head, registry, can_arm: writer.reporter.is_some() });
+        self.owner_interests = Some(OwnerInterests::new(index.interests(roots).await?));
         Ok(())
-    }
-}
-
-impl OwnerWakeups {
-    fn require_keyed_custody(&self) -> Result<()> {
-        use rtdb_fold_persisted::sections::RowAddresses;
-        use rtdb_value::schema::Schema;
-        let has_schema = self.head.meta.admitted_schemas().schemas()
-            .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
-        if !row_deadline_step::keyed_custody_admitted(self.head.meta.placed(), has_schema) {
-            return Err(keyed_custody_unavailable());
-        }
-        Ok(())
-    }
-
-    fn enrollment_needs_custody(edit: &EnrollmentEdit) -> bool {
-        match edit {
-            EnrollmentEdit::Enroll { interest, .. } => interest.keyed().is_some(),
-            EnrollmentEdit::Repartition { .. } => true,
-            EnrollmentEdit::Withdraw { .. } => false,
-        }
-    }
-
-    fn check_enrollment_custody(&self, decision: &WakeupDecision) -> Result<()> {
-        if decision.enrollments().iter().any(Self::enrollment_needs_custody) {
-            self.require_keyed_custody()?;
-        }
-        if !self.can_arm && decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { .. } | EnrollmentEdit::Repartition { .. })) {
-            return Err(timer_unavailable());
-        }
-        Ok(())
-    }
-
-    fn decide(
-        &self, tx: &rtdb_tx::transact::ResolvedTransact, edits: bool, erased_series: &BTreeSet<(TableRef, Vec<u8>)>,
-    ) -> Result<WakeupDecision> {
-        let frame = if edits { tx.adapter_frame().map(SubmitFrame::decode).transpose()? } else { None };
-        let request;
-        let selected = match frame.as_ref().map(SubmitFrame::outcome) {
-            Some(BatchOutcome::Writes { branch, .. }) => {
-                request = tx.recorded_request().ok_or_else(invalid_frame)?.decode()?;
-                let submission = request.submission().ok_or_else(invalid_frame)?;
-                let ops = submission.applied_ops(*branch).ok_or_else(invalid_frame)?;
-                Some((*submission.principal(), ops))
-            }
-            Some(BatchOutcome::Refused(_)) | None => None,
-        };
-        let decision = self.registry.decide(tx.receipt().basis.version(), selected, |interests, decision| {
-            wakeups::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)?;
-            interests.observe_places(decision, erased_series.iter().map(|(table, place)| (table, place.as_slice())))
-        })?;
-        self.check_enrollment_custody(&decision)?;
-        Ok(decision)
     }
 }
 
@@ -674,7 +347,6 @@ pub struct DeadlineWriter {
     objects: DeadlineStore,
     memory: Arc<MemoryBudget>,
     reporter: Option<Arc<dyn DueReporter>>,
-    lineage_keys: LineageKeys,
 }
 
 impl Authority {
@@ -687,7 +359,6 @@ impl Authority {
             objects: self.row_deadline_store.clone()?,
             memory: Arc::clone(&self.memory),
             reporter: self.due_reporter.clone(),
-            lineage_keys: self.lineage_keys.clone(),
         })
     }
 }
@@ -794,27 +465,6 @@ impl DeadlineWriter {
         }
     }
 
-    fn collect_conversions<'a>(decisions: impl Iterator<Item = &'a DeadlineEdits>) -> Vec<(Uuid, Version)> {
-        decisions.filter_map(|edits| edits.wakeups.as_ref()).flat_map(|wakeup| {
-            wakeup.enrollments().iter().filter_map(|edit| match edit {
-                EnrollmentEdit::Repartition { id, .. } => Some((*id, wakeup.version())),
-                _ => None,
-            })
-        }).collect()
-    }
-
-    async fn arm_reserved_conversions(
-        &self, reporter: &Arc<dyn DueReporter>, reserved: ReservedRowDeadlines, conversions: &[(Uuid, Version)],
-    ) -> std::result::Result<ReservedRowDeadlines, DeadlineAppendFailure> {
-        for &(id, generation) in conversions {
-            if let Err(error) = reporter.arm_wakeup_conversion(self.reported.0, id, generation).await {
-                reserved.cancel().await?;
-                return Err(before_append(error));
-            }
-        }
-        Ok(reserved)
-    }
-
     async fn arm_reserved_refired(
         &self, reporter: &Arc<dyn DueReporter>, reserved: ReservedRowDeadlines, refired: &[RowDeadlineDue],
     ) -> std::result::Result<ReservedRowDeadlines, DeadlineAppendFailure> {
@@ -842,12 +492,10 @@ impl DeadlineWriter {
     async fn arm_reserved_dues(
         &self,
         reserved: ReservedRowDeadlines,
-        conversions: &[(Uuid, Version)],
         refired: &[RowDeadlineDue],
         timers: &Timers,
     ) -> std::result::Result<ReservedRowDeadlines, DeadlineAppendFailure> {
         let Some(reporter) = &self.reporter else { return Ok(reserved) };
-        let reserved = self.arm_reserved_conversions(reporter, reserved, conversions).await?;
         let reserved = self.arm_reserved_refired(reporter, reserved, refired).await?;
         self.arm_reserved_timers(reporter, reserved, timers).await
     }
@@ -868,14 +516,13 @@ impl DeadlineWriter {
         &self,
         observed: Versioned<Head>,
         decisions: impl Iterator<Item = &'a DeadlineEdits> + Clone,
-        conversions: &[(Uuid, Version)],
         bind: &(impl Fn(RowDeadlineRoots) -> Option<RowDeadlineAppend> + Sync),
         segment: SegmentId,
     ) -> std::result::Result<std::result::Result<Option<ReservedRowDeadlines>, Versioned<Head>>, DeadlineAppendFailure> {
         let log = &self.seat.log;
         let before = Self::open_roots_for_reserve(&observed, segment)?;
         let index = RowDeadlineIndex::new(&self.objects, &self.memory, log.db.cell.as_str(), self.db)
-            .with_lineage(&self.lineage_keys).over(log, observed.version.into());
+            .over(log, observed.version.into());
         let mut roots = before;
         let mut timers = BTreeMap::new();
         let (mut ended, mut refired) = (Vec::new(), Vec::new());
@@ -883,7 +530,7 @@ impl DeadlineWriter {
             roots = edits.stage(&index, roots, &mut timers, &mut refired, &mut ended).await.map_err(before_append)?;
         }
         if roots == before { return Ok(Ok(None)); }
-        if row_deadline_step::reserve_missing_reporter(self.reporter.is_some(), timers.is_empty(), conversions.is_empty()) {
+        if row_deadline_step::reserve_missing_reporter(self.reporter.is_some(), timers.is_empty()) {
             return Err(before_append(timer_unavailable()));
         }
         let append = bind(roots).ok_or_else(|| before_append(invalid_frame()))?;
@@ -893,7 +540,7 @@ impl DeadlineWriter {
                     log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
                     armed: timers.values().chain(&refired).cloned().collect(), objects: self.objects.clone(), memory: Arc::clone(&self.memory),
                 };
-                Ok(Ok(Some(self.arm_reserved_dues(reserved, conversions, &refired, &timers).await?)))
+                Ok(Ok(Some(self.arm_reserved_dues(reserved, &refired, &timers).await?)))
             }
             Err(WriteError::Definite(Refusal::HeadMoved { current })) => Ok(Err(*current)),
             Err(error) => Err(reservation_failure(error)),
@@ -905,10 +552,9 @@ impl DeadlineWriter {
         bind: impl Fn(RowDeadlineRoots) -> Option<RowDeadlineAppend> + Send + Sync, segment: SegmentId,
     ) -> std::result::Result<Option<ReservedRowDeadlines>, DeadlineAppendFailure> {
         if decisions.clone().next().is_none() { return Ok(None); }
-        let conversions = Self::collect_conversions(decisions.clone());
         let mut observed = self.seat.log.head().await.map_err(read_failure)?;
         for _ in 0..8 {
-            match self.reserve_once(observed, decisions.clone(), &conversions, &bind, segment).await? {
+            match self.reserve_once(observed, decisions.clone(), &bind, segment).await? {
                 Ok(reserved) => return Ok(reserved),
                 Err(current) => observed = current,
             }
@@ -929,11 +575,10 @@ pub(in crate::pipeline) struct RestoredRoots {
 impl DeadlineEdits {
     /// Stages what a parked restore returns `roots` to, by the steps of an awake restore's append.
     pub(in crate::pipeline) async fn stage_parked_restore(
-        index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, rewind: RestoredDeadlines, taken: wakeups::MaskedPlaces, keys: &LineageKeys,
+        index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, rewind: RestoredDeadlines,
     ) -> Result<RestoredRoots> {
         let edits = Self {
-            rewind: Some(Arc::new(rewind)), taken: (!taken.is_empty()).then(|| (taken, keys.clone())),
-            transition: DeadlineTransition::LineageMask,
+            rewind: Some(Arc::new(rewind)), transition: DeadlineTransition::LineageMask,
             ..Self::transaction(RowRemovals::default(), Vec::new())
         };
         let (mut timers, mut refired, mut ended) = (Timers::new(), Vec::new(), Vec::new());
@@ -954,77 +599,50 @@ impl DeadlineEdits {
         refired.extend(rtdb_row_deadlines::refired_timers(&held, &restored).iter().map(RowDeadlineDue::from));
     }
 
-    async fn stage_rewind_and_wakes(
-        &self,
-        index: &RowDeadlineIndex<'_>,
-        mut roots: RowDeadlineRoots,
-        timers: &mut Timers,
-        refired: &mut Vec<RowDeadlineDue>,
-    ) -> Result<(RowDeadlineRoots, Option<(WakeupDecision, Option<KeyedObservations>)>)> {
-        let mut woken = None;
+    /// Returns the slots to the restored cut, where the record is a restore.
+    async fn stage_rewind(
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers, refired: &mut Vec<RowDeadlineDue>,
+    ) -> Result<RowDeadlineRoots> {
         let Some(rewind) = self.rewind.as_deref()
             .filter(|rewind| row_deadline_step::rewind_applicable(roots == RowDeadlineRoots::default(), rewind.folded.rows.is_empty()))
         else {
-            return Ok((roots, None));
+            return Ok(roots);
         };
         let held = index.all_slots(roots).await?;
         let (next, restored) = index.stage_rewind(roots, rewind.clone()).await?;
         Self::stage_rewind_timers(held, restored, timers, refired);
-        roots = next;
-        if let Some((taken, keys)) = &self.taken {
-            let registry = WakeupRegistry::from_enrollments(index.wakeup_enrollments(roots).await?.into_iter().map(Into::into))?;
-            woken = Some(taken.decide(&registry, rewind.marker, keys)?).filter(|(wakes, keyed)| !wakes.slots().is_empty() || keyed.is_some());
-        }
-        Ok((roots, woken))
-    }
-
-    async fn stage_withdraw_enrollment(
-        &self,
-        index: &RowDeadlineIndex<'_>,
-        roots: RowDeadlineRoots,
-        principal: Digest,
-        id: Uuid,
-        owed: &rtdb_typed::submit::wakeup_lane::OwedWork,
-        rows: &mut BTreeMap<RowAddress, Slots>,
-        cancelled: &mut Vec<rtdb_row_deadlines::RowDeadlineTimer>,
-    ) -> Result<RowDeadlineRoots> {
-        let (next, withdrawn) = index.stage_wakeup_withdraw(roots, principal, id).await?;
-        if let Some(withdrawn) = withdrawn {
-            let slots = index.wakeup_slots(roots, &withdrawn).await?;
-            owed.admit(!slots.is_empty())?;
-            for (address, slot) in slots {
-                cancelled.extend(slot.armed().map(|(role, armed)| rtdb_row_deadlines::RowDeadlineTimer {
-                    table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
-                    at_micros: armed.at_micros, event_id: armed.event_id, target: self.target,
-                }));
-                rows.insert(address, Slots::default());
-            }
-        }
         Ok(next)
     }
 
-    async fn stage_enrollments(
-        &self,
-        index: &RowDeadlineIndex<'_>,
-        mut roots: RowDeadlineRoots,
-        wakeups: &WakeupDecision,
-        rows: &mut BTreeMap<RowAddress, Slots>,
-        cancelled: &mut Vec<rtdb_row_deadlines::RowDeadlineTimer>,
-    ) -> Result<RowDeadlineRoots> {
-        for edit in wakeups.enrollments() {
-            match edit {
-                EnrollmentEdit::Enroll { principal, interest } => {
-                    roots = index.stage_wakeup_enroll(roots, *principal, interest.clone(), wakeups.version()).await?;
-                }
-                EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
-                    roots = index.stage_repartition(roots, *principal, *id, *expected_generation, *lane_count, wakeups.version()).await?;
-                }
-                EnrollmentEdit::Withdraw { principal, id, owed } => {
-                    roots = self.stage_withdraw_enrollment(index, roots, *principal, *id, owed, rows, cancelled).await?;
-                }
-            }
+    /// The timers of one slot that an edit took from `before` to `after`. A cancel of an interest's event can arm the next one,
+    /// so what stands after the edit decides, not what its receipt says.
+    fn stage_slot_timers(
+        &self, row: &RowAddress, role: &str, before: Option<Slot>, after: Option<Slot>, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
+    ) {
+        let armed = |slot| match slot { Some(Slot::Armed(armed)) => Some(armed), _ => None };
+        let (before, after) = (armed(before), armed(after));
+        if before == after { return; }
+        let timer = |armed: Armed| RowDeadlineDue {
+            target: self.target,
+            table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
+            at_micros: armed.at_micros, event_id: armed.event_id,
+        };
+        let key = (row.clone(), role.to_owned());
+        if let Some(previous) = before && timers.remove(&key).is_none() {
+            ended.push(timer(previous));
         }
-        Ok(roots)
+        if let Some(armed) = after {
+            timers.insert(key, timer(armed));
+        }
+    }
+
+    async fn slots_of<'s>(
+        index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, row: &RowAddress, rows: &'s mut BTreeMap<RowAddress, Slots>,
+    ) -> Result<&'s mut Slots> {
+        Ok(match rows.entry(row.clone()) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
+        })
     }
 
     async fn stage_one_row_edit(
@@ -1037,30 +655,41 @@ impl DeadlineEdits {
         timers: &mut Timers,
         ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<()> {
-        let key = &edit.address.key;
-        let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
-        let slots = match rows.entry(row.clone()) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, &row).await?),
-        };
+        let row = edit.address.row();
+        let slots = Self::slots_of(index, roots, &row, rows).await?;
         let role = &edit.address.role;
         let before = slots.get(role);
         *slots = edit.preview_slots(std::mem::take(slots), receipt).map_err(|error| match error {
             DeadlinePreviewError::ReceiptMismatch => invalid_frame(),
             DeadlinePreviewError::Refused(cause) => refused(receipt.mutation_ordinal, cause),
         })?;
-        let target = self.target;
-        let timer = |armed: Armed| RowDeadlineDue {
-                target,
-                table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
-                at_micros: armed.at_micros, event_id: armed.event_id,
-            };
-        let timer_key = (row, role.clone());
-        if let Some(Slot::Armed(previous)) = before && timers.remove(&timer_key).is_none() {
-            ended.push(timer(previous));
+        let after = slots.get(role);
+        self.stage_slot_timers(&row, role, before, after, timers, ended);
+        Ok(())
+    }
+
+    /// Ends the slots of the interests that this record ends, and applies its declarations and observations to the others.
+    async fn stage_interests(
+        &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, interests: &InterestEdits,
+        rows: &mut BTreeMap<RowAddress, Slots>, timers: &mut Timers, ended: &mut Vec<RowDeadlineDue>,
+    ) -> Result<()> {
+        for deadline in &interests.ended {
+            let row = deadline.row();
+            let slots = Self::slots_of(index, roots, &row, rows).await?;
+            if !slots.keeps_interest(&deadline.role) { continue; }
+            let before = slots.end(&deadline.role);
+            self.stage_slot_timers(&row, &deadline.role, before, None, timers, ended);
         }
-        if let Some(armed) = receipt.armed {
-            timers.insert(timer_key, timer(armed));
+        for (deadline, edit) in interests.decision.slots() {
+            let row = deadline.row();
+            let slots = Self::slots_of(index, roots, &row, rows).await?;
+            let before = slots.get(&deadline.role);
+            edit.apply(interests.decision.at(), deadline, slots).map_err(|error| {
+                // The registry judged the interest already, so the row itself has no room.
+                if error.is(&Kind::Busy(BusyKind::Busy)) { Anomaly::from_code(crate::errors::ROW_DEADLINE_LIMIT, "The row has no room for another deadline") } else { error }
+            })?;
+            let after = slots.get(&deadline.role);
+            self.stage_slot_timers(&row, &deadline.role, before, after, timers, ended);
         }
         Ok(())
     }
@@ -1069,163 +698,26 @@ impl DeadlineEdits {
         &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers,
         refired: &mut Vec<RowDeadlineDue>, ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<RowDeadlineRoots> {
-        let predecessor = roots;
-        let (mut roots, woken) = self.stage_rewind_and_wakes(index, roots, timers, refired).await?;
-        let (mut rows, mut cancelled) = index.removed(roots, &self.removals).await?;
-        let wakeups = self.wakeups.as_ref().or(woken.as_ref().map(|(wakes, _)| wakes));
-        if let Some(wakeups) = wakeups {
-            roots = self.stage_enrollments(index, roots, wakeups, &mut rows, &mut cancelled).await?;
-        }
+        let roots = self.stage_rewind(index, roots, timers, refired).await?;
+        let (mut rows, cancelled) = index.removed(roots, &self.removals).await?;
         for c in &cancelled {
             timers.remove(&(RowAddress { table: c.table.clone(), row_key: c.row_key.clone() }, c.role.clone()));
         }
         for (edit, receipt) in &self.edits {
             self.stage_one_row_edit(index, roots, edit, receipt, &mut rows, timers, ended).await?;
         }
-        let observations = self.keyed.as_ref().map(|(o, _)| o).or(woken.as_ref().and_then(|(_, k)| k.as_ref()));
-        let keyed = match observations {
-            Some(obs) => { let (next, keyed) = obs.stage(index, roots).await?; roots = next; Some(keyed) }
-            None => None,
-        };
-        let mut idle = BTreeMap::<WakeupLaneAddress, BTreeSet<u32>>::new();
-        for wakeups in wakeups.into_iter().chain(keyed.as_ref()) {
-            for (address, edit) in wakeups.slots() {
-                roots = self.stage_one_wakeup_slot(index, roots, wakeups, address, edit, &mut rows, &mut idle, timers).await?;
-            }
+        if let Some(interests) = &self.interests {
+            self.stage_interests(index, roots, interests, &mut rows, timers, ended).await?;
         }
-        let next = self.stage_idle_and_ending(index, predecessor, roots, rows, &cancelled, &idle, wakeups.or(keyed.as_ref()), ended).await?;
-        self.stage_wakeup_lanes_and_retirements(index, next, timers, ended).await
-    }
-
-    async fn stage_member_slot_progress(
-        index: &RowDeadlineIndex<'_>,
-        roots: RowDeadlineRoots,
-        wakeups: &WakeupDecision,
-        address: &WakeupLaneAddress,
-        edit: &rtdb_typed::submit::wakeup_lane::WakeupSlotEdit,
-        vacant: bool,
-    ) -> Result<RowDeadlineRoots> {
-        let stored = index.member_progress(roots, address).await?;
-        let progress = match (edit.consumed(), stored) {
-            (Some((_, through)), Some(stored)) => Some(stored.consume(through)),
-            (Some((_, through)), None) => Some(MemberProgress::through(through)),
-            (None, None) if vacant && edit.observed() => Some(MemberProgress::fresh(wakeups.version())),
-            (None, _) => None,
-        };
-        if let Some(progress) = progress.filter(|progress| Some(*progress) != stored) {
-            return index.write_member_progress(roots, address, progress).await;
-        }
-        Ok(roots)
-    }
-
-    async fn stage_one_wakeup_slot(
-        &self,
-        index: &RowDeadlineIndex<'_>,
-        mut roots: RowDeadlineRoots,
-        wakeups: &WakeupDecision,
-        address: &WakeupLaneAddress,
-        edit: &rtdb_typed::submit::wakeup_lane::WakeupSlotEdit,
-        rows: &mut BTreeMap<RowAddress, Slots>,
-        idle: &mut BTreeMap<WakeupLaneAddress, BTreeSet<u32>>,
-        timers: &mut Timers,
-    ) -> Result<RowDeadlineRoots> {
-        let row = address.row();
-        let slots = match rows.entry(row.clone()) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
-        };
-        let vacant = slots.get(WAKEUP_PURPOSE).is_none();
-        let armed = edit.apply(wakeups.version(), slots)?;
-        if WakeupLaneAddress::is_of_enrollment(&row.row_key) {
-            // It holds a loss and no change, so nothing is consumed and no progress stands.
-        } else if WakeupLaneAddress::lane_parts(&row.row_key).is_none() {
-            roots = Self::stage_member_slot_progress(index, roots, wakeups, address, edit, vacant).await?;
-        } else if vacant && let Some((place, id, _, start)) = WakeupLaneAddress::lane_parts(&row.row_key) {
-            let place = WakeupLaneAddress::new(row.table.clone(), place, id).ok_or_else(invalid_frame)?;
-            idle.entry(place).or_default().insert(start);
-        }
-        if let Some(armed) = armed {
-            timers.insert((row.clone(), WAKEUP_PURPOSE.to_owned()), RowDeadlineDue {
-                target: self.target, table: row.table.clone(), row_key: row.row_key.clone(), role: WAKEUP_PURPOSE.to_owned(),
-                at_micros: armed.at_micros, event_id: armed.event_id,
-            });
-        }
-        Ok(roots)
-    }
-
-    async fn stage_idle_and_ending(
-        &self,
-        index: &RowDeadlineIndex<'_>,
-        predecessor: RowDeadlineRoots,
-        mut roots: RowDeadlineRoots,
-        rows: BTreeMap<RowAddress, Slots>,
-        cancelled: &[rtdb_row_deadlines::RowDeadlineTimer],
-        idle: &BTreeMap<WakeupLaneAddress, BTreeSet<u32>>,
-        wakeups: Option<&WakeupDecision>,
-        ended: &mut Vec<RowDeadlineDue>,
-    ) -> Result<RowDeadlineRoots> {
-        // A lane that a restore wakes stays at its frontier: what lies between it and the restore was undone.
-        if let Some((observations, head)) = &self.keyed {
-            for (place, starts) in idle {
-                roots = index.stage_idle_lanes(roots, place, starts, observations.at(),
-                    |after| head.idle_lane_goes_on_from(&place.row().table, after, observations.at())).await?;
-            }
-        }
-        let (next, fired) = index.stage_rows_ending(roots, rows, self.transition).await?;
+        let decided = self.interests.as_ref()
+            .and_then(|interests| Some(DecidedInterests { at: interests.decision.at(), registry: interests.decision.registry()? }));
+        let (next, fired) = index.stage_slots(roots, rows, self.transition, decided).await?;
         ended.extend(fired.into_iter().map(|fired| RowDeadlineDue {
             target: DueTarget::Unsharded,
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
-        let next = if let Some(wakeups) = wakeups && next != predecessor {
-            index.record_wakeup_cut(next, wakeups.version()).await?
-        } else {
-            next
-        };
         self.automatic.stage(index, next).await
-    }
-
-    fn record_staged_ended_timers(
-        staged_ended: &[rtdb_row_deadlines::RowDeadlineTimer],
-        timers: &mut Timers,
-        ended: &mut Vec<RowDeadlineDue>,
-    ) {
-        for timer in staged_ended {
-            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-            if timers.remove(&(row, timer.role.clone())).is_none() {
-                ended.push(RowDeadlineDue::from(timer));
-            }
-        }
-    }
-
-    fn record_staged_armed_timers(
-        staged_armed: &[rtdb_row_deadlines::RowDeadlineTimer],
-        timers: &mut Timers,
-    ) {
-        for timer in staged_armed {
-            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-            timers.insert((row, timer.role.clone()), RowDeadlineDue::from(timer));
-        }
-    }
-
-    async fn stage_wakeup_lanes_and_retirements(
-        &self,
-        index: &RowDeadlineIndex<'_>,
-        mut next: RowDeadlineRoots,
-        timers: &mut Timers,
-        ended: &mut Vec<RowDeadlineDue>,
-    ) -> Result<RowDeadlineRoots> {
-        for keyed in &self.retirements {
-            next = index.stage_wakeup_retirement(next, &keyed.address, &keyed.retirement, self.retired_at).await?;
-        }
-        for lane in &self.lanes {
-            let staged = index.stage_wakeup_lane(next, &lane.address, lane.principal,
-                lane.commit, lane.at, self.target, lane).await?;
-            Self::record_staged_ended_timers(&staged.ended, timers, ended);
-            Self::record_staged_armed_timers(&staged.armed, timers);
-            next = staged.roots;
-        }
-        Ok(next)
     }
 }
 
@@ -1355,10 +847,6 @@ fn refused(ordinal: u32, refusal: SlotRefusal) -> Anomaly {
     Anomaly::from_code(code, format!("Row deadline mutation {ordinal} was refused: {refusal:?}"))
 }
 
-fn wakeup_edit_refused(message: impl rtdb_value::error::Wording) -> Anomaly {
-    Anomaly::from_code(crate::errors::ROW_DEADLINE_EDIT, message)
-}
-
 fn before_append(error: Anomaly) -> DeadlineAppendFailure {
     DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(error))
 }
@@ -1376,178 +864,139 @@ fn invalid_frame() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_F
 
 fn timer_unavailable() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "The pool has no row-deadline timer sink") }
 
-fn keyed_custody_unavailable() -> Anomaly {
-    Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
-        "Keyed wakeup custody requires a never-placed owner")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use logkeeper_contract::Record as KeeperRecord;
     use rtdb_log::segment_log::SegmentLogError;
-    use rtdb_row_deadlines::enrollments::WakeupEnrollment;
-    use rtdb_value::error::ConflictKind;
 
-    #[tokio::test]
-    async fn a_withdrawal_ends_owed_work_only_where_its_caller_gives_it_up() {
-        use rtdb_typed::submit::wakeup_lane::OwedWork;
+    use rtdb_fold_persisted::head::ErasedRow;
+    use rtdb_history::row_deadline::Edit;
+    use rtdb_typed::{model::TableName, submit::{Key, RowDeadlineAddress, interest::{ChangeInterest, InterestEdit, InterestRegistry}}};
+    use rtdb_value::place::{Selector, row_key};
 
-        let objects = DeadlineStore::in_memory();
-        let budget = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &budget, "cell", Db(Uuid::from_u128(1)))
-            .with_lineage(&rtdb_keys::memory::lineage_keys());
-        let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
-        let id = Uuid::from_u128(73);
-        let interest = rtdb_typed::submit::wakeup_lane::WakeupInterest::new(id, table.clone(), None, None).unwrap();
-        let address = WakeupLaneAddress::new(table.table_ref(), b"p", id).unwrap();
-        let principal = [1; 32];
-        let withdraw = |at, owed| {
-            let mut decision = WakeupDecision::new(Version(at));
-            decision.edit_enrollment(EnrollmentEdit::Withdraw { principal, id, owed });
-            DeadlineEdits::with_wakeups(None, decision).unwrap()
-        };
-        let mut enrolled = WakeupDecision::new(Version(2));
-        enrolled.edit_enrollment(EnrollmentEdit::Enroll { principal, interest });
-        enrolled.observe(address.clone());
-        let enrolled = DeadlineEdits::with_wakeups(None, enrolled).unwrap();
+    fn deadline(name: &[u8]) -> RowDeadlineAddress {
+        RowDeadlineAddress { key: Key { table: TableRef::new("app", "watches"), bytes: row_key(b"p", name).into() }, role: "changed".into() }
+    }
 
-        let (mut timers, mut refired, mut ended) = (Timers::new(), Vec::new(), Vec::new());
-        let roots = enrolled.stage(&index, RowDeadlineRoots::default(), &mut timers, &mut refired, &mut ended).await.unwrap();
-        let armed = timers.clone();
-        let refused = withdraw(3, OwedWork::Refuse).stage(&index, roots, &mut timers, &mut refired, &mut ended).await.unwrap_err();
-        assert!(refused.is(&Kind::Conflict(ConflictKind::Conflict)));
-        assert!(timers == armed && ended.is_empty());
-        let gone = withdraw(3, OwedWork::GiveUp).stage(&index, roots, &mut timers, &mut refired, &mut ended).await.unwrap();
-        assert!(index.wakeup_enrollment(gone, id).await.unwrap().is_none());
-        assert!(index.all_slots(gone).await.unwrap().is_empty());
+    fn jobs() -> TableName { TableName::new("app", "jobs").unwrap() }
+
+    fn declare(name: &[u8], places: Option<Selector>) -> Mutation {
+        Mutation::Interest(InterestEdit::Declare(ChangeInterest { deadline: deadline(name), table: jobs(), places }))
+    }
+
+    /// The slots of a database whose records are staged one by one, with what each group of them tells the pool.
+    struct Staged {
+        objects: DeadlineStore,
+        memory: Arc<MemoryBudget>,
+        owner: OwnerInterests,
+        roots: RowDeadlineRoots,
+        timers: Timers,
+        ended: Vec<RowDeadlineDue>,
+    }
+
+    impl Staged {
+        fn new() -> Self {
+            Self {
+                objects: DeadlineStore::in_memory(), memory: MemoryBudget::new(1 << 20), owner: OwnerInterests::new(InterestRegistry::default()),
+                roots: RowDeadlineRoots::default(), timers: Timers::new(), ended: Vec::new(),
+            }
+        }
+
+        fn index(&self) -> RowDeadlineIndex<'_> { RowDeadlineIndex::new(&self.objects, &self.memory, "cell", Db(Uuid::from_u128(1))) }
+
+        async fn stage(&mut self, edits: DeadlineEdits) {
+            let (mut timers, mut ended) = (std::mem::take(&mut self.timers), std::mem::take(&mut self.ended));
+            self.roots = edits.stage(&self.index(), self.roots, &mut timers, &mut Vec::new(), &mut ended).await.unwrap();
+            (self.timers, self.ended) = (timers, ended);
+        }
+
+        /// A record at `at` that removes `removals`, edits interests by `ops` and changes a row of `place`.
+        async fn commit(&mut self, at: u64, removals: RowRemovals, ops: &[Mutation], place: Option<&[u8]>) {
+            let table = jobs().table_ref();
+            let decided = self.owner.decide(Version(at), &removals, Some(([1; 32], ops)), |interests, decision| {
+                interests.observe_places(decision, place.map(|place| (&table, place)));
+                Ok(())
+            }).unwrap();
+            let edits = DeadlineEdits::with_interests(Some(DeadlineEdits::transaction(removals, Vec::new())), Some(decided)).unwrap();
+            self.stage(edits).await;
+        }
+
+        async fn cancel(&mut self, name: &[u8], event_id: Uuid) {
+            let address = deadline(name);
+            let receipt = RowDeadlineEdited { mutation_ordinal: 0, address: address.clone(), armed: None, minimum_arm: None };
+            let edit = RowDeadlineEdit { address, edit: Edit::Cancel { event_id } };
+            self.stage(DeadlineEdits::transaction(RowRemovals::default(), vec![(edit, receipt)])).await;
+        }
+
+        /// Takes the one timer that the group armed.
+        fn sent(&mut self) -> RowDeadlineDue {
+            let mut timers = std::mem::take(&mut self.timers).into_values();
+            let timer = timers.next().expect("the group arms a timer");
+            assert!(timers.next().is_none());
+            timer
+        }
     }
 
     #[tokio::test]
-    async fn a_matching_cursor_commit_rearms_through_its_own_write_in_the_deadline_append() {
-        let objects = DeadlineStore::in_memory();
-        let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
-            .with_lineage(&rtdb_keys::memory::lineage_keys());
-        let interest = Uuid::from_u128(3);
-        let address = WakeupLaneAddress::new(TableRef::new("app", "jobs"), b"place", interest).unwrap();
-        assert_eq!(WakeupLaneAddress::parts(&address.row().row_key), Some((b"place".as_slice(), interest)));
-        assert_eq!(WakeupLaneAddress::parts(&rtdb_value::place::row_key(b"place", interest.as_bytes())), None);
-        let mut timers = Timers::new();
-        let mut ended = Vec::new();
+    async fn matching_commits_arm_an_interest_once_and_the_cancel_of_its_event_arms_it_for_a_later_change() {
+        let mut staged = Staged::new();
+        staged.commit(2, RowRemovals::default(), &[declare(b"one", None)], None).await;
+        assert!(staged.timers.is_empty());
+        staged.commit(3, RowRemovals::default(), &[], Some(b"a")).await;
+        staged.commit(4, RowRemovals::default(), &[], Some(b"b")).await;
+        let first = staged.sent();
+        assert_eq!((first.at_micros, first.target, first.role.as_str()), (0, DueTarget::Unsharded, "changed"));
 
-        let mut matched = WakeupDecision::new(Version(10));
-        matched.observe(address.clone());
-        matched.observe(address.clone());
-        let roots = DeadlineEdits::with_wakeups(None, matched).unwrap()
-            .stage(&index, RowDeadlineRoots::default(), &mut timers, &mut Vec::new(), &mut ended).await.unwrap();
-        assert!(ended.is_empty());
-        assert_eq!(timers.len(), 1);
-        let first = std::mem::take(&mut timers).into_values().next().unwrap();
-        let (roots, _) = index.stage_fire(roots, address.row().clone(), WAKEUP_PURPOSE, first.event_id, 200).await.unwrap().unwrap();
-
-        let mut cursor = WakeupDecision::new(Version(11));
-        cursor.consume(address.clone(), first.event_id, Version(10)).unwrap();
-        cursor.observe(address.clone());
-        let cursor_frame = DeadlineEdits::with_wakeups(None, cursor).unwrap();
-        let next = cursor_frame.stage(&index, roots, &mut timers, &mut Vec::new(), &mut ended).await.unwrap();
-        assert_eq!(ended.len(), 1);
-        assert_eq!(ended[0].event_id, first.event_id);
-        assert!(next.fired.is_none());
-        assert_eq!(timers.len(), 1);
-        let second = timers.into_values().next().unwrap();
+        let row = deadline(b"one").row();
+        staged.roots = staged.index().stage_fire(staged.roots, row.clone(), "changed", first.event_id, 200).await.unwrap().unwrap().0;
+        staged.commit(5, RowRemovals::default(), &[], Some(b"a")).await;
+        assert!(staged.timers.is_empty() && staged.ended.is_empty());
+        staged.cancel(b"one", first.event_id).await;
+        assert_eq!(staged.ended.iter().map(|due| due.event_id).collect::<Vec<_>>(), [first.event_id]);
+        let second = staged.sent();
         assert_ne!(second.event_id, first.event_id);
-        assert_eq!(second.at_micros, 0);
-        assert_eq!(second.target, DueTarget::Unsharded);
-        assert!(matches!(index.slots(next, address.row()).await.unwrap().get(WAKEUP_PURPOSE), Some(Slot::Armed(_))));
-        assert!(matches!(index.slots(roots, address.row()).await.unwrap().get(WAKEUP_PURPOSE), Some(Slot::FiredPending(_))));
+
+        staged.cancel(b"one", second.event_id).await;
+        assert!(staged.timers.is_empty());
+        assert!(staged.index().slots(staged.roots, &row).await.unwrap().keeps_interest("changed"));
+        staged.commit(8, RowRemovals::default(), &[], Some(b"a")).await;
+        assert!(![first.event_id, second.event_id].contains(&staged.sent().event_id));
     }
 
     #[tokio::test]
-    async fn a_never_placed_lane_reservation_rejects_a_superseded_firing_before_its_revision() {
-        use rtdb_typed::{changes::lanes::LaneCount, model::TableName, submit::wakeup_lane::WakeupInterest};
-
-        let objects = DeadlineStore::in_memory();
-        let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
-            .with_lineage(&rtdb_keys::memory::lineage_keys());
-        let table = TableName::new("app", "jobs").unwrap();
-        let principal = [3; 32];
-        let id = Uuid::from_u128(2);
-        let selected = WakeupInterest::new_keyed(id, table.clone(), None, KeySelector::RowId, LaneCount::ONE).unwrap();
-        let roots = index.stage_wakeup_enroll(RowDeadlineRoots::default(), principal, selected, Version(1)).await.unwrap();
-        let roots = index.stage_repartition(roots, principal, id, Version(1), LaneCount::try_from(2).unwrap(), Version(3)).await.unwrap();
-        let address = WakeupLaneAddress::new(table.table_ref(), b"place", id).unwrap();
-        let predecessor = Arc::new(rtdb_fold_persisted::history::DbHead::genesis([1; 16]));
-        let guard = LaneGuard { start: 0, revised_at: Version(1), layout_generation: Version(1) };
-        let lane = DeadlineEdits::with_wakeup_lane(None, OwnerLaneEdit {
-            address, principal, at: Version(4), place_digest: Iid([4; 16]),
-            receipts: Arc::clone(predecessor.index()), predecessor,
-            commit: LaneCommit::CheckFiring {
-                lane: guard, firing: Uuid::from_u128(3), through: WriterChangeCursor::commit(Version(2)),
-            },
-        });
-        let (mut timers, mut ended) = (Timers::new(), Vec::new());
-        let error = lane.stage(&index, roots, &mut timers, &mut Vec::new(), &mut ended).await.unwrap_err();
-        assert!(error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
-        assert!(timers.is_empty() && ended.is_empty());
+    async fn an_interest_ends_with_its_row_or_its_withdrawal_for_every_later_record_of_the_group() {
+        let removed = RowRemovals { rows: [deadline(b"one").row()].into(), ..Default::default() };
+        let withdrawn = [Mutation::Interest(InterestEdit::Withdraw { deadline: deadline(b"one") })];
+        let none: &[Mutation] = &[];
+        // A write that finds the deadline ended with its row before says so of the slot alone.
+        let ended_before = RowRemovals { slots: [(deadline(b"one").row(), "changed".to_owned())].into(), ..Default::default() };
+        for (removals, ops) in [(removed, none), (RowRemovals::default(), &withdrawn[..]), (ended_before, none)] {
+            let mut staged = Staged::new();
+            staged.commit(2, RowRemovals::default(), &[declare(b"one", None)], Some(b"a")).await;
+            assert_eq!(staged.timers.len(), 1);
+            staged.commit(3, removals, ops, None).await;
+            staged.commit(4, RowRemovals::default(), &[], Some(b"a")).await;
+            assert!(staged.timers.is_empty() && staged.owner.is_empty());
+            assert!(staged.index().interests(staged.roots).await.unwrap().is_empty());
+            assert!(staged.index().all_slots(staged.roots).await.unwrap().is_empty());
+        }
     }
 
-    /// A mask that records an ancestor's erase wakes each wakeup that follows a place it takes a row or a sample from. One of
-    /// another place or table is not woken.
-    #[test]
-    fn a_mask_wakes_the_wakeups_of_the_places_that_it_takes_rows_from() {
-        use super::wakeups::MaskedPlaces;
-        use rtdb_fold_persisted::head::ErasedRow;
-        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::WakeupInterest};
-        use rtdb_value::place::{Selector, row_key};
-
-        let jobs = rtdb_typed::model::TableName::new("app", "jobs").unwrap();
-        let other = rtdb_typed::model::TableName::new("app", "other").unwrap();
+    #[tokio::test]
+    async fn a_mask_tells_the_interests_of_the_places_that_it_takes_rows_and_samples_from() {
+        let mut staged = Staged::new();
         let family = |place: &[u8]| Some(Selector::Family(place.to_vec()));
-        let enroll = |id: u128, table: &rtdb_typed::model::TableName, members| WakeupEnrollment::new(
-            [1; 32], WakeupInterest::new(Uuid::from_u128(id), table.clone(), members, None).unwrap(), Version(2));
-        let keyed = |id: u128, members| WakeupEnrollment::new([1; 32], WakeupInterest::new_keyed(
-            Uuid::from_u128(id), jobs.clone(), members, KeySelector::RowId, LaneCount::ONE).unwrap(), Version(2));
-        let registry = WakeupRegistry::from_enrollments([
-            enroll(1, &jobs, family(b"a")), enroll(2, &jobs, family(b"b")), enroll(3, &other, None), keyed(4, family(b"a")),
-        ]).unwrap();
-        let keys = rtdb_keys::lineage::LineageKeys::derive(&[5; 32]).unwrap();
-        let place = b"a\0one";
-        let woken = |masked: MaskedPlaces| {
-            let (decision, lanes) = masked.decide(&registry, Version(9), &keys).unwrap();
-            (decision.slots().keys().cloned().collect::<Vec<_>>(), lanes.is_some())
+        staged.commit(2, RowRemovals::default(), &[declare(b"a", family(b"a")), declare(b"b", family(b"b")), declare(b"c", family(b"c"))], None).await;
+        let masked = MaskedPlaces {
+            rows: vec![ErasedRow { table: jobs().table_ref(), key: row_key(b"a\0one", b"r1") }], series: vec![(jobs().table_ref(), b"b".to_vec())],
         };
-        let wakeup = WakeupLaneAddress::new(jobs.table_ref(), place, Uuid::from_u128(1)).unwrap();
-        let rows = vec![ErasedRow { table: jobs.table_ref(), key: row_key(place, b"r1") }];
-        assert_eq!(woken(MaskedPlaces { rows, ..Default::default() }), (vec![wakeup.clone()], true));
-        // No keyed wakeup follows a series.
-        assert_eq!(woken(MaskedPlaces { series: vec![(jobs.table_ref(), place.to_vec())], ..Default::default() }), (vec![wakeup], false));
-        // Nothing names the place, so each enrollment on the table is told once, also a keyed one and one of another place.
-        let told = [1, 2, 4].map(|id| WakeupLaneAddress::of_enrollment(jobs.table_ref(), Uuid::from_u128(id)).unwrap());
-        let (woken_whole, lanes) = woken(MaskedPlaces { unnamed: [jobs.table_ref()].into(), ..Default::default() });
-        assert_eq!((woken_whole.into_iter().collect::<std::collections::BTreeSet<_>>(), lanes), (told.into(), false));
-        assert_eq!(woken(MaskedPlaces::default()), (Vec::new(), false));
-    }
-
-    #[tokio::test]
-    async fn a_cursor_that_names_no_firing_refuses_the_edits_of_its_frame() {
-        let objects = DeadlineStore::in_memory();
-        let memory = MemoryBudget::new(1 << 20);
-        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)))
-            .with_lineage(&rtdb_keys::memory::lineage_keys());
-        let address = WakeupLaneAddress::new(TableRef::new("app", "jobs"), b"place", Uuid::from_u128(3)).unwrap();
-        let (mut timers, mut ended) = (Timers::new(), Vec::new());
-        let mut first = WakeupDecision::new(Version(10));
-        first.observe(address.clone());
-        let roots = DeadlineEdits::with_wakeups(None, first).unwrap()
-            .stage(&index, RowDeadlineRoots::default(), &mut timers, &mut Vec::new(), &mut ended).await.unwrap();
-        let mut stale = WakeupDecision::new(Version(12));
-        stale.consume(address.clone(), Uuid::from_u128(0xdead), Version(10)).unwrap();
-        let refused = DeadlineEdits::with_wakeups(None, stale).unwrap()
-            .stage(&index, roots, &mut timers, &mut Vec::new(), &mut ended).await;
-        assert!(refused.is_err(), "an armed wake holds no firing to consume");
-        assert!(matches!(index.slots(roots, address.row()).await.unwrap().get(WAKEUP_PURPOSE), Some(Slot::Armed(_))));
+        let decided = staged.owner.decide_mask(Version(3), &RowRemovals::default(), &masked).unwrap();
+        let edits = DeadlineEdits::with_interests(None, Some(decided)).unwrap();
+        staged.stage(edits).await;
+        assert_eq!(staged.timers.keys().map(|(row, _)| row.clone()).collect::<Vec<_>>(), [deadline(b"a").row(), deadline(b"b").row()]);
+        let quiet = staged.owner.decide_mask(Version(4), &RowRemovals::default(), &MaskedPlaces::default()).unwrap();
+        assert!(DeadlineEdits::with_interests(None, Some(quiet)).is_none());
     }
 
     #[tokio::test]
@@ -1604,7 +1053,6 @@ mod tests {
                 objects: DeadlineStore::in_memory(),
                 memory: MemoryBudget::new(1 << 20),
                 reporter: None,
-                lineage_keys: rtdb_keys::memory::lineage_keys(),
             };
 
             // Group 1 (Lsn(1)): verified append propagates verified_bounds to DatabaseLog and creates W0.
@@ -1704,7 +1152,6 @@ mod tests {
             objects: DeadlineStore::in_memory(),
             memory: MemoryBudget::new(1 << 20),
             reporter: None,
-            lineage_keys: rtdb_keys::memory::lineage_keys(),
         };
         let count = logkeeper_contract::MAX_APPEND_RECORDS as u64 + 1;
         let records: Vec<_> = (1..=count)
@@ -1772,7 +1219,6 @@ mod tests {
             objects: DeadlineStore::in_memory(),
             memory: MemoryBudget::new(1 << 20),
             reporter: None,
-            lineage_keys: rtdb_keys::memory::lineage_keys(),
         };
 
         // Multi-group deadline batch: while Group 0 is in flight, the stand is fenced.

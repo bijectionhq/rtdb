@@ -110,8 +110,8 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/serving/feed_wait.rs",
-          "find": "self.control || found.restored || ends || floored",
-          "replace": "self.control || found.restored || ends"
+          "find": "found.restored || ends || floored",
+          "replace": "found.restored || ends"
         }
       ],
       "expect": [

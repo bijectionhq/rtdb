@@ -152,7 +152,7 @@ impl IncorrectKind {
             Self::Invalid | Self::ProtocolViolation | Self::TransactionCharacteristicsFixed | Self::NumericValueOutOfRange
             | Self::InputOutOfOrder | Self::InvalidEntityId | Self::UnindexedTx | Self::InvalidArgText | Self::InvalidArgBinary
             | Self::UnknownBasis | Self::InvalidPredicate | Self::InvalidReadWitness | Self::ErasedAggregateField
-            | Self::OutOfWindow | Self::UnitIdTooShort | Self::MemberIpv4 | Self::KeyColumnChanged | Self::ReservedColumn
+            | Self::OutOfWindow | Self::UnitIdTooShort | Self::MemberIpv4 | Self::ReservedColumn
             | Self::PublicationWrongDatabase | Self::FounderAuthorityIntegrity | Self::NotAFounder
             | Self::ClientAdmissionTagInvalid | Self::ClientAdmissionTagTooLarge => StorageRefusal::InvalidRequest,
         }
@@ -187,7 +187,7 @@ impl ForbiddenKind {
             Self::ConfigurationDrift => None,
             Self::PermissionDenied | Self::AuthenticationFailed | Self::NoMatchingRule | Self::OutOfScope | Self::IdTaken
             | Self::ImmutableLineage | Self::NotOwner | Self::GrantRootRotationNotAuthorized | Self::ProtectedRowUnreadable
-            | Self::ConstraintAboveWriter | Self::FenceEnrolledCellMove | Self::WakeupAuthorityRevoked
+            | Self::ConstraintAboveWriter | Self::FenceEnrolledCellMove
             | Self::NoStableActor => Some(StorageRefusal::ScopeDenied),
         }
     }
@@ -211,8 +211,8 @@ impl ConflictKind {
             | Self::ForkAttachSelected | Self::LedgerOvertaken | Self::ClockRefused | Self::SuccessorMoved | Self::LossRefuted
             | Self::Erased { .. } | Self::GenerationBelowFloor | Self::UnitErasedSinceDecision | Self::Expired | Self::RowAbsent | Self::Duplicate
             | Self::PoolNotEmpty | Self::GrantRootRotationStale | Self::ShardLate | Self::FenceValueChanged | Self::FencesUnconfirmed
-            | Self::IncarnationChanged | Self::FenceLineageSuperseded | Self::GlobalChanged | Self::WakeupFiringNotPending
-            | Self::WakeupSourcesRetired | Self::LayoutGenerationStale | Self::HoldGated | Self::FenceRebuildConflict => StorageRefusal::GuardConflict,
+            | Self::IncarnationChanged | Self::FenceLineageSuperseded | Self::GlobalChanged
+            | Self::HoldGated | Self::FenceRebuildConflict => StorageRefusal::GuardConflict,
         })
     }
 }

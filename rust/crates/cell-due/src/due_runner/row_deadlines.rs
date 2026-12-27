@@ -3,12 +3,11 @@ use std::sync::Arc;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_log::physical::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, EventTimer, LaneHistory, RowDeadlineIndex, RowDeadlineTimer, TimerId};
+use rtdb_row_deadlines::{ErasedPlaces, ErasedRows, EventTimer, RowDeadlineIndex, RowDeadlineTimer, TimerId};
 use rtdb_history::{row_deadline::RowRange, succession::{Succession, Timers, timers}};
-use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, HeadRoots, KeptHistory, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
+use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopies, HeadRoots, ReviewedCopies, RowDeadlineHead, RowDeadlineRoots, UnreadHead}};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneWork}};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::due::NamedDeadlines;
 
 use rtdb_cell_records::pool_name::holder;
@@ -18,7 +17,7 @@ use crate::pacing::pacing_millis;
 use crate::fired_dues::{FiredDue, ListedFired};
 use crate::due_store::DueStore;
 use super::row_step::{
-    Clearing, Pass, clearing, ends_with_the_move, is_converted, is_early, is_given_back, moves_the_head_first, pass_ends, timer_goes,
+    Clearing, clearing, ends_with_the_move, is_early, is_given_back, timer_goes,
 };
 use crate::selected_move::SelectedMove;
 
@@ -60,8 +59,6 @@ fn listed_timer(listed: &ListedDeadline) -> Option<EventTimer> {
     listed.payload.as_deref().and_then(|payload| serde_json::from_str::<EventTimer>(payload).ok())
 }
 
-fn is_of_wakeup(timer: &EventTimer) -> bool { timer.role == rtdb_history::row_deadline::WAKEUP_PURPOSE }
-
 /// What the pool stores of `deadlines`, which an index of `db` names. A database without a deadline has no index and no names.
 pub(super) async fn event_timers(
     registers: &DueStore, cell: &str, db: Db, deadlines: &[RowDeadlineTimer],
@@ -92,8 +89,7 @@ impl StoredCopies {
 /// is one item whatever time the queue now indexes it under: arming one that a claim or a back-off re-timed finds it there
 /// and leaves its time, and only a deadline `armed` no longer names, by its id and the deadline it was armed for, is cleared.
 ///
-/// The head read shows every publication that arms first, by its reservation, except a wakeup conversion's. A wakeup
-/// timer is left to its fire, which moves the head before it ends one.
+/// The head read shows every publication that arms first, by its reservation.
 pub(super) async fn reconcile_timers(
     registers: &DueStore, cell: &Cell, pool: &Pool, db: Db, stored: &[ListedDeadline], armed: &[EventTimer], armed_by: &str,
 ) -> Result<()> {
@@ -107,9 +103,7 @@ pub(super) async fn reconcile_timers(
     arm_owed(registers, cell, pool, db, &dues).await?;
     let timers = registers.timers();
     for listed in stored {
-        let timer = listed_timer(listed);
-        let wakeup = timer.as_ref().is_some_and(is_of_wakeup);
-        if timer_goes(timer.is_some(), wakeup, desired.contains(&(listed.marker.id.clone(), listed.deadline))) {
+        if timer_goes(listed_timer(listed).is_some(), desired.contains(&(listed.marker.id.clone(), listed.deadline))) {
             // One armed or claimed since is another writer's, or its fire ends it.
             timers.clear_listed(listed).await?;
         }
@@ -147,7 +141,7 @@ pub async fn arm_newborn(
     memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
     let Timers {
-        deadlines, conversions, first_expiry, index_stages,
+        deadlines, first_expiry, index_stages,
         report: _, // the birth reports it, or the first writer does
         follow_up: _, // the fire of the predecessor's own timer passes it on
     } = timers(succession);
@@ -155,22 +149,17 @@ pub async fn arm_newborn(
     let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db);
     let cell = Cell::new(log.db.cell.as_str());
     if deadlines { arm_slots(registers, &index, &cell, pool, db, owed.roots, armed_by).await?; }
-    arm_newborn_dues(registers, pool, log, &index, (conversions, first_expiry, index_stages), owed, armed_by).await
+    arm_newborn_dues(registers, pool, log, (first_expiry, index_stages), owed, armed_by).await
 }
 
-/// Arms what a newborn database owes beside its row deadlines: conversions, its first expiry and the ends of index stages.
+/// Arms what a newborn database owes beside its row deadlines: its first expiry and the ends of index stages.
 async fn arm_newborn_dues(
-    registers: &DueStore, pool: &Pool, log: &DatabaseLog, index: &RowDeadlineIndex<'_>,
-    (conversions, first_expiry, index_stages): (bool, bool, bool), owed: &OwedAtBirth, armed_by: &str,
+    registers: &DueStore, pool: &Pool, log: &DatabaseLog, (first_expiry, index_stages): (bool, bool),
+    owed: &OwedAtBirth, armed_by: &str,
 ) -> Result<()> {
     let db = Db(log.database());
     let cell = Cell::new(log.db.cell.as_str());
     let mut dues = Vec::new();
-    if conversions {
-        for (enrollment, generation) in index.wakeup_conversions_due(owed.roots).await? {
-            dues.push(DatabaseDue::new(DueMarker::wakeup_conversion(pool.clone(), db, enrollment, generation), armed_by));
-        }
-    }
     // Which row expires first is known once a writer read the rows. So it is woken once, and its park names the next time.
     if first_expiry && owed.expiring_rows { dues.push(DatabaseDue::now(pool, db, DueKind::RowExpiry, armed_by)); }
     if index_stages {
@@ -292,10 +281,6 @@ async fn stage_copies(
         });
         Ok(true)
     }).await?;
-    for (enrollment, generation) in index.wakeup_conversions_due(roots).await? {
-        let marker = DueMarker::wakeup_conversion(to.clone(), db, enrollment, generation);
-        timers.arm_at_move(&marker, armed_by, None, guard).await?;
-    }
     let pending = event_timers(registers, cell, db, &pending).await?;
     registers.fired_dues().reconcile_move(guard, &pending).await
 }
@@ -382,10 +367,6 @@ impl NamedCopies {
 /// `basis` is the history the database still answers from, or the record that nothing reads it again: then all its copies
 /// go. A copy written after this read names a row the resolved slots name, except by a process that read the slots
 /// before the erase and then stopped: [`fire_timer`] and the writer's reservation withdraw what such a read recorded.
-///
-/// An interest wake from the erase or before it can name the place of a row the erase ended, which `kept` gives by keyed
-/// digest. It is a promise to the wakeup's handler, so it is waited for and never dropped: the handler consumes it, or
-/// an operator withdraws the enrollment, which the answer names. A wake on any other place does not hold.
 ///
 /// A restore can arm an ended event again under its own id, and a publication can arm its deadline before the head names it.
 /// So a timer goes only after the head moved without naming it, and only at the write it was listed at
@@ -474,11 +455,10 @@ async fn clear_copies(
         let (roots, retained) = (annex.row_deadlines, RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None });
         if ended {
             if index.owes_scrub(roots, kept.oldest).await? || index.owes_scrub(retained, kept.oldest).await? { return Ok(EndedCopies::Stored); }
-            if let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }
         } else {
             // No restore selects a version below the oldest kept root, so the checkpoint it would read is the oldest needed.
-            let trimmed = index.trim_wakeup_cuts_below(roots, kept.oldest).await?;
-            let scrubbed = index.scrub_wakeup_cuts(trimmed, kept.oldest).await?;
+            let trimmed = index.trim_interest_cuts_below(roots, kept.oldest).await?;
+            let scrubbed = index.scrub_interest_cuts(trimmed, kept.oldest).await?;
             if scrubbed != roots {
                 match log.publish_head_roots(HeadRoots::of(head).map_err(rtdb_log::log_error)?.step(roots, scrubbed)).await {
                     // A transaction can still be reading the checkpoints just replaced, so their pages go in the next review.
@@ -522,23 +502,9 @@ async fn clear_copies(
         // One armed, claimed or recorded since the listing is judged again. Each round deletes a bounded number of pages.
         if !clear_unnamed(registers, &unnamed, &unfired).await? || from.is_some() { head = moved; continue; }
         let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
-        if !ended && let Some(held) = waits_for_wake(&index, db, [roots, retained], kept, places).await? { return Ok(held); }
         return named_or_cleared(&index, [roots, retained], places).await;
     }
     Ok(EndedCopies::Stored)
-}
-
-/// What the first wake on an erased row's place in one of `roots` leaves of the review, where there is one.
-async fn waits_for_wake(
-    index: &RowDeadlineIndex<'_>, db: Db, roots: [RowDeadlineRoots; 2], kept: KeptHistory, places: &ErasedPlaces,
-) -> Result<Option<EndedCopies>> {
-    for roots in roots {
-        let Some(enrollment) = index.wake_of_erased(roots, kept, places).await? else { continue };
-        tracing::warn!(database = %db, %enrollment, erased = kept.erased.0,
-            "An erase waits for an interest wake on an erased row's place. Consume it or withdraw the enrollment.");
-        return Ok(Some(EndedCopies::Wake { enrollment }));
-    }
-    Ok(None)
 }
 
 /// What is left once every copy that `roots` do not name is gone: the ends at which they name rows of the erase, if any.
@@ -642,14 +608,6 @@ async fn fire_timer(
         };
         let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db).over(&log, observed.version.into());
         let named = index.named_slot(roots, due.id).await?;
-        if let Some(named) = &named
-            && named.role == rtdb_history::row_deadline::WAKEUP_PURPOSE
-            && let Some((_, id, generation, _)) = rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::lane_parts(&named.row.row_key)
-        {
-            let layout = index.wakeup_enrollment(roots, id).await?.and_then(|entry| entry.layout().map(|layout| layout.generation.0));
-            // Conversion reopens this exact event against the winning layout.
-            if is_converted(layout, generation.0) { return Ok(false); }
-        }
         let now = KeeperTime::new(&log).witness().await?.lower().0;
         if is_early(now, due.at_micros) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
@@ -660,18 +618,6 @@ async fn fire_timer(
         };
         let Some((next, _fired)) = staged else {
             // The event was re-armed, cancelled, already fired, or ended with its row.
-            if moves_the_head_first(named.is_some(), due.role == rtdb_history::row_deadline::WAKEUP_PURPOSE) {
-                // A conversion arms before its head CAS and holds no reservation. The move makes one still in flight
-                // lose that CAS and arm again, so this fire ends no wake that the head is about to name.
-                match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?).await {
-                    Ok(_) => {}
-                    Err(WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current })) => {
-                        observed = *current;
-                        continue;
-                    }
-                    Err(error) => return Err(rtdb_log::write_error(error)),
-                }
-            }
             forget_unpublished_fire(registers, &log, &index, pool, db, due).await?;
             return Ok(true);
         };
@@ -687,121 +633,5 @@ async fn fire_timer(
     }
     Err(rtdb_log::log_error(Refusal::Busy))
 }
-
-/// The signed history of one place at a captured head.
-struct CapturedLanes<'a> {
-    head: &'a rtdb_database::read_capture::UnopenedHead,
-    table: &'a TableRef,
-    place: &'a [u8],
-}
-
-#[async_trait::async_trait]
-impl LaneHistory for CapturedLanes<'_> {
-    async fn newest_work(
-        &self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, observed: Version,
-    ) -> Result<Option<LaneWork<WriterChangeCursor>>> {
-        self.head.newest_lane_work(self.table, self.place, key, lane, observed)
-    }
-}
-
-/// Converts one exact keyed wake at the committed head. True consumes the old invitation.
-pub async fn convert_wakeup_due(
-    registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener, due: &EventTimer,
-) -> Result<bool> {
-    use rtdb_history::row_deadline::WAKEUP_PURPOSE;
-    use rtdb_typed::submit::wakeup_lane::{WakeupLaneAddress, WakeupFiring};
-
-    let home = matches!(due.target, rtdb_row_deadlines::DueTarget::Unsharded);
-    if !row_deadlines_w29_step::is_keyed_wake(due.role == WAKEUP_PURPOSE, home) {
-        return Ok(false);
-    }
-    let memory = &opener.settings().memory;
-    let index = RowDeadlineIndex::new(registers.deadlines(), memory, log.db.cell.as_str(), db)
-        .with_lineage(&opener.lineage_keys(db.0).await?);
-    let buffers = opener.buffers();
-    for _ in 0..8 {
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        if !log.holds_pool(&observed) { return Err(rtdb_log::log_error(Refusal::Busy)); }
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-            else { return Ok(false); };
-        // The fire that follows ends the timer of a slot that is gone.
-        let Some(named) = index.named_slot(roots, due.id).await? else { return Ok(false); };
-        let event_id = named.slot.schedule().event_id;
-        let Some(firing) = WakeupFiring::new(named.row.table.clone(), &named.row.row_key, event_id) else { return Ok(false); };
-        let (place, id) = WakeupLaneAddress::parts(&named.row.row_key).ok_or_else(|| invalid("Invalid keyed wakeup address"))?;
-        let Some(entry) = index.wakeup_enrollment(roots, id).await? else { return Ok(false); };
-        let Some(layout) = entry.layout() else { return Ok(false); };
-        if !is_converted(Some(layout.generation.0), firing.generation().0) { return Ok(false); }
-        let held = index.wakeup_firing_slot(roots, &firing).await?.map(|slot| slot.schedule().event_id == event_id);
-        if row_deadlines_w29_step::event_over(held) { return Ok(true); }
-        let cursor = match opener.reader_at_head(log.clone(), observed.clone(), buffers.object_store().as_ref()).await {
-            Err(error) if error.code == rtdb_log::errors::HEAD_MOVED => continue,
-            opened => opened?,
-        };
-        let head = rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cursor)).applied_head().await?;
-        let at = head.cut().basis.version();
-        let Some(converted) = index.stage_wakeup_conversion(roots, &firing, at, due.target, &CapturedLanes { head: &head, table: &named.row.table, place }).await? else {
-            // Nothing is written here, so no compare-and-swap checks the head. The wake is consumed only at the head that stands.
-            let standing = log.head().await.map_err(rtdb_log::log_error)?.version;
-            if !row_deadlines_w29_step::head_stands(observed.version.0, standing.0) { continue; }
-            return Ok(true);
-        };
-        // Arm first. A lost CAS can leave an invitation for an absent exact UUID, which is a quiet fire.
-        for successor in &converted.armed {
-            arm(registers, &Cell::new(log.db.cell.as_str()), pool, db, successor, "keyed-wakeup-conversion").await?;
-        }
-        rtdb_cell_records::standing::Standing::read_live(log, &observed).await?.require_due_work(log)?;
-        // The head CAS below ends the slot, so what was listed before it is all that this conversion may forget.
-        let ended = registers.fired_dues().listed(pool, FiredDue { db, timer: due.clone() }).await?;
-        match log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, converted.roots)).await {
-            Ok(_) => {
-                registers.fired_dues().forget_listed(&ended).await?;
-                return Ok(true);
-            }
-            Err(WriteError::Definite(Refusal::HeadMoved { .. })) => continue,
-            Err(error) => return Err(rtdb_log::write_error(error)),
-        }
-    }
-    Err(rtdb_log::log_error(Refusal::Busy))
-}
-
-/// Converts each wake of a page and answers the first failure, which holds back no other wake.
-async fn convert_page(
-    registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener, page: &[RowDeadlineTimer],
-) -> Result<Option<Anomaly>> {
-    let mut failure = None;
-    for due in event_timers(registers, log.db.cell.as_str(), db, page).await? {
-        if let Err(error) = convert_wakeup_due(registers, log, pool, db, opener, &due).await {
-            failure.get_or_insert(error);
-        }
-    }
-    Ok(failure)
-}
-
-pub async fn convert_wakeup_firings(
-    registers: &DueStore, log: &DatabaseLog, pool: &Pool, db: Db, opener: &rtdb_writer::DatabaseOpener,
-    enrollment: uuid::Uuid, generation: rtdb_value::coord::Version,
-) -> Result<super::FireOutcome> {
-    let observed = log.head().await.map_err(rtdb_log::log_error)?;
-    if !log.holds_pool(&observed) { return Ok(super::FireOutcome::Rerouted); }
-    let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
-        else { return Ok(super::FireOutcome::Superseded); };
-    let index = RowDeadlineIndex::new(registers.deadlines(), &opener.settings().memory, log.db.cell.as_str(), db);
-    let Some(entry) = index.wakeup_enrollment(roots, enrollment).await? else { return Ok(super::FireOutcome::Superseded); };
-    if row_deadlines_step::layout_behind(entry.layout().map(|layout| layout.generation.0), generation.0) {
-        return Ok(super::FireOutcome::Superseded);
-    }
-    let limit = const { std::num::NonZeroUsize::new(32).unwrap() };
-    let page = index.superseded_wakeup_firings(roots, &entry, None, limit).await?;
-    let page: Vec<_> = page.into_iter().map(|(_, due)| due).collect();
-    let failure = convert_page(registers, log, pool, db, opener, &page).await?;
-    // A committed conversion removes its exact fired key, so retry and takeover resume at the next outstanding key.
-    match (pass_ends(failure.is_some(), page.len(), limit.get()), failure) {
-        (_, Some(error)) => Err(error),
-        (Pass::Done, None) => Ok(super::FireOutcome::Done),
-        (Pass::Again | Pass::Failed, None) => Ok(super::FireOutcome::NotYet),
-    }
-}
-
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_PAYLOAD, message) }

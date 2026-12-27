@@ -19,7 +19,7 @@ use super::state_step;
 use crate::index_derive::EpochRows;
 use crate::text_place_step::{self, Asked, rows_to_read};
 use super::db_writer::{
-    DbHead, HeadState, ReceiptKeys, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
+    DbHead, HeadState, ReceiptRow, Reads, RecordBody, RecordEndedLabels, RecordRowAddresses, RecordTextWrites, Staged,
     Version, head_cut, history_read, row_read, shown_read, stage, whole_table,
 };
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, replay_admission};
@@ -327,7 +327,7 @@ fn adapter_request_plain(request: &GuardedWrite) -> bool {
 
 fn adapter_tx_plain(tx: &ResolvedTransact) -> bool {
     tx.metadata.is_empty() && tx.dated_units.is_empty()
-        && tx.wakeup_retirements.is_none() && tx.receipt_namespace.is_none()
+        && tx.receipt_namespace.is_none()
 }
 
 fn adapter_write_plain(write: &StagedWrite, head: &HeadState) -> bool {
@@ -370,7 +370,7 @@ fn adapter_submit_before_bound(submit: &rtdb_typed::submit::Submit) -> Option<Op
     let no_fences_global = !submit.has_issued_fence_writes() && !submit.has_fence_writes() && !submit.sets_global();
     let no_sweeps = adapter_submit_no_sweeps(submit);
     let ok = state_step::adapter_submit_rebind_eligible(
-        submit.fence_lineage.is_none(), !submit.erases() && !submit.has_wakeup_edits(), no_fences_global, no_sweeps,
+        submit.fence_lineage.is_none(), !submit.erases() && !submit.edits_interests(), no_fences_global, no_sweeps,
     );
     ok.then_some(before)
 }
@@ -1412,7 +1412,6 @@ impl PreparedAppend {
         state_step::can_defer_entry_parts(
             tx.metadata.is_empty(),
             tx.receipt.erasure.is_none(),
-            tx.wakeup_retirements.is_none(),
             other == MetadataSections::default(),
             tx.check_owner_sections().is_ok(),
         )
@@ -2032,7 +2031,7 @@ impl TransactState {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::scope::ScopeFilter::scoped(labels.clone()).for_decision());
         // `now` is the caller's keeper sample taken as a point witness: its upper bound is the ceiling an erase decided
         // here is stamped at, and its lower bound admits the binding of a new unit.
-        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: Some(rtdb_value::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta), firing: None };
+        let input = Input { request, position, time: None, census_moment: None, witnessed_lower: Some(now), witnessed_upper: Some(now), now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: Some(rtdb_value::coord::WriterEpoch(1)), legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -2218,8 +2217,8 @@ fn rejected_erase_after_a_catalog_step_keeps_the_predecessor_and_notice() -> Res
     Ok(())
 }
 
-/// The place of each row `effects` erase, by the digest a wakeup on that place is matched with. A row that no typed
-/// storage key names has no place and wakes no wakeup.
+/// The place of each row `effects` erase, by its digest, as the ledger entry of the erase names it. A row that no typed
+/// storage key names has no place.
 fn erased_places(effects: &[Effect], keys: &rtdb_keys::lineage::LineageKeys) -> std::collections::BTreeSet<(TableRef, rtdb_value::id::Iid)> {
     use rtdb_value::id::EntityId;
 
@@ -2376,8 +2375,6 @@ pub(crate) struct Input<'a> {
     pub(crate) typed_places: crate::typed::placer::TypedPlaces,
     /// The bound an erase's receipt stamps its legal deadline with ([`TransactState::legal_erasure_bound`]).
     pub(crate) legal_erasure_bound: std::time::Duration,
-    /// The firing gate's definite verdict on a typed Submit, which replaces its judgment.
-    pub(crate) firing: Option<&'a super::FiringRefusal>,
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
@@ -2386,7 +2383,7 @@ pub(super) fn resolve(
     head: &HeadState, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
     input: Input<'_>,
 ) -> Result<Resolved> {
-    prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), WriteDecision { input, adapter_receipt_retention })
+    prepare(head, memory, set, WriteDecision { input, adapter_receipt_retention })
 }
 
 /// What [`prepare`] runs at the view it builds. The method holds for every `'v`, so the lookup that a decision appends
@@ -2422,9 +2419,7 @@ pub(crate) fn record_admission(decision: &mut super::decide::Decision<'_>, reque
 }
 
 pub(crate) fn prepare(
-    head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet,
-    submit: Option<&rtdb_typed::submit::Submit>,
-    decide: impl Decide,
+    head: &HeadState, memory: &Arc<MemoryBudget>, set: &ReadSet, decide: impl Decide,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
     let view = View { head, cut: head_cut(head), reads: &reads };
@@ -2443,17 +2438,22 @@ pub(crate) fn prepare(
             // The receipt depends on every row it writes and every row its decision read: an erase covering any of them
             // redacts its body (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
             tx.bind_receipt_units(set)?;
-            let Some(receipt_keys) = prepare_author_inputs(head, &view, &reads, set, submit, typed.as_ref(), &mut tx)? else {
-                return Ok(Resolved::NeedReads(reads.misses()));
-            };
-            let route = Route::Author {
-                publication_intent: typed.and_then(|typed| typed.publication_intent),
-                receipt_keys: receipt_keys.as_ref(), author,
-            };
+            if tx.adapter_frame.is_none() {
+                let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals(), &tx.effects, tx.receipt.system_time);
+                let misses = reads.misses();
+                if !misses.is_empty() { return Ok(Resolved::NeedReads(misses)); }
+                tx.receipt.cancelled_deadlines = cancelled?;
+            }
+            let emptied = super::adapter_resolve::emptied_rows(&view, &tx.effects);
+            let misses = reads.misses();
+            if !misses.is_empty() { return Ok(Resolved::NeedReads(misses)); }
+            let emptied = emptied?;
+            let route = Route::Author { publication_intent: typed.and_then(|typed| typed.publication_intent), author };
             let judged = Judged::stage(tx, |mut tx| {
                 let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, &reads)?;
                 tx.ended_labels = ended_labels;
                 attach_appended_sections(&mut tx, &sections);
+                let write = if emptied.is_empty() { write } else { Arc::new(Arc::unwrap_or_clone(write).with_emptied_rows(emptied)) };
                 Ok::<_, Anomaly>((TransactionRecord::Tx(tx), write, (meta, sections)))
             });
             let misses = reads.misses();
@@ -2479,67 +2479,14 @@ fn attach_appended_sections(tx: &mut ResolvedTransact, sections: &super::Metadat
     }
 }
 
-fn prepare_author_inputs(
-    head: &HeadState, view: &View<'_>, reads: &Reads<'_>, set: &ReadSet,
-    submit: Option<&rtdb_typed::submit::Submit>, typed: Option<&super::decide::TypedArtifacts>,
-    tx: &mut ResolvedTransact,
-) -> Result<Option<Option<ReceiptKeys>>> {
-    if tx.adapter_frame.is_none() {
-        let cancelled = super::adapter_resolve::cancelled_deadlines(view, &tx.row_removals(), &tx.effects, tx.receipt.system_time);
-        if !reads.misses().is_empty() { return Ok(None); }
-        tx.receipt.cancelled_deadlines = cancelled?;
-    }
-    prepare_receipt_keys(head, view, reads, set, submit, typed, tx)
-}
-
-fn prepare_receipt_keys(
-    head: &HeadState, view: &View<'_>, reads: &Reads<'_>, set: &ReadSet,
-    submit: Option<&rtdb_typed::submit::Submit>, typed: Option<&super::decide::TypedArtifacts>,
-    tx: &ResolvedTransact,
-) -> Result<Option<Option<ReceiptKeys>>> {
-    let mut keys = set.wakeup_keys().cloned().unwrap_or_default();
-    if let Some(submit) = submit.filter(|submit| submit.has_wakeup_edits())
-        && let Some(branch) = typed.and_then(|typed| typed.selected)
-    {
-        let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
-        keys.extend(ops.iter().filter_map(|op| match op {
-            rtdb_typed::submit::Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Enroll(interest)) => Some(interest),
-            _ => None,
-        }));
-    }
-    bind_prepare_receipt_keys(head, view, reads, tx, &keys)
-}
-
-fn bind_prepare_receipt_keys(
-    head: &HeadState, view: &View<'_>, reads: &Reads<'_>, tx: &ResolvedTransact,
-    keys: &rtdb_typed::submit::wakeup_lane::DeclaredWakeupKeys,
-) -> Result<Option<Option<ReceiptKeys>>> {
-    let writes_typed = tx.effects.iter().filter_map(Effect::written_table).any(db_writer::typed_data_table);
-    if !state_step::prepare_needs_receipt_keys(head.meta.placed(), keys.is_empty(), writes_typed) { return Ok(Some(None)); }
-    let definitions = super::adapter_resolve::definitions(view);
-    if !reads.misses().is_empty() { return Ok(None); }
-    let mut definitions = definitions?;
-    let registry = crate::typed::cells::definitions();
-    for effect in &tx.effects {
-        if let Effect::Put { table, cells, .. } = effect && *table == registry {
-            let defined = crate::typed::cells::decode_definition(cells)?;
-            definitions.insert(defined.def.table.clone(), defined);
-        }
-    }
-    Ok(Some(Some(ReceiptKeys::bind(&keys, definitions)?)))
-}
-
 /// How a record reaches its staging. [`stage_record`] takes everything else from the record, its predecessor and the
 /// histories read there, so the two routes can differ only by what is named here.
 ///
 /// Both encode the document of a put from the cells that the record carries. An author's publication intent is the one its
-/// canonical request retains, and a replay derives it from the record. The receipt keys, the text evidence and the row addresses reach the owner
-/// sections and the index, and no row of a table: an author builds them and a replay takes the ones the entry carries.
+/// canonical request retains, and a replay derives it from the record. The text evidence and the row addresses reach the owner sections
+/// and the index, and no row of a table: an author builds them and a replay takes the ones the entry carries.
 pub(super) enum Route<'a> {
-    Author {
-        publication_intent: Option<[u8; 32]>,
-        receipt_keys: Option<&'a ReceiptKeys>, author: super::decide::author::Author,
-    },
+    Author { publication_intent: Option<[u8; 32]>, author: super::decide::author::Author },
     Replay,
 }
 
@@ -2550,11 +2497,11 @@ pub(super) fn stage_record(
     let appended = tx.appended.as_ref();
     let floor = || base.catalog().fold().read_floor();
     let (stored, text_erase, text_writes, row_addresses, ended_labels, floor) = match route {
-        Route::Author { publication_intent, receipt_keys, author } => {
+        Route::Author { publication_intent, author } => {
             author.stages(&tx.effects)?;
             (
                 StoredReceipt::new(tx, publication_intent), None, RecordTextWrites::Author,
-                RecordRowAddresses::Author(receipt_keys), RecordEndedLabels::Author, floor(),
+                RecordRowAddresses::Author, RecordEndedLabels::Author, floor(),
             )
         }
         // A record read from an entry stages under the history floor its definitions were decided over, and must build

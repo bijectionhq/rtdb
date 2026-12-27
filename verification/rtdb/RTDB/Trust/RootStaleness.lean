@@ -5,7 +5,7 @@ A cell's root set is one register whose version only grows. A node admits under 
 was removed goes on admitting until the node reads again. Two rules limit that.
 
 * **Data.** A write is decided only if its Permit stands at the version that the writer's node observes at the decision, or a
-  later one (`rtdb_writer` `FiringAuthority::require_current`, over `rtdb_host` `standing` and `covers`). Once that node has
+  later one (`rtdb_writer` `AdmissionRoots::require_current`, over `rtdb_host` `standing` and `covers`). Once that node has
   seen the removal, no Permit given before it orders anything, however long the write waited
   (`a_seen_removal_stops_every_earlier_permit`). No clock is in that law.
 * **Time.** Nothing tells a node of a removal that it has not read, and a read of rows orders nothing that could be fenced.

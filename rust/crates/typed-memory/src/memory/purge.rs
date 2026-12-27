@@ -1110,20 +1110,6 @@ impl MemoryDatabase {
         }
     }
 
-    fn stage_inherited_wakeups(
-        &self,
-        position: u64,
-        units: &BTreeSet<KeyId>,
-        erased: &ErasedAddresses,
-        feed: &mut Vec<StoredChange>,
-    ) -> Result<Option<State>> {
-        if self.state.wakeups.is_empty() { return Ok(None); }
-        let mut state = self.state.as_ref().clone();
-        let lost = self.history.values().flat_map(|entry| entry.erased_series(units)).collect();
-        state.apply_wakeups(Version(position), None, &[], self, feed, &BTreeSet::new(), super::Taken::Inherited(units), erased, &lost)?;
-        Ok(Some(state))
-    }
-
     fn pending_inherited_erases(family: &Family, own: DatabaseId, observed: Timestamp) -> Vec<(DatabaseId, Version)> {
         family.erases.iter().filter(|(_, erase)| erase.erased.system_time <= observed
             && matches!(erase.members.get(&own), Some(MemberPurge::Awaiting(_)))).map(|(key, _)| *key).collect()
@@ -1135,8 +1121,9 @@ impl MemoryDatabase {
         if pending.is_empty() { return Ok(()); }
         let position = self.next_cut(observed)?;
         let units: BTreeSet<KeyId> = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
-        let (erased, mut feed) = self.purge_changes(&units, &family.closed_units(own));
-        let deadline_state = self.stage_inherited_wakeups(position, &units, &erased, &mut feed)?;
+        let (erased, feed) = self.purge_changes(&units, &family.closed_units(own));
+        let lost = self.history.values().flat_map(|entry| entry.erased_series(&units)).collect();
+        let interests = self.state.decide_interests(Version(position), None, &[], &erased, &lost)?;
         let settled = self.purge_settlement(&units, &family.settled_closed_units(own), observed)?;
         let refunds = State::prepare_settlement(&settled, observed)?;
         let advance = self.state.purge_change(self.id, &units, &family.settled_closed_units(own));
@@ -1148,10 +1135,7 @@ impl MemoryDatabase {
             erase.members.insert(own, MemberPurge::Settled { observed, work: PurgeWork { names_keys, ..work } });
         }
         let mut state = self.state.as_ref().clone();
-        if let Some(staged) = deadline_state {
-            state.deadlines = staged.deadlines;
-            state.wakeup_progress = staged.wakeup_progress;
-        }
+        state.apply_interests(interests).expect("an erase declares no interest");
         Arc::make_mut(&mut state.table_versions).advance(&advance);
         state.time = Some(observed);
         let mut effects = Effects { erased, feed, ..Effects::default() };
@@ -1339,11 +1323,13 @@ impl MemoryDatabase {
         work: &mut PurgeWork,
     ) {
         let affected_tables = Self::affected_cut_tables(&entry.state, versions);
+        let ended_interests = entry.state.has_erased_interests(units);
         let ended_armings = Self::state_has_masked_armings(&entry.state, masked);
         let affected_series = Self::affected_cut_series(&entry.state, units);
-        if purge_step::cut_needs_payload_purge(!affected_tables.is_empty(), ended_armings, !affected_series.is_empty()) {
+        if purge_step::cut_needs_payload_purge(!affected_tables.is_empty(), ended_armings || ended_interests, !affected_series.is_empty()) {
             let state = Arc::make_mut(&mut entry.state);
             Self::purge_state_series(state, affected_series, units);
+            if ended_interests { state.end_erased_interests(units); }
             if ended_armings { Self::purge_state_armings(state, masked); }
             Self::purge_state_tables(state, affected_tables, versions);
             Self::purge_state_sections(state, versions, work);

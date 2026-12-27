@@ -585,7 +585,7 @@ async fn drive(
             publish_us = clock.now().duration_since(publishing).as_secs_f64() * 1_000_000.0);
         FrontierEvent::Applied(writer_epoch.epoch).report(database, submitted(&flight));
         if flight.is_empty() && unclaimed.is_empty() {
-            // Nothing of this authority's is in flight: refresh against the published head while retaining cached wakeups.
+            // Nothing of this authority's is in flight: refresh against the published head and keep the interests.
             if let Some(auth) = stage.authority_mut() && auth.refresh_published(database.write_view()).is_err() {
                 stage.clear_to_idle();
             }

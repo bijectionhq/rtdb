@@ -769,16 +769,6 @@ pub trait DueReporter: Send + Sync {
         })
     }
 
-    fn arm_wakeup_conversion(
-        &self, database: Uuid, enrollment: Uuid, generation: rtdb_value::coord::Version,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        let _ = (database, enrollment, generation);
-        Box::pin(async {
-            Err(rtdb_value::error::Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER,
-                "The pool has no keyed wakeup conversion sink"))
-        })
-    }
-
     /// Arms the due that finishes or takes back a restore of `database` whose process stopped.
     fn arm_restore(&self, _database: Uuid, _at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async {

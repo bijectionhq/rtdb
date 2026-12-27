@@ -5,7 +5,7 @@ package rtdb.data.v1;
 import public "data/changes.proto";
 import public "data/erasure_and_retention.proto";
 import public "data/evidence.proto";
-import public "data/wakeups_and_deadlines.proto";
+import public "data/row_deadlines.proto";
 import public "data/read.proto";
 import public "data/read_results.proto";
 import public "data/refusal.proto";
@@ -36,7 +36,7 @@ import public "data/types.proto";
 //                                       one typed change feed over a
 //                                       persistent interest index, or the changes
 //                                       of a sealed database through its last cut
-//   /rtdb.data.v1.Data/PendingRowDues, WakeupDebt,
+//   /rtdb.data.v1.Data/PendingRowDues,
 //     EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, TableStorageTotals
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
@@ -105,10 +105,7 @@ service Data {
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
-  rpc LookupWakeupLane(LookupWakeupLaneRequest) returns (LookupWakeupLaneReply);
-  rpc LookupWakeupLayout(LookupWakeupLayoutRequest) returns (LookupWakeupLayoutReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
-  rpc WakeupDebt(WakeupDebtRequest) returns (WakeupDebtReply);
   rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
   rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
   rpc ReadPinRegister(ReadPinRegisterRequest) returns (ReadPinRegisterReply);

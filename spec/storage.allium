@@ -260,7 +260,7 @@
 -- The writer alone prepares the detached decision and reports its installed answer.
 -- A declined host projection leaves the receipt and database position unchanged.
 -- On a stationary refusal the writer retains the armed pin settlement and any pending witness before replying.
--- Installation checks the recorded clamp against the retained holds and wakeup needs before discarding history.
+-- Installation checks the recorded clamp against the retained holds before discarding history.
 -- A standalone submit with generation evidence journals its native decision under the same retention rules as an ordinary submit.
 -- Named feed holds and releases survive both WAL reopen and checkpoint replacement before returning success.
 -- A local cursor acknowledgement changes its caller's handle only after durable acceptance.

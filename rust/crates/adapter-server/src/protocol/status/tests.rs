@@ -98,22 +98,6 @@ fn every_adapter_rpc_has_a_verb_or_an_operator_owned_outcome() {
 }
 
 #[test]
-fn retired_wakeup_sources_require_reevaluation_after_a_definite_refusal() {
-    use rtdb_value::error::{ConflictKind, Kind, Retry};
-
-    let error = Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupSourcesRetired).code(),
-        "The owner retired refused sources from the firing");
-    assert_eq!(error.retry(), Retry::Never);
-    let status = status_from_anomaly(error, RefusalEffect::NotApplied);
-    assert_eq!(status.code(), Code::FailedPrecondition);
-    let refusal = decode_status_refusal(&status).unwrap();
-    assert_eq!(refusal.effect(), Effect::NotApplied);
-    let reason = refusal.reason.unwrap();
-    assert_eq!(reason, Reason::WakeupSourcesRetired(Empty {}));
-    assert_eq!(WriteRefused::settled(reason).effect(Verb::Submit), RefusalEffect::NotApplied);
-}
-
-#[test]
 fn stable_actor_and_configuration_drift_refusals_are_distinct_definite_permission_refusals() {
     use rtdb_value::error::{ForbiddenKind, Kind, Retry};
 
@@ -322,12 +306,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::RetryBirthRebound(Empty {}),
         Reason::RetryHistoryLost(Empty {}),
         Reason::RetryAnotherPlace(Empty {}),
-        Reason::WakeupAuthorityRevoked(Empty {}),
         Reason::NoStableActor(Empty {}),
         Reason::ConfigurationDrift(Empty {}),
-        Reason::WakeupSourcesRetired(Empty {}),
-        Reason::HistoryLost(Default::default()),
-        Reason::NothingLost(Empty {}),
         Reason::ReadOvertaken(Empty {}),
         Reason::ErasureIssuedByAncestor(refusal::ErasureIssuedByAncestor { issuer_database_id: Some(Bytes::from_static(&[7; 16])) }),
         Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),

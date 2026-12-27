@@ -87,17 +87,6 @@ pub(super) fn unwoken_birth_matches(
     is_cold_birth && head_recorded == root_lsn && state_head == root_lsn
 }
 
-/// Whether a restored lane's feed history stands at or above the keeper floor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == match after { Some(v) => v >= floor, None => true },
-))]
-pub(super) fn lane_history_kept(after: Option<u64>, floor: u64) -> bool {
-    match after {
-        Some(v) => v >= floor,
-        None => true,
-    }
-}
-
 /// Whether a parked restore has no pre-existing deadlines, no folded deadline rows, and no expiry indexes to stage.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (pre_roots_default && folded_empty && !has_expiry_indexes),

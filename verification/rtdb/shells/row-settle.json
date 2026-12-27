@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)": "let\\s*\\(mut\\s*rows,\\s*mut\\s+cancelled\\)\\s*=\\s*index\\.removed\\(roots,\\s*&self\\.removals\\)\\.await\\?;[\\s\\S]*?for\\s*\\(edit,\\s*receipt\\)\\s*in\\s*&self\\.edits"
+        "a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)": "let\\s*\\(mut\\s*rows,\\s*cancelled\\)\\s*=\\s*index\\.removed\\(roots,\\s*&self\\.removals\\)\\.await\\?;[\\s\\S]*?for\\s*\\(edit,\\s*receipt\\)\\s*in\\s*&self\\.edits"
       }
     }
   ]

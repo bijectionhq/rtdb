@@ -1484,7 +1484,6 @@ entity SealedSnapshotRead {
 -- An interest whose projection or filter the definition of a page does not admit is refused as an invalid predicate; a definition that keeps the table keeps its columns and their types, so only a new definition after a drop can do that.
 -- A live hosted feed ends that interest alone with InterestEnded and reads the page again for the others. It does the same for an interest whose table a restore undid, as an unknown table. A sealed page has one answer, so there the refusal is of the whole call.
 -- The hosted feed refuses a name that no definition ever took as an unknown table; the embedded feed gives an empty page for it.
--- A keyed lane gets the schema event too, but the event has no key, so no lane is advanced to its receipt.
 -- A typed feed has one event for each put and each delete that a commit made of a row, in the order of the commit.
 -- A commit that writes one row twice over the same valid time has two events, and the second replaces the image of the first.
 -- So at each instant of valid time the events of a row sum to its change: the rows that they give less the images that they replaced are the row after the commit less the row before it, each counted only while it has not expired at the commit (`RTDB.Read.FeedSum`).
@@ -1497,7 +1496,7 @@ entity SealedSnapshotRead {
 -- Pages in a row, also where one ends within a commit, give each put and each delete between the cursor and the last page that writes or replaces an image which the selection admits (`RTDB.Read.FeedAdmits`).
 -- Where an erase took an image of such an event before the page was served, the marker of the erase stands for it. The only other exception is a feed that ends: an expired cursor, an erase, a drop or a restore.
 -- No erase ends the feed of a reader who reads every row, on a page of rows or ranges of a table without samples: it shows him each one (`RTDB.Read.FeedAdmits.no_erase_ends_the_feed_of_a_whole_reader`).
--- An erase can end a feed whose reader never held the row: of a reader of labels where the batch names one of his labels for another row or its labels are not held, of a keyed lane where no address of the lane names the row, and of samples, whose erase names the table alone.
+-- An erase can end a feed whose reader never held the row: of a reader of labels where the batch names one of his labels for another row or its labels are not held, of a hash range where no address in the range names the row, and of samples, whose erase names the table alone.
 -- The filter of a selection is not asked there, because the erase leaves no image to ask it of.
 -- A page leaves out a file, a cold run or a page of a file only by a stored bound that no wanted row meets, and never for its date (`RTDB.Read.FeedSources`).
 -- A page of every row shows no expired image, but a selection that held it gets a delete, so there the stored event decides and not the page.
@@ -1600,9 +1599,6 @@ entity SealedSnapshotRead {
 -- Unrestricted visibility requires no label or declaration check. A due need not include its row image.
 -- The restricted reader receives neither hidden due addresses nor raw history progress.
 -- Only disclosed due positions advance the sealed continuation and watermark.
--- WakeupDebt uses the same database and visibility admission and refuses a restricted scope before opening the slot root.
--- It rechecks visibility and deadline custody before returning the selected holder's cut and slot root.
--- Hosted and embedded debt observations classify the same exact-place wakeup slots from their captured deadline state.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
 -- QueryWork.exact_fallback names why a ranking that allowed approximation was answered exactly: the reader's labels filter versions inside a place, or no admitted place has an active router.
 -- It is unset when the request required an exact ranking, when the answer is approximate and when no place was admitted.
@@ -1647,7 +1643,7 @@ entity SealedSnapshotRead {
 -- A kind of event, reply or loss that is added to the typed feed later goes only to a call that names its feature in x-rtdb-require.
 -- For another call the feed leaves it out if no reader holds a wrong row without it, and otherwise ends the interest, or the feed, as Unsupported with the name of the feature, where a page would carry it.
 -- No feed is refused at its opening for a kind that it may never meet, because a feed opens without its interests.
--- Only a page of a keyed lane leaves changes out, because it lists them by their signed addresses. The named version is the one that the firing gate computes for the same range, and the page holds every selected change after it.
+-- Only a page of a keyed interest leaves changes out, because it lists them by their signed addresses. The page holds every selected change after it.
 
 entity NativeChangesPage {
     -- Native Changes finishes source work and releases its catalog hold before handing off any frame.
@@ -1703,56 +1699,18 @@ entity EmbeddedTypedFeedPage {
 }
 
 entity EmbeddedKeyedFeedPage {
-    -- R74. One keyed feed names an exact logical place, selector and nonempty half-open hash range.
-    -- The embedded index retains declared-column coordinates on original feed positions independently of row images.
-    -- A declared-column read requires an active enrollment whose coverage starts no later than its exclusive cursor.
+    -- R74. One keyed feed names an exact logical place and a nonempty half-open range of the hashes of its row ids.
+    -- The embedded index retains the row-id coordinates on original feed positions independently of row images.
     -- An exact erasure routes its ledger marker at the erasing version and delivers the repair only if the ordinary point projection finds a readable surviving slice.
-    -- The range uses the same lineage-keyed coordinate as a row-id interest wake.
+    -- The range uses the lineage-keyed coordinate of the row id.
     -- The owner seeks the matching postings after the exclusive cursor and merges them by the original event receipts.
     -- Postings carry no row values and survive masking while their receipts remain retained.
     -- Reading the images of a matching receipt uses the same visibility and erasure checks as an unkeyed feed.
     -- An empty result can still advance through a complete commit.
     -- A hash range does not attest completeness for the whole storage-key range of its place.
-    -- A lane page seeks each constituent hash range after its own exclusive frontier and merges the resulting receipts in order.
-    -- A keyed lane with a pending wake holds history at its least advanced frontier (history.allium), and each lane rejects any pin whose cursor is already ahead of it.
     start_hash: Integer
     end_hash: Integer
     page: EmbeddedTypedFeedPage
-}
-
-entity KeyedWakeupLayout {
-    -- R74. One keyed enrollment owns one authenticated layout and charges one stock entry.
-    -- The count is a power of two from one through 256.
-    -- A lane owns one half-open range of width 2^32 divided by the count.
-    -- The unsigned hash divided by that width selects exactly one lane, with boundary hashes going right.
-    -- The initial layout generation is the enrollment decision and the initial frontier is its predecessor.
-    -- Place progress stores a contiguous layout-independent map of exclusive cursors on the finest grid.
-    -- Adjacent equal runs coalesce and the clipped layout has at most 256 windows.
-    -- Each lane's revision starts at the generation and changes only at an advance.
-    -- LookupWakeupLayout requires the enroller and unrestricted read authority and opens the by-ID layout even before any matching posting.
-    -- Its sealed witness binds the database, incarnation, principal, unrestricted scope, enrollment, cut and layout.
-    generation: Integer
-    count: Integer
-}
-
-entity KeyedWakeupFiring {
-    -- A keyed address binds table, enrollment, generation, canonical lane start and exact place within its database.
-    -- Exact lookup authenticates one pending UUID and the current layout and progress at the same deadline root.
-    -- An old address cannot open a current firing even while the old event remains physically pending.
-    -- One old wake converts at its exact place against the latest committed layout.
-    -- Each current lane seeks the newest posting after each window's own frontier, then takes the newest qualifying posting for that lane.
-    -- Conversion retires exactly that old slot and installs every necessary successor wake under the same CAS.
-    -- A current armed or fired-pending slot keeps its UUID when old debt coalesces into it.
-    -- An old firing stays discoverable from the durable fired index after notification until its exact slot retires.
-    -- Armed timers and bounded fired-index scans resume conversion without application writes or polling.
-    -- An embedded due pass converts both due armed wakes and already pending wakes of superseded generations at the current head.
-    -- The embedded pass publishes retirement and successor changes in one head snapshot and fires eligible successors within that pass.
-    -- Restore moves only canonical lane addresses of the selected checkpoint layout to the marker generation.
-    -- Superseded checkpoint wakes retain their original generation and address until conversion.
-    -- Every owed receipt has a current wake or a durable older wake that owes conversion at its place.
-    layout: KeyedWakeupLayout
-    start_hash: Integer
-    revised_at: Integer
 }
 
 entity TypedFeedPage {
@@ -1790,17 +1748,15 @@ entity TypedFeedPage {
     -- A time floor includes every version at that timestamp unless a positional raise excludes it.
     -- A merge also takes an image that ended at the time of the floor, so a cursor before a version of that time expires.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
-    -- A keyed owner projection opens point histories for the admitted lane receipts, with each constituent window sought at its own frontier.
+    -- A keyed owner projection opens point histories for the receipts of its hash range.
     -- Hosted history admits the keyed owner window on its applied line under the current family mask, floor and restore bounds.
-    -- Each posting seek starts at its exclusive constituent frontier or the later transport resume, preserving the transport's inclusive receipt when it is later.
-    -- A hosted lane cursor orders a whole commit after every signed receipt in that commit.
+    -- The posting seek starts at the transport cursor.
+    -- A cursor at a whole commit lies after every signed receipt in that commit.
     -- The owner stops at the last examined receipt when a further matching receipt would exceed its page allowance.
-    -- An exhausted lane page can advance through the certified frontier even when no image is visible.
-    -- The public keyed interest names one exact place, its key selector and hash range, and optionally the durable wakeup lane guard.
+    -- An exhausted keyed page can advance through the certified frontier even when no image is visible.
+    -- The public keyed interest names one exact place and a hash range of its row ids.
     -- If the host cannot certify the keyed route, it refuses the interest and leaves other interests live.
-    -- A bound live registration returns the current lane cursor and requires a transport start at or before its oldest constituent frontier.
     -- Each live keyed projection feeds only the interest that selected its range.
-    -- The host reopens each bound guard before and after projection and ends the interest if it loses the lane while reading.
     -- The ordinary point-image and mask projection applies at each selected receipt.
     -- Marker admission uses the receipt's existing visibility evidence and never exposes the row's IID.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
@@ -1909,11 +1865,6 @@ entity TypedFeedPage {
     -- A reflected erase can re-send a surviving image at its local cut.
     -- A ledger erasure with no readable key counts as unnamed in an interest when the ledger proves the key lies inside that interest's half-open range.
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.
-    -- A row that was deleted and put again can have another value in a declared key column. An erase is signed for the column only if every image that it takes, and the newest put of the row, have one value there.
-    -- The hosted engine reads no whole history for this, so that a long one refuses no erase. It asks for one value in all images that the row ever showed, unless the erase takes the newest put alone. So a hosted erase can name no lane where the embedded one names the lane of the value.
-    -- An image that nobody can read counts as another value, and so does one from an earlier table of the name. A null counts as a value, and a delete counts with the value of the put below it.
-    -- An erase that is signed without the column names no lane of it. Every lane of the place that has yet to pass its commit ends as at any erase, unless it starts before the first commit. A lane that consumed all changes of the row ends too, because its reader can hold an image that is gone.
-    -- An earlier build signed such an erase under the value of the newest image. A lane that holds a change of the row before it, under another value, ends in the same way, because no marker of the lane names the row.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.
     -- A feed over exact places on a single-owner history opens only the rows its signed keyed routes name in the page's window.
     -- Where every interest of a place pins row ids by a conjunct, only the routes of those rows open a row or end the page.
@@ -2426,7 +2377,7 @@ entity FollowedRead {
     -- A native page takes its release only while the attachment it was read from is still served here and no erase that followed the read reaches it, whether the caller reads all rows or the rows of its labels, on the database itself or on an exact replica.
     -- Every successful Heads or ConfirmScopes entry contributes its release after confirmation, including any recovery coverage.
     -- Seal history, restore chains, fork openings and serving scopes recheck the answering pool and the caller's authority over the database after observation.
-    -- Pending row dues, including restore results, and wakeup debt spend the caller's current database release.
+    -- Pending row dues, including restore results, spend the caller's current database release.
     -- Armed and fired deadline pages require current unrestricted Read in their pool and feed coverage of every disclosed birth, even when the selection yields no entries.
     -- Feed positions and pool polls require current Read over the selected intervals.
     -- A database route is released after confirming the destination under the caller's grant, and journal changes, cursor floors and snapshots require current whole-cell authority.
@@ -2518,7 +2469,7 @@ entity FollowedRead {
 
 -- Independent embedded snapshot comparison (RTDB.Read.FrozenHistory).
 -- Compare export to reclaim(head) on the same captured roots, with one live independent member and settled erasures.
--- The floor is the greater of the old floor and the minimum of head, stored pin after positions and wakeup history frontier.
+-- The floor is the greater of the old floor and the minimum of head and stored pin after positions.
 -- Reclaim at an unchanged floor returns that floor's original timed cut and preserves the retained history and answer records.
 -- Advancing the floor keeps every held answer at or above the new floor, including all observations at the boundary cut.
 -- A retained state can still name a row written below that floor.

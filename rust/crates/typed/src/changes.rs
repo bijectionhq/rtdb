@@ -4,10 +4,9 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, op
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result};
-use rtdb_history::row_deadline::{Slots, restored_wake::settles};
+use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
 use rtdb_index::derive::{Edit, Timeline};
-use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}, submit::wakeup_lane::WakeupLaneAddress};
+use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod changes_step;
@@ -16,12 +15,6 @@ mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
 pub use hash_range::KeyedSelection;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod lane_birth;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod lane_split;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod lanes_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_cursor;
 pub use writer_cursor::WriterChangeCursor;
@@ -54,8 +47,6 @@ pub use erase_marks::{EraseMarks, EraseSpan, MAX_ERASE_SPANS};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
-mod declared_key;
-pub use declared_key::DeclaredWakeupKey;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod coverage;
 pub use coverage::{Coverage, Interval, Reach};
@@ -79,19 +70,11 @@ pub mod whole;
 pub mod assembly;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod feed_hold_step;
-pub mod lanes;
 
 pub const CHANGE_WINDOW: u64 = 1 << 16;
 const MAX_GROUPS: usize = 1024;
 const MAX_EVENTS: usize = 4096;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
-
-/// A wakeup's immutable hash input within one logical place.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
-pub enum KeySelector {
-    RowId,
-    DeclaredColumn(String),
-}
 
 pub fn group_limit(requested: u32) -> usize { request_limit(requested, MAX_GROUPS) }
 
@@ -133,18 +116,16 @@ impl PartialOrd for ChangeCursor {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) }
 }
 
-/// The changes at the start of its range that a firing gives up, because the writer cannot name them. Whoever states it
-/// never consumed them, and the record of the firing keeps the statement.
+/// The changes at the start of the range of a feed that the writer cannot name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub struct LostHistory {
-    /// The last version given up.
+    /// The last version lost.
     pub through: Version,
     /// Why the writer cannot name the changes of that version.
     pub reason: LossReason,
 }
 
-/// Why something is lost. A version whose changes a writer cannot name has one reason, the first of these that holds.
-/// [`Self::Erased`] is no reason of a version.
+/// Why the changes of a version are lost: the first of these that holds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum LossReason {
     /// It is below the raised history floor, or below the oldest edits that the head retains of the instant series.
@@ -153,68 +134,6 @@ pub enum LossReason {
     Inherited,
     /// It was committed before this line began to sign its row addresses.
     Unsigned,
-    /// An erase took something of the table that nobody can name any more. The loss says neither how much nor of which place.
-    /// It is told to a whole enrollment, whose handler rebuilds at a cut no earlier than `through`.
-    Erased,
-}
-
-/// A loss, and whoever it is told to.
-///
-/// One wake holds it. A later loss joins the one that is still owed, and the larger `through` stands. It is settled once, by a
-/// firing that names exactly that `through`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Lost {
-    pub what: LostHistory,
-    pub to: LostTo,
-}
-
-/// Whoever a loss is told to.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum LostTo {
-    /// One place of a wakeup, or one lane of it.
-    Lane(WakeupLaneAddress),
-    /// Every place of one enrollment, because no place can be named.
-    Enrollment(uuid::Uuid),
-}
-
-impl LossReason {
-    const ALL: [Self; 4] = [Self::BelowFloor, Self::Inherited, Self::Unsigned, Self::Erased];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::BelowFloor => "below-floor",
-            Self::Inherited => "inherited",
-            Self::Unsigned => "unsigned",
-            Self::Erased => "erased",
-        }
-    }
-}
-
-impl LostHistory {
-    /// What the wake of a whole enrollment holds in `slots`.
-    pub fn owed_by_enrollment(slots: &Slots) -> Option<Self> {
-        slots.wake_observed_through().map(|through| Self { through: Version(through), reason: LossReason::Erased })
-    }
-
-    /// Refuses a firing that does not name exactly this loss of its enrollment, and names it.
-    pub fn require_settled_by(self, through: Version) -> Result<()> {
-        if settles(self.through.0, through.0) { return Ok(()); }
-        Err(self.named_in(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
-            "The firing does not name what its enrollment lost")))
-    }
-
-    /// Names in a refusal what the caller has to give up to get past it.
-    pub fn named_in(self, refusal: Anomaly) -> Anomaly {
-        refusal.with_context("lost-through", self.through.0.into()).with_context("lost-reason", self.reason.as_str().into())
-    }
-
-    pub fn of_anomaly(refusal: &Anomaly) -> Option<Self> {
-        let reason = refusal.context.get("lost-reason")?.as_str()?;
-        Some(Self {
-            through: Version(refusal.context.get("lost-through")?.as_u64()?),
-            reason: LossReason::ALL.into_iter().find(|known| known.as_str() == reason)?,
-        })
-    }
 }
 
 /// What the start of a feed page leaves out of its range. A page always says one of the three, and a reader never takes

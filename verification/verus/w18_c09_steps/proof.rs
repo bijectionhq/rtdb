@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-api/src/typed/changes/keyed/keyed_step.rs"]
-mod keyed_step;
 #[path = "../../../rust/crates/cell/src/agent/admission/slots_step.rs"]
 mod slots_step;
 #[path = "../../../rust/crates/reclaim-ledger/src/collection/keeper_release/owed_step.rs"]

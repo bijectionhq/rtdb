@@ -69,10 +69,10 @@ pub const UNBORN_HOLD_MICROS: i64 = 7 * 24 * 60 * 60 * 1_000_000;
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ForkPurpose {
-    /// The child continues the database: every row deadline and wakeup live at the cut is its own, under its own events.
+    /// The child continues the database: every row deadline and change interest live at the cut is its own, under its own events.
     Continue,
-    /// The child branches from the database, which keeps its duties: the child has no row deadline and no wakeup until it
-    /// writes one.
+    /// The child branches from the database, which keeps its duties: the child has no row deadline and no change interest
+    /// until it writes one.
     Branch,
 }
 

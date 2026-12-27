@@ -10,7 +10,9 @@
       }
     },
     {
-      "paths": ["rust/crates/value/src/admission/tag.rs"],
+      "paths": [
+        "rust/crates/value/src/admission/tag.rs"
+      ],
       "require": {
         "reject unsupported tag versions": "(?s)pub const VERSION: u32 = 1;.*?if version != Self::VERSION \\{\\s*return Err\\(Refusal::Version\\);",
         "reject oversized tags before retaining bytes": "(?s)pub const MAX_BYTES: usize = 1024;.*?if payload\\.len\\(\\) > Self::MAX_BYTES \\{\\s*return Err\\(Refusal::Size\\);\\s*\\}\\s*let mut bytes = Vec::new\\(\\);",
@@ -38,7 +40,7 @@
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
-        "the authority-refusal responses are definite after handoff": "fn class\\((?=[\\s\\S]*?Reason::WakeupAuthorityRevoked\\(_\\)[^=]*=> Class::Forbidden,)(?=[\\s\\S]*?Reason::ClientAdmissionTagInvalid\\(_\\)\\s*\\| Reason::ClientAdmissionTagTooLarge\\(_\\)[^=]*=> Class::BadRequest,)(?=[\\s\\S]*?Reason::RetryBirthRebound\\(_\\)[^=]*=> Class::StateForbids,)"
+        "the authority-refusal responses are definite after handoff": "fn class\\((?=[\\s\\S]*?Reason::ClientAdmissionTagInvalid\\(_\\)\\s*\\| Reason::ClientAdmissionTagTooLarge\\(_\\)[^=]*=> Class::BadRequest,)(?=[\\s\\S]*?Reason::RetryBirthRebound\\(_\\)[^=]*=> Class::StateForbids,)"
       }
     }
   ]

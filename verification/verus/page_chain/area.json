@@ -21,8 +21,6 @@
     "proof::page_span::definition_index": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::reached": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::end_of": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::stands_later": "rust/crates/database/src/feeds/page_span.rs",
-    "proof::page_span::scan_start": "rust/crates/database/src/feeds/page_span.rs",
     "proof::page_span::last_of_page": "rust/crates/database/src/feeds/page_span.rs",
     "proof::opening::Cursor::opening": "rust/crates/database/src/feeds/opening.rs",
     "proof::opening::later": "rust/crates/database/src/feeds/opening.rs",
@@ -34,7 +32,6 @@
     "proof::noted_erases::all_named": "rust/crates/database/src/feeds/noted_erases.rs",
     "proof::laws::no_event_falls_between_two_pages": "verification/verus/page_chain/laws.rs",
     "proof::laws::a_page_without_a_last_event_takes_its_commit_whole": "verification/verus/page_chain/laws.rs",
-    "proof::laws::a_lane_scan_leaves_no_event_out": "verification/verus/page_chain/laws.rs",
     "proof::laws::an_open_page_reads_whole_histories": "verification/verus/page_chain/laws.rs",
     "proof::laws::a_restore_is_never_passed_over": "verification/verus/page_chain/laws.rs",
     "proof::laws::a_passed_version_ends_the_feed": "verification/verus/page_chain/laws.rs",
@@ -187,40 +184,6 @@
           "file": "rust/crates/database/src/feeds/page_span.rs",
           "function": "end_of",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_whole_commit_is_no_later_than_its_receipts": {
-      "defect": "A cursor after a whole commit counts as one before the receipts of that commit.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
-          "find": "(None, Some(_)) => true",
-          "replace": "(None, Some(_)) => false"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
-          "function": "stands_later",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lane_starts_after_the_receipt_of_the_page": {
-      "defect": "A scan that starts at the receipt of the page does not take that receipt again.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
-          "find": "{ (page, page.receipt().is_some()) }",
-          "replace": "{ (page, false) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/feeds/page_span.rs",
-          "function": "scan_start",
-          "category": "assertion failed"
         }
       ]
     },

@@ -284,28 +284,6 @@ mod tests {
     }
 
     #[test]
-    fn retired_keyed_topology_tags_are_refused_in_every_request_envelope() {
-        let field = |tag, bytes: Vec<u8>| {
-            let mut out = Vec::new();
-            encode(tag, &bytes, &mut out);
-            out
-        };
-        for edit in [
-            field(4, field(3, Vec::new())),
-            field(5, field(4, Vec::new())),
-            field(5, field(5, Vec::new())),
-        ] {
-            let mutation = field(12, edit);
-            let alternative = field(3, mutation.clone());
-            assert!(check_request_fields::<data::SubmitRequest>(&field(5, mutation)).is_err());
-            assert!(check_request_fields::<data::SubmitRequest>(&field(6, alternative)).is_err());
-        }
-        for tag in [5, 6] {
-            assert!(check_request_fields::<data::LookupWakeupLaneReply>(&field(tag, Vec::new())).is_err());
-        }
-    }
-
-    #[test]
     fn a_field_that_the_build_does_not_have_is_named_wherever_it_stands() {
         let unknown = |mut request: Vec<u8>| { encode(4000, &vec![1], &mut request); request };
         let head = data::ReadRequest { database: "orders".into(), writer_epoch: Some(3), ..Default::default() };

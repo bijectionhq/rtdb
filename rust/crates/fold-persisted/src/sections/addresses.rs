@@ -10,7 +10,6 @@ mod receipt_place;
 use std::collections::BTreeMap;
 
 use prost::Message;
-use rtdb_typed::{changes::KeySelector, model::declared_identifier};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
@@ -51,29 +50,6 @@ pub struct KeyedRowAddress {
     pub iid: Iid,
     pub place_digest: Iid,
     pub row_hash: u32,
-    pub column_coordinates: BTreeMap<String, u32>,
-}
-
-impl KeyedRowAddress {
-    pub fn coordinate(&self, key: &KeySelector) -> Option<u32> {
-        match key {
-            KeySelector::RowId => Some(self.row_hash),
-            KeySelector::DeclaredColumn(column) => self.column_coordinates.get(column).copied(),
-        }
-    }
-
-    /// Whether this is the address of an erase of its row in `table`.
-    pub fn erases_in(&self, table: &TableRef) -> bool {
-        use rtdb_format::event::{ChangeEventOrder, change_event_key};
-
-        addresses_step::is_ledger(self.writer_receipt[0]) && self.writer_receipt == change_event_key(table, ChangeEventOrder::Ledger, &[&self.iid.0])
-    }
-
-    pub(crate) fn coordinates(&self) -> impl Iterator<Item = (KeySelector, u32)> + '_ {
-        std::iter::once((KeySelector::RowId, self.row_hash)).chain(
-            self.column_coordinates.iter().map(|(column, hash)| (KeySelector::DeclaredColumn(column.clone()), *hash)),
-        )
-    }
 }
 
 /// The addresses of the row events of the commit at `version`, in the order the commit wrote them.
@@ -175,10 +151,7 @@ impl RowAddresses {
         for row in rows {
             let receipt = row.writer_receipt;
             let signed = self.table_for_receipt(receipt).is_some();
-            let invalid_column = signed && row.column_coordinates.keys().any(|name| !declared_identifier(name));
-            if !addresses_step::accept_route(signed, invalid_column)
-                || !addresses_step::fresh_route(keyed_rows.insert(receipt, row))
-            {
+            if !signed || !addresses_step::fresh_route(keyed_rows.insert(receipt, row)) {
                 return Err(invalid());
             }
         }
@@ -259,9 +232,6 @@ impl RowAddresses {
                 iid: Some(row.iid.0.to_vec()),
                 place_digest: Some(row.place_digest.0.to_vec()),
                 row_hash: Some(row.row_hash),
-                column_coordinates: row.column_coordinates.iter().map(|(column, hash)| proto::keyed_row_address::ColumnCoordinate {
-                    column: Some(column.clone()), hash: Some(*hash),
-                }).collect(),
             }).collect(),
         })
     }
@@ -290,7 +260,6 @@ impl RowAddresses {
             iid: Iid(iid.try_into().map_err(|_| invalid())?),
             place_digest: Iid(digest.try_into().map_err(|_| invalid())?),
             row_hash: row.row_hash.ok_or_else(invalid)?,
-            column_coordinates: Self::decode_column_coordinates(row.column_coordinates)?,
         })
     }
 
@@ -299,19 +268,6 @@ impl RowAddresses {
             table: Self::decode_table(slot.table_schema, slot.table_name)?,
             writer_receipt: slot.writer_receipt.and_then(|receipt| receipt.try_into().ok()).ok_or_else(invalid)?,
         })
-    }
-
-    fn decode_column_coordinates(wire: Vec<proto::keyed_row_address::ColumnCoordinate>) -> Result<BTreeMap<String, u32>> {
-        let mut coordinates = BTreeMap::new();
-        for entry in wire {
-            let column = entry.column.ok_or_else(invalid)?;
-            let out_of_order = coordinates.last_key_value().is_some_and(|(previous, _)| previous >= &column);
-            if !addresses_step::accept_column(declared_identifier(&column), out_of_order) {
-                return Err(invalid());
-            }
-            coordinates.insert(column, entry.hash.ok_or_else(invalid)?);
-        }
-        Ok(coordinates)
     }
 }
 
@@ -351,7 +307,6 @@ mod tests {
     fn a_commit_keeps_one_keyed_route_for_a_receipt_it_names() {
         let route = |receipt, hash| KeyedRowAddress {
             writer_receipt: [receipt; 32], iid: Iid([receipt; 16]), place_digest: Iid([5; 16]), row_hash: hash,
-            column_coordinates: BTreeMap::from([("tenant".into(), u32::from(receipt))]),
         };
         let addresses = RowAddresses::from_writer([4; 16], Version(9), vec![
             (address(Cell::At(7 << 32 | 3), true), [1; 32]),
@@ -375,7 +330,7 @@ mod tests {
         let repair = change_event_key(&table, ChangeEventOrder::ExactImage, &[&iid.0]);
         let slots = [ledger, writer, repair].map(|receipt| RowSlot { table: table.clone(), writer_receipt: receipt });
         let routes = [ledger, repair].map(|receipt| KeyedRowAddress {
-            writer_receipt: receipt, iid, row_hash: 3, place_digest: Iid([5; 16]), column_coordinates: BTreeMap::new(),
+            writer_receipt: receipt, iid, row_hash: 3, place_digest: Iid([5; 16]),
         });
         let addresses = RowAddresses::from_local_slots([4; 16], Version(9), slots.to_vec()).unwrap()
             .with_keyed_rows(routes.to_vec()).unwrap();

@@ -122,7 +122,7 @@ An owner-scoped feed answers `Forbidden` for an unknown database and for one tha
 
 `AdmittedDatabase` (`rust/crates/cell/src/head_access/audience.rs`) says that the audience of a database admitted the caller.
 Only the audience checks of `HeadAccess` make one, and each read below takes it in place of an id, so a new call cannot forget the check:
-heads, serving scope, writer continuation, class and signed birth, seals, restore chain, sealed reads and changes, owner archives, pending row dues, wakeup debt, footprint, census and floors.
+heads, serving scope, writer continuation, class and signed birth, seals, restore chain, sealed reads and changes, owner archives, pending row dues, footprint, census and floors.
 `ForkOpening` is the same for the one read of a child that its parent's audience may order before the child is attached.
 It does not prove the grant, which each call judges beside it, and a call checks both again before it releases an answer.
 
@@ -168,7 +168,7 @@ The rows say what a call asks for beyond that, and what is marked.
 
 | Call | Who, beyond the door | What another caller learns |
 |---|---|---|
-| `Read`, `Changes`, `LookupWakeupLane`, `LookupWakeupLayout` | A grant to read | Nothing |
+| `Read`, `Changes` | A grant to read | Nothing |
 | `ReadIndex` | A node of the pool that relays the call of a client. A client itself is refused | Nothing |
 | `PlaceCensus` | The right to footprints | Nothing |
 | `Place` | A grant to read. A key that is the address of a unit binding needs a grant to write | Nothing |
@@ -176,7 +176,7 @@ The rows say what a call asks for beyond that, and what is marked.
 | `PinFeed`, `ReleaseFeedPin`, `ReadPinRegister` | A grant to write the whole name. A capability has to see every row, as an account does | Nothing |
 | `EraseStatus` | The right to erase the name | Nothing |
 | `RaiseFloor` | A proved configured account that controls the name, or an assigned RaiseFloor grant with Read and Write on every row of exactly this database | Audience and exact birth for a grant. The writer clamps the raise and seals the reply under the pool signer |
-| `Read` and `Changes` of a sealed database, `PendingRowDues`, `WakeupDebt` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
+| `Read` and `Changes` of a sealed database, `PendingRowDues` | A grant to read. The audience is asked by the same rule as for the Cell reads, and no writer is needed | Nothing |
 | `RetainedFootprint`, `TableStorageTotals`, `RetainedFloor`, `RestorableFloors` | The right to footprints. The audience is asked as for the Cell reads | Nothing. **Marked:** a grant root in `censusClientRoots` reads sizes, counts and floors of every database that it covers |
 | `rtdb.peer.family.v1.Family`, which no client may call: `FamilyScan`, `FamilyMemberPage`, `DescendantBindingProbe` | A cell ingress under its client's own grant to read the member that is named, or a node of the pool under a delegation that the pool signed | **Marked.** `ProtectedRowUnreadable` tells that a descendant exists which the caller may not read. It names none |
 | `Capabilities`, and `FamilyRelayCapabilities` of the peer service | Any admitted caller. The second: a cell ingress | What this build can do |

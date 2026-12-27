@@ -1,9 +1,8 @@
 {
-  "summary": "Pure decisions for operator properties, read times, wakeup enrollments, recovery barriers, folded successor chains and the shared read cache.",
+  "summary": "Pure decisions for operator properties, read times, recovery barriers, folded successor chains and the shared read cache.",
   "caller_sources": [
     "rust/crates/typed/src/algebra.rs",
     "rust/crates/fold-persisted/src/read/capture.rs",
-    "rust/crates/row-deadlines/src/enrollments.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
     "rust/crates/erasure/src/passes/erasure/fold.rs",
     "rust/crates/session/src/shared_plans.rs"
@@ -38,16 +37,6 @@
     "proof::capture_step::has_log": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::times_from": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
     "proof::capture_step::window_times": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
-    "proof::enrollments_step::takes_row": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::counted": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::has_row": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::charged": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::released": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::is_first": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::is_misplaced": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::is_foreign": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::has_end": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-    "proof::enrollments_step::key_in": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
     "proof::barrier_step::placement_stands": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
     "proof::barrier_step::is_open": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
     "proof::barrier_step::takes_over": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
@@ -462,176 +451,6 @@
         {
           "file": "rust/crates/fold-persisted/src/read/capture/capture_step.rs",
           "function": "window_times",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_takes_row": {
-      "defect": "Lets the registry hold one row more than its stock.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "    own_key && held < stock\n",
-          "replace": "    own_key && held <= stock\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "takes_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_counted": {
-      "defect": "Counts one enrollment in an absent stock.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "        None => 0,",
-          "replace": "        None => 1,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "counted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_has_row": {
-      "defect": "Keeps a row for an empty stock.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "has_row",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_charged": {
-      "defect": "Admits an enrollment without a charge to the database.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "    Some((owner + 1, database + 1))",
-          "replace": "    Some((owner + 1, database))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "charged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_released": {
-      "defect": "Gives an enrollment back to its owner alone.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "    Some((owner - 1, database - 1))",
-          "replace": "    Some((owner - 1, database))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "released",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_is_first": {
-      "defect": "Takes a withdrawal that leaves one enrollment for the first.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "    admits && database == 1\n",
-          "replace": "    database == 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "is_first",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_is_misplaced": {
-      "defect": "Refuses an id that has no enrollment.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "        Some(stored) => stored != id,\n        None => false,",
-          "replace": "        Some(stored) => stored != id,\n        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "is_misplaced",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_is_foreign": {
-      "defect": "Takes an address that names no enrollment for its own.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "        Some(named) => named != id,\n        None => true,",
-          "replace": "        Some(named) => named != id,\n        None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "is_foreign",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_has_end": {
-      "defect": "Ends a range that has no end before its first key.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "    end.len() != 0\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "has_end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w17_c03_enrollments_key_in": {
-      "defect": "Leaves the name out of a key.",
-      "mutate": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "find": "    key.extend_from_slice(name);\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(key@ =~= space@ + name@); }\n",
-          "replace": "    let _ = name;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/row-deadlines/src/enrollments/enrollments_step.rs",
-          "function": "key_in",
           "category": "postcondition not satisfied"
         }
       ]

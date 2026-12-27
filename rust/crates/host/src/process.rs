@@ -133,7 +133,7 @@ pub fn node_domain(
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
     runtime: &Installation,
-    firing: Arc<dyn rtdb_writer::writer::firing_gate::FiringAuthority>,
+    admission_roots: Arc<dyn rtdb_writer::writer::admission_roots::AdmissionRoots>,
     equivocations: Arc<dyn rtdb_writer::EquivocationRecorder>,
 ) -> Result<NodeDomain> {
     let StorageMedia { domain, objects, keys, keyrings, recovery_history, .. } = media;
@@ -165,8 +165,8 @@ pub fn node_domain(
     }).with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
         .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
     let mut ports = runtime.pool_ports(seat.registers, &seat.cell, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
-    // Every writer of a serving node re-authorizes a gated wakeup arm against the cell's one grant-root observation.
-    ports.firing_authority = Some(firing);
+    // Every writer of a serving node judges a write's admission against the grant roots that the node observes at its decision.
+    ports.admission_roots = Some(admission_roots);
     // A serving node's writer records an equivocation before it answers the refused writes.
     ports.equivocations = Some(equivocations);
     let opener = DatabaseOpener::new(OpenerParts {
@@ -1029,10 +1029,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     crate::proof_clock::of(effects.monotonic(), own_log.wall_gap()), grants, due_keys,
                 );
                 let realm = rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?;
-                let firing = Arc::new(crate::firing_authority::CellFiringAuthority::new(
-                    realm.clone(), rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())?,
-                    settings.registers.control_records(), roots.freshness(), Arc::new(configuration.auth.clone()),
-                ));
+                let admission_roots = Arc::new(crate::admission_roots::CellAdmissionRoots::new(realm.clone(), roots.freshness()));
                 let incidents = crate::resources::reclaim_incidents(metrics)?;
                 rtdb_cell::damaged_receipts::tell(incidents.as_ref(), &settings.damaged_receipts);
                 let NodeDomain { opener, collection, jobs, units, families, cold_tier_policy } = node_domain(
@@ -1046,7 +1043,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
                     Arc::clone(&incidents),
                     Arc::new(rtdb_collection::KeeperErasureTime::over(own_log.clone())),
                     &settings.runtime,
-                    firing,
+                    admission_roots,
                     Arc::new(rtdb_cell::lifecycle::equivocation::PoolEquivocations::new(
                         rtdb_cell::lifecycle::pool_heads::PoolHeads::new(
                             cell.clone(), pool.clone(), own_log.clone(), Arc::clone(&settings.logs.pools), settings.registers.control_records(),

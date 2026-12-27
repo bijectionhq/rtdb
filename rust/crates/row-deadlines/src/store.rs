@@ -112,6 +112,8 @@ pub struct NamedSlot {
     pub row: RowAddress,
     pub role: String,
     pub slot: Slot,
+    /// A declared interest armed the deadline. Its row ends the interest, and the folded deadlines never hold it.
+    pub interest: bool,
 }
 
 impl NamedSlot {

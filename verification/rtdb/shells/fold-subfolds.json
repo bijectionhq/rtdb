@@ -1,14 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/history/wakeup_retirement.rs"],
-      "require": {
-        "retirement source uniqueness uses both cursor coordinates and the previous hash": "let previous = sources\\.insert\\(WriterChangeCursor::event\\(version, receipt\\), hash\\);\\s*if !fields::first_source\\(previous\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);",
-        "retirement readback pairs both policy fields and validates every lane": "let policy = match fields::read_policy\\(observation\\.policy_digest, observation\\.policy_version\\) \\{[\\s\\S]*?Err\\(\\(\\)\\) => return Err\\(invalid\\([\\s\\S]*?if !decoded\\.valid\\(\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);\\s*\\}\\s*Ok\\(decoded\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/fold-persisted/src/history/owner_counters/wire.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/owner_counters/wire.rs"
+      ],
       "require": {
         "counter tenures bind their database owner and epoch on both paths": "let \\(database, owner, epoch\\) = step::write_tenure\\(tenure\\.database\\.0, tenure\\.owner, tenure\\.epoch\\);\\s*proto::CounterTenure \\{ database, owner, epoch \\}\\s*\\}\\s*fn decode_tenure\\(wire: Option<proto::CounterTenure>\\) -> Result<Tenure> \\{\\s*let fields = wire\\.map\\(\\|wire\\| \\(wire\\.database, wire\\.owner, wire\\.epoch\\)\\);\\s*let \\(database, owner, epoch\\) = step::read_tenure\\(fields\\)\\.map_err\\(\\|fault\\| match fault \\{[^}]*\\}\\)\\?;\\s*Ok\\(Tenure \\{\\s*database: DatabaseId\\(database\\),\\s*owner: SNAPSHOT\\.required\\(owner,[^\\n]*\\)\\?,\\s*epoch,\\s*\\}\\)",
         "the stored settlement names its exact owner revision and action": "let action = match &settlement\\.outcome \\{\\s*Outcome::Retire => Action::Retire\\(\\(\\)\\),\\s*Outcome::Retry \\{ delay_micros, attempt \\} => Action::Retry \\{ delay_micros: \\*delay_micros, attempt: \\*attempt \\},\\s*Outcome::Park \\{ cause \\} => Action::Park\\(cause\\.clone\\(\\)\\),\\s*\\};\\s*let outcome = match step::write_action\\(action\\) \\{\\s*Action::Retire\\(mark\\) => Wire::Retire\\(mark\\),\\s*Action::Retry \\{ delay_micros, attempt \\} => Wire::Retry\\(Retry \\{ delay_micros, attempt \\}\\),\\s*Action::Park\\(cause\\) => Wire::Park\\(cause\\),\\s*\\};\\s*proto::OwnerCounterSettlement \\{\\s*address: Some\\(encode_address\\(&settlement\\.address\\)\\),\\s*revision: settlement\\.revision\\.0,\\s*serving_owner: Some\\(settlement\\.serving_owner\\),\\s*outcome: Some\\(outcome\\),",
@@ -16,7 +11,9 @@
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/catalog/roots.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
       "require": {
         "new roots check the entire delta before the first page write": "let writing = roots_step::writing\\(published\\.map\\(\\|published\\| published == root\\.digest\\)\\);\\s*if matches!\\(writing, Writing::Other\\) \\{ return Ok\\(None\\); \\}\\s*let pages = delta\\.objects\\(\\)\\?;\\s*(?://[^\\n]*\\s*)?if matches!\\(writing, Writing::New\\) \\{ require_whole_reads\\(pages\\.iter\\(\\)\\.map\\(\\|\\(_, bytes\\)\\| bytes\\.len\\(\\)\\), ROOT_PAGE_BYTES\\)\\?; \\}\\s*for \\(key, bytes\\) in pages \\{\\s*put_page\\(store, key, bytes\\)\\.await\\?;",
         "the provider leaves a sixteenth and the largest excess refuses the root": "const ROOT_PAGE_BYTES: usize = rtdb_blob::WHOLE_OBJECT_BYTES / 16 \\* 15;[\\s\\S]*?fn require_whole_reads\\(pages: impl IntoIterator<Item = usize>, limit: usize\\) -> Result<\\(\\)> \\{\\s*match page_limit::beyond\\(&pages\\.into_iter\\(\\)\\.collect::<Vec<_>>\\(\\), limit\\) \\{\\s*None => Ok\\(\\(\\)\\),\\s*Some\\(largest\\) => Err\\(Anomaly::from_code\\(crate::errors::ROOT_PAGE_UNREADABLE,"

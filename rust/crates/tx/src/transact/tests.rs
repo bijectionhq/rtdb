@@ -34,6 +34,13 @@ fn receipt(key: &[u8]) -> Receipt {
     }
 }
 
+/// A refusal that a typed submission records.
+const CLOCK_REFUSED: rtdb_typed::submit::Evidence = rtdb_typed::submit::Evidence::Refused(rtdb_typed::submit::Refusal::ClockExhausted);
+
+fn clock_refused() -> Outcome {
+    Outcome::Refused { error: super::adapter_resolve::recorded_refusal(&rtdb_typed::submit::Refusal::ClockExhausted) }
+}
+
 #[test]
 fn only_a_certain_selected_history_miss_is_an_empty_receipt() {
     let answer = receipt(b"present");
@@ -120,7 +127,6 @@ fn request_local_answers_never_enter_a_record_or_a_retained_row() {
     let mut unrecorded = row;
     unrecorded.receipt.adapter = Some(Evidence::Unrecorded(Refusal::KeyConflict));
     for local in [replay, guarded, unrecorded] {
-        assert_eq!(local.receipt.clone().into_answer(), local.receipt);
         assert!(local.receipt.is_request_local());
         assert!(!local.receipt.original_at([7; 16], 3));
         assert!(super::outcome::receipt_writer(&local.receipt, false).is_err());
@@ -534,7 +540,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
             receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
-            request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None,
+            request: Some(request(b"key")), adapter_frame: None, write_admission: None,
             opened: Default::default(), appended: None,
         };
         let record = TransactionRecord::Tx(tx);
@@ -598,7 +604,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
         receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
         effects: Vec::new(), admitted_at: Timestamp(30), census_moment: Timestamp(30),
-        request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None,
+        request: Some(request(b"key")), adapter_frame: None, write_admission: None,
         opened: Default::default(), appended: None,
     };
     let payload = TransactionRecord::Tx(tx).encode()?.to_vec();
@@ -841,7 +847,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
         fingerprint: [9; 32], receipt: receipt(decoded.key.as_bytes()), metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL, units: Default::default() }],
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(recorded),
-        adapter_frame: Some(Vec::new()), write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
+        adapter_frame: Some(Vec::new()), write_admission: None, opened: Default::default(), appended: None,
     };
     assert!(tx.check_custody_edep_binding().is_err());
     tx.metadata.set_custody_edep(Some(wrong), &tx.effects);
@@ -1417,7 +1423,7 @@ fn held_record(place: &[u8], key: &[u8], cell: rtdb_domain::cell::Cell) -> Resul
         receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: effects.clone(),
         receipt_namespace: None, admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: Some(appended),
+        adapter_frame: None, write_admission: None, opened: Default::default(), appended: Some(appended),
     };
     Ok((tx, effects))
 }
@@ -1438,7 +1444,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let tx = |effects: Vec<Effect>| TransactionRecord::Tx(ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
+        census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
     });
     let typed = TableRef::new("app", "parts");
     let least = |table: &TableRef| super::db_writer::least_read(table, Timestamp(30));
@@ -1732,7 +1738,7 @@ fn ordered_erase_replay(
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
         }],
         admitted_at: erase.system_time, census_moment: erase.system_time, request: Some(request(idempotency_key)), adapter_frame: None,
-        write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
+        write_admission: None, opened: Default::default(), appended: None,
     };
     struct Recorded(ResolvedTransact);
     impl super::state::Decide for Recorded {
@@ -1743,7 +1749,7 @@ fn ordered_erase_replay(
             Ok(super::decide::Decision::Append { tx: self.0, typed: None, author, time, vacant })
         }
     }
-    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, Recorded(record))?;
+    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), Recorded(record))?;
     let Resolved::Decided(append) = resolved else { panic!("erase should need no row reads") };
     let encoded = append.entry()?;
     let evidence = encoded.decode_section::<TextEraseCorrections>()?.unwrap();
@@ -1834,7 +1840,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     let record = TransactionRecord::Tx(ResolvedTransact {
         receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, write_admission: None, wakeup_retirements: None,
+        census_moment: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, write_admission: None,
         opened: Default::default(), appended: None,
     });
     let Some(EntryBatch::Application(decoded)) = EntryBatch::read(&record.entry(&sections)?)? else {
@@ -1865,7 +1871,7 @@ fn a_hold_release_has_a_hold_edit_and_a_transaction_batch() -> Result<()> {
         let tx = ResolvedTransact {
             receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
-            census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
+            census_moment: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, write_admission: None, opened: Default::default(), appended: None,
         };
         Ok(rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
@@ -2140,7 +2146,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(request.key.as_bytes()) },
         metadata, receipt_namespace: Some(principal), effects,
         admitted_at: Timestamp(30), census_moment: Timestamp(30), request: Some(RecordedRequest::of(&request, Answered::Applied(Branch::Primary))?),
-        adapter_frame: Some(frame), write_admission: None, wakeup_retirements: None, opened: Default::default(), appended: None,
+        adapter_frame: Some(frame), write_admission: None, opened: Default::default(), appended: None,
     });
     let payload = tx.carried_payload()?;
     assert_eq!(TransactionRecord::from_carried(payload.as_ref())?.carried_payload()?, payload);
@@ -3455,77 +3461,6 @@ async fn an_ordinary_typed_record_whose_request_does_not_match_its_fingerprint_i
     Ok(())
 }
 
-#[test]
-fn a_wakeup_retirement_rides_only_the_frameless_sources_retired_refusal() -> Result<()> {
-    use rtdb_fold_persisted::history::{KeyedRetirement, WakeupRetirements, RetirementObservation};
-    use rtdb_typed::{changes::{WriterChangeCursor, lanes::{LaneGuard, LaneRetirement}}, submit::wakeup_lane::WakeupLaneAddress};
-    use rtdb_domain::{admission::AuthorityPosition, names::CellName};
-    use rtdb_value::{coord::Version, error::{Anomaly, Kind}};
-
-    let retirements = WakeupRetirements {
-        retirements: vec![KeyedRetirement {
-            address: WakeupLaneAddress::new(TableRef::new("app", "orders"), b"place", uuid::Uuid::from_u128(3)).unwrap(),
-            retirement: LaneRetirement {
-                lane: LaneGuard { start: 0, layout_generation: Version(1), revised_at: Version(1) },
-                firing: uuid::Uuid::from_u128(4),
-                sources: [(WriterChangeCursor::event(Version(2), [5; 32]), 6)].into(),
-            },
-        }],
-        observation: RetirementObservation {
-            realm: CellName::try_from("cell".to_owned())?,
-            current: AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 9)?,
-            policy: None,
-        },
-    };
-    let retired = Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired).code(), "retired");
-    let record = |outcome: Outcome, frame: Option<Vec<u8>>| ResolvedTransact {
-        receipt_units: Default::default(), ended_labels: Default::default(), retained_copies: 0, dated_units: Vec::new(),
-        fingerprint: [9; 32], receipt: Receipt { outcome, erasure: None, ..receipt(b"key") }, metadata: Metadata::default(),
-        effects: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(30), census_moment: Timestamp(30),
-        request: Some(request(b"key")), adapter_frame: frame, write_admission: None,
-        wakeup_retirements: Some(retirements.clone()), opened: Default::default(), appended: None,
-    };
-    let refused = TransactionRecord::Tx(record(Outcome::Refused { error: retired.clone() }, None));
-    let entry = refused.entry(&MetadataSections::default())?;
-    let Some(EntryBatch::Application(read)) = EntryBatch::read(&entry)? else { panic!("a refused application record") };
-    assert_eq!(read.wakeup_retirements(), Some(&retirements));
-    let other = Anomaly::from_code(Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code(), "other");
-    for invalid in [
-        record(Outcome::Then, None),
-        record(Outcome::Refused { error: other }, None),
-        record(Outcome::Refused { error: retired }, Some(Vec::new())),
-    ] {
-        assert!(TransactionRecord::Tx(invalid).entry(&MetadataSections::default()).is_err());
-    }
-    let unattached = rtdb_history::Entry::single(&retirements)?;
-    assert!(EntryBatch::read(&unattached).is_err(), "a retirement requires its refused batch");
-    Ok(())
-}
-
-#[test]
-fn only_a_frameless_sources_retired_refusal_projects_its_re_evaluate_evidence() {
-    use rtdb_typed::submit::{Evidence, Refusal};
-    use rtdb_value::error::{Anomaly, ConflictKind, Kind};
-
-    let retired = Anomaly::from_code(Kind::Conflict(ConflictKind::WakeupSourcesRetired).code(), "retired");
-    let refused = |error: Anomaly| Receipt { outcome: Outcome::Refused { error }, erasure: None, ..receipt(b"key") };
-    let original = refused(retired.clone());
-    assert!(original.sources_retired());
-    let projected = original.clone().into_answer();
-    assert_eq!(projected, Receipt {
-        adapter: Some(Evidence::Refused(Refusal::Wakeup(Box::new(retired.clone())))),
-        ..original.clone()
-    });
-    assert_eq!(projected.clone().into_answer(), projected);
-    assert_eq!(original.into_replay().into_answer(), projected.into_replay());
-    let other = Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "other");
-    let other = refused(other);
-    assert_eq!(other.clone().into_answer(), other);
-    assert_eq!(receipt(b"key").into_answer(), receipt(b"key"));
-    let framed = Receipt { adapter: Some(Evidence::Refused(Refusal::EvidenceUnavailable)), ..refused(retired) };
-    assert_eq!(framed.clone().into_answer(), framed, "recorded adapter evidence is answered as stored");
-}
-
 #[tokio::test]
 async fn empty_selected_arm_records_a_receipt_while_guard_only_validation_does_not() -> Result<()> {
     use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
@@ -3662,10 +3597,10 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
                 key: key.clone(),
                 basis: cut.basis,
                 system_time: cut.system_time,
-                outcome: Outcome::Refused { error: firing_sources_retired() },
+                outcome: clock_refused(),
                 replayed: false,
                 erasure: None,
-                adapter: None,
+                adapter: Some(CLOCK_REFUSED),
                 reservation_guard: None,
                 admission: None, decision: None,
                 cancelled_deadlines: Vec::new(),
@@ -3701,7 +3636,7 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
         let forged = StoredReceipt {
             receipt: Receipt {
                 key: absent_key.clone(), basis: Basis::new(database, claimed), system_time: time,
-                outcome: Outcome::Refused { error: firing_sources_retired() }, erasure: None,
+                outcome: clock_refused(), adapter: Some(CLOCK_REFUSED), erasure: None,
                 ..receipt(absent_key.as_bytes())
             },
             fingerprint, receipt_namespace: None, publication_intent: None, anchor: Place::Home,
@@ -3725,7 +3660,8 @@ async fn anchored_tx_status_distinguishes_expired_adapter_receipts_from_absence(
     assert_eq!(answer.basis, Basis::new(database, 1));
     let Lookup::Found(repeated) = status(fingerprint)? else { panic!("second retry lost the receipt") };
     assert_eq!(repeated, answer);
-    assert!(answer.replayed && answer.sources_retired());
+    assert!(answer.replayed);
+    assert_eq!((answer.outcome, answer.adapter), (clock_refused(), Some(CLOCK_REFUSED)));
     assert_eq!(status([8; 32]).err().unwrap().code, crate::errors::IDEMPOTENCY_KEY);
 
     // Restore to cap 1 so position 2 reads as redacted/undone, then witness time past adapter retention.
@@ -3815,7 +3751,7 @@ async fn anchored_tx_status_and_admit_key_agree_across_x7_ahead_margin() -> Resu
     let stored = StoredReceipt {
         receipt: Receipt {
             basis: cut.basis, system_time: cut.system_time,
-            outcome: Outcome::Refused { error: firing_sources_retired() }, erasure: None,
+            outcome: clock_refused(), adapter: Some(CLOCK_REFUSED), erasure: None,
             ..receipt(key.as_bytes())
         },
         fingerprint, receipt_namespace: None, publication_intent: None, anchor: Place::Home,
@@ -3895,29 +3831,6 @@ fn ordered_comparison_uses_current_submit_and_session_tag() -> Result<()> {
     assert_eq!(session.retry_fingerprint(&session.canonical_request()?), [7; 32]);
     let tagged = session.with_client_admission_tag(Some(ClientAdmissionTag::from_versioned(1, b"intent").unwrap()));
     assert_ne!(tagged.retry_fingerprint(&tagged.canonical_request()?), [7; 32]);
-    Ok(())
-}
-
-#[tokio::test]
-async fn frameless_refusal_replays_only_with_the_ordered_request() -> Result<()> {
-    let seats = BoundedSeats::new().await?;
-    let request = BoundedSeats::request(5, vec![BoundedSeats::put(1, None, 1)], DecisionScope::unrestricted());
-    let append = prepare_typed(&seats.author, &seats.buffers, &request, 2, None).await?;
-    let TransactionRecord::Tx(applied) = append.record();
-    let mut refused = applied.clone();
-    // The record of a refusal keeps no arm of its request, and it has no owner section of the rows it did not write.
-    refused.request = Some(RecordedRequest::refused(&request)?);
-    (refused.opened, refused.appended, refused.receipt_units) = (Default::default(), None, Default::default());
-    refused.adapter_frame = None;
-    refused.metadata = Metadata::default();
-    refused.effects.clear();
-    refused.receipt.adapter = None;
-    refused.receipt.outcome = Outcome::Refused { error: firing_sources_retired() };
-    let mut forged = refused.clone();
-    forged.fingerprint[0] ^= 1;
-    assert_eq!(seats.follower.clone().apply(2, TransactionRecord::Tx(forged)).unwrap_err().code, invalid_record().code);
-    let recovered = seats.follower.clone().apply(2, TransactionRecord::Tx(refused))?.unwrap();
-    assert!(recovered.sources_retired());
     Ok(())
 }
 

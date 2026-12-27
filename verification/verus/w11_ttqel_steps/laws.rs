@@ -279,7 +279,7 @@ fn column_step_invariants_hold(start: usize, len: usize) {
 }
 
 /// Predecessor step invariants keep expiry windows strictly ordered, clamp expiry lookup below `i64::MAX`,
-/// reject layout witnesses past `head`, and separate total vs non-total answer replay triggers.
+/// and separate total vs non-total answer replay triggers.
 fn predecessor_step_invariants_hold(since_time: i64, commit_time: i64, lookup_time: i64) {
     let direct_one = predecessor_step::probed_rows_direct_lookup(1usize);
     let direct_two = predecessor_step::probed_rows_direct_lookup(2usize);
@@ -296,11 +296,9 @@ fn predecessor_step_invariants_hold(since_time: i64, commit_time: i64, lookup_ti
     let closed_bad = predecessor_step::unit_binding_closed_at_anchor(false, true);
     let rcpt_bad = predecessor_step::receipt_context_matches(true, false);
     let holder_bad = predecessor_step::scoped_holder_admitted(true, false);
-    let lw_past_head = predecessor_step::layout_witness_context_valid(true, true, 10u64, 9u64);
-    let lw_diff = predecessor_step::layout_witness_unchanged(true, false);
     let tot_no_erase = predecessor_step::answer_event_triggers_replay(true, false, true, true, false, true, false);
     let end_none = predecessor_step::ended_deadlines_triggered(false, false);
-    assert(upper_max == i64::MAX && !closed_bad && !rcpt_bad && !holder_bad && !lw_past_head && !lw_diff && !tot_no_erase && !end_none);
+    assert(upper_max == i64::MAX && !closed_bad && !rcpt_bad && !holder_bad && !tot_no_erase && !end_none);
 }
 
 } // verus!

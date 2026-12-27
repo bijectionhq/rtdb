@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/pipeline/read_pins.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/read_pins.rs"
+      ],
       "require": {
         "pin acquisition holds the requested version and time under the same lock": "let mut held = self\\.lock\\(\\);\\s*let joined = join\\(held\\.get\\(&at\\)\\.copied\\(\\), time\\.0\\);\\s*held\\.insert\\(at, joined\\);\\s*drop\\(held\\);\\s*ReadPin \\{ pins: Arc::clone\\(self\\), at, time \\}",
         "release applies leave only at the pinned version": "let mut held = self\\.pins\\.lock\\(\\);\\s*match held\\.get\\(&self\\.at\\)\\.copied\\(\\)\\.and_then\\(leave\\) \\{\\s*Some\\(left\\) => \\{ held\\.insert\\(self\\.at, left\\); \\}\\s*None => \\{ held\\.remove\\(&self\\.at\\); \\}\\s*\\}",
@@ -9,20 +11,26 @@
       }
     },
     {
-      "paths": ["rust/crates/history/src/history_pin.rs"],
+      "paths": [
+        "rust/crates/history/src/history_pin.rs"
+      ],
       "require": {
         "closed pins prune before replay and only new names displace": "self\\.prune\\(lo\\);\\s+let until = if let Some\\(existing\\) = self\\.0\\.get\\(name\\) \\{\\s+merge_closed_until\\(\\*existing, observed\\)\\s+\\} else \\{\\s+if let Some\\(victim\\) = closed_victim\\(self\\.0\\.iter\\(\\)\\)\\.map\\(str::to_owned\\) \\{\\s+self\\.0\\.remove\\(&victim\\);\\s+\\}\\s+observed\\s+\\};\\s+self\\.0\\.insert\\(name\\.to_owned\\(\\), until\\);"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/pins.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/pins.rs"
+      ],
       "require": {
         "both folded placements absorb closed names before admission": "(?s)fn apply_cursor_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);\\s+\\}\\s+let pin = fold_cursor_pin\\(.*?fn apply_pin\\(.*?if self\\.closed\\.rejects\\(&name, pin\\.expires, witnessed_lo\\) \\{\\s+return Ok\\(\\(\\)\\);",
         "a placement that its own record's witness has passed is not held, and stops no replay": "self\\.expire_pins\\(witnessed_lo\\);(?:(?!\\bfn )[\\s\\S])*?match judge\\(pin, self\\.pins\\.get\\(&name\\)\\.copied\\(\\), refused, witnessed_lo\\) \\{(?:(?!\\bfn )[\\s\\S])*?Placing::Nothing => return Ok\\(\\(\\)\\),"
       }
     },
     {
-      "paths": ["rust/crates/typed-memory/src/memory/retention.rs"],
+      "paths": [
+        "rust/crates/typed-memory/src/memory/retention.rs"
+      ],
       "require": {
         "stationary pin settlement captures the proposal against the original register": "let request = Self::settling_request\\(principal, retry_key\\);\\s*match retention_step::refused_pin_record\\(\\s*self\\.retention\\.armed\\.contains_key\\(&request\\), proposal\\.retention\\.armed\\.contains_key\\(&request\\),\\s*self\\.id == proposal\\.id, self\\.head, proposal\\.head, self\\.state\\.ancestry == proposal\\.state\\.ancestry,\\s*\\) \\{\\s*retention_step::RefusedPins::Unchanged => Ok\\(None\\),\\s*retention_step::RefusedPins::Invalid => Err\\(super::snapshot::invalid\\(\\)\\),\\s*(?://[^\\n]*\\s*)?retention_step::RefusedPins::Capture => proposal\\.journal_register\\(self\\.register_basis\\(\\)\\?\\),",
         "register reuse compares all three shared maps and the closed names": "retention_step::shared_pin_maps\\(\\s*Arc::ptr_eq\\(&self\\.holds\\.0, &next\\.holds\\.0\\),\\s*Arc::ptr_eq\\(&self\\.done\\.0, &next\\.done\\.0\\),\\s*Arc::ptr_eq\\(&self\\.refused\\.0, &next\\.refused\\.0\\),\\s*\\) && self\\.closed == next\\.closed",
@@ -97,7 +105,7 @@
         "rust/crates/writer/src/retention.rs"
       ],
       "require": {
-        "the history floor keeps the oldest live pin and the wakeup lane hold": "let oldest_pin = head\\.meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_, pin\\)\\| pin\\.time\\)\\.chain\\(lane_time\\)\\.min\\(\\);\\s*let mut history = head\\.catalog\\(\\)\\.fold\\(\\)\\.clone\\(\\);\\s*history\\.fold_publish\\(through, window, oldest_pin\\);"
+        "the history floor keeps the oldest live pin and the hold of its lane": "let oldest_pin = head\\.meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_, pin\\)\\| pin\\.time\\)\\.chain\\(lane_time\\)\\.min\\(\\);\\s*let mut history = head\\.catalog\\(\\)\\.fold\\(\\)\\.clone\\(\\);\\s*history\\.fold_publish\\(through, window, oldest_pin\\);"
       }
     }
   ]

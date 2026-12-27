@@ -19,7 +19,7 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, FeedEnd, KeyedSelection, LeftOut, PastRestore, Replaced, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
 use rtdb_typed::model::{Defined, Row, TableName};
 use rtdb_typed::interest::ChangeProjection;
 use rtdb_typed::read::TypedAnswer;
@@ -27,7 +27,7 @@ use rtdb_typed::read::TypedAnswer;
 type SharedChange = InterestChange<Arc<Row>>;
 
 use crate::protocol::{
-    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, KeyedInterest, TableRead, Target}, proto::{self, refusal::Reason},
+    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead, Target}, proto::{self, refusal::Reason},
 };
 use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refusal};
 
@@ -47,7 +47,7 @@ pub trait TypedChangeSource: Send + Sync {
     /// The touches of one table the request selects.
     async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges>;
 
-    async fn keyed_touches(&self, _request: AdapterChangesRequest, _interest: &KeyedInterest) -> Outcome<AdapterChanges> {
+    async fn keyed_touches(&self, _request: AdapterChangesRequest, _keyed: &KeyedSelection) -> Outcome<AdapterChanges> {
         Err(Reason::Unindexed(proto::Empty {}))
     }
 
@@ -117,7 +117,7 @@ async fn project_change_window<A>(
     let mut opened = std::collections::BTreeSet::new();
     let mut page_end = read.through;
     let keyed = || read.interests.keyed();
-    for table in read.interests.tables().chain(keyed().map(|(_, interest, _)| &interest.rows.selection.table)) {
+    for table in read.interests.tables().chain(keyed().map(|(_, interest, _)| &interest.rows().table)) {
         if !opened.insert(table) { continue; }
         let FeedDefinition { defined, through } = source.definition(table, scan_after, scan_receipt.is_some()).await?;
         page_end = Some(pages_step::page_end(page_end, through));
@@ -147,7 +147,7 @@ async fn project_change_window<A>(
         }
     }
     for (id, interest, admission) in keyed() {
-        scans.push((&interest.rows.selection.table, &admission.scope, Some((id, interest))));
+        scans.push((&interest.rows().table, &admission.scope, Some((id, interest))));
     }
     for (name, scope, keyed) in scans {
         let ranges = if keyed.is_some() {
@@ -163,7 +163,7 @@ async fn project_change_window<A>(
             Some(std::collections::BTreeSet::new())
         } else if let Some((_, interest)) = keyed {
             if defined(name)?.def.instant_series() { return Err(Reason::InvalidRequest(Default::default())); }
-            let selection = &interest.rows.selection;
+            let selection = interest.rows();
             selection.check_projection(&defined(name)?.def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
             let mut columns = Some(std::collections::BTreeSet::new());
             selection.include_fields(&mut columns);
@@ -193,13 +193,13 @@ async fn project_change_window<A>(
             AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, named_by } => {
                 mask_covers.extend(owner_evidence.mask_covers());
                 owners.push(owner_evidence);
-                if let (Some(line), Some((_, interest))) = (named_by, keyed) {
+                if let Some(line) = named_by.filter(|_| keyed.is_some()) {
                     // The page starts at the caller's cursor, also where an internal scan went on from a later one.
                     let start = after_event.map_or_else(
                         || WriterChangeCursor::commit(Version(read.after)),
                         |receipt| WriterChangeCursor::event(Version(read.after), receipt),
                     );
-                    named_lines.push((line, interest.lane.retained_after().max(start)));
+                    named_lines.push((line, start));
                 }
                 seen = seen.min(table_seen);
                 frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
@@ -313,7 +313,7 @@ async fn project_change_window<A>(
                     touch.at == read.after && read.after_event.is_some(),
                 )
             });
-            let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
+            let selected = keyed.map(|(id, interest)| (id, interest.rows(), scope));
             let images = match &change {
                 _ if touch.origin.masked() => None,
                 HostedChange::Row(RowChange { before, action: ChangeAction::Put(after), .. }) => Some((id, before.as_slice(), after)),
@@ -1050,7 +1050,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_keyed_feed_delivers_its_signed_marker_without_opening_the_ordinary_scan() {
-        use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
         use rtdb_domain::cell::KeyHashRange;
 
         struct KeyedMarkers(Recording);
@@ -1062,9 +1061,8 @@ mod tests {
                 panic!("a keyed interest never opens an ordinary scan");
             }
 
-            async fn keyed_touches(&self, request: AdapterChangesRequest, interest: &KeyedInterest) -> Outcome<AdapterChanges> {
-                assert_eq!(interest.place(), b"home");
-                assert_eq!(interest.rows.key, KeySelector::RowId);
+            async fn keyed_touches(&self, request: AdapterChangesRequest, keyed: &KeyedSelection) -> Outcome<AdapterChanges> {
+                assert_eq!(keyed.place(), b"home");
                 assert_eq!(request.columns, Some(Default::default()));
                 self.0.touches(request).await
             }
@@ -1072,17 +1070,10 @@ mod tests {
         }
 
         let range = KeyHashRange::new(0, 100).unwrap();
-        let lane = Lane::uniform(range, WriterChangeCursor::commit(Version(0)), Version(1));
         let mut interests = InterestIndex::default();
         assert!(interests.register_authority(21, Admission::request(ScopeFilter::Unrestricted), None));
-        interests.register_target(21, Target::Keyed(KeyedInterest {
-            rows: typed_wire::changes::keyed::KeyedRows {
-                selection: rtdb_typed::interest::Selection {
-                    projection: ChangeProjection::Ids, ..selection("items", &[b"home"])
-                }, lane_range: range, key: KeySelector::RowId, binding: None,
-            },
-            lane,
-        }), 21, None).unwrap();
+        let keyed = KeyedSelection::new(selection("items", &[b"home"]).table, b"home".to_vec(), range, true).unwrap();
+        interests.register_target(21, Target::Keyed(keyed), 21, None).unwrap();
         let receipt = [7; 32];
         let marker = rtdb_database::feeds::events::Marker {
             position: rtdb_database::feeds::events::EventPosition { at: Version(2), key: receipt },
@@ -1100,12 +1091,11 @@ mod tests {
         assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &receipt[..]);
     }
 
-    /// The rows of an ordinary interest are read in full, so only the lane's scan names a line. The page starts at the caller's
+    /// The rows of an ordinary interest are read in full, so only a keyed scan names a line. The page starts at the caller's
     /// cursor, and the loss ends at the last version that the line cannot name.
     #[tokio::test]
-    async fn a_page_names_the_history_that_its_lane_cannot() {
+    async fn a_page_names_the_history_that_its_keyed_scan_cannot() {
         use rtdb_fold_persisted::history::DbHead;
-        use rtdb_typed::changes::{KeySelector, LeftOut, lanes::Lane};
         use rtdb_domain::cell::KeyHashRange;
 
         struct Unsigned(Recording);
@@ -1115,7 +1105,7 @@ mod tests {
 
             async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> { self.0.touches(request).await }
 
-            async fn keyed_touches(&self, request: AdapterChangesRequest, _: &KeyedInterest) -> Outcome<AdapterChanges> {
+            async fn keyed_touches(&self, request: AdapterChangesRequest, _: &KeyedSelection) -> Outcome<AdapterChanges> {
                 let mut page = self.0.touches(request).await?;
                 let AdapterChanges::Touches { named_by, .. } = &mut page else { panic!("the fixture answers with touches") };
                 *named_by = Some(DbHead::genesis([1; 16]).named_line());
@@ -1130,19 +1120,13 @@ mod tests {
         };
         let source = Unsigned(Recording(Mutex::default(), Vec::new(), vec![marker]));
         let range = KeyHashRange::new(0, 100).unwrap();
-        for (keyed, stands, expected) in [
-            (false, 0, LeftOut::Nothing), (true, 0, LeftOut::Unrecorded), (true, 2, LeftOut::Nothing),
-        ] {
+        for (keyed, expected) in [(false, LeftOut::Nothing), (true, LeftOut::Unrecorded)] {
             let mut interests = InterestIndex::default();
             interests.register_scoped(1, selection("items", &[b"home"]), ScopeFilter::Unrestricted, None).unwrap();
             if keyed {
                 assert!(interests.register_authority(21, Admission::request(ScopeFilter::Unrestricted), None));
-                interests.register_target(21, Target::Keyed(KeyedInterest {
-                    rows: typed_wire::changes::keyed::KeyedRows {
-                        selection: selection("items", &[b"home"]), lane_range: range, key: KeySelector::RowId, binding: None,
-                    },
-                    lane: Lane::uniform(range, WriterChangeCursor::commit(Version(stands)), Version(1)),
-                }), 21, None).unwrap();
+                let keyed = KeyedSelection::new(selection("items", &[b"home"]).table, b"home".to_vec(), range, false).unwrap();
+                interests.register_target(21, Target::Keyed(keyed), 21, None).unwrap();
             }
             let read = TypedChangesRead {
                 interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None,
@@ -1150,7 +1134,7 @@ mod tests {
             };
             let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
                 else { panic!("expected a page"); };
-            assert_eq!(typed_wire::changes::left_out(&page).unwrap(), expected, "a lane: {keyed}, from {stands}");
+            assert_eq!(typed_wire::changes::left_out(&page).unwrap(), expected, "keyed: {keyed}");
         }
     }
 

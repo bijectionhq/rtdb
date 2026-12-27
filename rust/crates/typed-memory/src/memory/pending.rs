@@ -208,9 +208,8 @@ impl MemoryDatabase {
         let scope = PendingScope {
             reader, ..PendingScope::of_rows(RowRange { table: None, start: &[], end: None })
         };
-        Ok(self.state.deadlines.iter().flat_map(|(row, slots)| slots.armed().map(move |(role, armed)| {
-            (row, role, Timestamp(armed.at_micros))
-        })).filter(|(row, role, _)| self.due_visible(scope, row, role, &erased)).map(|(_, _, at)| at).min())
+        Ok(self.state.deadlines.iter().flat_map(|(row, slots)| slots.armed().map(move |(_, armed)| (row, Timestamp(armed.at_micros))))
+            .filter(|(row, _)| self.row_visible(scope, row, &erased)).map(|(_, at)| at).min())
     }
 
     pub fn next_deadline(&self) -> Result<Option<Timestamp>> {
@@ -255,24 +254,16 @@ impl MemoryDatabase {
         &self, scope: PendingScope<'_>, row: &RowAddress, slots: &Slots, after: Option<&FiredKey>,
         erased: &BTreeSet<KeyId>, suspended: Option<Timestamp>,
     ) -> Vec<FiredRow> {
+        if !self.row_visible(scope, row, erased) { return Vec::new(); }
         let lower = suspended.map(|lower| lower.0);
         let deferred = slots.armed().filter(|(_, armed)| step::deferred_due(armed.at_micros, lower))
             .map(|(role, armed)| (role, FiredPending { armed, fired_at_micros: armed.at_micros }));
-        let mut pending = slots.pending().chain(deferred).filter(|(role, _)| self.due_visible(scope, row, role, erased))
+        let mut pending = slots.pending().chain(deferred)
             .map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot })
             .filter(|fired| step::follows(after.map(|after| fired.key() > *after)))
             .collect::<Vec<_>>();
         pending.sort_by_cached_key(FiredRow::key);
         pending
-    }
-
-    fn due_visible(
-        &self, scope: PendingScope<'_>, row: &RowAddress, role: &str, erased: &BTreeSet<KeyId>,
-    ) -> bool {
-        match scope.wakeup(row, role) {
-            Some(admits) => admits && scope.admits_coordinate(0),
-            None => self.row_visible(scope, row, erased),
-        }
     }
 
     /// Whether the scope covers the coordinate of the row, and its reader sees the image that stands now.

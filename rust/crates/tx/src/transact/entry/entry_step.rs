@@ -178,7 +178,7 @@ pub fn entry_section_gate(has_gen_floor: bool, has_anchor_attempts: bool) -> Ent
 #[cfg_attr(verus_keep_ghost, verus_spec(orphan =>
     ensures
         orphan == ((has_edep && !has_restored && !has_edep_restore)
-            || has_series || has_counter || has_admission || has_binding || has_retirements),
+            || has_series || has_counter || has_admission || has_binding),
 ))]
 pub fn orphan_qualifier_without_batch(
     has_edep: bool,
@@ -188,14 +188,12 @@ pub fn orphan_qualifier_without_batch(
     has_counter: bool,
     has_admission: bool,
     has_binding: bool,
-    has_retirements: bool,
 ) -> bool {
     (has_edep && !has_restored && !has_edep_restore)
         || has_series
         || has_counter
         || has_admission
         || has_binding
-        || has_retirements
 }
 
 /// Whether a `TxBatch` payload begins with the protobuf tag `0x62` (field 12, `TransactionAuthority`).

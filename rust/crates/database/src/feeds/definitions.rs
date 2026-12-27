@@ -57,7 +57,7 @@ pub async fn read_feed_definition(
 /// Adds the event of each commit through `through` that gave the requested table a new definition, a new declaration of
 /// visibility or an end. The event names the table alone, so every reader of the table gets it, whatever rows it may see:
 /// a reader whom the new declaration excludes must learn that what it holds no longer stands. `owed` leaves out what the
-/// caller's lane has consumed.
+/// caller has consumed.
 pub(super) async fn add_schema_touches(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, through: WriterChangeCursor,
     owed: impl Fn(WriterChangeCursor) -> bool, budget: &mut ReadBudget, touches: &mut Vec<AdapterTouch>,

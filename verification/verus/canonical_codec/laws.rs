@@ -1,20 +1,11 @@
 // What an owner of stored records relies on, for every record whose codec is derived.
 use crate::codec::{CanonicalCodec, Image, Pair, image, image_exact, image_spec, read_image};
 use crate::vector_declaration::{admissible, read_checked, write_checked};
-use crate::{
-    birth_root::BirthRoot, census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page,
-    family_birth::FamilyBirth, layout_witness::Witness, payload_custody::Custody, seal_index::Index,
-    terminal_memo::Memo, vector_declaration::Declaration,
-};
+use crate::{birth_root::BirthRoot, census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page, family_birth::FamilyBirth, payload_custody::Custody, seal_index::Index, terminal_memo::Memo, vector_declaration::Declaration};
 // The records of `each_entry_reads_back`.
-use crate::{
-    answer_handle::Handle, binding_unit::UnitImage, family_header::{First, Later}, generation_unit::GenerationUnit, lease_header::LeaseHeader,
-    page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point},
-};
+use crate::{answer_handle::Handle, binding_unit::UnitImage, family_header::{First, Later}, generation_unit::GenerationUnit, lease_header::LeaseHeader, page_reference::{Allocation, Header}, stage_expiry::StageExpiry, timeline_entries::{Child, Point}};
 // The records of `each_register_and_token_reads_back`.
-use crate::{
-    restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence,
-};
+use crate::{restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence};
 use crate::member_cursor::{Coordinate, Header as MemberHeader};
 use crate::family_cursor::CursorHeader as FamilyCursor;
 use crate::durable_headers::{CheckpointSequence, FamilyDeltaRun, FamilyDeltaSize, FamilyRecordHeader};
@@ -175,7 +166,7 @@ pub fn each_form_reads_back(act: &Act, phase: &Phase, versioned: &Versioned, wid
 
 /// Each record that is stored or sealed this way has these laws.
 pub fn each_record_reads_back(
-    declaration: &Declaration, custody: &Custody, index: &Index, page: &Page, witness: &Witness,
+    declaration: &Declaration, custody: &Custody, index: &Index, page: &Page,
     header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
     posting: &crate::posting_suffix::PostingSuffix,
     checkpoint: &crate::durable_headers::CheckpointHeader, frame: &crate::durable_headers::DecisionStamp,
@@ -185,7 +176,6 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(custody);
     a_written_record_reads_back(index);
     a_written_record_reads_back(page);
-    a_written_record_reads_back(witness);
     a_written_record_reads_back(header);
     a_written_record_reads_back(cursor);
     a_written_record_reads_back(posting);

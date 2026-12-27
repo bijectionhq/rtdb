@@ -4,7 +4,6 @@
     "rust/crates/log/src/terminal_memo.rs",
     "rust/crates/format/src/vector_index_spec.rs",
     "rust/crates/typed/src/place_census.rs",
-    "rust/crates/typed/src/submit/wakeup_lane/layout.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/typed-memory/src/durable/local/family/delta.rs",
     "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
@@ -90,7 +89,6 @@
     "laws"
   ],
   "required_functions": {
-    "proof::layout_visibility::visible_layout": "rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs",
     "proof::laws::layout_witness_preserves_the_read": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::terminal_memo_layout": "verification/verus/canonical_codec/laws.rs",
     "proof::laws::terminal_memo_round_trip": "verification/verus/canonical_codec/laws.rs",
@@ -132,16 +130,6 @@
       "defect": "The time and context exchange positions in both the issued and restored census header.",
       "mutate": [{"file": "rust/crates/typed/src/place_census/stored.rs", "find": "pub system_time: i64,\n    pub context: [u8; 32],", "replace": "pub context: [u8; 32],\n    pub system_time: i64,"}],
       "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "census_cursor_preserves_place", "category": "assertion failed"}]
-    },
-    "layout_omits_the_current_generation": {
-      "defect": "A reader cannot see the layout installed at its own cut.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs", "find": "id != 0 && generation != 0 && generation <= observed", "replace": "id != 0 && generation != 0 && generation < observed"}],
-      "expect": [{"file": "rust/crates/typed/src/submit/wakeup_lane/layout/visibility.rs", "function": "visible_layout", "category": "postcondition not satisfied"}]
-    },
-    "layout_swaps_cut_and_incarnation": {
-      "defect": "The reader and writer agree on the wrong position of the read cut.",
-      "mutate": [{"file": "rust/crates/typed/src/submit/wakeup_lane/layout/stored.rs", "find": "pub incarnation: u64,\n    pub observed: u64,", "replace": "pub observed: u64,\n    pub incarnation: u64,"}],
-      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "layout_witness_preserves_the_read", "category": "assertion failed"}]
     },
     "terminal_decision_version_changes": {
       "defect": "The reader and writer agree on the wrong terminal memo version.",

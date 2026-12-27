@@ -45,7 +45,6 @@ pub use adapter_read::{AdapterReadDelivery, AdapterReadEvidence, AdapterReadGran
 pub use definitions::{FeedDefinition, read_feed_definition};
 pub(crate) use definitions::read_applied_feed_definition;
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, PlaceRows, applied_position, end_below_floor, ExpiredRestore, LineClock, MissedRestores, read_adapter_changes, read_adapter_owner_changes, read_adapter_changes_from_floor, read_sealed_registry_window};
-pub use adapter_changes::{KeyedOwnerPage, KeyedOwnerReceipt, KeyedOwnerWindow, read_keyed_lane_owner_page, read_keyed_owner_touches};
 pub use page_end::{FeedStop, PageEnd, first_stop, page_end};
 pub(crate) use adapter_read::{TypedReadOptions, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
 pub(crate) use adapter_read::family_subject_rows;

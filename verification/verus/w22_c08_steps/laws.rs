@@ -1,10 +1,6 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{
-    carry_step as carry, geodesic_step as geodesic, ledger_step as ledger, wakeups_step as wakeups,
-    pieces::{Encounter, append, instant},
-    restored_opening_step as opening,
-};
+use crate::{carry_step as carry, geodesic_step as geodesic, ledger_step as ledger, pieces::{Encounter, append, instant}, restored_opening_step as opening};
 use vstd::prelude::*;
 
 verus! {
@@ -67,37 +63,6 @@ proof fn listed_owners_ascend(one: u64, two: u64, three: u64, held: u64, granted
 proof fn each_owner_adds_two_numbers(owners: int)
     ensures ledger::column_len(0) == 1, ledger::column_len(owners + 1) == ledger::column_len(owners) + 16,
 {
-}
-
-/// An enrollment that observes a version observes each later one.
-proof fn an_enrollment_stays(enrolled_at: u64, at: u64, later: u64)
-    requires wakeups::enrolled(enrolled_at, at), at <= later,
-    ensures wakeups::enrolled(enrolled_at, later),
-{
-}
-
-/// An erase with no single coordinate reaches every lane and remains so after any further change.
-pub fn an_erase_reaches_every_lane<H>(prior: Option<H>, later: wakeups::Wake)
-{
-    let erase = wakeups::wake_for(None, true);
-    assert(erase == Some(wakeups::Wake::Every));
-    if let Some(wake) = erase {
-        let all = wakeups::combine(prior, wake);
-        assert(all is None);
-        let after = wakeups::combine(all, later);
-        assert(after is None);
-    }
-}
-
-/// A signed coordinate adds exactly that coordinate even when the signed address names an erase.
-pub fn a_signed_address_keeps_its_coordinate<H>(prior: H, h: u32, erase: bool)
-{
-    let signed = wakeups::wake_for(Some(h), erase);
-    assert(signed == Some(wakeups::Wake::One(h)));
-    if let Some(wake) = signed {
-        let next = wakeups::combine(Some(prior), wake);
-        assert(next == Some((prior, h)));
-    }
 }
 
 /// A cut at an end of the paths is never tangent. It may still be an encounter of its own.

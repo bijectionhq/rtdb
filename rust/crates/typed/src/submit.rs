@@ -28,7 +28,7 @@ mod scope_ceiling;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page;
-pub mod wakeup_lane;
+pub mod interest;
 mod recorded;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_cut;
@@ -66,7 +66,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
+use rtdb_history::row_deadline::{Refusal as SlotRefusal, RowAddress, Slots};
 use rtdb_index::total::Overflow;
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, WitnessEvidence};
 use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, scope::ScopeFilter};
@@ -169,10 +169,14 @@ impl Key {
     pub(crate) fn typed_table(&self) -> Option<TableName> { TableName::new(&self.table.schema, &self.table.table) }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub struct RowDeadlineAddress {
     pub key: Key,
     pub role: String,
+}
+
+impl RowDeadlineAddress {
+    pub fn row(&self) -> RowAddress { RowAddress { table: self.key.table.clone(), row_key: self.key.bytes.to_vec() } }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -520,7 +524,7 @@ pub enum Mutation {
     Add(BoundedAdd),
     Erase(EraseUnits),
     RowDeadline(RowDeadlineEdit),
-    Wakeup(wakeup_lane::WakeupMutation),
+    Interest(interest::InterestEdit),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
     /// A page of the writer's reclamation of ended bound generations (transaction.allium `ReclaimEndedBound`).
@@ -546,7 +550,7 @@ pub enum Mutation {
 /// Whether the answer to `arm` tells the caller about stored rows that the request does not give. Such an arm needs Read.
 /// A deadline set on a row that the arm does not write whole tells whether that row is there.
 pub fn reads_rows(arm: &[Mutation]) -> bool {
-    let written: BTreeSet<Key> = if arm.iter().any(|op| matches!(op, Mutation::RowDeadline(_))) {
+    let written: BTreeSet<Key> = if arm.iter().any(|op| matches!(op, Mutation::RowDeadline(_) | Mutation::Interest(_))) {
         arm.iter().filter_map(Mutation::live_row).collect()
     } else {
         BTreeSet::new()
@@ -562,10 +566,13 @@ impl Mutation {
             Self::Delta(_) | Self::Observe(_) | Self::RequireUnique(_) => RestsOn::Stored,
             Self::RowDeadline(edit) if edit.names_event() => RestsOn::Stored,
             Self::RowDeadline(edit) => RestsOn::Presence { given: written.contains(&edit.address.key) },
+            Self::Interest(interest::InterestEdit::Declare(interest)) =>
+                RestsOn::Presence { given: written.contains(&interest.deadline.key) },
             Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
             | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
             | Self::PutBound { .. } | Self::Delete { .. } | Self::Retract { .. } | Self::Add(_) | Self::Erase(_)
-            | Self::Wakeup(_) | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::Fence(_)
+            | Self::Interest(interest::InterestEdit::Withdraw { .. }) | Self::SweepExpired(_) | Self::ReclaimBounds(_)
+            | Self::SeedBound(_) | Self::Fence(_)
             | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) => RestsOn::Request,
         }
     }
@@ -586,7 +593,7 @@ impl Mutation {
             Self::SettleOwnerCounter(_) => Sort::SettleCounter,
             Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
             Self::SetGlobal { .. } => Sort::Global,
-            Self::Wakeup(_) => Sort::Wakeup,
+            Self::Interest(_) => Sort::Interest,
             Self::SweepExpired(_) => Sort::Sweep,
             Self::ReclaimBounds(_) => Sort::Reclaim,
             Self::SeedBound(_) => Sort::Seed,
@@ -638,7 +645,7 @@ impl Mutation {
             }).collect(),
             Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. } | Self::PrepareIndex { .. }
             | Self::ExpireIndexStage(_) | Self::Put { .. } | Self::Delta(_) | Self::Erase(_) | Self::InstantSeries(_) | Self::RowDeadline(_)
-            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Wakeup(_) | Self::Fence(_) | Self::SetGlobal { .. }
+            | Self::SeedBound(_) | Self::RequireUnique(_) | Self::Interest(_) | Self::Fence(_) | Self::SetGlobal { .. }
             | Self::AddOwnerCounter(_) | Self::SettleOwnerCounter(_) | Self::Observe(_) => Vec::new(),
         }
     }
@@ -1046,18 +1053,23 @@ pub fn row_addresses<'a>(
     rows
 }
 
+fn deadline_row(address: &RowDeadlineAddress) -> Option<(TableName, Vec<u8>)> {
+    Some((address.key.typed_table()?, address.key.bytes.to_vec()))
+}
+
 /// The one row that `op` names. The pages of the writer's upkeep name many ([`add_rows`]).
 fn named_row(op: &Mutation) -> Option<(TableName, Vec<u8>)> {
     match op {
         Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => Some((table.clone(), row_key(&row.place, &row.id))),
         Mutation::Delete { table, place, id, .. } | Mutation::Retract { table, place, id, .. } => Some((table.clone(), row_key(place, id))),
         Mutation::InstantSeries(edit) => Some((edit.table.clone(), row_key(&edit.place, &edit.series_id))),
-        Mutation::RowDeadline(edit) => edit.address.key.typed_table().map(|table| (table, edit.address.key.bytes.to_vec())),
+        Mutation::RowDeadline(edit) => deadline_row(&edit.address),
+        Mutation::Interest(edit) => deadline_row(edit.deadline()),
         Mutation::Delta(d) => Some((d.table.clone(), row_key(&d.place, &d.id))),
         Mutation::Add(add) => Some((add.table.clone(), row_key(&add.place, &add.id))),
         Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Wakeup(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::Observe(_) => None,
     }
@@ -1075,7 +1087,7 @@ fn add_rows(op: &Mutation, rows: &mut BTreeSet<(TableName, Vec<u8>)>) {
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
         | Mutation::RowDeadline(_) | Mutation::Delta(_) | Mutation::Add(_)
         | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Wakeup(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::RequireUnique(_) | Mutation::Interest(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::Observe(_) => {}
     }
@@ -1100,10 +1112,8 @@ fn named_table(op: &Mutation) -> Option<&TableName> {
         Mutation::InstantSeries(edit) => Some(&edit.table),
         Mutation::ExpireIndexStage(expiry) => Some(&expiry.table),
         Mutation::RequireUnique(condition) => Some(&condition.table),
-        Mutation::Wakeup(wakeup_lane::WakeupMutation::Enroll(interest)) => Some(&interest.table),
-        Mutation::Wakeup(wakeup_lane::WakeupMutation::Withdraw { .. } | wakeup_lane::WakeupMutation::Advance { .. }
-            | wakeup_lane::WakeupMutation::Lane(_) | wakeup_lane::WakeupMutation::Repartition { .. })
-        | Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
+        Mutation::Interest(interest::InterestEdit::Declare(interest)) => Some(&interest.table),
+        Mutation::Interest(interest::InterestEdit::Withdraw { .. }) | Mutation::Add(_) | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_)
         | Mutation::SeedBound(_) | Mutation::RowDeadline(_) => None,
     }
@@ -1121,9 +1131,10 @@ fn add_tables(op: &Mutation, tables: &mut BTreeSet<TableName>) {
         }
         Mutation::SeedBound(page) => tables.extend([page.table.clone(), crate::bound::bound_seeds_table().table]),
         Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
+        Mutation::Interest(edit) => tables.extend(edit.deadline().key.typed_table()),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
         | Mutation::DropTable { .. } | Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::Delta(_)
-        | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_) | Mutation::Wakeup(_)
+        | Mutation::InstantSeries(_) | Mutation::ExpireIndexStage(_) | Mutation::RequireUnique(_)
         | Mutation::Erase(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
     }
@@ -1163,7 +1174,7 @@ fn held_unit(op: &Mutation) -> Option<Vec<u8>> {
         Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::InstantSeries(_)
         | Mutation::Add(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
         | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_)
-        | Mutation::Wakeup(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+        | Mutation::Interest(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
         | Mutation::RequireUnique(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_)
         | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) | Mutation::Delta(_) => None,
     }
@@ -1178,7 +1189,7 @@ pub(crate) fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Wakeup(_)
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Interest(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
         | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
         | Mutation::Observe(_) | Mutation::Delta(_) => None,
@@ -1333,8 +1344,8 @@ impl Submit {
         self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))
     }
 
-    /// Whether either guarded branch settles a wakeup enrollment or cursor.
-    pub fn has_wakeup_edits(&self) -> bool { self.asks(Ask::Wakeup) }
+    /// Whether either guarded branch edits a declared change interest.
+    pub fn edits_interests(&self) -> bool { self.asks(Ask::Interest) }
 
     /// Whether an operation of either branch answers `ask`.
     fn asks(&self, ask: Ask) -> bool { self.all_ops().any(|op| op.answers(ask)) }
@@ -1345,8 +1356,8 @@ impl Submit {
     /// Whether it carries one operation and nothing besides.
     fn is_alone(&self) -> bool { page::is_alone(self.ops.len(), self.guards.len(), self.alternative.is_some(), self.within.is_some()) }
 
-    pub fn require_wakeup_admission(&self) -> rtdb_value::error::Result<()> {
-        wakeup_lane::require_admission(self.all_ops())
+    pub fn require_interest_admission(&self) -> rtdb_value::error::Result<()> {
+        interest::require_admission(self.all_ops())
     }
 
     pub fn procedure_digest(&self) -> Option<Digest> {
@@ -1748,9 +1759,9 @@ pub enum Refusal {
     /// The selected arm's predecessor guard evidence is needed before the decision can settle.
     #[serde(skip)]
     ArmObservationsUnread(Branch),
-    /// An embedded wakeup was refused before its rows or receipt were published.
+    /// The edit of a change interest was refused before the rows or the receipt were published.
     #[serde(skip)]
-    Wakeup(Box<rtdb_value::error::Anomaly>),
+    Interest(Box<rtdb_value::error::Anomaly>),
     Fence(crate::fence::FenceRefusal),
     #[serde(skip)]
     IncarnationChanged,
@@ -2049,8 +2060,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn receipt(&self, principal: &Digest, key: &RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal>;
     /// The table's definition at the head; `None` for a table never defined or dropped.
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal>;
-    /// The declared column keys from the ordered predecessor's active keyed enrollments.
-    fn declared_wakeup_keys(&self, table: &TableName) -> &[crate::changes::DeclaredWakeupKey];
     /// The version of a row visible at the head, at the head's time in valid time.
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
@@ -2297,7 +2306,7 @@ impl Write {
         }
     }
 
-    /// The address whose change a wakeup observes: the row that the write names, or the series that it edits.
+    /// The address whose change an interest observes: the row that the write names, or the series that it edits.
     pub fn changed_address(&self) -> Option<(&TableName, Vec<u8>)> {
         match self {
             Self::InstantSeries(edit) => Some((&edit.table, edit.row_key())),

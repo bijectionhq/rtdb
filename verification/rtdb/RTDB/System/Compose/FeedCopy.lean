@@ -61,7 +61,6 @@ erase can hide an old image first, and the put that replaces the row comes later
 | times | `a_time_decides_all_but_a_tie` takes `rises`, that times do not fall along the line. `System.Compose` proves it of the log of one writer. That a file of an earlier build stores the time of its commit is read. |
 | `undropped`, `within`, `onward` | Read: a page ends before a drop (`ChangeSource::drop_end`, `read_feed_definition`), a read answers from a head at or above its cut, and the reader follows from that cut with the same head or a later one. A feed of a label scope ends at each drop that its record counts for every scope. A drop that an earlier build recorded has no such mark and stays silent there. `Read.ScopedCopy` has the feed of a label scope and the number that it counts versions by. |
 | the marker's row | `Read.EraseRepair`: the slices put again after a marker are those that the key still holds. |
-| a lane of a declared column | Read: `check_erases_of_other_lanes` ends the lane where the marker is on another one. |
 -/
 
 namespace RTDB.Read.FeedCopy

@@ -47,7 +47,7 @@ The retained stamp survives even when the answer does not.
 The native boundary starts with canonical round-trip validation in `family/request.rs` and typed encoding in `adapter/fingerprint.rs`.
 A peer forwards the canonical request. The log keeps the recorded request, formed from it and its answer in `family/request/recorded.rs`.
 `transact/adapter_resolve/judgment.rs` constructs the frame and receipt before staging finishes.
-`transact/entry.rs` puts owner metadata, event admission and wakeup retirements outside the payload from `transact/outcome.rs::encode_for_entry`.
+`transact/entry.rs` puts owner metadata and event admission outside the payload from `transact/outcome.rs::encode_for_entry`.
 The payload retains effects and receipt units, and its frame restores adapter evidence on decode.
 `EntryBatch::read_with_trust_admission` rejoins owner sections before positioned replay and `adapter_resolve/replay.rs::check_record` checks the actual predecessor, identity and applicable lowered effects.
 `transact/checked.rs::Checked` is the one door to that check, and a transaction state applies only a `Checked` record.
@@ -135,7 +135,7 @@ Neither says that each operation led to its row change. That is the judge's work
 **The change feed** of typed tables shows the row changes, not the operations.
 Within its retained window and the scope of the reader, the events of a commit come in the order in which the writes were made.
 Two writes to one row in one commit are two events, and an add shows the resulting row.
-An operation that changed no row shows nothing, and neither does a deadline, a wakeup or a fence.
+An operation that changed no row shows nothing, and neither does a deadline, a change interest or a fence.
 
 - Rows that RTDB wrote on its own account appear under its own tables.
 - An erase replaces the content of an earlier event with an erased event. A restore takes the undone interval out.
@@ -205,7 +205,7 @@ Fuel and byte limits charge each evaluation, excluding host row materialization,
 
 The canonical request stores the digest and scaled adds without a callable adapter.
 The positive amount is determined by any scaled nonzero registered delta and its plan.
-An empty alternative needs a frame reason distinct from a wakeup-only order.
+An empty alternative needs a frame reason distinct from an order that only edits interests.
 Both become distinguishable on recovery from a malformed effect-free frame.
 The writer and follower bind ordered condition results to their puts and retain read dependencies for redaction.
 After restock, the same scoped key and body recover the denial while a different image conflicts within the comparison window.
@@ -1007,75 +1007,26 @@ The applied receipt retains this terminal commitment for exact retries after the
 The normal typed receipt-retention bound and key-conflict outcomes apply.
 
 
-## Wakeup interest edits (R73)
+## Change interest edits (R73)
 
-The hosted and embedded Data Submit routes admit the additive wakeup mutation under the release capability `typed.wakeup-dues`.
-On a single owner, Stage stores the edit in the part, and Publish applies the selected branch's edits through the inline Submit decision.
-`MemoryDatabase` runs the common wakeup decision on the selected branch before publishing its rows or recording its receipt.
-The embedded owner uses its root's private creation key to derive the lineage IID subkey and shares that subkey with its forks.
-The applied receipt of an enrollment supplies its inclusive starting version for matching changes.
-The owner applies the selected branch's enrollments and withdrawals before matching that branch's row changes.
-A consumer discovers pending wakes using Cell FiredDeadlines with its source table, purpose `wakeup-lane` and the row-key prefix `0xffff` followed by its 16-byte interest id.
-The remainder of the row key is the member place, and the due event carries the exact generation.
-The handler advances the cursor in the guarded Submit that records its own writes, naming the event and the consumed version.
-The writer's firing gate finds the changes such an Advance consumes by the signed row addresses of the place and takes at most 4,096 of them (`ChangeLimits::event_limit`): commits for a non-keyed wakeup, events of the lane for a keyed one.
-Quiet versions between them count for nothing, and a range without a change passes when the signed addresses cover it.
-For a longer range the caller sends one Submit for each part, with an earlier `through` and its own effects and guards.
-A non-keyed part that spans at most 4,096 versions always fits.
-A keyed part ends at a commit cursor, or at an event cursor of a keyed Changes page when one commit alone holds more events of the lane.
-After a part commits, the change it left uncovered is armed under a new event at once, and the next part names that event.
-A range can start with changes that the writer cannot name, and a firing over it is refused, because the gap cannot be told from a range without a change.
-There are three reasons, and a version has the first that holds: it is below the raised history floor, a fork inherits it from its parent, or it was committed before the line signed its row addresses.
-The caller has one way on: it gives those changes up and says so in `lost` of the Advance (`NamedLine::lost`).
-The value holds the last lost version, at most the version of `through`, and the reason of that version.
-The refusal names it. On the wire it is `HistoryLost`; in process it is `rtdb.adapter/cut-retired` with the current floor or `rtdb/changes-unsigned`, and `LostHistory::of_anomaly` reads the value from either.
-A caller therefore sends the firing without a statement first, and states only what RTDB answered.
-Any other statement is refused. One over history that the writer can name entirely is refused as `NothingLost` (`rtdb.adapter/nothing-lost`), and the caller then consumes the range.
-So a cursor passes changes that its caller never saw only over a loss that the writer confirms (Verus area `stated_loss`).
-The changes after the loss are judged as always, and only they count against the 4,096. The recorded request keeps the statement.
-Only an Advance beside an effect can state a loss.
-In a fork, the first firing of each inherited place of a non-keyed wakeup needs one, because the place starts at its enrollment. A keyed lane with a pending wake needs one too: the birth keeps the wake and the cursor, so the first page names the loss through the birth.
-A keyed lane without a wake was owed nothing. It starts at the birth and loses nothing (Verus area `lane_birth`).
-A wake that has seen a loss does not end before its lane has passed it, also when the layout changes first (`NamedLine::lost_work`).
-Every Changes page says in `left_out` what its start leaves out, whether it is live, sealed, inherited by a fork or read after a restore.
-A keyed page that starts before the signed line names the last version that nobody can name, holds the changes after it, and so tells the reader how far to rebuild. It is the loss that a firing over the same range states.
-A line that records no start names no version: the page says that the loss is unrecorded.
-Below the raised floor there is no page at all, but an expired cursor that is retired at the floor. A page of rows read in full leaves nothing out and says so. A client refuses a page that says neither.
-The ordinary Changes feed may still show the rows of an inherited or unsigned range. The statement says that the gate judged no source there, so a handler that wants those rows reads them and still gives the range up.
-An instant series table signs no row address for its edits.
-A non-keyed wakeup can follow such a table: each edit wakes it as a row change does (`row_deadlines::wakeups::observe`), and the gate takes the commits of a range from the edits that the head retains (`firing_sources::changed_series`).
-Those leave as the read floor rises, also without an ordered raise. A range that starts before them is lost up to the oldest of them, for the reason `below-floor`, and the firing states that as any other loss.
-An erase blanks a retained edit down to its table, so its commit is named for every place, and the gate reads the committed entry to say whether it was of this one. A source whose committed entry holds an erased sample is retired, as an erased row is.
-Where that entry is no longer retained, the commit counts as an erased source of the place, so no effect rests on it.
-An erase that takes a sample wakes every wakeup of the sample's place, at the version of the erase (`InterestIndex::observe_places`).
-A restore below an erase wakes the places that it can still name, and tells every enrollment on a table of a loss where it cannot (`restored_wake::told_of`, `WakeupRegistry::unnamed_losses`). That loss is one wake at `WakeupLaneAddress::of_enrollment`, settled by the firing that names exactly its version.
-A restore that could undo the wake of an erase whose ledger entry is retired is refused before its record (`ForkHistory::require_named_erases`). If an entry retires after that judgement, `places_consumed_at` tells every enrollment on every followed table.
-The writer takes the places from the fold of the erase (`StagedWrite::erased_series`), and the head keeps only the table. They name no series and no time, so a wakeup on a part of the key range is woken as well.
-A page from before the erase then answers an expired cursor that is cut at the applied head, or for a reader of labels one that is only to be read anew there. This names no row. It rests on the server's word: no evidence shows the reader that an erase was the cause. The wakeup does not stop: its handler rebuilds once, and the next page starts at that head.
-The page sends no erased range, because such a range promises that the rows it leaves standing follow it.
-The firing gate judges no source for the erase, since the erase edits no series.
-An erase that a fork takes over from its parent wakes the fork's wakeups as well.
-The resolution of the erase names the rows that the fork wrote itself, so its record wakes their places as any erase does.
-The rows and samples that the fork inherits are named by no record of the fork. Its lineage mask wakes their places (`MaskedPlaces`).
-Before the mask is appended, the writer reads the storage key of each subject that the ledger names and this history holds, for the tables that a wakeup follows, without any mask (`HeadState::rows_under_masks`).
-A row that has changed since is named too, because a wakeup can keep a copy of the erased version.
-The mask signs no address, so the lane of such a row is unknown and every lane of its place is woken.
-The mask is no source of a firing: no account ordered it in the fork, and the firing holds nothing of it to judge. The feed of the place ends once for it, as above.
-The mask writes no batch, so it lies above the cut of the head. The gate therefore takes the last applied record as the predecessor of a firing (`last_record`), which is where a page of changes ends. With the cut in its place, a firing on a quiet fork would be refused until the next commit.
-A keyed wakeup finds its changes by signed addresses alone, so its enrollment on an instant series is refused.
+`Mutation::Interest` declares or withdraws a [change interest](control-plane.md#declared-change-interests-r73) in an arm, beside its rows and row deadlines.
+The hosted and embedded Data Submit routes admit it under the release capability `typed.change-interests`.
+An edit needs unrestricted read authority, because an interest can select every place of its table.
+The judge asks for it before it reads a row, so the refusal tells nothing of one.
+The deadline of a declaration has to be on a row that lives after the arm. The arm can put that row itself.
+An arm edits one interest at most once.
 
-A wakeup is woken by the rows that a commit changes and judged by the addresses that the commit signs.
-Both sides read the row from `Effect::changed_row`, and the author refuses its own record when an effect changes a row of a typed table and signs no address of it (`db_writer::owes_an_address`).
-So no change can be matched and stay unnamed. The Verus law `a_judged_range_leaves_no_matched_commit_out` takes that as its premise.
-An erase that reached no version changed no row: it wakes nothing and signs nothing.
-Three changes have no address by design: a series edit, which the head retains itself, the rows that a family erase or a scoped erase ends without naming them, and an inherited erase. The owner orders the last two itself, and no firing has to be authorized over them.
-The enroller can withdraw its interest through the same Submit route.
-A withdrawal states in `owed` what happens to work the enrollment still owes: a wake, armed or fired, that nobody consumed.
-There is no default, and a request without the statement is invalid.
-`refuse` turns the withdrawal down with a conflict while such a wake exists. The conflict is not recorded, so the same request can be sent again after the wake is consumed.
-`give up` ends every such wake, and no wakeup follows for the changes behind it.
-The writer judges `refuse` before the append, for every arm of the request, and again in the append against the slots it is about to end.
-A change of the withdrawing commit itself wakes nothing, because withdrawals apply before the commit's rows are matched.
+`rtdb_typed::submit::interest::InterestRegistry::decide` is the one decision for both hosts.
+It returns the slot edits and, where an interest began or ended, the registry that follows. Both settle with the rows and the receipt.
+A refusal of the decision is `Refusal::Interest`, and nothing of the arm is applied.
+
+A change is matched by the table and the place of its row, from `Effect::changed_row`.
+The author refuses its own record when an effect changes a row of a typed table and signs no address of it (`db_writer::owes_an_address`), so matching and signing cannot disagree about what changed.
+An edit of an instant series is a change of its place.
+The places that lost a sample come from the fold of the erase (`StagedWrite::erased_series`), and the rows that a fork inherits and an ancestor's erase takes come from its lineage mask (`MaskedPlaces`).
+
+A handler ends its event with `RowDeadline Cancel` in the submission of its effects.
+A stale event refuses that submission as a whole, so of two handlers for one event one commits.
 
 ### Native retries after a name rebind
 

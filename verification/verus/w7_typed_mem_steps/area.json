@@ -1,12 +1,10 @@
 {
-  "summary": "Pure decision, validation, evolution, bound-ledger, lane-partition, wakeup-gating, retention, source-budget, submission, and decided-install steps carved from typed and typed-memory.",
+  "summary": "Pure decision, validation, evolution, bound-ledger, retention, source-budget, submission, and decided-install steps carved from typed and typed-memory.",
   "caller_sources": [
     "rust/crates/typed/src/model.rs",
     "rust/crates/typed/src/bound.rs",
     "rust/crates/typed/src/fence.rs",
     "rust/crates/typed/src/workspace.rs",
-    "rust/crates/typed/src/changes/lanes.rs",
-    "rust/crates/typed/src/submit/wakeup_lane.rs",
     "rust/crates/typed-memory/src/durable/maintenance.rs",
     "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
@@ -60,22 +58,6 @@
     "proof::workspace_step::is_over_limit": "rust/crates/typed/src/workspace/workspace_step.rs",
     "proof::workspace_step::should_propagate_release": "rust/crates/typed/src/workspace/workspace_step.rs",
     "proof::workspace_step::should_drop_release": "rust/crates/typed/src/workspace/workspace_step.rs",
-    "proof::lanes_step::frontier_segment_valid": "rust/crates/typed/src/changes/lanes_step.rs",
-    "proof::lanes_step::revision_override_valid": "rust/crates/typed/src/changes/lanes_step.rs",
-    "proof::lanes_step::retire_header_valid": "rust/crates/typed/src/changes/lanes_step.rs",
-    "proof::lanes_step::retire_source_valid": "rust/crates/typed/src/changes/lanes_step.rs",
-    "proof::lanes_step::successor_event_needs_tweak": "rust/crates/typed/src/changes/lanes_step.rs",
-    "proof::lanes_step::member_sealed_valid": "rust/crates/typed/src/changes/lanes_step.rs",
-    "proof::lanes_step::member_consume_after": "rust/crates/typed/src/changes/lanes_step.rs",
-    "proof::wakeup_lane_step::read_scope_is_unrestricted": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::retry_conflict_kind": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::interest_check_verdict": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::place_len_valid": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::family_len_valid": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::repartition_mutation_valid": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::lane_mutation_valid": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::arm_is_gated": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-    "proof::wakeup_lane_step::event_bytes_need_tweak": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
     "proof::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::child_stamp": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::extend_family_order": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -101,7 +83,6 @@
     "proof::retention_step::refused_pin_record": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::laws::definite_refusal_captures_once": "verification/verus/w7_typed_mem_steps/laws.rs",
     "proof::retention_step::snapshot_pin_in_bounds": "rust/crates/typed-memory/src/memory/retention_step.rs",
-    "proof::retention_step::tells_no_more_wakeup": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::first_told_version": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::event_list_ended": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::should_end_floor_commit": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -125,8 +106,7 @@
     "proof::decided_step::applied_payload_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::decided_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
-    "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs",
-    "proof::decided_step::should_apply_wakeups": "rust/crates/typed-memory/src/memory/decided_step.rs"
+    "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs"
   },
   "controls": {
     "capture_despite_forked_ancestry": {
@@ -884,278 +864,6 @@
         }
       ]
     },
-    "w7_lanes_frontier_ignores_grid_align": {
-      "defect": "Ignores GRID_WIDTH alignment in frontier validation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "find": "        && end % GRID_WIDTH == 0\n        && cursor_ver <= at",
-          "replace": "        && cursor_ver <= at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "function": "frontier_segment_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_lanes_revision_allows_equal_layout_gen": {
-      "defect": "Allows revision override at layout generation instead of strictly after.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "find": "    in_layout && rev_at > layout_gen && rev_at <= at\n}",
-          "replace": "    in_layout && rev_at >= layout_gen && rev_at <= at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "function": "revision_override_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_lanes_retire_allows_empty": {
-      "defect": "Allows empty retirement source set.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "find": "pub fn retire_header_valid(sources_empty: bool, revised_at: u64, at: u64) -> bool {\n    !sources_empty && revised_at < at\n}",
-          "replace": "pub fn retire_header_valid(sources_empty: bool, revised_at: u64, at: u64) -> bool {\n    revised_at < at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "function": "retire_header_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_lanes_retire_source_ignores_owed": {
-      "defect": "Allows retiring a source that is not owed.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "find": "    is_event && cursor_ver < at && in_range && owed\n}",
-          "replace": "    is_event && cursor_ver < at && in_range\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "function": "retire_source_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_lanes_successor_ignores_zero": {
-      "defect": "Does not tweak all-zero successor event id.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "find": "pub fn successor_event_needs_tweak(is_zero: bool, same_as_firing: bool) -> bool {\n    is_zero || same_as_firing\n}",
-          "replace": "pub fn successor_event_needs_tweak(is_zero: bool, same_as_firing: bool) -> bool {\n    same_as_firing\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "function": "successor_event_needs_tweak",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_lanes_member_sealed_allows_empty": {
-      "defect": "Allows non-advancing member firing cursor.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "find": "pub fn member_sealed_valid(after: u64, through: u64) -> bool {\n    through > after\n}",
-          "replace": "pub fn member_sealed_valid(after: u64, through: u64) -> bool {\n    through >= after\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "function": "member_sealed_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_lanes_member_consume_regresses": {
-      "defect": "Returns min instead of max on member consume.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "find": "pub fn member_consume_after(after: u64, through: u64) -> u64 {\n    if after >= through { after } else { through }\n}",
-          "replace": "pub fn member_consume_after(after: u64, through: u64) -> u64 {\n    if after <= through { after } else { through }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/lanes_step.rs",
-          "function": "member_consume_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_scope_always_allowed": {
-      "defect": "Permits wakeup operations under restricted read scope.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "pub fn read_scope_is_unrestricted(is_unrestricted: bool) -> bool {\n    is_unrestricted\n}",
-          "replace": "pub fn read_scope_is_unrestricted(is_unrestricted: bool) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "read_scope_is_unrestricted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_retry_hides_repartition": {
-      "defect": "Classifies keyed lane-count mismatch as Matches.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "    } else if same_keyed_identity {\n        RetryConflictKind::UseRepartition\n    }",
-          "replace": "    } else if same_keyed_identity {\n        RetryConflictKind::Matches\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "retry_conflict_kind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_interest_allows_range_and_keyed": {
-      "defect": "Allows an interest with both range and keyed layout.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "    } else if has_keyed && has_range {\n        InterestCheckVerdict::RangeAndKeyed\n    }",
-          "replace": "    } else if has_keyed && has_range {\n        InterestCheckVerdict::Ok\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "interest_check_verdict",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_place_allows_empty": {
-      "defect": "Allows empty member selector place.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "pub fn place_len_valid(len: usize, max_bytes: usize) -> bool {\n    len > 0 && len <= max_bytes\n}",
-          "replace": "pub fn place_len_valid(len: usize, max_bytes: usize) -> bool {\n    len <= max_bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "place_len_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_family_off_by_one": {
-      "defect": "Rejects family prefix at exact max_bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "pub fn family_len_valid(len: usize, max_bytes: usize) -> bool {\n    len <= max_bytes\n}",
-          "replace": "pub fn family_len_valid(len: usize, max_bytes: usize) -> bool {\n    len < max_bytes\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "family_len_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_repartition_allows_zero_gen": {
-      "defect": "Accepts zero expected_gen in repartition mutation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "pub fn repartition_mutation_valid(id_not_nil: bool, expected_gen: u64) -> bool {\n    id_not_nil && expected_gen != 0\n}",
-          "replace": "pub fn repartition_mutation_valid(id_not_nil: bool, expected_gen: u64) -> bool {\n    id_not_nil\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "repartition_mutation_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_lane_mut_ignores_revised_order": {
-      "defect": "Allows revised_at earlier than layout_gen.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "        && layout_gen != 0\n        && revised_at >= layout_gen\n        && firing_not_nil",
-          "replace": "        && layout_gen != 0\n        && firing_not_nil"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "lane_mutation_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_arm_gated_without_effects": {
-      "defect": "Gates a bare consume arm without effects.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "pub fn arm_is_gated(has_effects: bool, consumes_len: usize) -> bool {\n    has_effects && consumes_len > 0\n}",
-          "replace": "pub fn arm_is_gated(has_effects: bool, consumes_len: usize) -> bool {\n    consumes_len > 0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "arm_is_gated",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_wakeup_event_bytes_ignores_same_prev": {
-      "defect": "Allows regenerated event id equal to previous.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "find": "pub fn event_bytes_need_tweak(is_zero: bool, same_as_prev: bool) -> bool {\n    is_zero || same_as_prev\n}",
-          "replace": "pub fn event_bytes_need_tweak(is_zero: bool, same_as_prev: bool) -> bool {\n    is_zero\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/wakeup_lane_step.rs",
-          "function": "event_bytes_need_tweak",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w7_retention_retained_floor_step_rejects_progress": {
       "defect": "Never advances a collectible floor.",
       "mutate": [
@@ -1356,23 +1064,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
           "function": "snapshot_pin_in_bounds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_retention_tells_no_more_ignores_ordinal": {
-      "defect": "Treats wakeup standing inside floor commit as done.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-          "find": "    match wakeup_ver {\n        Some(v) => v != floor || !wakeup_has_ordinal,\n        None => true,\n    }\n}",
-          "replace": "    match wakeup_ver {\n        Some(v) => v != floor || true,\n        None => true,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
-          "function": "tells_no_more_wakeup",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1764,23 +1455,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
           "function": "custody_edep_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w7_decided_apply_wakeups_without_branch": {
-      "defect": "Applies wakeups even on refused decision with no branch.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "find": "    has_branch && !(arm_wakeups_empty && state_wakeups_empty)\n}",
-          "replace": "    !(arm_wakeups_empty && state_wakeups_empty)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "function": "should_apply_wakeups",
           "category": "postcondition not satisfied"
         }
       ]

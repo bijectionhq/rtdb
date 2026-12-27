@@ -32,7 +32,6 @@
     "proof::adapter_read_w30_step::reads_backfill": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
     "proof::adapter_read_w30_step::may_share_buffers": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
     "proof::adapter_read_w30_step::opens_source": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
-    "proof::decisions_w30_step::may_store_deadlines": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::opening_stands": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::takes_prepared": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
@@ -361,23 +360,6 @@
         {
           "file": "rust/crates/database/src/feeds/adapter_read/adapter_read_w30_step.rs",
           "function": "opens_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w30_c07_decisions_may_store_deadlines": {
-      "defect": "Stores a deadline without a seat.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "find": "pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {\n    store && seat\n}",
-          "replace": "pub(super) fn may_store_deadlines(store: bool, seat: bool) -> bool {\n    store\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
-          "function": "may_store_deadlines",
           "category": "postcondition not satisfied"
         }
       ]

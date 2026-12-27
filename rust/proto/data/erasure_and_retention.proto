@@ -735,7 +735,7 @@ message RaiseFloorRequest {
 
 enum FloorHolder {
   FLOOR_HOLDER_UNSPECIFIED = 0;
-  // A live history pin, feed Hold, or durable keyed lane.
+  // A live history pin or feed Hold.
   FLOOR_HOLDER_HOLD = 1;
   // A live scoped hold.
   FLOOR_HOLDER_SCOPED_HOLD = 2;
@@ -769,8 +769,7 @@ message FloorClamp {
   reserved 3;
   reserved "shard";
   // With HOLD, the pins that hold below the cut asked for. Absent for a caller
-  // who may not read every row of the database, and where no pin is the clamp
-  // but a wakeup lane.
+  // who may not read every row of the database.
   HoldingPins pins = 4;
 }
 

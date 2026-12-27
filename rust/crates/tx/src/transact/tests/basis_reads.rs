@@ -14,7 +14,6 @@ use rtdb_typed::{
 use rtdb_index_witness::witness::WitnessEvidence;
 
 use super::*;
-use crate::model::OpenedWitness;
 
 const ID: &[u8] = &[1];
 
@@ -88,7 +87,7 @@ fn witness(owner: &TransactState) -> WitnessEvidence<WitnessSelection, SummaryWi
 fn witnessed(key: u8, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> GuardedWrite {
     let sealed = vec![7; 24];
     let mut request = request(key, vec![Guard::Witnessed { sealed: sealed.clone() }], vec![put_beside()]);
-    request.adapter.as_mut().unwrap().witnesses.insert(sealed, Ok(OpenedWitness::Derived(witness.clone())));
+    request.adapter.as_mut().unwrap().witnesses.insert(sealed, Ok(witness.clone()));
     request
 }
 

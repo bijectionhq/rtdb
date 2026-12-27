@@ -19,8 +19,8 @@ A maintained view reads a feed and has to hear of each change that can move it. 
 * An erase can end another feed although its reader never held the row (`an_erase_of_a_strange_row_can_end_a_feed`). The
   erase leaves no label of the row. A reader of labels ends where the batch of the erase names a label that he reads, be it for
   another row of the batch, and where the store does not hold those labels: an erase by unit before it names its rows, an erase
-  of another database, a batch that the head let go. A keyed lane ends at an erase in its place that signed no address, and a
-  lane of a declared column at the erase of a row that was put again under another value. A feed of samples ends at each erase
+  of another database, a batch that the head let go. A feed of one place ends at an erase in its place that signed no address.
+  A feed of samples ends at each erase
   in its table that names no sample. No filter is asked. What such an end tells a reader is not modelled here: a reader of every
   row learns whether an erase or a lost history was the cause, and a reader of labels does not (Verus `feed_end`).
 * `a_feed_gives_the_sweep_of_an_admitted_row`: an expiry. No event stands at the instant at which a row expires. The writer's
@@ -42,7 +42,7 @@ Here a commit counts also where its events cancel out, pages divide a commit, an
 | `holds` of a page | It is what the search for the touches owes (`collect_touches`), and it is an inclusion: a page can give more. `Read.FeedSources` has it that the live batches, files, cold runs and pages together bring each event of a row that has a readable put in the range, where each stored bound holds its rows. A write that no erase hides has such a put: the image that it wrote, or one that it replaced. Read: `feed_signed_histories` leaves out only rows for which no signed address of the window stands. `project_row_touches` gives each event of a history that lies in the window, with every image that it replaced. Verus `window_events` (`oldest_first`) has it of one history, and `FeedPage.a_page_gives_each_stored_version` joins the histories. |
 | the stop of a page | Read: the next cursor is the last event that the page gives, or its last version, and `request.retains_event` starts the next page after it. |
 | `recorded` | Read: an entry that hides a row names it at its own version, or it closes the units and leaves the names to later entries. Such a closing is told to each table that it can have taken a row of (`add_closing_touches`): to every table until the last entry has named the rows, and then to those with a named row (`EraseNotice.a_passed_table_lost_no_row`). An erase of an ancestor has a version here only from the record that reflects it. |
-| `stops` | A reader who asks on gets to `through` or an answer that ends the feed. That an answer has no other cause than one of `Ends` is read. An erase ends a feed only by `EraseNotice::End`: `erase_ends_feed`, `add_closing_touches`, `check_unsigned_erases`, `check_erases_of_other_lanes` and `interval_erases`, and in the embedded engine `read_change_page`. A refused request, such as a projection that the definition does not allow, is no answer of a feed. Nor is the end of a live stream on a fork whose ancestor erased, or a page that an erase outran: the reader asks again from the same cursor. |
+| `stops` | A reader who asks on gets to `through` or an answer that ends the feed. That an answer has no other cause than one of `Ends` is read. An erase ends a feed only by `EraseNotice::End`: `erase_ends_feed`, `add_closing_touches`, `check_unsigned_erases` and `interval_erases`, and in the embedded engine `read_change_page`. A refused request, such as a projection that the definition does not allow, is no answer of a feed. Nor is the end of a live stream on a fork whose ancestor erased, or a page that an erase outran: the reader asks again from the same cursor. |
 | `maybe` | The store cannot rule out that the erase at this version took a row under a label that the reader reads (`read_erased`). It holds also for an erase of rows that he never held. |
 | `before` | The images that stood when the event came. One that an erase took earlier is not replaced by the event: its own marker ended it. |
 -/
@@ -178,7 +178,7 @@ theorem a_chain_leaves_no_gap (chain : Pages r log start pages last) :
       exact ⟨q, List.mem_cons_of_mem _ inside, gives⟩
 
 /-- Why a feed from the version `after` can end before `through`. `names` says that the feed can name each erased row to a
-reader who reads it, which a keyed lane and a feed of samples cannot. `maybe g`: nothing that the store holds rules out that the
+reader who reads it, which a feed of one place and a feed of samples cannot. `maybe g`: nothing that the store holds rules out that the
 erase at `g` took a row under a label of the reader. `floor` is the first version that a cursor can still stand at
 (`FeedPage.expired`), and `undone` names the restores by their cap and marker. -/
 inductive Ends (r : Reader V) (log : List (Entry K V)) (names : Bool) (maybe : Nat → Prop) (floor after through : Nat)
@@ -281,7 +281,7 @@ theorem a_feed_gives_each_schema_change (chain : Pages r log start pages last)
     obtain ⟨p, inside, gives⟩ := a_chain_leaves_no_gap chain _ mem later reached
     exact Or.inl ⟨p, inside, gives rfl⟩
 
-/-- Control: an erase of row 7 ends the feed of a reader of labels who never held it, and also a lane. The case cannot ask
+/-- Control: an erase of row 7 ends the feed of a reader of labels who never held it, and also a feed of one place. The case cannot ask
 that the reader held the row. -/
 theorem an_erase_of_a_strange_row_can_end_a_feed :
     let log : List (Entry Nat Nat) := [(3, .marker 7)]

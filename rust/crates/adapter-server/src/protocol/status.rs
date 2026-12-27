@@ -210,14 +210,14 @@ fn class(reason: &Reason) -> Class {
         Reason::NotWriter(_) | Reason::Redirect(_) => Class::NotTheWriter,
         Reason::AppendEnvelopeExceeded(_) => Class::TooLarge,
         Reason::Unauthorized(_) => Class::Unauthenticated,
-        Reason::FenceEnrolledCellMove(_) | Reason::WakeupAuthorityRevoked(_) | Reason::NoStableActor(_)
+        Reason::FenceEnrolledCellMove(_) | Reason::NoStableActor(_)
         | Reason::LifecycleCapabilityRequired(_)
         | Reason::ConfigurationDrift(_) | Reason::Forbidden(_) | Reason::DatabaseIdTaken(_) | Reason::ImmutableLineage(_)
         | Reason::ConstraintAboveWriter(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) => Class::Forbidden,
         Reason::FounderAuthorityIntegrity(_) | Reason::NotAFounder(_) | Reason::ClientAdmissionTagInvalid(_)
         | Reason::ClientAdmissionTagTooLarge(_) | Reason::OutOfWindow(_) | Reason::InvalidPredicate(_) | Reason::RowPageUnbounded(_)
-        | Reason::KeyColumnChanged(_) | Reason::MemberIpv4(_) | Reason::UnitIdTooShort(_)
+        | Reason::MemberIpv4(_) | Reason::UnitIdTooShort(_)
         | Reason::InvalidReadWitness(_) | Reason::ErasedAggregateField(_) | Reason::VectorWork(_)
         | Reason::LimitExceeded(_) | Reason::InvalidRequest(_) => Class::BadRequest,
         Reason::Unsupported(_) | Reason::ReservationDisabled(_) => Class::Unsupported,
@@ -232,8 +232,7 @@ fn class(reason: &Reason) -> Class {
         | Reason::NotSeat(_) | Reason::NotResident(_) | Reason::VectorUncalibrated(_) | Reason::CertificateRequired(_) =>
             Class::NotYet,
         Reason::BasisRetired(_) | Reason::CursorExpired(_) | Reason::BackupErased(_) | Reason::Conflict(_)
-        | Reason::LayoutGenerationStale(_) | Reason::WakeupFiringNotPending(_) | Reason::WakeupSourcesRetired(_)
-        | Reason::HistoryLost(_) | Reason::NothingLost(_) | Reason::RankedContinuationStale(_)
+        | Reason::RankedContinuationStale(_)
         | Reason::FusionImageConflict(_) | Reason::IncarnationChanged(_)
         | Reason::NotAfterPredecessor(_) | Reason::LeadsTooFar(_) | Reason::AssertFailed(_) | Reason::KeyConflict(_)
         | Reason::PublicationWrongDatabase(_) | Reason::RetryBirthRebound(_)

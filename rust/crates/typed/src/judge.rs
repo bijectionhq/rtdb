@@ -4,13 +4,12 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
 use rtdb_value::{scope::{DecisionSupport, DecisionScope, support::{Basis, basis}}, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, HeldUnit, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
-use crate::submit::{edit_time::written, sorts::Ask};
+use crate::submit::{edit_time::written, interest::InterestEdit, sorts::Ask};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::query::tuple_expr::compare_values;
 use crate::{erase::{hold_cover::covered, open_units::{Barred, open_in_ledger}, HELD_IMAGE, HOLD_ID, SOURCE_ID, held_attachments, held_image, valid_held_attachments}, filter::{Predicate, ValidSelect, places::each_pair}, model::{valid_time::{gap_at, kept_parts}, expiry_live_at, retention_hold_definition, ColumnType, Defined, IndexDef, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
@@ -1031,39 +1030,12 @@ struct Overlay<'v, V> {
     /// Tables this batch put a row version of.
     put: BTreeSet<TableName>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
-    wakeup_keys: BTreeMap<(TableName, Vec<u8>), Vec<Vec<u8>>>,
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
     fn new(view: &'v AtCommit<'v, V>) -> Self {
         Self { view, defs: BTreeMap::new(), staged: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(),
-            rows: BTreeMap::new(), wakeup_keys: BTreeMap::new() }
-    }
-
-    fn guard_wakeup_keys(&mut self, write: &Write) -> Result<(), Refusal> {
-        let Write::Put { table, row } = write else { return Ok(()); };
-        let keys = self.view.view.declared_wakeup_keys(table);
-        if keys.is_empty() { return Ok(()); }
-        let label_column = self.label_column(table);
-        self.view.require_label(label_column, row)?;
-        let refused = |error| Refusal::Wakeup(Box::new(error));
-        let row_key = row.key();
-        if let Some(first) = self.wakeup_keys.get(&(table.clone(), row_key.clone())) {
-            for (key, original) in keys.iter().zip(first) {
-                if key.encode_row(row).map_err(refused)? != *original {
-                    return Err(refused(key.changed()));
-                }
-            }
-        } else {
-            let previous = self.view.view.versions(table, &row_key)?;
-            for prior in previous.iter() {
-                self.view.require_visible(table, prior)?;
-            }
-            let values = keys.iter().map(|key| key.guard_put(previous.iter(), row)).collect::<rtdb_value::error::Result<_>>()
-                .map_err(refused)?;
-            self.wakeup_keys.insert((table.clone(), row_key), values);
-        }
-        Ok(())
+            rows: BTreeMap::new() }
     }
 
     fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
@@ -1455,7 +1427,6 @@ impl Ended {
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
 /// is staged ([`crate::index_projection`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
-    overlay.guard_wakeup_keys(&write)?;
     overlay.record(&write)?;
     writes.push(write);
     Ok(())
@@ -1586,7 +1557,7 @@ fn reach(op: &Mutation, tables: &BTreeSet<&TableName>) -> Reach {
         Mutation::Delta(d) => &d.table,
         Mutation::Add(add) => &add.table,
         Mutation::Erase(_) | Mutation::RequireUnique(_) => return Reach::Any,
-        Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Wakeup(_)
+        Mutation::ExpireIndexStage(_) | Mutation::RowDeadline(_) | Mutation::Interest(_)
         | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. }
         | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => return Reach::None,
     };
@@ -2012,11 +1983,6 @@ fn materialize<'v, V: Predecessor>(
                 {
                     return Err(invalid());
                 }
-                for key in view.declared_wakeup_keys(&def.table) {
-                    if !crate::changes::DeclaredWakeupKey::bind(def, key.column()).is_ok_and(|bound| bound == *key) {
-                        return Err(Refusal::Wakeup(Box::new(key.changed())));
-                    }
-                }
                 // The only earlier schema operation on this table can be a drop.
                 let committed = if overlay.fresh.contains(&def.table) { None } else { view.definition(&def.table)? };
                 let uncovered_fields = match (op, committed) {
@@ -2111,9 +2077,6 @@ fn materialize<'v, V: Predecessor>(
             Mutation::DropTable { table, .. } => {
                 if overlay.defined(table)?.instant_series() { return Err(Refusal::InvalidMutation { mutation }); }
                 judged.require_change(Written::EveryRow)?;
-                if let Some(key) = view.declared_wakeup_keys(table).first() {
-                    return Err(Refusal::Wakeup(Box::new(key.changed())));
-                }
                 // The new generation begins at this position, so a row put before the drop would be a row of the next table.
                 if overlay.put.contains(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 emitted.push(Write::Drop(table.clone()));
@@ -2320,21 +2283,9 @@ fn materialize<'v, V: Predecessor>(
             Mutation::RowDeadline(edit) => {
                 row_deadlines.push(row_deadline_receipt(edit, mutation, identity.fingerprint, identity.time, identity.position)?);
             }
-            Mutation::Wakeup(wakeup) => {
-                wakeup.check().map_err(|_| Refusal::InvalidMutation { mutation })?;
-                if let crate::submit::wakeup_lane::WakeupMutation::Enroll(interest) = wakeup
-                    && let Some(keyed) = interest.keyed()
-                {
-                    let definition = overlay.defined(&interest.table)?;
-                    if definition.instant_series() {
-                        return Err(Refusal::Wakeup(Box::new(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
-                            "A keyed wakeup cannot follow an instant series, whose edits have no row address"))));
-                    }
-                    if let crate::changes::KeySelector::DeclaredColumn(column) = keyed.key() {
-                        crate::changes::DeclaredWakeupKey::bind(&definition, column)
-                            .map_err(|error| Refusal::Wakeup(Box::new(error)))?;
-                    }
-                }
+            Mutation::Interest(edit) => {
+                edit.check().map_err(|_| Refusal::InvalidMutation { mutation })?;
+                if let InterestEdit::Declare(interest) = edit { overlay.defined(&interest.table)?; }
             }
             Mutation::ExpireIndexStage(expiry) => {
                 if stage_live_at(identity.time.0, expiry.expires_at_micros) {
@@ -2425,9 +2376,11 @@ fn materialize<'v, V: Predecessor>(
         }
     }
     // A deadline ends its row when it is due, so an edit of one asks what a delete of that row asks. It is judged on the
-    // versions that the batch leaves.
-    for edit in &row_deadlines {
-        let key = &edit.address.key;
+    // versions that the batch leaves. An interest arms a deadline, so its edit asks the same.
+    let interests: Vec<_> = ops.iter().enumerate()
+        .filter_map(|(mutation, op)| match op { Mutation::Interest(edit) => Some((mutation, edit)), _ => None }).collect();
+    for address in row_deadlines.iter().map(|edit| &edit.address).chain(interests.iter().map(|(_, edit)| edit.deadline())) {
+        let key = &address.key;
         let Some(table) = key.typed_table() else { continue };
         let column = overlay.label_column(&table);
         judged.require_place_write(column, split_key(&key.bytes).map_or(&[][..], |(place, _)| place))?;
@@ -2436,13 +2389,18 @@ fn materialize<'v, V: Predecessor>(
     }
     // A deadline is armed only on a row present at the commit: live at its time in the batch's own overlay, so a row the
     // batch puts or adds to counts and one it removes, or one expired then, does not (NoDeadlineOutlivesItsRow).
-    for edit in row_deadlines.iter().filter(|edit| edit.armed.is_some()) {
-        let key = &edit.address.key;
+    let armed = row_deadlines.iter().filter(|edit| edit.armed.is_some()).map(|edit| (edit.mutation_ordinal as usize, &edit.address));
+    let declared = interests.iter().filter_map(|(mutation, edit)| match edit {
+        InterestEdit::Declare(interest) => Some((*mutation, &interest.deadline)),
+        InterestEdit::Withdraw { .. } => None,
+    });
+    for (mutation, address) in armed.chain(declared) {
+        let key = &address.key;
         let present = match TableName::new(&key.table.schema, &key.table.table) {
             Some(table) => overlay.row(&table, &key.bytes)?.is_some(),
             None => false,
         };
-        if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
+        if !present { return Err(Refusal::RowAbsent { mutation }); }
     }
     take_ends(view, &mut writes)?;
     // Every operation was judged with the erased rows gone. Where the record cannot name them all, later ones name those that

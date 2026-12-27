@@ -374,7 +374,7 @@ A batchable write (no erase, not validation-only) is decided in arrival order on
 The writer checks a pending reservation against the candidate effects before it takes the assigned position.
 A batchable open-window write with a prepared receipt miss can obtain its time evidence in the append quorum round.
 Preparation and side refresh skip Stamp for these writes.
-Explicit grants, time bounds including retry expiry, publication and fence checks, erasures, validation, generation leases, wakeup edits and reservation tickets exclude this path.
+Explicit grants, time bounds including retry expiry, publication and fence checks, erasures, validation, generation leases, interest edits and reservation tickets exclude this path.
 The sequencer takes the maximum of the seat proposal, the retained keeper lower bound, the census floor and the predecessor time plus one microsecond.
 Both the ordinary judge and the pre-resolved judge use that grant and the retained verified lower bound as `now`.
 Each proposed frame supplies its assigned time as a ceiling and the batch takes the minimum of those ceilings.
@@ -565,7 +565,7 @@ A due policy cut or a completed background phase closes refill.
 The same completion check closes fresh submission intake between bursts, so a continuously readable channel cannot repeatedly overtake a finished cut phase.
 On the final retention attempt the writer reserves the turn from the start of the search.
 This prevents fresh deadline edits from continually displacing the observed directory while leaving withdrawal available.
-The writer still checks the current pins, wakeup roots, floor, segment and keeper comparison before committing retention.
+The writer still checks the current pins, slot roots, floor, segment and keeper comparison before committing retention.
 A foreground turn between prepared publications has one window regardless of depth.
 The node's `burstCapacity` bounds the single-owner writer's drained, staged and in-flight work, including joined retries, and defaults to 64 writes.
 A completed burst reports total and longest intake staging time, capacity waits, and time selecting with an outstanding append, including wakeups for controls and new work.

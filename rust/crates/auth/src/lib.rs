@@ -319,73 +319,6 @@ impl AuthConfig {
         ids.sort_unstable();
         Ok(hash_policy_ids(&ids))
     }
-
-    /// The account of `realm` that this configuration knows and whose opaque key is `actor`. A record names an account by
-    /// that key alone, so the configuration derives the key of each account that it lists.
-    fn listed_account(
-        &self, realm: &rtdb_domain::names::CellName, actor: &rtdb_domain::tenant::ActorKey,
-    ) -> Option<rtdb_domain::tenant::TenantSelector> {
-        use rtdb_domain::tenant::TenantSelector;
-
-        let local = |subject: &str, incarnation| TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned(), incarnation };
-        let listed: Box<dyn Iterator<Item = TenantSelector> + '_> = match self {
-            Self::Disabled => Box::new(std::iter::empty()),
-            Self::SingleRootUser { .. } | Self::InsecureLocalRoot => Box::new(std::iter::once(local(ROOT_USERNAME, AccountIncarnation::ROOT))),
-            Self::UserList { users, .. } => Box::new(users.iter().map(move |(name, account)| local(name, account.incarnation))),
-            Self::OpenIdConnect(config) => Box::new(config.grants.keys().map(|subject| TenantSelector::Oidc {
-                issuer: config.issuer_url.clone(), subject: subject.clone(),
-            })),
-        };
-        listed.into_iter().find(|account| account.actor_key(realm).as_ref() == Some(actor))
-    }
-
-    /// The configured access policy of `actor` in `realm`, if this configuration names that account: for a local account,
-    /// the same name at the same incarnation, so a name given to another person leaves nothing its predecessor recorded
-    /// covered by the new grants.
-    fn account_policy(&self, realm: &rtdb_domain::names::CellName, actor: &rtdb_domain::tenant::TenantSelector) -> Result<Option<AccessPolicy>> {
-        use rtdb_domain::tenant::TenantSelector;
-
-        let (actor_kind, realm_eq, subject_is_root, incarnation_is_root, user_match, issuer_eq) = match actor {
-            TenantSelector::Local { realm: named, subject, incarnation } => {
-                let user_match = match self {
-                    Self::UserList { users, .. } => users.get(subject).is_some_and(|a| a.incarnation == *incarnation),
-                    _ => false,
-                };
-                (auth_step::ActorKind::Local, named == realm, subject == ROOT_USERNAME, *incarnation == AccountIncarnation::ROOT, user_match, false)
-            }
-            TenantSelector::Oidc { issuer, .. } => {
-                let issuer_eq = match self {
-                    Self::OpenIdConnect(config) => *issuer == config.issuer_url,
-                    _ => false,
-                };
-                (auth_step::ActorKind::Oidc, false, false, false, false, issuer_eq)
-            }
-            _ => (auth_step::ActorKind::Other, false, false, false, false, false),
-        };
-        let lookup = auth_step::account_policy_kind(
-            self.mode_kind(), actor_kind, realm_eq, subject_is_root, incarnation_is_root, user_match, issuer_eq,
-        );
-        self.resolve_account_policy(lookup, actor)
-    }
-
-    fn resolve_account_policy(
-        &self,
-        lookup: auth_step::AccountPolicyLookup,
-        actor: &rtdb_domain::tenant::TenantSelector,
-    ) -> Result<Option<AccessPolicy>> {
-        use rtdb_domain::tenant::TenantSelector;
-
-        Ok(match (lookup, self, actor) {
-            (auth_step::AccountPolicyLookup::Superuser, _, _) => Some(AccessPolicy::superuser()?),
-            (auth_step::AccountPolicyLookup::UserGrant, Self::UserList { grants, .. }, TenantSelector::Local { subject, .. }) => {
-                grants.get(subject).map(|grants| AccessPolicy::for_account(Some(grants)))
-            }
-            (auth_step::AccountPolicyLookup::OidcGrant, Self::OpenIdConnect(config), TenantSelector::Oidc { subject, .. }) => {
-                config.grants.get(subject).map(|grants| AccessPolicy::for_account(Some(grants)))
-            }
-            _ => None,
-        })
-    }
 }
 
 fn hash_policy_ids(ids: &[[u8; 32]]) -> [u8; 32] {
@@ -395,38 +328,6 @@ fn hash_policy_ids(ids: &[[u8; 32]]) -> [u8; 32] {
         hash.update(id);
     }
     hash.finalize().into()
-}
-
-/// The cell's effective configured policy, admitted only as the verified preimage of the configured revision the
-/// grant-root stream recorded: it decides whether a configured or development grant still gives Write on one database.
-pub struct RecordedConfiguredPolicy {
-    config: Arc<AuthConfig>,
-    realm: rtdb_domain::names::CellName,
-    database: String,
-}
-
-impl RecordedConfiguredPolicy {
-    /// Refuses with the definite configuration drift identity unless `config` digests to the `recorded` revision.
-    pub fn verified(config: Arc<AuthConfig>, realm: rtdb_domain::names::CellName, database: String, recorded: &[u8; 32]) -> Result<Self> {
-        if config.policy_digest(&realm)? != *recorded {
-            return Err(Anomaly::from_code(rtdb_trust::errors::CONFIGURATION_DRIFT,
-                "The node's configured access policy differs from the cell's recorded revision"));
-        }
-        Ok(Self { config, realm, database })
-    }
-}
-
-impl rtdb_trust::authorization::RecordedWriteCoverage for RecordedConfiguredPolicy {
-    fn covers_write(&self, actor: &rtdb_domain::tenant::ActorKey, labels: &[Vec<u8>]) -> bool {
-        let Some(account) = self.config.listed_account(&self.realm, actor) else { return false };
-        let Ok(Some(policy)) = self.config.account_policy(&self.realm, &account) else { return false };
-        let grant = policy.grant_on(&self.database);
-        let (all, each) = match &grant.labels {
-            LabelCoverage::All => (true, true),
-            LabelCoverage::Only(scope) => (false, labels.iter().all(|label| scope.write.contains(label))),
-        };
-        login_step::covers_write(grant.rights.contains(Right::Write), all, each)
-    }
 }
 
 enum Authentication {
@@ -1029,57 +930,6 @@ mod tests {
             }
             rtdb_domain::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3)
         }
-    }
-
-    #[test]
-    fn a_recorded_policy_withdraws_only_write_coverage_and_refuses_an_unrecorded_preimage() {
-        use rtdb_trust::authorization::RecordedWriteCoverage;
-        use rtdb_domain::tenant::TenantSelector;
-
-        let realm = CellName::try_from("cell".to_owned()).unwrap();
-        let with = |rights: RightSet, labels: LabelCoverage| AuthConfig::UserList {
-            users: listed("alice", 1), rules: Vec::new(),
-            grants: [("alice".to_owned(), [("orders".to_owned(), match labels {
-                LabelCoverage::All => PolicyGrant::rights(rights),
-                LabelCoverage::Only(scope) => PolicyGrant::scoped(rights, scope),
-            })].into())].into(),
-        };
-        let write = RightSet::only(Right::Write);
-        let alice = TenantSelector::Local { realm: realm.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }
-            .actor_key(&realm).unwrap();
-        let decide = |config: AuthConfig, labels: &[Vec<u8>]| {
-            let digest = config.policy_digest(&realm).unwrap();
-            RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &digest).unwrap()
-                .covers_write(&alice, labels)
-        };
-        assert!(decide(with(write, LabelCoverage::All), &[]));
-        assert!(decide(with(write.with(Right::Read), LabelCoverage::All), &[]), "adding Read keeps Write coverage");
-        assert!(!decide(with(RightSet::only(Right::Read), LabelCoverage::All), &[]), "removing Write withdraws the grant");
-        let scoped = LabelCoverage::Only(ScopeGrant { read: Default::default(), write: [b"eu".to_vec()].into() });
-        assert!(decide(with(write, scoped.clone()), &[b"eu".to_vec()]));
-        assert!(!decide(with(write, scoped), &[b"us".to_vec()]), "a narrowed write scope withdraws an uncovered label");
-        let elsewhere = CellName::try_from("other".to_owned()).unwrap();
-        let other = TenantSelector::Local { realm: elsewhere.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }
-            .actor_key(&elsewhere).unwrap();
-        let config = with(write, LabelCoverage::All);
-        let digest = config.policy_digest(&realm).unwrap();
-        let policy = RecordedConfiguredPolicy::verified(Arc::new(config.clone()), realm.clone(), "orders".into(), &digest).unwrap();
-        assert!(!policy.covers_write(&other, &[]), "an actor of another realm is never covered");
-        assert!(policy.covers_write(&alice, &[]));
-        let AuthConfig::UserList { rules, grants, .. } = config.clone() else { unreachable!() };
-        let reassigned = AuthConfig::UserList { users: listed("alice", 2), rules, grants };
-        let digest = reassigned.policy_digest(&realm).unwrap();
-        let policy = RecordedConfiguredPolicy::verified(Arc::new(reassigned), realm.clone(), "orders".into(), &digest).unwrap();
-        assert!(!policy.covers_write(&alice, &[]), "the same grant to a reassigned name covers nothing its predecessor recorded");
-        let root = |realm: &CellName| TenantSelector::Local {
-            realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT,
-        }.actor_key(realm).unwrap();
-        let digest = AuthConfig::InsecureLocalRoot.policy_digest(&realm).unwrap();
-        let policy = RecordedConfiguredPolicy::verified(Arc::new(AuthConfig::InsecureLocalRoot), realm.clone(), "orders".into(), &digest).unwrap();
-        assert!(policy.covers_write(&root(&realm), &[]));
-        assert!(!policy.covers_write(&alice, &[]) && !policy.covers_write(&root(&elsewhere), &[]));
-        let drift = RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &[9; 32]).err().unwrap();
-        assert_eq!(drift.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift));
     }
 
     #[tokio::test]

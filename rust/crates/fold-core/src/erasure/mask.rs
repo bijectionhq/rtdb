@@ -343,13 +343,6 @@ impl ErasedIids {
         self.erased.keys().copied().chain(exact.filter(|iid| !self.erased.contains_key(iid)))
     }
 
-    /// Whether an erase above `cut` can have taken a version that `iid` had at `cut`. An erase of the whole row names no
-    /// version, so one that never stood there counts too.
-    pub fn erased_since(&self, iid: Iid, cut: u64) -> bool {
-        self.erased.get(&iid).is_some_and(|mark| mark.is_since(cut))
-            || first_named(&self.versions, iid, None, |source, admitted| mask_step::erased_since_exact(source.version, admitted, cut)).is_some()
-    }
-
     /// The exactly erased versions of `iid`, each with the version of the erase that named it.
     pub fn versions_of(&self, iid: Iid) -> impl Iterator<Item = (EraseMark, u64)> {
         all_named(&self.versions, iid).into_iter()
@@ -1215,24 +1208,6 @@ mod tests {
 
     fn erase(t_e: i64, table: &TableRef, iids: &[u8]) -> ErasedSubjects {
         ErasedSubjects { t_e: Timestamp(t_e), version: 0, tables: BTreeMap::from([(table.clone(), iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
-    }
-
-    /// An erase at or below a cut is not one since it. The mark of an erase that this history reflects at version 6 ends just
-    /// before that.
-    #[test]
-    fn an_erase_since_a_cut_is_told_from_one_that_the_cut_had_seen() {
-        let (whole, reflected, exact) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
-        let at = |version, ordinal| EraseMark { time: Timestamp(1), version, ordinal };
-        let iids = ErasedIids {
-            erased: [(whole, at(6, 3)), (reflected, at(5, u64::MAX))].into_iter().collect(),
-            versions: [((exact, at(4, 0)), (Timestamp(9), 6))].into_iter().collect(),
-            ..Default::default()
-        };
-        for iid in [whole, reflected, exact] {
-            assert!(iids.erased_since(iid, 5) && !iids.erased_since(iid, 6), "{iid:?}");
-        }
-        assert!(!iids.erased_since(exact, 3), "the erased version came after the cut");
-        assert!(!iids.erased_since(Iid([4; 16]), 0));
     }
 
     /// An erase closes the row it names, its table's aggregate and the lineage-wide entry for the receipts before it, and no

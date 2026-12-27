@@ -15,17 +15,19 @@ use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSele
 use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
 use super::column_types::{column_type, column_type_said};
 pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
-use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
+use super::stored_deadlines::{address_said, cancelled_schedule_said, row_deadline_address, row_deadline_cancelled_said, row_deadline_edit, row_deadline_edit_said, row_deadline_said};
 pub(crate) use super::stored_values::value;
 use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::{branch, window as history_window};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
 use rtdb_wire::told::reach::{limit_of, reach, Reach};
+use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
 use rtdb_typed::submit::{BoundGroup, ExpiredEvent, ScopedFinalHolder, ScopedHolder, ScopedTuple, ScopedUnique, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Lineage, Mutation, PutRow, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
+use rtdb_value::place::Selector;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
@@ -650,218 +652,38 @@ pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<St
     Ok(StageLease { owner, expires_at_micros: required(lease.expires_at_micros, "a stage lease's expiry")? })
 }
 
-fn encode_wakeup_enroll(interest: &rtdb_typed::submit::wakeup_lane::WakeupInterest) -> proto::wakeup_edit::Edit {
-    use proto::wakeup_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange, Places, enroll::Members, enroll_keyed::By};
-    use rtdb_typed::changes::KeySelector;
-    use rtdb_value::place::Selector;
+fn interest(edit: &InterestEdit) -> proto::InterestEdit {
+    use proto::interest_edit::{Declare, Edit, Places, declare::Members};
 
-    let range = |range: rtdb_domain::cell::KeyHashRange| KeyHashRange { start: Some(range.start()), end: Some(range.end()) };
-    let enrollment = Enroll {
-        id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
-        members: Some(match reach(interest.members.as_ref()) {
-            Reach::Everything => Members::EveryPlace(proto::Empty {}),
-            Reach::To(Selector::Places(places)) => Members::Places(Places { place: places.iter().cloned().collect() }),
-            Reach::To(Selector::Family(family)) => Members::Family(family.clone()),
-        }),
-        range: interest.range.map(range),
-    };
-    match interest.keyed() {
-        None => Edit::Enroll(enrollment),
-        Some(keyed) => Edit::EnrollKeyed(EnrollKeyed {
-            enrollment: Some(enrollment), lane_count: Some(keyed.lane_count().get()),
-            by: Some(match keyed.key() {
-                KeySelector::RowId => By::RowId(proto::Empty {}),
-                KeySelector::DeclaredColumn(column) => By::DeclaredColumn(column.clone()),
+    proto::InterestEdit { edit: Some(match edit {
+        InterestEdit::Declare(interest) => Edit::Declare(Declare {
+            deadline: Some(row_deadline_address(&interest.deadline)), table: Some(table(&interest.table)),
+            members: Some(match reach(interest.places.as_ref()) {
+                Reach::Everything => Members::EveryPlace(proto::Empty {}),
+                Reach::To(Selector::Places(places)) => Members::Places(Places { place: set(places) }),
+                Reach::To(Selector::Family(family)) => Members::Family(family.clone()),
             }),
         }),
-    }
+        InterestEdit::Withdraw { deadline } => Edit::Withdraw(row_deadline_address(deadline)),
+    }) }
 }
 
-fn wakeup(edit: &rtdb_typed::submit::wakeup_lane::WakeupMutation) -> proto::WakeupEdit {
-    use proto::wakeup_edit::{Advance, Edit, Repartition, Withdraw, withdraw::Owed};
-    use rtdb_typed::submit::wakeup_lane::{OwedWork, WakeupMutation};
+fn interest_of(wire: proto::InterestEdit) -> Result<InterestEdit> {
+    use proto::interest_edit::{Edit, declare::Members};
 
-    let edit = match edit {
-        WakeupMutation::Enroll(interest) => encode_wakeup_enroll(interest),
-        WakeupMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
-            id: Some(id.as_bytes().to_vec()),
-            owed: Some(match owed { OwedWork::Refuse => Owed::Refuse, OwedWork::GiveUp => Owed::GiveUp } as i32),
+    let edit = match required(wire.edit, "an interest edit")? {
+        Edit::Declare(declare) => InterestEdit::Declare(ChangeInterest {
+            deadline: address_said(declare.deadline).map_err(invalid)?, table: table_name_of(declare.table)?,
+            places: match required(declare.members, "the places of a change interest")? {
+                Members::EveryPlace(_) => None,
+                Members::Places(places) => Some(Selector::Places(set_of(places.place, "the places of a change interest")?)),
+                Members::Family(family) => Some(Selector::Family(family)),
+            },
         }),
-        WakeupMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
-            id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
-            event_id: Some(event.as_bytes().to_vec()), through: Some(through.0), lost: lost.map(lost_history),
-        }),
-        WakeupMutation::Repartition { id, expected_generation, lane_count } => Edit::Repartition(Repartition {
-            id: Some(id.as_bytes().to_vec()), expected_generation: Some(expected_generation.0), lane_count: Some(lane_count.get()),
-        }),
-        WakeupMutation::Lane(edit) => Edit::Lane(wakeup_lane(edit)),
-    };
-    proto::WakeupEdit { edit: Some(edit) }
-}
-
-fn wakeup_uuid_of(bytes: Option<Vec<u8>>) -> Result<uuid::Uuid> {
-    Ok(uuid::Uuid::from_bytes(array(required(bytes, "wakeup id")?, "wakeup id")?))
-}
-
-fn wakeup_members_of(members: Option<proto::wakeup_edit::enroll::Members>) -> Result<Option<rtdb_value::place::Selector>> {
-    use proto::wakeup_edit::enroll::Members;
-    use rtdb_value::place::Selector;
-    match required(members, "a wakeup's members")? {
-        Members::Places(places) => Ok(Some(Selector::Places(set_of(places.place, "wakeup member places")?))),
-        Members::Family(family) => Ok(Some(Selector::Family(family))),
-        Members::EveryPlace(_) => Ok(None),
-    }
-}
-
-fn wakeup_hash_range_of(range: proto::wakeup_edit::KeyHashRange) -> Result<rtdb_domain::cell::KeyHashRange> {
-    rtdb_domain::cell::KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
-        .ok_or_else(|| invalid("Invalid wakeup hash range"))
-}
-
-fn wakeup_enroll_keyed_of(enroll: proto::wakeup_edit::EnrollKeyed) -> Result<rtdb_typed::submit::wakeup_lane::WakeupMutation> {
-    use proto::wakeup_edit::{Enroll, enroll_keyed::By};
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
-
-    let Enroll { id: interest, table, members: places, range: ordered } = required(enroll.enrollment, "a keyed wakeup enrollment")?;
-    if ordered.is_some() { return Err(invalid("A keyed enrollment cannot include an ordinary wakeup range")); }
-    let key = match required(enroll.by, "a wakeup key selector")? {
-        By::RowId(_) => KeySelector::RowId,
-        By::DeclaredColumn(column) => KeySelector::DeclaredColumn(column),
-    };
-    Ok(WakeupMutation::Enroll(WakeupInterest::new_keyed(
-        wakeup_uuid_of(interest)?, table_name_of(table)?, wakeup_members_of(places)?,
-        key, LaneCount::try_from(required(enroll.lane_count, "a keyed wakeup lane count")?)?,
-    )?))
-}
-
-fn wakeup_withdraw_of(withdraw: proto::wakeup_edit::Withdraw) -> Result<rtdb_typed::submit::wakeup_lane::WakeupMutation> {
-    use proto::wakeup_edit::withdraw::Owed;
-    use rtdb_typed::submit::wakeup_lane::{OwedWork, WakeupMutation};
-
-    let owed = match Owed::try_from(required(withdraw.owed, "what happens to work still owed")?) {
-        Ok(Owed::Refuse) => OwedWork::Refuse,
-        Ok(Owed::GiveUp) => OwedWork::GiveUp,
-        _ => return Err(invalid("A withdrawal states what happens to work still owed")),
-    };
-    Ok(WakeupMutation::Withdraw { id: wakeup_uuid_of(withdraw.id)?, owed })
-}
-
-fn wakeup_of(wire: proto::WakeupEdit) -> Result<rtdb_typed::submit::wakeup_lane::WakeupMutation> {
-    use proto::wakeup_edit::Edit;
-    use rtdb_typed::{changes::lanes::LaneCount, submit::wakeup_lane::{WakeupInterest, WakeupMutation}};
-    use rtdb_value::coord::Version;
-
-    let edit = match required(wire.edit, "a wakeup edit")? {
-        Edit::Enroll(enroll) => WakeupMutation::Enroll(WakeupInterest::new(
-            wakeup_uuid_of(enroll.id)?, table_name_of(enroll.table)?,
-            wakeup_members_of(enroll.members)?, enroll.range.map(wakeup_hash_range_of).transpose()?,
-        )?),
-        Edit::EnrollKeyed(enroll) => wakeup_enroll_keyed_of(enroll)?,
-        Edit::Withdraw(withdraw) => wakeup_withdraw_of(withdraw)?,
-        Edit::Advance(advance) => WakeupMutation::Advance {
-            interest: wakeup_uuid_of(advance.id)?, place: required(advance.place, "a wakeup member place")?,
-            event: wakeup_uuid_of(advance.event_id)?, through: Version(required(advance.through, "a wakeup cursor position")?),
-            lost: advance.lost.map(lost_history_of).transpose()?,
-        },
-        Edit::Repartition(repartition) => WakeupMutation::Repartition {
-            id: wakeup_uuid_of(repartition.id)?,
-            expected_generation: Version(required(repartition.expected_generation, "the expected layout generation")?),
-            lane_count: LaneCount::try_from(required(repartition.lane_count, "a keyed wakeup lane count")?)?,
-        },
-        Edit::Lane(lane) => WakeupMutation::Lane(wakeup_lane_of(lane)?),
+        Edit::Withdraw(deadline) => InterestEdit::Withdraw { deadline: address_said(Some(deadline)).map_err(invalid)? },
     };
     edit.check()?;
     Ok(edit)
-}
-
-fn lost_history(lost: rtdb_typed::changes::LostHistory) -> proto::wakeup_edit::LostHistory {
-    proto::wakeup_edit::LostHistory { through: Some(lost.through.0), reason: Some(words::loss(lost.reason)) }
-}
-
-fn lost_history_of(wire: proto::wakeup_edit::LostHistory) -> Result<rtdb_typed::changes::LostHistory> {
-    Ok(rtdb_typed::changes::LostHistory {
-        through: Version(required(wire.through, "the last version given up")?),
-        reason: known(words::loss_said(required(wire.reason, "the reason of a loss")?), "A loss names a known reason")?,
-    })
-}
-
-fn wakeup_lane(edit: &rtdb_typed::submit::wakeup_lane::WakeupLaneMutation) -> proto::wakeup_edit::Lane {
-    use proto::wakeup_edit::{Lane, lane::{Advance, CheckFiring, Cursor, Edit, Guard}};
-    use rtdb_typed::changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}};
-
-    let guard = |lane: LaneGuard| Some(Guard {
-        start: Some(lane.start), revised_at: Some(lane.revised_at.0), layout_generation: Some(lane.layout_generation.0),
-    });
-    let cursor = |through: WriterChangeCursor| Some(Cursor {
-        version: Some(through.version().0), receipt: through.receipt().map(|receipt| receipt.to_vec()),
-    });
-    let encoded = match edit.commit {
-        LaneCommit::Advance { lane, firing, through, lost } => Edit::Advance(Advance {
-            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),
-            lost: lost.map(lost_history),
-        }),
-        LaneCommit::CheckFiring { lane, firing, through } => Edit::CheckFiring(CheckFiring {
-            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: cursor(through),
-        }),
-    };
-    Lane { wakeup: Some(edit.wakeup.as_bytes().to_vec()), place: Some(edit.place.clone()), edit: Some(encoded) }
-}
-
-fn wakeup_lane_of(wire: proto::wakeup_edit::Lane) -> Result<rtdb_typed::submit::wakeup_lane::WakeupLaneMutation> {
-    use proto::wakeup_edit::lane::{Cursor, Edit, Guard};
-    use rtdb_typed::{changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}}, submit::wakeup_lane::WakeupLaneMutation};
-    use rtdb_value::coord::Version;
-
-    let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "wakeup id")?, "wakeup id")?));
-    let guard = |wire: Option<Guard>| -> Result<LaneGuard> {
-        let wire = required(wire, "lane guard")?;
-        Ok(LaneGuard {
-            start: required(wire.start, "lane start")?,
-            layout_generation: Version(required(wire.layout_generation, "layout generation")?),
-            revised_at: Version(required(wire.revised_at, "lane revision")?),
-        })
-    };
-    let cursor = |wire: Option<Cursor>| -> Result<WriterChangeCursor> {
-        let through = required(wire, "consumed lane cursor")?;
-        let version = Version(required(through.version, "lane cursor version")?);
-        Ok(match through.receipt {
-            Some(receipt) => WriterChangeCursor::event(version, array(receipt, "lane cursor receipt")?),
-            None => WriterChangeCursor::commit(version),
-        })
-    };
-    let commit = match required(wire.edit, "lane edit")? {
-        Edit::Advance(advance) => LaneCommit::Advance {
-            lane: guard(advance.lane)?, firing: id(advance.event_id)?, through: cursor(advance.through)?,
-            lost: advance.lost.map(lost_history_of).transpose()?,
-        },
-        Edit::CheckFiring(check) => LaneCommit::CheckFiring {
-            lane: guard(check.lane)?, firing: id(check.event_id)?, through: cursor(check.through)?,
-        },
-    };
-    Ok(WakeupLaneMutation { wakeup: id(wire.wakeup)?, place: required(wire.place, "lane member place")?, commit })
-}
-
-#[cfg(test)]
-#[test]
-fn canonical_lane_edits_keep_the_guard_firing_and_receipt() {
-    use rtdb_typed::{
-        changes::{LossReason, LostHistory, WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
-        submit::wakeup_lane::{WakeupLaneMutation, WakeupMutation},
-    };
-    use rtdb_value::coord::Version;
-
-    let lane = LaneGuard { start: 17, layout_generation: Version(1), revised_at: Version(2) };
-    let firing = uuid::Uuid::from_u128(3);
-    let through = WriterChangeCursor::event(Version(4), [5; 32]);
-    for commit in [LaneCommit::Advance { lane, firing, through, lost: None },
-        LaneCommit::Advance { lane, firing, through, lost: Some(LostHistory { through: Version(2), reason: LossReason::BelowFloor }) },
-        LaneCommit::Advance { lane, firing, through, lost: Some(LostHistory { through: Version(2), reason: LossReason::Inherited }) },
-        LaneCommit::CheckFiring { lane, firing, through }] {
-        let edit = WakeupMutation::Lane(WakeupLaneMutation {
-            wakeup: uuid::Uuid::from_u128(1), place: b"queue".to_vec(), commit,
-        });
-        assert_eq!(wakeup_of(wakeup(&edit)).unwrap(), edit);
-    }
 }
 
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
@@ -942,7 +764,7 @@ fn encode_control_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind>
         Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
         Mutation::Erase(erase) => Kind::Erase(encode_erase_units(erase)),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
-        Mutation::Wakeup(edit) => Kind::Wakeup(wakeup(edit)),
+        Mutation::Interest(edit) => Kind::Interest(interest(edit)),
         Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         Mutation::Observe(observation) => Kind::Observe(guard(observation)),
         _ => return None,
@@ -1079,7 +901,7 @@ fn decode_control_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
         Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
         Kind::Erase(erase) => decode_erase_mutation(erase)?,
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
-        Kind::Wakeup(edit) => Mutation::Wakeup(wakeup_of(edit)?),
+        Kind::Interest(edit) => Mutation::Interest(interest_of(edit)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
         Kind::Observe(observation) => Mutation::Observe(guard_of(observation)?),
         other => decode_maintenance_mutation(other)?,
@@ -1685,8 +1507,6 @@ mod tests {
     fn a_number_that_no_word_has_is_refused() {
         for code in [0, 7, -1, i32::MAX] {
             assert!(compare_of(Some(code)).is_err() && branch_of(Some(code)).is_err());
-            let lost = proto::wakeup_edit::LostHistory { through: Some(1), reason: Some(code) };
-            assert!(lost_history_of(lost).is_err());
         }
     }
 
@@ -1984,54 +1804,43 @@ mod tests {
     }
 
     #[test]
-    fn frozen_wakeup_withdrawal_bytes_require_an_interest_id_and_a_word_on_owed_work() {
-        let interest = uuid::Uuid::from_bytes([7; 16]);
-        let input = Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Withdraw {
-            id: interest, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp,
+    fn interest_edits_round_trip_in_the_canonical_request() {
+        let deadline = RowDeadlineAddress {
+            key: Key { table: notes().table_ref(), bytes: rtdb_value::place::row_key(b"p", b"a").into() }, role: "changed".into(),
+        };
+        let declared = |places| InterestEdit::Declare(ChangeInterest {
+            deadline: deadline.clone(), table: TableName::new("app", "jobs").unwrap(), places,
         });
-        let frozen = b"\x6a\x16\x12\x14\x0a\x10\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x10\x02";
-        assert_eq!(mutation(&input).encode_to_vec().as_slice(), frozen);
-        assert_eq!(mutation_of(proto::Mutation::decode(frozen.as_slice()).unwrap()).unwrap(), input);
-
-        let silent = b"\x6a\x14\x12\x12\x0a\x10\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07\x07";
-        for incomplete in [b"\x6a\x02\x12\x00".as_slice(), silent] {
-            let incomplete = proto::Mutation::decode(incomplete).unwrap();
-            assert_eq!(mutation_of(incomplete).unwrap_err().code, crate::errors::INVALID_FAMILY_RECORD);
+        for edit in [
+            declared(None), declared(Some(Selector::Family(b"orders".to_vec()))),
+            declared(Some(Selector::Places([b"one".to_vec(), b"two".to_vec()].into()))),
+            InterestEdit::Withdraw { deadline: deadline.clone() },
+        ] {
+            let input = Mutation::Interest(edit);
+            let bytes = mutation(&input).encode_to_vec();
+            assert_eq!(mutation_of(proto::Mutation::decode(bytes.as_slice()).unwrap()).unwrap(), input);
         }
     }
 
     #[test]
-    fn wakeup_mutations_round_trip_in_the_canonical_request() {
-        use rtdb_domain::cell::KeyHashRange;
-        use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::wakeup_lane::{OwedWork, WakeupInterest, WakeupMutation}};
-        use rtdb_value::{coord::Version, place::Selector};
-        let id = uuid::Uuid::from_u128(73);
-        let edits = [
-            WakeupMutation::Enroll(WakeupInterest::new(id, TableName::new("app", "jobs").unwrap(),
-                Some(Selector::Family(b"orders".to_vec())), KeyHashRange::new(1, 1 << 32)).unwrap()),
-            WakeupMutation::Enroll(WakeupInterest::new_keyed(id, TableName::new("app", "jobs").unwrap(),
-                Some(Selector::Family(b"orders".to_vec())), KeySelector::DeclaredColumn("tenant".into()),
-                LaneCount::try_from(16).unwrap()).unwrap()),
-            WakeupMutation::Repartition { id, expected_generation: Version(3), lane_count: LaneCount::ONE },
-            WakeupMutation::Withdraw { id, owed: OwedWork::Refuse },
-            WakeupMutation::Withdraw { id, owed: OwedWork::GiveUp },
-            WakeupMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8),
-                lost: Some(rtdb_typed::changes::LostHistory { through: Version(5), reason: rtdb_typed::changes::LossReason::Unsigned }) },
-            WakeupMutation::Advance { interest: id, place: Vec::new(), event: uuid::Uuid::from_u128(2), through: Version(8),
-                lost: Some(rtdb_typed::changes::LostHistory { through: Version(8), reason: rtdb_typed::changes::LossReason::Erased }) },
-        ];
-        for edit in edits {
-            let input = Mutation::Wakeup(edit);
-            assert_eq!(mutation_of(mutation(&input)).unwrap(), input);
-        }
-        let everywhere = Mutation::Wakeup(WakeupMutation::Enroll(
-            WakeupInterest::new(id, TableName::new("app", "jobs").unwrap(), None, None).unwrap()));
-        let mut stored = mutation(&everywhere);
-        assert_eq!(mutation_of(stored.clone()).unwrap(), everywhere);
-        let Some(proto::mutation::Kind::Wakeup(proto::WakeupEdit { edit: Some(proto::wakeup_edit::Edit::Enroll(enroll)) })) =
-            stored.kind.as_mut() else { panic!("an enrollment") };
-        enroll.members = None;
-        assert_eq!(mutation_of(stored).unwrap_err().code, invalid("").code, "lost members are not every place");
+    fn a_stored_interest_says_which_places_it_selects_and_which_deadline_it_arms() {
+        use proto::interest_edit::Edit;
+
+        let deadline = RowDeadlineAddress {
+            key: Key { table: notes().table_ref(), bytes: rtdb_value::place::row_key(b"p", b"a").into() }, role: "changed".into(),
+        };
+        let everywhere = InterestEdit::Declare(ChangeInterest {
+            deadline: deadline.clone(), table: TableName::new("app", "jobs").unwrap(), places: None,
+        });
+        let refused = |sent: &InterestEdit, spoil: fn(&mut Edit)| {
+            let mut stored = interest(sent);
+            spoil(stored.edit.as_mut().unwrap());
+            assert_eq!(interest_of(stored).unwrap_err().code, invalid("").code);
+        };
+        refused(&everywhere, |edit| { let Edit::Declare(declare) = edit else { panic!("a declaration") }; declare.members = None; });
+        refused(&everywhere, |edit| { let Edit::Declare(declare) = edit else { panic!("a declaration") }; declare.deadline = None; });
+        refused(&InterestEdit::Withdraw { deadline }, |edit| { let Edit::Withdraw(deadline) = edit else { panic!("a withdrawal") }; deadline.role = None; });
+        assert_eq!(interest_of(proto::InterestEdit { edit: None }).unwrap_err().code, invalid("").code);
     }
 
     #[test]

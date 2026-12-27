@@ -42,8 +42,8 @@ impl Job for RevocationCarry<'_> {
         for () in self.failing.left(&open, now) {
             let code = failed.as_ref().map_or("", |error| error.code.name);
             tracing::error!(target: "rtdb::incident", code,
-                "The recorded revocations could not be carried into the grant roots for minutes. Wakeups to the events of a \
-                 revoked writer can go on until they are carried. It needs the store of Control's registers");
+                "The recorded revocations could not be carried into the grant roots for minutes. A revoked principal \
+                 can go on until they are carried. It needs the store of Control's registers");
         }
     }
 }

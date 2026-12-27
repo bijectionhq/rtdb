@@ -4,7 +4,7 @@ pub mod ended_slot;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod removal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod restored_wake;
+pub mod retired_erase;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod role;
@@ -17,9 +17,10 @@ mod stored;
 
 pub use role::valid_role;
 pub use slot_step::Refusal;
-use slot_step::{Asked, AtCut, Origin, Restored, Shown};
+use row_deadline_w33_step::Keeps;
+use slot_step::{Asked, InterestEnd, Origin, Restored, Shown};
 
-use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};
+use std::{collections::BTreeMap, convert::Infallible, ops::Range};
 
 use rtdb_value::{codec::image, id::TableRef, index_key::ordered_instant, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -33,10 +34,6 @@ pub const DEFAULT_FIRED_PAGE_SIZE: usize = 64;
 /// The largest fired deadline page a request is admitted with (`rtdb_typed::request_limit::admitted_limit`): one
 /// page is copied out of the head and answered in one reply, so a larger request is refused, never clamped.
 pub const MAX_FIRED_PAGE_SIZE: u32 = 128;
-/// The purpose reserved for the deadline of a wakeup lane. [`Slots::edit`] refuses it, so it differs from the purpose of every
-/// deadline that a caller names.
-pub const WAKEUP_PURPOSE: &str = "wakeup-lane";
-
 pub use removal::valid_time;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -70,11 +67,6 @@ pub enum Slot {
 }
 
 impl Slot {
-    /// Matches the exact event of a fired-pending slot.
-    pub fn is_pending_event(self, event_id: Uuid) -> bool {
-        matches!(self, Self::FiredPending(fired) if fired.armed.event_id == event_id)
-    }
-
     pub fn schedule(self) -> Armed {
         match self {
             Self::Armed(armed) | Self::FiredPending(FiredPending { armed, .. }) => armed,
@@ -85,6 +77,11 @@ impl Slot {
         let Armed { at_micros, event_id } = self.schedule();
         let fired = match self { Self::Armed(_) => None, Self::FiredPending(fired) => Some(fired.fired_at_micros) };
         Shown { event: event_id.as_u128(), at: at_micros, fired }
+    }
+
+    fn fired(self, event_id: Uuid, witnessed_micros: i64) -> Option<FiredPending> {
+        slot_step::fires(self.shown(), event_id.as_u128(), witnessed_micros)
+            .then(|| FiredPending { armed: self.schedule(), fired_at_micros: witnessed_micros })
     }
 }
 
@@ -138,19 +135,62 @@ pub struct Slots(BTreeMap<String, IndexedSlot>);
 enum IndexedSlot {
     ArmedByWrite(Slot),
     RekeyedByRestore { slot: Slot, arming_event_id: Uuid, marker: u64 },
-    Wakeup { slot: Slot, observed_through: u64 },
+    Interest(InterestSlot),
 }
 
-impl IndexedSlot {
-    fn slot(&self) -> Slot {
-        match *self {
-            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Wakeup { slot, .. } => slot,
+/// The slot that a declared change interest keeps on its row. It stays while the interest is declared, so a change that the
+/// interest selects always finds room for its deadline.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+enum InterestSlot {
+    /// No selected change waits.
+    Quiet,
+    Armed(Armed),
+    /// `again` says that a selected change was committed after the firing.
+    Fired { fired: FiredPending, again: bool },
+}
+
+impl InterestSlot {
+    fn slot(self) -> Option<Slot> {
+        match self {
+            Self::Quiet => None,
+            Self::Armed(armed) => Some(Slot::Armed(armed)),
+            Self::Fired { fired, .. } => Some(Slot::FiredPending(fired)),
         }
     }
 
-    fn slot_mut(&mut self) -> &mut Slot {
+    fn fire(self, event_id: Uuid, witnessed_micros: i64) -> Option<(Self, FiredPending)> {
+        let fired = self.slot()?.fired(event_id, witnessed_micros)?;
+        Some((Self::Fired { fired, again: false }, fired))
+    }
+
+    /// One selected change was committed. It arms a quiet slot, and a slot that is armed already covers it.
+    fn observe(self, new_event: impl FnOnce() -> Uuid) -> (Self, Option<Armed>) {
         match self {
-            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } | Self::Wakeup { slot, .. } => slot,
+            Self::Quiet => {
+                let armed = Armed { at_micros: 0, event_id: new_event() };
+                (Self::Armed(armed), Some(armed))
+            }
+            Self::Armed(_) => (self, None),
+            Self::Fired { fired, .. } => (Self::Fired { fired, again: true }, None),
+        }
+    }
+
+    /// The end of the named event. The change that the firing did not cover arms the slot again.
+    fn cancel(self, event_id: Uuid) -> Result<Self, Refusal> {
+        let again = matches!(self, Self::Fired { again: true, .. });
+        let current = self.slot().map(|slot| slot.shown().event);
+        Ok(match slot_step::end_interest_event(current, event_id.as_u128(), again)? {
+            InterestEnd::Quiet => Self::Quiet,
+            InterestEnd::Again => Self::Armed(Armed { at_micros: 0, event_id: next_interest_event_id(event_id) }),
+        })
+    }
+}
+
+impl IndexedSlot {
+    fn slot(&self) -> Option<Slot> {
+        match *self {
+            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } => Some(slot),
+            Self::Interest(interest) => interest.slot(),
         }
     }
 
@@ -158,19 +198,23 @@ impl IndexedSlot {
         match *self {
             Self::ArmedByWrite(_) => Origin::Write,
             Self::RekeyedByRestore { arming_event_id, marker, .. } => Origin::Restore { arming: arming_event_id.as_u128(), marker },
-            Self::Wakeup { .. } => Origin::Wakeup,
+            Self::Interest(_) => Origin::Interest,
         }
     }
 
     /// Whether the slot came from `armed`, which stood at the cut of a restore to `cap`.
     fn came_from(&self, armed: Armed, cap: u64) -> bool {
-        slot_step::came_from(self.slot().shown(), self.origin(), armed.event_id.as_u128(), armed.at_micros, cap)
+        self.slot().is_some_and(|slot| {
+            slot_step::came_from(slot.shown(), self.origin(), armed.event_id.as_u128(), armed.at_micros, cap)
+        })
     }
 
-    fn arming_event_id(&self) -> Uuid {
+    /// The event under which the ordered history holds the arming. An interest arms no event of the history.
+    fn arming_event_id(&self) -> Option<Uuid> {
         match *self {
-            Self::ArmedByWrite(slot) | Self::Wakeup { slot, .. } => slot.schedule().event_id,
-            Self::RekeyedByRestore { arming_event_id, .. } => arming_event_id,
+            Self::ArmedByWrite(slot) => Some(slot.schedule().event_id),
+            Self::RekeyedByRestore { arming_event_id, .. } => Some(arming_event_id),
+            Self::Interest(_) => None,
         }
     }
 }
@@ -178,35 +222,36 @@ impl IndexedSlot {
 impl Slots {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).map(IndexedSlot::slot) }
+    pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).and_then(IndexedSlot::slot) }
 
-    /// The newest change an outstanding interest wake covers.
-    pub fn wake_observed_through(&self) -> Option<u64> {
-        match self.0.get(WAKEUP_PURPOSE)? {
-            IndexedSlot::Wakeup { observed_through, .. } => Some(*observed_through),
-            IndexedSlot::ArmedByWrite(_) | IndexedSlot::RekeyedByRestore { .. } => None,
-        }
+    /// The purposes whose slots declared interests keep.
+    pub fn interests(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().filter(|(_, slot)| matches!(slot, IndexedSlot::Interest(_))).map(|(role, _)| role.as_str())
     }
 
+    pub fn keeps_interest(&self, role: &str) -> bool { matches!(self.0.get(role), Some(IndexedSlot::Interest(_))) }
+
     pub fn arming_events(&self) -> impl Iterator<Item = Uuid> + '_ {
-        self.0.values().map(IndexedSlot::arming_event_id)
+        self.0.values().filter_map(IndexedSlot::arming_event_id)
     }
 
     /// Arming facts from the ordered history, including a slot whose effective id was rekeyed.
     fn folded_armings(&self) -> impl Iterator<Item = (&str, Armed)> {
-        self.0.iter().map(|(role, indexed)| {
-            (role.as_str(), Armed { event_id: indexed.arming_event_id(), ..indexed.slot().schedule() })
+        self.0.iter().filter_map(|(role, indexed)| {
+            Some((role.as_str(), Armed { event_id: indexed.arming_event_id()?, ..indexed.slot()?.schedule() }))
         })
     }
 
+    /// Drops each deadline whose arming `keep` refuses. The slot of an interest is no arming of the history and stays.
     pub fn retain_armings(&mut self, mut keep: impl FnMut(Uuid) -> bool) {
-        self.0.retain(|_, indexed| keep(indexed.arming_event_id()));
+        self.0.retain(|_, indexed| indexed.arming_event_id().is_none_or(&mut keep));
     }
 
     /// The head's event for the arming recorded by history, when a restore changed that event's identity.
     pub fn rekeyed_event(&self, role: &str, armed: Armed) -> Option<Armed> {
         let indexed = self.0.get(role)?;
-        (matches!(indexed, IndexedSlot::RekeyedByRestore { .. }) && indexed.came_from(armed, u64::MAX)).then(|| indexed.slot().schedule())
+        if !matches!(indexed, IndexedSlot::RekeyedByRestore { .. }) || !indexed.came_from(armed, u64::MAX) { return None; }
+        indexed.slot().map(Slot::schedule)
     }
 
     /// The restored incarnation of an arming that already existed at the restore cut.
@@ -214,7 +259,7 @@ impl Slots {
         let indexed = self.0.get(role)?;
         if !indexed.came_from(armed, cap) { return None; }
         let marker = match *indexed { IndexedSlot::RekeyedByRestore { marker, .. } => Some(marker), _ => None };
-        Some((indexed.slot(), marker))
+        Some((indexed.slot()?, marker))
     }
 
     pub fn insert_restored(&mut self, role: String, armed: Armed, slot: Slot, marker: u64) {
@@ -227,14 +272,14 @@ impl Slots {
     }
 
     pub fn armed(&self) -> impl Iterator<Item = (&str, Armed)> {
-        self.0.iter().filter_map(|(role, slot)| match slot.slot() {
+        self.0.iter().filter_map(|(role, slot)| match slot.slot()? {
             Slot::Armed(armed) => Some((role.as_str(), armed)),
             Slot::FiredPending(_) => None,
         })
     }
 
     pub fn pending(&self) -> impl Iterator<Item = (&str, FiredPending)> {
-        self.0.iter().filter_map(|(role, slot)| match slot.slot() {
+        self.0.iter().filter_map(|(role, slot)| match slot.slot()? {
             Slot::Armed(_) => None,
             Slot::FiredPending(fired) => Some((role.as_str(), fired)),
         })
@@ -242,14 +287,19 @@ impl Slots {
 
     /// Every slot with its current event, armed or fired.
     pub fn events(&self) -> impl Iterator<Item = (&str, Uuid)> {
-        self.0.iter().map(|(role, slot)| (role.as_str(), slot.slot().schedule().event_id))
+        self.0.iter().filter_map(|(role, slot)| Some((role.as_str(), slot.slot()?.schedule().event_id)))
     }
 
     pub fn edit(&mut self, role: &str, edit: Edit, new_event: impl FnOnce() -> Uuid)
         -> Result<Option<Armed>, Refusal>
     {
-        let wakeup = matches!(self.0.get(role), Some(IndexedSlot::Wakeup { .. }));
-        if !row_deadline_w33_step::is_editable(valid_role(role), wakeup) { return Err(Refusal::InvalidRole); }
+        if let Some(IndexedSlot::Interest(interest)) = self.0.get_mut(role) {
+            // A caller ends an event of the interest. Only a selected change arms one.
+            let Edit::Cancel { event_id } = edit else { return Err(Refusal::InvalidRole); };
+            *interest = interest.cancel(event_id)?;
+            return Ok(None);
+        }
+        if !valid_role(role) { return Err(Refusal::InvalidRole); }
         let current = self.get(role).map(|slot| slot.shown().event);
         let full = row_deadline_w33_step::is_full(self.0.len(), MAX_ROW_DEADLINES);
         let Some(at_micros) = slot_step::judge_edit(current, edit.asked(), full)? else {
@@ -262,101 +312,67 @@ impl Slots {
         Ok(Some(armed))
     }
 
-    /// Ends the slot `role` of an application, armed or fired, and returns it. A wakeup's slot is no deadline of a row.
-    pub fn end(&mut self, role: &str) -> Option<Slot> {
-        if matches!(self.0.get(role), Some(IndexedSlot::Wakeup { .. })) { return None; }
-        self.0.remove(role).map(|slot| slot.slot())
-    }
+    /// Ends the slot `role` with its row, and returns the deadline that it held. The interest that kept the slot ends too.
+    pub fn end(&mut self, role: &str) -> Option<Slot> { self.0.remove(role)?.slot() }
 
-    /// Rebuilds the archived wakeup generation at a restore cap using the same R63 event identity rules.
-    /// A current firing of that generation is usable only if the cap contains its firing.
-    pub fn rewind_wakeup(&self, current: Option<&Self>, cap: Timestamp, marker: u64, position: u64) -> Self {
-        let Some(IndexedSlot::Wakeup { slot, observed_through }) = self.0.get(WAKEUP_PURPOSE).copied() else {
-            return Self::default();
-        };
-        let armed = slot.schedule();
-        let now = current.and_then(|slots| slots.get(WAKEUP_PURPOSE));
-        let at_cap = match (slot_step::at_cut(slot.shown(), now.map(Slot::shown), cap.0), now) {
-            (AtCut::Held, _) => slot,
-            (AtCut::Current, Some(now)) => now,
-            (AtCut::Again | AtCut::Current, _) => Slot::Armed(Armed {
-                event_id: restored_deadline_event_id(armed.event_id, marker, position),
-                ..armed
-            }),
-        };
-        Self(BTreeMap::from([(WAKEUP_PURPOSE.to_owned(), IndexedSlot::Wakeup { slot: at_cap, observed_through })]))
-    }
-
-    /// A fork owns its inherited wake under a generation scoped to the child birth.
-    pub fn fork_wakeup(&self, birth: [u8; 32]) -> Self {
-        let Some(IndexedSlot::Wakeup { slot, observed_through }) = self.0.get(WAKEUP_PURPOSE).copied() else {
-            return Self::default();
-        };
-        let armed = slot.schedule();
-        let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/forked-wakeup/v1\0")
-            .chain_update(birth).chain_update(armed.event_id.as_bytes()).finalize().into();
-        let mut bytes = [0; 16];
-        bytes.copy_from_slice(&digest[..16]);
-        let event_id = uuid::Builder::from_custom_bytes(bytes).into_uuid();
-        let slot = Slot::Armed(Armed { event_id, ..armed });
-        Self(BTreeMap::from([(WAKEUP_PURPOSE.to_owned(), IndexedSlot::Wakeup { slot, observed_through })]))
-    }
-
-    /// Apply one matching commit at the wakeup's custody address. Once a wake is owed, only its
-    /// observed position changes, including while its original firing is pending.
-    pub fn observe_wakeup(
-        &mut self, changed_at: u64, new_event: impl FnOnce() -> Uuid,
-    ) -> Result<Option<Armed>, Refusal> {
-        let full = self.0.len() >= MAX_ROW_DEADLINES;
-        match self.0.entry(WAKEUP_PURPOSE.to_owned()) {
-            Entry::Occupied(mut entry) => {
-                let IndexedSlot::Wakeup { observed_through, .. } = entry.get_mut() else {
-                    return Err(Refusal::InvalidRole);
-                };
-                *observed_through = (*observed_through).max(changed_at);
-                Ok(None)
-            }
-            Entry::Vacant(_) if full => Err(Refusal::Limit),
-            Entry::Vacant(entry) => {
-                let (slot, armed) = Self::immediate_wakeup(changed_at, Uuid::nil(), new_event())?;
-                entry.insert(slot);
-                Ok(Some(armed))
-            }
+    /// Keeps the slot `role` for a declared interest. It is quiet until a selected change is committed. A slot that the
+    /// interest keeps already stays as it is, and one that holds a deadline of the row is refused.
+    pub fn declare_interest(&mut self, role: &str) -> Result<(), Refusal> {
+        let held = self.0.get(role).map(|slot| matches!(slot, IndexedSlot::Interest(_)));
+        let full = row_deadline_w33_step::is_full(self.0.len(), MAX_ROW_DEADLINES);
+        match row_deadline_w33_step::keeps_interest(valid_role(role), held, full) {
+            Keeps::New => { self.0.insert(role.to_owned(), IndexedSlot::Interest(InterestSlot::Quiet)); }
+            Keeps::Already => {}
+            Keeps::Refused => return Err(Refusal::InvalidRole),
+            Keeps::Full => return Err(Refusal::Limit),
         }
+        Ok(())
     }
 
-    /// Consume the exact firing whose handler advances the cursor. An uncovered change produces a
-    /// fresh arming in this same transition, eligible to fire as soon as the cursor commit lands.
-    pub fn consume_wakeup(
-        &mut self, event_id: Uuid, consumed_through: u64, new_event: impl FnOnce() -> Uuid,
-    ) -> Result<Option<Armed>, Refusal> {
-        let Entry::Occupied(mut entry) = self.0.entry(WAKEUP_PURPOSE.to_owned()) else {
-            return Err(Refusal::StaleEvent);
-        };
-        let IndexedSlot::Wakeup { slot, observed_through } = *entry.get() else { return Err(Refusal::StaleEvent) };
-        if !slot_step::wakes_again(slot.shown(), event_id.as_u128(), consumed_through, observed_through)? {
-            entry.remove();
-            return Ok(None);
-        }
-        let (slot, armed) = Self::immediate_wakeup(observed_through, event_id, new_event())?;
-        entry.insert(slot);
-        Ok(Some(armed))
+    /// Gives up the slot of a withdrawn interest with the event that it holds. A deadline of the row stays.
+    pub fn withdraw_interest(&mut self, role: &str) {
+        if self.keeps_interest(role) { self.0.remove(role); }
     }
 
-    fn immediate_wakeup(observed_through: u64, previous: Uuid, event_id: Uuid) -> Result<(IndexedSlot, Armed), Refusal> {
-        if !slot_step::is_new_event(event_id.as_u128(), Some(previous.as_u128())) { return Err(Refusal::StaleEvent); }
-        let armed = Armed { at_micros: 0, event_id };
-        Ok((IndexedSlot::Wakeup { slot: Slot::Armed(armed), observed_through }, armed))
+    /// Notes one committed change that the interest at `role` selects, and returns the deadline that it armed.
+    /// `None` where the interest's pending event covers the change, or is armed again once that event ends.
+    pub fn observe_interest(&mut self, role: &str, new_event: impl FnOnce() -> Uuid) -> Option<Armed> {
+        let Some(IndexedSlot::Interest(interest)) = self.0.get_mut(role) else { return None; };
+        let (next, armed) = interest.observe(new_event);
+        *interest = next;
+        armed
+    }
+
+    /// Keeps the slot of an interest that a restore or a continuing child brings back, armed under `event_id`. What its
+    /// handler had consumed at the cut is not known to the new history, so it runs once more.
+    pub fn rearm_interest(&mut self, role: String, event_id: Uuid) {
+        self.0.insert(role, IndexedSlot::Interest(InterestSlot::Armed(Armed { at_micros: 0, event_id })));
     }
 
     pub fn fire(&mut self, role: &str, event_id: Uuid, witnessed_micros: i64) -> Option<FiredPending> {
-        let slot = self.0.get_mut(role)?.slot_mut();
-        if !slot_step::fires(slot.shown(), event_id.as_u128(), witnessed_micros) { return None; }
-        let armed = slot.schedule();
-        let fired = FiredPending { armed, fired_at_micros: witnessed_micros };
-        *slot = Slot::FiredPending(fired);
-        Some(fired)
+        match self.0.get_mut(role)? {
+            IndexedSlot::ArmedByWrite(slot) | IndexedSlot::RekeyedByRestore { slot, .. } => {
+                let fired = slot.fired(event_id, witnessed_micros)?;
+                *slot = Slot::FiredPending(fired);
+                Some(fired)
+            }
+            IndexedSlot::Interest(interest) => {
+                let (next, fired) = interest.fire(event_id, witnessed_micros)?;
+                *interest = next;
+                Some(fired)
+            }
+        }
     }
+}
+
+/// The event that arms an interest again once `previous` ends, where a change came after its firing. It follows from the
+/// ended event alone, so a decision, its replay and a failover give the same one.
+pub fn next_interest_event_id(previous: Uuid) -> Uuid {
+    let digest: [u8; 32] = Sha256::new_with_prefix(b"rtdb/interest-again/v1\0").chain_update(previous.as_bytes()).finalize().into();
+    let mut id = [0; 16];
+    id.copy_from_slice(&digest[..16]);
+    let id = removal::fallback_id_nonzero(id, *previous.as_bytes());
+    uuid::Builder::from_custom_bytes(id).into_uuid()
 }
 
 /// Deterministic replacement event identity derived from an in-place restore marker `(restore_at, cap_position)`.
@@ -495,17 +511,11 @@ pub enum KeyNamespace {
     AutomaticByTime = 2,
     AutomaticByRow = 3,
     AutomaticCoverage = 4,
-    EnrollmentById = 5,
-    EnrollmentByTable = 6,
-    OwnerStock = 7,
-    DatabaseStock = 8,
-    WakeupCut = 9,
-    // 10 was assigned to a row restore marker. It and 12 are reserved.
-    WakeupLaneProgress = 11,
-    WakeupLaneOrigin = 13,
-    WakeupDebt = 14,
-    /// A non-keyed wakeup's consumed position at one member place.
-    WakeupMemberProgress = 15,
+    /// The declared change interests, by the address of their deadline.
+    Interest = 5,
+    // 6 to 8 and 10 to 15 are reserved.
+    /// The slot root that a decision on interests found, by the version of the decision.
+    InterestCut = 9,
     /// What a forked database took of its parent's deadlines at birth.
     Birth = 16,
     /// The row and role of each slot, under the name that its timer carries outside the index.
@@ -634,35 +644,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_wakeup_slot_coalesces_later_changes_and_rearms_only_for_uncovered_work() {
+    fn a_declared_interest_coalesces_changes_and_rearms_only_for_one_after_its_firing() {
         let first = Uuid::from_u128(1);
-        let next = Uuid::from_u128(2);
         let mut slots = Slots::default();
-        let armed = slots.observe_wakeup(10, || first).unwrap().unwrap();
-        assert_eq!(slots.consume_wakeup(first, 10, || unreachable!()), Err(Refusal::StaleEvent));
-        assert_eq!(slots.observe_wakeup(12, || unreachable!()), Ok(None));
-        let fired = slots.fire(WAKEUP_PURPOSE, first, 20).unwrap();
-        assert_eq!(fired.armed, armed);
-        assert_eq!(slots.observe_wakeup(15, || unreachable!()), Ok(None));
-        assert_eq!(slots.observe_wakeup(11, || unreachable!()), Ok(None));
-        assert_eq!(slots.pending().collect::<Vec<_>>(), vec![(WAKEUP_PURPOSE, fired)]);
-        assert_eq!(slots.consume_wakeup(first, 12, || first), Err(Refusal::StaleEvent));
+        assert_eq!(slots.observe_interest("changed", || unreachable!()), None);
+        slots.declare_interest("changed").unwrap();
+        assert_eq!(slots.get("changed"), None);
+        assert!(!slots.is_empty());
+        let armed = slots.observe_interest("changed", || first).unwrap();
+        assert_eq!(armed, Armed { at_micros: 0, event_id: first });
+        assert_eq!(slots.observe_interest("changed", || unreachable!()), None);
+        let fired = slots.fire("changed", first, 20).unwrap();
+        assert_eq!(slots.pending().collect::<Vec<_>>(), vec![("changed", fired)]);
 
-        assert_eq!(slots.consume_wakeup(first, 12, || next), Ok(Some(Armed { at_micros: 0, event_id: next })));
-        assert!(slots.fire(WAKEUP_PURPOSE, next, 20).is_some());
-        assert_eq!(slots.consume_wakeup(first, 15, || unreachable!()), Err(Refusal::StaleEvent));
-        assert_eq!(slots.consume_wakeup(next, 15, || unreachable!()), Ok(None));
-        assert!(slots.is_empty());
+        let mut covered = slots.clone();
+        assert_eq!(covered.edit("changed", Edit::Cancel { event_id: first }, || unreachable!()), Ok(None));
+        assert_eq!((covered.get("changed"), covered.keeps_interest("changed")), (None, true));
+
+        assert_eq!(slots.observe_interest("changed", || unreachable!()), None);
+        assert_eq!(slots.edit("changed", Edit::Cancel { event_id: Uuid::from_u128(9) }, || unreachable!()), Err(Refusal::StaleEvent));
+        assert_eq!(slots.edit("changed", Edit::Cancel { event_id: first }, || unreachable!()), Ok(None));
+        let next = next_interest_event_id(first);
+        assert_ne!(next, first);
+        assert_eq!(slots.get("changed"), Some(Slot::Armed(Armed { at_micros: 0, event_id: next })));
+        assert_eq!(slots.arming_events().count(), 0);
     }
 
     #[test]
-    fn an_ordinary_deadline_edit_cannot_replace_or_consume_a_wakeup() {
+    fn an_interest_and_a_deadline_of_the_row_never_share_a_purpose() {
         let event_id = Uuid::from_u128(1);
         let mut slots = Slots::default();
-        slots.observe_wakeup(10, || event_id).unwrap();
-        assert_eq!(slots.edit(WAKEUP_PURPOSE, Edit::Cancel { event_id }, || unreachable!()), Err(Refusal::InvalidRole));
-        assert!(slots.fire(WAKEUP_PURPOSE, event_id, 20).is_some());
-        assert_eq!(slots.edit(WAKEUP_PURPOSE, Edit::Set { at_micros: 30 }, || Uuid::from_u128(2)), Err(Refusal::InvalidRole));
+        slots.declare_interest("changed").unwrap();
+        slots.declare_interest("changed").unwrap();
+        assert_eq!(slots.edit("changed", Edit::Set { at_micros: 30 }, || event_id), Err(Refusal::InvalidRole));
+        slots.edit("expire", Edit::Set { at_micros: 30 }, || event_id).unwrap();
+        assert_eq!(slots.declare_interest("expire"), Err(Refusal::InvalidRole));
+        slots.withdraw_interest("expire");
+        slots.withdraw_interest("changed");
+        assert_eq!(slots.events().collect::<Vec<_>>(), vec![("expire", event_id)]);
+    }
+
+    #[test]
+    fn a_declared_interest_reserves_its_place_in_the_row_cap() {
+        let mut slots = Slots::default();
+        for n in 0..MAX_ROW_DEADLINES { slots.declare_interest(&n.to_string()).unwrap(); }
+        assert_eq!(slots.declare_interest("new"), Err(Refusal::Limit));
+        assert_eq!(slots.edit("new", Edit::Set { at_micros: 1 }, || Uuid::from_u128(1)), Err(Refusal::Limit));
+        assert!(slots.observe_interest("0", || Uuid::from_u128(2)).is_some());
     }
 
     #[test]

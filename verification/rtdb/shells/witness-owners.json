@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
       "require": {
-        "the ordered judge derives witnessed guards from the predecessor": "Some\\(Ok\\(OpenedWitness::Derived\\(witness\\)\\)\\) => witnessed_changes\\(view, &self\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), None\\)\\?"
+        "the ordered judge derives witnessed guards from the predecessor": "Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(self\\.view, &self\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), None\\)\\?"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/witness.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/witness.rs"
+      ],
       "require": {
         "the single-log witness cannot stand for a placed history": "(?s)witness_part_at\\(view, definitions, witness, scope, Use::Unchanged, answer\\)\\?.*?None => WitnessCheck::Invalid,.*?\\|\\| rtdb_fold_persisted::index::require_read_owner\\(view\\.head, head\\.basis\\)\\.is_err\\(\\)\\s*\\{\\s*return Ok\\(None\\);"
       }

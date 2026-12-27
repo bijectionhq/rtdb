@@ -14,8 +14,6 @@ pub(super) struct FeedWait {
     observed: u64,
     witnessed: Option<u64>,
     through: Option<u64>,
-    /// Every new version ends the wait, whatever it wrote.
-    control: bool,
     looked: u64,
 }
 
@@ -54,8 +52,8 @@ impl FeedWait {
         }
     }
 
-    pub closed spec fn asks(self) -> (u64, Option<u64>, Option<u64>, bool) {
-        (self.observed, self.witnessed, self.through, self.control)
+    pub closed spec fn asks(self) -> (u64, Option<u64>, Option<u64>) {
+        (self.observed, self.witnessed, self.through)
     }
 
     /// The witnesses of the feed have to be judged again: their history went back, or is not on one log.
@@ -66,7 +64,7 @@ impl FeedWait {
     /// The feed has something to report whatever the new versions wrote.
     pub(super) open spec fn crosses(self, found: Found) -> bool {
         &&& self.asks().0 < found.applied
-        &&& self.asks().3 || found.restored
+        &&& found.restored
             || (self.asks().2 matches Some(end) && end <= found.applied)
             || (found.floor matches Some(floor) && self.asks().0 < floor)
     }
@@ -78,14 +76,14 @@ impl FeedWait {
 impl FeedWait {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.looked_through() == Self::start(observed, witnessed),
-        out.asks() == (observed, witnessed, through, control),
+        out.asks() == (observed, witnessed, through),
     ))]
-    pub(super) fn begin(observed: u64, witnessed: Option<u64>, through: Option<u64>, control: bool) -> Self {
+    pub(super) fn begin(observed: u64, witnessed: Option<u64>, through: Option<u64>) -> Self {
         let looked = match witnessed {
             Some(at) if at < observed => at,
             _ => observed,
         };
-        Self { observed, witnessed, through, control, looked }
+        Self { observed, witnessed, through, looked }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.judges(found)))]
@@ -107,7 +105,7 @@ impl FeedWait {
             Some(floor) => self.observed < floor,
             None => false,
         };
-        self.control || found.restored || ends || floored
+        found.restored || ends || floored
     }
 
     /// Takes the versions that the feed has yet to look at.
@@ -133,7 +131,7 @@ mod tests {
     #[test]
     fn a_wait_starts_at_the_earlier_cursor_and_takes_each_version_once() {
         for (witnessed, start) in [(None, 5), (Some(3), 3), (Some(7), 5)] {
-            let mut wait = FeedWait::begin(5, witnessed, None, false);
+            let mut wait = FeedWait::begin(5, witnessed, None);
             let first = wait.look(9);
             assert_eq!((first.after, first.through), (start, 9));
             let regressed = wait.look(8);
@@ -144,7 +142,7 @@ mod tests {
 
     #[test]
     fn a_wait_ends_at_a_fact_that_no_row_shows() {
-        let wait = FeedWait::begin(5, Some(7), Some(12), false);
+        let wait = FeedWait::begin(5, Some(7), Some(12));
         assert!(!wait.has_crossed(QUIET) && !wait.must_judge(QUIET));
         assert!(wait.has_crossed(Found { restored: true, ..QUIET }));
         assert!(wait.has_crossed(Found { floor: Some(6), ..QUIET }));
@@ -153,6 +151,5 @@ mod tests {
         assert!(!wait.has_crossed(Found { applied: 5, restored: true, ..QUIET }));
         assert!(wait.must_judge(Found { applied: 6, ..QUIET }));
         assert!(wait.must_judge(Found { placed: true, ..QUIET }));
-        assert!(FeedWait::begin(5, None, None, true).has_crossed(QUIET));
     }
 }

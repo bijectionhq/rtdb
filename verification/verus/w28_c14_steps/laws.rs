@@ -59,13 +59,6 @@ proof fn each_level_widens_by_one_digit_up_to_every_place(level: u32)
 {
 }
 
-proof fn an_empty_prefix_keeps_the_newest_receipt<P>(one: Option<P>, other: Option<P>, newest: Option<P>)
-    ensures
-        positions::latest(None, newest) == newest,
-        positions::latest(one, positions::latest(other, newest)) == positions::latest(positions::latest(one, other), newest),
-{
-}
-
 proof fn a_bound_listener_names_only_loopback<T>(pgwire: Option<(T, bool)>, grpc: Option<(T, bool)>)
     requires listener::judged(pgwire, grpc) is Loopback,
     ensures

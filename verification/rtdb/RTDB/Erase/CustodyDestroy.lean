@@ -34,7 +34,7 @@ structure Request where
   generationLease : Bool
   validatesOnly : Bool
   ticket : Bool
-  wakeupEdits : Bool
+  interestEdits : Bool
   issuedFenceWrites : Bool
 
 def Request.usesErasure (r : Request) : Bool :=
@@ -42,7 +42,7 @@ def Request.usesErasure (r : Request) : Bool :=
 
 def Request.batchable (r : Request) : Bool :=
   !r.generationLease && !r.usesErasure && !r.validatesOnly && !r.ticket &&
-    !(r.wakeupEdits || r.issuedFenceWrites)
+    !(r.interestEdits || r.issuedFenceWrites)
 
 theorem erase_excludes_burst (r : Request)
     (effect : true ∈ r.main ∨ true ∈ r.otherwise ∨ true ∈ r.ops ∨ true ∈ r.onFalse) :

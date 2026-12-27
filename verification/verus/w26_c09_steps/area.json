@@ -42,7 +42,6 @@
     "proof::sources_step::is_due": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::covers": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::sources_step::may_stand": "rust/crates/text-epochs/src/epochs/sources_step.rs",
-    "proof::decision_step::recorded": "rust/crates/typed/src/submit/decision_step.rs",
     "proof::decision_step::joined": "rust/crates/typed/src/submit/decision_step.rs",
     "proof::decision_step::half_from": "rust/crates/typed/src/submit/decision_step.rs",
     "proof::decision_step::salt_of": "rust/crates/typed/src/submit/decision_step.rs",
@@ -366,23 +365,6 @@
         {
           "file": "rust/crates/text-epochs/src/epochs/sources_step.rs",
           "function": "may_stand",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c09_decision_recorded": {
-      "defect": "Forgets a refusal that a bound caused.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
-          "find": "        Recorded::Capacity\n",
-          "replace": "        Recorded::Never\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/decision_step.rs",
-          "function": "recorded",
           "category": "postcondition not satisfied"
         }
       ]

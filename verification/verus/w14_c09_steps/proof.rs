@@ -12,8 +12,6 @@ mod admission_step;
 mod family_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs"]
 mod transaction_sql_step;
-#[path = "../../../rust/crates/row-deadlines/src/lanes/lanes_step.rs"]
-mod lanes_step;
 
 mod laws;
 

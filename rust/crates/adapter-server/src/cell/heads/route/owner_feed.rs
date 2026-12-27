@@ -2,7 +2,6 @@
 
 use std::{future::pending, time::Duration};
 
-use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_database::read_capture::CapturedHead;
@@ -14,7 +13,7 @@ use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_index_witness::witness::PlaceCensusHold;
 use rtdb_typed::{
-    changes::{WriterChangeCursor, lanes::Lane},
+    changes::KeyedSelection,
     interest::{IndexedSelection, Selection as Rows},
 };
 use rtdb_value::{coord::Version, timestamp::Timestamp};
@@ -420,9 +419,7 @@ impl ChangeFeedPort for OwnerFeedPort {
         Ok(())
     }
 
-    async fn admit_keyed(
-        &self, _: &Admission<Self::Authority>, _: &KeyedRows, _: WriterChangeCursor,
-    ) -> Reply<Lane<WriterChangeCursor>> {
+    async fn admit_keyed(&self, _: &Admission<Self::Authority>, _: &KeyedSelection) -> Reply<()> {
         Err(invalid_owner_feed())
     }
 

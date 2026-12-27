@@ -12,6 +12,7 @@ mod vectors;
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, num::NonZeroUsize};
 
+use rtdb_history::row_deadline::Edit;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
     changes::ChangeAction,
@@ -22,9 +23,9 @@ use rtdb_typed::{
     model::{Row, TableDef, TableName, Value},
     query::{Group, Query},
     read::Described,
-    submit::{Alternative, Branch, DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdited},
+    submit::{Alternative, Branch, DeadlineMinimumArm, EraseUnits, Guard, HistoryWindow, Instant, Mutation, PutRow, Refusal, RowDeadlineAddress, RowDeadlineEdit, RowDeadlineEdited},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp, key_id::GenerationUnit};
+use rtdb_value::{coord::{DatabaseId, Version}, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
 
 pub use memory::{Memory, Reopen, standalone_exclusion};
 pub use refusal::{RefusalKind, refusal_catalogue};
@@ -188,13 +189,6 @@ pub enum Operation {
     /// Terminally seal the parent. A shared hosted fixture cannot, so the hosted run skips these vectors.
     Seal,
     SealedIndexedChanges { after: Mark, selection: Selection },
-    WakeupLayout { wakeup: uuid::Uuid },
-    /// Fired wakes of one keyed enrollment through a witnessed time; a single due is saved under `save`.
-    WakeupDues { table: TableName, wakeup: uuid::Uuid, through: Timestamp, save: Option<Mark> },
-    WakeupDebt { table: TableName, wakeup: uuid::Uuid, place: Vec<u8> },
-    WakeupLane { table: TableName, firing: Mark, save: Mark },
-    /// Advance the saved lane past the saved firing through a whole commit.
-    SettleWakeup { batch: Batch, firing: Mark, lane: Mark, through: Mark },
     /// Enroll a retained change cursor; it holds the floor until acknowledged past or lapsed.
     EnrollCursor { pin: u64, at: Mark },
     PinnedChanges { pin: u64, after: Mark, through: Mark, selection: Selection },
@@ -237,6 +231,8 @@ pub enum Operation {
         through: Mark,
         selection: Selection,
     },
+    /// End the event of the one due at `place` through `through`, in the commit of `batch`.
+    CancelDue { batch: Batch, table: TableName, place: Vec<u8>, through: Timestamp },
     Dues {
         table: TableName,
         place: Vec<u8>,
@@ -395,29 +391,6 @@ pub struct Change {
     pub action: ChangeAction,
 }
 
-/// A fired keyed interest wake: its lane address and the exact pending event.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WakeupDue {
-    pub row_key: Vec<u8>,
-    pub event: uuid::Uuid,
-}
-
-/// The current lane of a pending firing, its key selector and hash range.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WakeupLane {
-    pub key: rtdb_typed::changes::KeySelector,
-    pub guard: rtdb_typed::changes::lanes::LaneGuard,
-    pub range: (u32, u64),
-}
-
-/// The armed and fired wakes of one enrollment at one place.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WakeupDebt {
-    pub armed: u64,
-    pub fired: u64,
-    pub earliest_armed_at_micros: Option<i64>,
-}
-
 /// One complete page of an indexed window over a terminally sealed database.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SealedWindow {
@@ -482,6 +455,13 @@ pub struct Due {
     pub role: String,
 }
 
+/// A due and the event that its handler ends.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FiredDue {
+    pub due: Due,
+    pub event: uuid::Uuid,
+}
+
 #[derive(Clone, Debug)]
 pub enum Coverage {
     Observed,
@@ -529,10 +509,6 @@ pub enum Expected {
     CensusPages(Vec<Vec<Vec<u8>>>),
     HeldCensusPage { places: Vec<Vec<u8>>, more: bool },
     SealedIndexed { keys: Vec<(Vec<u8>, Vec<u8>)>, registry_changed_at: Option<Mark> },
-    WakeupLayout { generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
-    WakeupDues { places: Vec<Vec<u8>>, generation: Mark, count: rtdb_typed::changes::lanes::LaneCount },
-    WakeupDebt { armed: u64, fired: u64, earliest: bool },
-    WakeupLane { key: rtdb_typed::changes::KeySelector, generation: Mark, revised: Mark, count: rtdb_typed::changes::lanes::LaneCount },
     FirstOccupied(Option<Mark>),
     Dues(Vec<Due>),
     FloorPinnedAt(Mark),
@@ -613,16 +589,6 @@ pub trait Runner {
     fn enroll_cursor(&mut self, pin: u64, after: u64) -> impl Future<Output = Result<()>>;
     fn seal(&mut self) -> impl Future<Output = Result<()>>;
     fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> impl Future<Output = Result<SealedWindow>>;
-    fn wakeup_layout(
-        &mut self, wakeup: uuid::Uuid,
-    ) -> impl Future<Output = Result<(Version, rtdb_typed::changes::lanes::LaneCount)>>;
-    fn wakeup_dues(
-        &mut self, table: &TableName, wakeup: uuid::Uuid, through: Timestamp,
-    ) -> impl Future<Output = Result<Vec<WakeupDue>>>;
-    fn wakeup_debt(
-        &mut self, table: &TableName, wakeup: uuid::Uuid, place: &[u8],
-    ) -> impl Future<Output = Result<WakeupDebt>>;
-    fn wakeup_lane(&mut self, table: &TableName, due: &WakeupDue) -> impl Future<Output = Result<WakeupLane>>;
     fn pinned_changes(
         &mut self, pin: u64, after: u64, through: u64, selection: &Selection,
     ) -> impl Future<Output = Result<Vec<Change>>>;
@@ -632,7 +598,7 @@ pub trait Runner {
         table: &TableName,
         place: &[u8],
         through: Timestamp,
-    ) -> impl Future<Output = Result<Vec<Due>>>;
+    ) -> impl Future<Output = Result<Vec<FiredDue>>>;
     fn await_coverage(
         &mut self,
         query: &Query,
@@ -650,8 +616,6 @@ struct Observations {
     witnesses: BTreeMap<Mark, Vec<u8>>,
     answers: BTreeMap<Mark, rtdb_typed::recorded_answer::AnswerObservation>,
     continuations: BTreeMap<Mark, Vec<u8>>,
-    firings: BTreeMap<Mark, WakeupDue>,
-    lanes: BTreeMap<Mark, rtdb_typed::changes::lanes::LaneGuard>,
     bound_units: BTreeMap<Mark, BoundUnit>,
     subject_pages: BTreeMap<Mark, (u64, Option<MemberSubjectPosition>)>,
 }
@@ -852,18 +816,6 @@ impl Observations {
     }
 }
 
-/// The exclusive end of the keys that start with `prefix`, or none when every byte is maximal.
-pub(crate) fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
-    let mut end = prefix.to_vec();
-    while let Some(last) = end.pop() {
-        if last != u8::MAX {
-            end.push(last + 1);
-            return Some(end);
-        }
-    }
-    None
-}
-
 /// Run all steps of one vector, asserting its contract and returning unexpected port failures.
 pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
     let mut observed = Observations::default();
@@ -955,69 +907,6 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let rows = runner.pinned_changes(*pin, observed.position(after), observed.position(through), selection).await?;
                 let keys = rows.into_iter().map(|change| (change.place, change.id)).collect::<Vec<_>>();
                 assert_eq!(&keys, expected, "{}", vector.name);
-            }
-            Operation::WakeupLayout { wakeup } => {
-                let Expected::WakeupLayout { generation, count } = expected else { panic!("expected a wakeup layout") };
-                let (actual, lanes) = runner.wakeup_layout(*wakeup).await?;
-                assert_eq!((actual, lanes), (Version(observed.position(generation)), *count), "{}", vector.name);
-            }
-            Operation::WakeupDues { table, wakeup, through, save } => {
-                use rtdb_typed::submit::wakeup_lane::WakeupLaneAddress;
-
-                let Expected::WakeupDues { places, generation, count } = expected else { panic!("expected wakeup dues") };
-                let dues = runner.wakeup_dues(table, *wakeup, *through).await?;
-                let starts = count.ranges().map(|range| range.start()).collect::<BTreeSet<_>>();
-                let mut actual = Vec::new();
-                for due in &dues {
-                    let (place, id, layout, start) = WakeupLaneAddress::lane_parts(&due.row_key).expect("a keyed lane address");
-                    assert_eq!((id, layout), (*wakeup, Version(observed.position(generation))), "{}", vector.name);
-                    assert!(starts.contains(&start), "{}", vector.name);
-                    assert!(!due.event.is_nil());
-                    actual.push(place.to_vec());
-                }
-                assert_eq!(&actual, places, "{}", vector.name);
-                if let Some(mark) = save {
-                    let [due] = <[WakeupDue; 1]>::try_from(dues).expect("one saved wakeup due");
-                    assert!(observed.firings.insert(*mark, due).is_none());
-                }
-            }
-            Operation::WakeupDebt { table, wakeup, place } => {
-                let Expected::WakeupDebt { armed, fired, earliest } = expected else { panic!("expected wakeup debt") };
-                let debt = runner.wakeup_debt(table, *wakeup, place).await?;
-                assert_eq!((debt.armed, debt.fired), (*armed, *fired), "{}", vector.name);
-                assert_eq!(debt.earliest_armed_at_micros.is_some(), *earliest, "{}", vector.name);
-            }
-            Operation::WakeupLane { table, firing, save } => {
-                let Expected::WakeupLane { key, generation, revised, count } = expected else { panic!("expected a wakeup lane") };
-                let due = observed.firings[firing].clone();
-                let lane = runner.wakeup_lane(table, &due).await?;
-                let (_, _, _, start) = rtdb_typed::submit::wakeup_lane::WakeupLaneAddress::lane_parts(&due.row_key).expect("a keyed lane address");
-                assert_eq!(&lane.key, key, "{}", vector.name);
-                assert_eq!(lane.guard.start, start, "{}", vector.name);
-                assert_eq!(lane.guard.layout_generation, Version(observed.position(generation)), "{}", vector.name);
-                assert_eq!(lane.guard.revised_at, Version(observed.position(revised)), "{}", vector.name);
-                let range = count.range(start).expect("the firing's lane belongs to the layout");
-                assert_eq!(lane.range, (range.start(), range.end()), "{}", vector.name);
-                assert!(observed.lanes.insert(*save, lane.guard).is_none());
-            }
-            Operation::SettleWakeup { batch, firing, lane, through } => {
-                use rtdb_typed::{
-                    changes::{WriterChangeCursor, lanes::LaneCommit},
-                    submit::wakeup_lane::{WakeupLaneAddress, WakeupLaneMutation, WakeupMutation},
-                };
-
-                let due = &observed.firings[firing];
-                let (place, wakeup, _, _) = WakeupLaneAddress::lane_parts(&due.row_key).expect("a keyed lane address");
-                let mut batch = batch.clone();
-                batch.ops.push(Mutation::Wakeup(WakeupMutation::Lane(WakeupLaneMutation {
-                    wakeup, place: place.to_vec(),
-                    commit: LaneCommit::Advance {
-                        lane: observed.lanes[lane], firing: due.event,
-                        through: WriterChangeCursor::commit(Version(observed.position(through))),
-                        lost: None,
-                    },
-                })));
-                observed.decision(runner.submit(&batch).await?, expected);
             }
             Operation::Seal => {
                 assert!(matches!(expected, Expected::Done));
@@ -1228,7 +1117,21 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 let Expected::Dues(expected) = expected else {
                     panic!("expected dues")
                 };
-                assert_eq!(&runner.dues(table, place, *through).await?, expected);
+                let dues = runner.dues(table, place, *through).await?;
+                assert!(dues.iter().all(|fired| !fired.event.is_nil()), "{}", vector.name);
+                let dues = dues.into_iter().map(|fired| fired.due).collect::<Vec<_>>();
+                assert_eq!(&dues, expected, "{}", vector.name);
+            }
+            Operation::CancelDue { batch, table, place, through } => {
+                let [fired] = <[FiredDue; 1]>::try_from(runner.dues(table, place, *through).await?).expect("one due to cancel");
+                let mut batch = batch.clone();
+                batch.ops.push(Mutation::RowDeadline(RowDeadlineEdit {
+                    address: RowDeadlineAddress {
+                        key: Key { table: table.table_ref(), bytes: row_key(&fired.due.place, &fired.due.id).into() }, role: fired.due.role,
+                    },
+                    edit: Edit::Cancel { event_id: fired.event },
+                }));
+                observed.decision(runner.submit(&batch).await?, expected);
             }
             Operation::AwaitCoverage { query, until } => {
                 runner.await_coverage(query, *until).await?

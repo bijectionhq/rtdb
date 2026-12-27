@@ -62,9 +62,6 @@
     "proof::address_history_step::can_continue": "rust/crates/fold-persisted/src/history/address_history_step.rs",
     "proof::address_history_step::add_turn": "rust/crates/fold-persisted/src/history/address_history_step.rs",
     "proof::address_history_step::keep_turn": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-    "proof::address_history_step::search_erases": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-    "proof::address_history_step::can_wake": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-    "proof::address_history_step::unnamed_erase": "rust/crates/fold-persisted/src/history/address_history_step.rs",
     "proof::address_history_step::last_receipt": "rust/crates/fold-persisted/src/history/address_history_step.rs",
     "proof::laws::evidence_headers_are_disjoint": "verification/verus/w21_c19_steps/laws.rs",
     "proof::laws::shared_cut_round_trip": "verification/verus/w21_c19_steps/laws.rs",
@@ -74,8 +71,7 @@
     "proof::laws::every_split_fits_the_prefix_limit": "verification/verus/w21_c19_steps/laws.rs",
     "proof::laws::a_nonportable_call_keeps_the_whole_conjunction_local": "verification/verus/w21_c19_steps/laws.rs",
     "proof::laws::clipping_at_a_committed_cut_keeps_the_cut_in_the_interval": "verification/verus/w21_c19_steps/laws.rs",
-    "proof::laws::an_index_boundary_is_due_exactly_when_reached": "verification/verus/w21_c19_steps/laws.rs",
-    "proof::laws::a_retained_window_keeps_its_unnamed_erases": "verification/verus/w21_c19_steps/laws.rs"
+    "proof::laws::an_index_boundary_is_due_exactly_when_reached": "verification/verus/w21_c19_steps/laws.rs"
   },
   "controls": {
     "end_shared_drops_time": {
@@ -711,57 +707,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
           "function": "keep_turn",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c19_address_history_search_erases": {
-      "defect": "Searches for an erase without the always-present row id.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-          "find": "    !row_id && after < through\n",
-          "replace": "    after < through\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-          "function": "search_erases",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c19_address_history_can_wake": {
-      "defect": "Wakes a lane on retired postings.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-          "find": "    !retired\n",
-          "replace": "    retired\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-          "function": "can_wake",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w21_c19_address_history_unnamed_erase": {
-      "defect": "Returns the version of a named erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-          "find": "    if named { None } else { Some(version) }\n",
-          "replace": "    if named { Some(version) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/address_history_step.rs",
-          "function": "unnamed_erase",
           "category": "postcondition not satisfied"
         }
       ]

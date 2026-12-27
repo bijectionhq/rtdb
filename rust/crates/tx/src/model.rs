@@ -34,11 +34,6 @@ use crate::{
     valid_time::ValidTime,
 };
 
-pub(crate) mod wakeup_layout;
-
-pub use wakeup_layout::{LayoutRead, seal_layout_read};
-pub(crate) use wakeup_layout::{LayoutWitness, open_layout_witness};
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod effects;
 pub use effects::{CatalogEffect, Effects, RowEffect};
@@ -236,11 +231,7 @@ impl AnswerFloor {
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) enum OpenedWitness {
-    Derived(rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
-    WakeupLayout(LayoutWitness),
-}
+pub(crate) type OpenedWitness = rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>;
 
 #[derive(Clone, Copy, Debug)]
 pub struct BindingRetirement {
@@ -378,20 +369,6 @@ pub fn bind_custody_edep_fingerprint(base: Digest, cover: Option<u64>) -> Digest
         .chain_update(base).chain_update(cover.to_be_bytes()).finalize().into()
 }
 
-/// The firing gate's definite verdict on a gated typed Submit: a source the arm consumes is no longer authorized.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FiringRefusal {
-    pub retirements: Option<rtdb_fold_persisted::history::WakeupRetirements>,
-}
-
-/// The recorded, definite refusal of a firing some of whose sources retired: the client re-evaluates the rest.
-pub fn firing_sources_retired() -> Anomaly {
-    Anomaly::from_code(
-        rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::WakeupSourcesRetired).code(),
-        "A source of the wakeup firing is no longer authorized; re-evaluate the remaining sources",
-    )
-}
-
 impl GuardedWrite {
     /// Records the admitting Permit's provenance, with this request's client tag, as the evidence the writer commits
     /// with each application event. A client tag is never committed without the provenance of the Permit that
@@ -403,9 +380,9 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    pub(crate) fn require_wakeup_admission(&self) -> Result<()> {
+    pub(crate) fn require_interest_admission(&self) -> Result<()> {
         if let Some(adapter) = &self.adapter {
-            adapter.submit.require_wakeup_admission()?;
+            adapter.submit.require_interest_admission()?;
         }
         Ok(())
     }
@@ -599,13 +576,8 @@ impl Cell {
 }
 
 fn witness_reads_retention_hold(opened: &OpenedWitness) -> bool {
-    match opened {
-        OpenedWitness::Derived(witness) => {
-            witness.selection().table.is_retention_hold()
-                || witness.footprint().memberships().any(|membership| membership.section.table.is_retention_hold())
-        }
-        OpenedWitness::WakeupLayout(_) => false,
-    }
+    opened.selection().table.is_retention_hold()
+        || opened.footprint().memberships().any(|membership| membership.section.table.is_retention_hold())
 }
 
 fn adapter_reads_retention_hold(adapter: &AdapterSubmission) -> (bool, bool, bool) {

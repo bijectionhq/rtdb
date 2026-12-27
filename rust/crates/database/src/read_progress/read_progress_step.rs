@@ -1,7 +1,7 @@
 //! Pure verified decision steps and state machines for `rtdb-database::read_progress`.
 //!
 //! Covers replica progress change detection, read-cut advancement gating, cut-wait
-//! retry admission, watched-place observation, control-progress presence, router-place
+//! retry admission, watched-place observation, router-place
 //! observation, applied-touch wakeup gating, gap floor selection, page-loss classification,
 //! erase-outran retry gating, and ancestor retirement boundary checks.
 //!
@@ -112,14 +112,6 @@ pub fn observes_watched_place(
     } else {
         named_matches
     }
-}
-
-/// Whether `FeedWatch` currently has any registered control-progress watchers.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> count != 0usize,
-))]
-pub fn control_has_progress(count: usize) -> bool {
-    count != 0
 }
 
 /// Whether `AppliedFeedWatch` observes a router touch on `(table, place)`.

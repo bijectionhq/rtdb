@@ -83,7 +83,6 @@
     "proof::transact::GrantedTime::at_head": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::AssignedTime::time": "rust/crates/tx/src/model/granted.rs",
     "proof::transact::AssignedTime::grant": "rust/crates/tx/src/model/granted.rs",
-    "proof::transact::AssignedTime::retirement": "rust/crates/tx/src/model/granted.rs",
     "proof::laws::given": "verification/verus/system_time/laws.rs",
     "proof::laws::retirement_replay": "verification/verus/system_time/laws.rs",
     "proof::transact::GrantedTime::rebound": "rust/crates/tx/src/model/granted.rs",
@@ -522,74 +521,6 @@
         {
           "file": "rust/crates/tx/src/model/granted.rs",
           "function": "at_head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retirement_backdates_census": {
-      "defect": "A missing census is filled from the grant despite a higher census floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "None => Timestamp(time.0.max(floor.0)),",
-          "replace": "None => time,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "function": "retirement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retirement_ignores_census": {
-      "defect": "A supplied census loses its exact position in the history.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "let moment = match census {\n            Some(t) => t,",
-          "replace": "let moment = match census {\n            Some(_) => floor,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "function": "retirement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retirement_skips_replay": {
-      "defect": "The writer records a refusal without checking replay order.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "if RecordOrder::check(head, position, cut, false, floor, moment).is_none() {",
-          "replace": "if false {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "function": "retirement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "retirement_ignores_database": {
-      "defect": "The receipt belongs to a different database on replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "find": "basis: rtdb_value::coord::Cut::new(head.basis.database_id(), position),",
-          "replace": "basis: rtdb_value::coord::Cut::new([0; 16], position),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/granted.rs",
-          "function": "retirement",
           "category": "postcondition not satisfied"
         }
       ]

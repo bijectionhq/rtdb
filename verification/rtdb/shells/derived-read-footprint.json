@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/read.rs"],
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
       "require": {
         "every validated query passes through the absence authority gate": "for \\(query, &defined\\) in queries\\.iter\\(\\)\\.zip\\(&defined_per_query\\) \\{\\s*query\\.check\\(&defined\\.def\\)\\.map_err\\(invalid_predicate\\)\\?;\\s*empty_range::check_scope\\(&query\\.shape, scope\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/read/empty_range.rs"],
+      "paths": [
+        "rust/crates/typed/src/read/empty_range.rs"
+      ],
       "require": {
         "only complete row authority permits the empty range shape": "if occupied::scope_permits\\(matches!\\(shape, Shape::EmptyRange \\{ \\.\\. \\}\\), scope == &ScopeFilter::Unrestricted\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let kind = Kind::Forbidden\\(ForbiddenKind::PermissionDenied\\);\\s*Err\\(Anomaly::from_code",
         "the empty range witness holds the admitted index bounds and the excluded version only after the history read": "let first = occupied::first_version\\(after\\.0, cut\\.basis\\.position\\(\\)\\)[\\s\\S]*?let range = \\(bound\\(lower\\)\\?, bound\\(upper\\)\\?\\);\\s*source\\.admit_empty_range_history\\(&key, &range, after\\)\\.await\\?;\\s*let sections = source\\.sections\\(&key, &KeyRanges::from\\(&range\\), &\\[\\], budget\\)\\.await\\?;\\s*let first_occupied = first_occupied\\(&sections\\.read\\(\\), &range, first, budget\\)\\?;\\s*let witness = occupied::witness_after\\(after\\.0, first_occupied\\.map\\(\\|at\\| at\\.0\\)\\);\\s*let footprint = witness\\.map\\(\\|lower\\| ReadFootprint \\{\\s*derived: Some\\(DerivedFootprint::summary\\(key, vec!\\[range\\], SummaryWitness::EmptyRange \\{ after: Version\\(lower\\) \\}\\)\\),\\s*\\.\\.\\(&query\\.predicate\\)\\.into\\(\\)\\s*\\}\\);\\s*Ok\\(\\(Answer::EmptyRange \\{ first_occupied \\}, footprint\\)\\)"
@@ -141,7 +145,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "the writer opens the same sealed evidence as the live reader": "let opened = match tokens::open_derived_witness\\(database, keys, sealed\\)\\.await \\{\\s*Ok\\(witness\\) => Ok\\(OpenedWitness::Derived\\(witness\\)\\),[\\s\\S]*?\\};\\s*if let Some\\(work\\) = &adapter\\.work \\{ work\\.witness_checked\\(\\); \\}\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
+        "the writer opens the same sealed evidence as the live reader": "let opened = tokens::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*if let Some\\(work\\) = &adapter\\.work \\{ work\\.witness_checked\\(\\); \\}\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
       }
     },
     {
@@ -177,7 +181,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "the ordered decision routes authenticated witness evidence to its complete-commit judge": "Some\\(Ok\\(OpenedWitness::Derived\\(witness\\)\\)\\) => witnessed_changes\\(view, &self\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), None\\)\\?,"
+        "the ordered decision routes authenticated witness evidence to its complete-commit judge": "Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(self\\.view, &self\\.definitions, witness, request\\.visibility\\.read_scope\\(\\), None\\)\\?,"
       }
     },
     {
@@ -269,7 +273,7 @@
       "require": {
         "the keeper lower bound calibrates only a witnessed wake": "let due = interests\\.next_witness_wake\\(\\)\\.map\\(\\|wake\\| wake\\.as_micros\\(\\)\\);\\s*let clock = if change_feed_step::witness_due\\(due, wall\\.as_micros\\(\\)\\) \\{\\s*match self\\.opened\\.attachment\\(\\)\\.adapter_witnessed_lower\\(\\)\\.await \\{\\s*Ok\\(lower\\) => WitnessClock::Witnessed \\{ lower, wall \\},\\s*Err\\(_\\) => WitnessClock::Unwitnessed \\{ wall \\},\\s*\\}\\s*\\} else \\{\\s*WitnessClock::Unasked \\{ wall \\}\\s*\\};\\s*let now = clock\\.stamp\\(cut\\.system_time\\);[\\s\\S]*?clock\\.wake_at\\(premise, interests\\.witness_recheck\\(id\\)\\)[\\s\\S]*?let prior = previous\\.map\\(\\|old\\| \\(old\\.premise\\.0, old\\.wake\\.as_micros\\(\\)\\)\\);\\s*WallTime::from_micros\\(match self \\{\\s*Self::Unasked \\{ wall \\} => change_feed_step::fallback_wake\\(wall\\.as_micros\\(\\), premise\\.0, prior, None\\),\\s*Self::Witnessed \\{ lower, wall \\} => change_feed_step::translated_wake\\(wall\\.as_micros\\(\\), premise\\.0, lower\\.0\\),\\s*Self::Unwitnessed \\{ wall \\} => change_feed_step::fallback_wake\\(\\s*wall\\.as_micros\\(\\), premise\\.0, prior, Some\\(UNWITNESSED_RECHECK_MICROS\\),\\s*\\),",
         "a hosted invalidation is stamped with the cut of its causing commit, not the judged head": "(?s)Ok\\(\\(LiveWitness::Invalidated \\{ at \\}, dependency\\)\\) => \\{.*?let cause = self\\.opened\\.attachment\\(\\)\\.adapter_witness_cause\\(head, at\\)\\.await;.*?observed: Some\\(proto::Cut \\{\\s*database_id: to_wire\\(self\\.opened\\.database_id\\(\\)\\),\\s*position: Some\\(cause\\.basis\\.position\\(\\)\\),\\s*time_micros: \\(cause\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(cause\\.system_time\\.0\\),\\s*\\}\\),",
-        "positioned pages judge a witnessed interest independently of its row receipt": "(?s)pub\\(crate\\)\\s+async\\s+fn\\s+change_page\\(\\&self,\\s+request:\\s+FeedRead<'_,\\s+ReadCall>\\)\\s+\\->\\s+Outcome<FeedPage>.*?let\\s+head\\s+=\\s+if\\s+request\\.interests\\.has_witnesses\\(\\)\\s+\\{\\s+Some\\(attachment\\.adapter_witness_head\\(\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};\\s+let\\s+page\\s+=\\s+self\\.opened\\.poll_changes\\(request,\\s+head\\.as_ref\\(\\)\\)\\.await;\\s+let\\s+lapsed\\s+=\\s+self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s+if\\s+!lapsed\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(FeedPage::lapsed\\(lapsed\\)\\);\\s+\\}\\s+let\\s+witness_head\\s+=\\s+head\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+matches!\\(\\&page,\\s+Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s+let\\s+\\(advances,\\s+invalid\\)\\s+=\\s+self\\.witness_advances\\(request\\.interests,\\s+witness_head,\\s+request\\.witness_after\\.unwrap_or\\(request\\.after\\)\\)\\.await;"
+        "positioned pages judge a witnessed interest independently of its row receipt": "(?s)pub\\(crate\\)\\s+async\\s+fn\\s+change_page\\(\\&self,\\s+request:\\s+FeedRead<'_,\\s+ReadCall>\\)\\s+\\->\\s+Outcome<FeedPage>.*?let\\s+head\\s+=\\s+if\\s+request\\.interests\\.has_witnesses\\(\\)\\s+\\{\\s+Some\\(attachment\\.adapter_witness_head\\(\\)\\.await\\.map_err\\(\\|error\\|\\s+refusal_of\\(\\&error\\)\\)\\?\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};\\s+let\\s+page\\s+=\\s+self\\.opened\\.poll_changes\\(request,\\s+head\\.as_ref\\(\\)\\)\\.await;\\s+let\\s+witness_head\\s+=\\s+head\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+matches!\\(\\&page,\\s+Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s+let\\s+\\(advances,\\s+invalid\\)\\s+=\\s+self\\.witness_advances\\(request\\.interests,\\s+witness_head,\\s+request\\.witness_after\\.unwrap_or\\(request\\.after\\)\\)\\.await;"
       }
     },
     {
@@ -329,7 +333,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "Home applies watched witness changes from the earlier of the witness and row cursors (R43)": "(?s)pub\\s+async\\s+fn\\s+adapter_wait_applied\\(.*?let\\s+mut\\s+applied\\s+=\\s+self\\.handle\\.watch_applied\\(\\)\\.await;.*?let\\s+mut\\s+wait\\s+=\\s+FeedWait::begin\\(observed,\\s+witnessed,\\s+through,\\s+watch\\.control_progress\\(\\)\\);.*?loop\\s+\\{\\s+applied\\.mark_seen\\(\\);.*?let\\s+Window\\s+\\{\\s+after,\\s+through\\s+\\}\\s+=\\s+wait\\.look\\(found\\.applied\\);\\s+if\\s+watch\\.touched\\(fold,\\s+after,\\s+through\\)\\s+\\|\\|\\s+self\\.applied_router_touches\\(\\&watch,\\s+fold,\\s+after,\\s+through\\)\\.await\\s+\\{\\s+return\\s+Ok\\(FeedAdvance::Applied\\);\\s+\\}\\s+applied\\.changed\\(self\\.runtime_now\\(\\)\\s+\\+\\s+Duration::from_secs\\(30\\)\\)\\.await\\?;"
+        "Home applies watched witness changes from the earlier of the witness and row cursors (R43)": "(?s)pub\\s+async\\s+fn\\s+adapter_wait_applied\\(.*?let\\s+mut\\s+applied\\s+=\\s+self\\.handle\\.watch_applied\\(\\)\\.await;.*?let\\s+mut\\s+wait\\s+=\\s+FeedWait::begin\\(observed,\\s+witnessed,\\s+through\\);.*?loop\\s+\\{\\s+applied\\.mark_seen\\(\\);.*?let\\s+Window\\s+\\{\\s+after,\\s+through\\s+\\}\\s+=\\s+wait\\.look\\(found\\.applied\\);\\s+if\\s+watch\\.touched\\(fold,\\s+after,\\s+through\\)\\s+\\|\\|\\s+self\\.applied_router_touches\\(\\&watch,\\s+fold,\\s+after,\\s+through\\)\\.await\\s+\\{\\s+return\\s+Ok\\(FeedAdvance::Applied\\);\\s+\\}\\s+applied\\.changed\\(self\\.runtime_now\\(\\)\\s+\\+\\s+Duration::from_secs\\(30\\)\\)\\.await\\?;"
       }
     },
     {

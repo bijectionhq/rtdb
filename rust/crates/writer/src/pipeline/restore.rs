@@ -585,7 +585,6 @@ struct PreparedStamp {
     cold: ColdRoot,
     /// The newest masking record of the parked base. A stamp masks nothing.
     last_masking: Lsn,
-    cut: Version,
     time: Option<Timestamp>,
     accepted: bytes::Bytes,
     digest: [u8; 32],
@@ -696,9 +695,6 @@ impl super::WriterCore {
         self.publish_last_restore(writer_epoch, at, opening).await?;
         self.end_unreadable_answers().await?;
         self.flush_read().register_roots(writer_epoch, None).await?;
-        if let Some(seat) = self.db_log.seat() {
-            self.arm_recovered_wakeup_conversions(&seat.log).await?;
-        }
         self.bound_reclaim.restart();
         self.bound_seed.restart();
         self.open_automatic_expiry().await
@@ -853,10 +849,10 @@ impl Forks<'_> {
             let stored_census = self.database.persist_census_snapshot(writer_epoch, at_lsn, &census).await?;
             let sections = self.awake_sections(writer_epoch, at_lsn, &restore, time, &stored_census).await?;
             self.arm_restored_index_stages(Version(restore.position), restore.cap).await?;
-            let rewind = match self.restored_deadlines(Version(restore.position), restore.cap, at_version, time).await? {
-                Some(rewind) => {
-                    let taken = self.restored_places(rewind.cut).await?;
-                    Some((rewind, taken))
+            let rewind = match &self.database.options.row_deadline_store {
+                Some(objects) => {
+                    let (index, roots) = self.database.open_row_deadlines(objects).await?;
+                    Some(self.restored_deadlines(&index, roots, Version(restore.position), restore.cap, at_version, time).await?)
                 }
                 None => None,
             };
@@ -1325,8 +1321,7 @@ impl Forks<'_> {
             .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
         // The restored root answers for the history the head it replaces held: the floor in force before the restore.
         let history_floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
-        let lane = self.require_restorable_lane_history(log, base, Version(recorded.restore.position), history_floor).await?;
-        let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, lane, parked.owed.clone()).await?;
+        let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, None, parked.owed.clone()).await?;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
         let port = ShowPort {
             forks: &*self, ordinary_log, log, base, working, epoch, at, publication, root: &root, segment: &segment, end: &end,
@@ -1578,7 +1573,7 @@ impl Forks<'_> {
         }
         let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
         self.fold_restore_record(at, (entry, charge), (stored, digest)).await?;
-        let prepared = Prepared::Stamp(PreparedStamp { placed, admission, parked, cold, last_masking, cut, time, accepted, digest });
+        let prepared = Prepared::Stamp(PreparedStamp { placed, admission, parked, cold, last_masking, time, accepted, digest });
         handed(recovered, pending_frame, at, gate, prepared)
     }
 
@@ -1637,7 +1632,7 @@ impl Forks<'_> {
         &mut self, log: &DatabaseLog, base: &Versioned<Head>, (hot, closed): attempt::Landed, stamp: PreparedStamp,
     ) -> Result<Versioned<Head>> {
         let attempt::ClosedSegment { segment, chain: keeper_chain, certificate } = closed;
-        let PreparedStamp { placed: Placed { scope, epoch, at, .. }, admission, parked, cold, last_masking, cut, time, accepted, digest } = stamp;
+        let PreparedStamp { placed: Placed { scope, epoch, at, .. }, admission, parked, cold, last_masking, time, accepted, digest } = stamp;
         let Head::Sealed { cut: base_cut, .. } = &base.value else { return Err(invalid_restore()) };
         let through = base_cut.through;
         let basis = Self::stamped_chain(log, parked.as_ref(), &cold, through);
@@ -1650,9 +1645,8 @@ impl Forks<'_> {
         let chain = basis
             .link(at.0, digest, rtdb_fold_core::digest::chain_link).ok_or_else(invalid_restore)?;
         let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
-        let lane = self.require_restorable_lane_history(log, base, cut, floor).await?;
         let root = self.database.flush_writer().cut_root(
-            epoch, at, chain, last_masking, floor, lane, cold.owed().to_vec(),
+            epoch, at, chain, last_masking, floor, None, cold.owed().to_vec(),
         ).await?;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
         let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
@@ -1679,19 +1673,9 @@ impl Forks<'_> {
         }.run(named).await
     }
 
-    async fn require_restorable_lane_history(
-        &self, log: &DatabaseLog, observed: &Versioned<Head>, cap: Version, floor: u64,
-    ) -> Result<Option<Version>> {
-        let after = self.database.wakeup_history_at(log, observed, Some(cap)).await?;
-        if !plan_step::lane_history_kept(after.map(|after| after.0), floor) {
-            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The restored lane's feed history lies below the keeper floor"));
-        }
-        Ok(after)
-    }
-
     /// Stages the slots a parked restore returns the row deadlines to, and arms what they owe before the head that names
-    /// them is public: the timers, the conversions of superseded wakeup firings and the wake for the first automatic
-    /// expiry. A crash after that head leaves nothing for a later caller to arm. The restore's receipt is stored, so no
+    /// them is public: the timers and the wake for the first automatic expiry. A crash after that head leaves nothing for a
+    /// later caller to arm. The restore's receipt is stored, so no
     /// declared loss gives this restore up and none of these outlives it. The claim keeps every other reader from the head
     /// meanwhile, so no review judges a timer armed here ([`crate::due::HeadRead`]).
     async fn stage_restored_row_deadlines(
@@ -1700,11 +1684,8 @@ impl Forks<'_> {
         let Some((index, pre_roots, rewind)) = self.deadlines_to_restore(log, base, position, cap, restore_at).await? else {
             return Ok(None);
         };
-        let (head, restored_cut) = (self.database.require_prefix()?.transactions.head(), rewind.cut);
-        let keys = head.snapshot().lineage_keys();
-        let index = index.with_lineage(keys);
-        let taken = self.database.places_consumed_at(&index, pre_roots, restored_cut).await?;
-        let restored = super::writer::row_deadlines::DeadlineEdits::stage_parked_restore(&index, pre_roots, rewind, taken, keys).await?;
+        let restored_cut = rewind.cut;
+        let restored = super::writer::row_deadlines::DeadlineEdits::stage_parked_restore(&index, pre_roots, rewind).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
             for timer in &restored.armed {
                 reporter.arm_row_deadline(self.database.options.database, timer).await?;
@@ -1729,11 +1710,9 @@ impl Forks<'_> {
             return Ok(None);
         };
         let witnessed_upper = rtdb_log::KeeperTime::new(log).witness().await?.upper();
-        let Some(rewind) = self.restored_deadlines(Version(position), cap, Version(restore_at), witnessed_upper).await? else {
-            return Ok(None);
-        };
-        let head = self.database.require_prefix()?.transactions.head();
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, log.db.cell.as_str(), Db(log.database()));
+        let rewind = self.restored_deadlines(&index, pre_roots, Version(position), cap, Version(restore_at), witnessed_upper).await?;
+        let head = self.database.require_prefix()?.transactions.head();
         if plan_step::restore_deadlines_empty(
             pre_roots == RowDeadlineRoots::default(),
             rewind.folded.rows.is_empty(),
@@ -1754,8 +1733,8 @@ impl Forks<'_> {
         Ok(())
     }
 
-    /// Seeds the automatic expiry of the restored cut over the roots `next`, and arms the conversions and the first row expiry that
-    /// the result owes. Answers the step from `pre_roots`.
+    /// Seeds the automatic expiry of the restored cut over the roots `next`, and arms the first row expiry that the
+    /// result owes. Answers the step from `pre_roots`.
     async fn arm_restored_expiry(
         &self, index: rtdb_row_deadlines::RowDeadlineIndex<'_>, pre_roots: rtdb_log::deadline::RowDeadlineRoots,
         next: rtdb_log::deadline::RowDeadlineRoots, restored_cut: rtdb_value::coord::TimedCut, restore_at: u64,
@@ -1763,9 +1742,6 @@ impl Forks<'_> {
         let head = self.database.require_prefix()?.transactions.head();
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         if let Some(reporter) = &self.database.options.due_reporter {
-            for (enrollment, generation) in index.wakeup_conversions_due(next).await? {
-                reporter.arm_wakeup_conversion(self.database.options.database, enrollment, generation).await?;
-            }
             if let Some(at_micros) = index.next_automatic_expiry(next).await? {
                 reporter.arm_row_expiry(self.database.options.database, at_micros).await?;
             }
@@ -1780,7 +1756,7 @@ impl Forks<'_> {
 
         let Timers {
             index_stages,
-            deadlines: _, conversions: _, first_expiry: _, // `stage_restored_row_deadlines` arms them, and an open writer its own
+            deadlines: _, first_expiry: _, // `stage_restored_row_deadlines` arms them, and an open writer its own
             report: _, follow_up: _, // the database already has them
         } = timers(Succession::Restore);
         let options = &self.database.options;
@@ -1795,36 +1771,21 @@ impl Forks<'_> {
         Ok(())
     }
 
-    /// What a restore to `position` recorded at `marker` returns the row deadlines to; `None` without a deadline store.
+    /// What a restore to `position` recorded at `marker` returns the row deadlines to. `roots` stand before the restore.
     async fn restored_deadlines(
-        &self, position: Version, cap: Timestamp, marker: Version, witnessed_upper: Timestamp,
-    ) -> Result<Option<rtdb_row_deadlines::RestoredDeadlines>> {
-        if self.database.options.row_deadline_store.is_none() { return Ok(None); }
+        &self, index: &rtdb_row_deadlines::RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots,
+        position: Version, cap: Timestamp, marker: Version, witnessed_upper: Timestamp,
+    ) -> Result<rtdb_row_deadlines::RestoredDeadlines> {
         let cut = rtdb_value::coord::TimedCut {
             basis: rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position.0),
             system_time: cap,
         };
+        let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
-            &self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?,
-            &self.database.buffers, &self.database.options.memory, cut,
+            &head, &self.database.buffers, &self.database.options.memory, cut,
         ).await?;
-        Ok(Some(rtdb_row_deadlines::RestoredDeadlines { folded, cut, marker, witnessed_upper }))
-    }
-
-    /// [`WriterCore::places_consumed_at`] at the head that the seat holds.
-    async fn restored_places(&self, cut: rtdb_value::coord::TimedCut) -> Result<super::writer::row_deadlines::wakeups::MaskedPlaces> {
-        use rtdb_row_deadlines::RowDeadlineIndex;
-        use rtdb_log::deadline::RowDeadlineHead;
-
-        let options = &self.database.options;
-        let Some(objects) = &options.row_deadline_store else { return Ok(Default::default()) };
-        let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
-        let observed = log.head().await.map_err(log_anomaly)?;
-        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(log_anomaly)? else {
-            return Err(rtdb_log::no_writer());
-        };
-        let index = RowDeadlineIndex::new(objects, &options.memory, log.db.cell.as_str(), Db(log.database()));
-        self.database.places_consumed_at(&index, roots, cut).await
+        let interests = self.database.standing_interests(&head, cut, index.interests_at(roots, position).await?).await?;
+        Ok(rtdb_row_deadlines::RestoredDeadlines { folded, interests, cut, marker, witnessed_upper })
     }
 
     /// Brings the pool's timers in step with the slots a restore settled. The timers the restore arms were armed before its
@@ -2759,12 +2720,12 @@ impl ForkHistory<'_> {
         })
     }
 
-    /// Refuses a restore to `position` that can undo the wake of an erase whose entry is retired. Nothing names the rows of such
-    /// an erase any more, so the restore could tell nobody of them. An erase of an ancestor counts from the version at which
-    /// this history took it over. It is judged on the masks that the wakes are taken from, and before the record: a restore
-    /// whose record stands is finished and never refused.
+    /// Refuses a restore to `position` that can undo an erase whose entry is retired. Nothing names the rows of such an erase
+    /// any more, so the restore could bring back a deadline or a change interest of a row that is gone. An erase of an ancestor
+    /// counts from the version at which this history took it over. It is judged on the masks that the restore follows, and
+    /// before the record: a restore whose record stands is finished and never refused.
     pub(super) fn require_named_erases(&self, position: u64, floor: u64) -> Result<()> {
-        use rtdb_history::row_deadline::restored_wake::earliest_restore;
+        use rtdb_history::row_deadline::retired_erase::earliest_restore;
 
         let head = self.database.erasure().masked(self.database.require_prefix()?.transactions.head())?;
         let Some(unnamed) = head.unnamed_erase_after(Version(position)) else { return Ok(()) };
@@ -3261,7 +3222,6 @@ impl AwakePort<'_, '_> {
             let position = selected.cut().position();
             self.recorded = selected.recorded_time();
             self.pin = Some(forks.database.read_pins.pin(Version(position), self.recorded.unwrap_or(Timestamp::MIN)));
-            forks.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
             history.require_unretired_basis(position, floor.position).await?;
             return Ok(Told::Ordered(history.ordered_restore(selected.cut().version(), false, true)?));
         }
@@ -3296,7 +3256,6 @@ impl AwakePort<'_, '_> {
                 let (rechecked_floor, _) = history.restore_floor(seat_log, &rechecked).await?;
                 require_kept_basis(rechecked_floor.position, position)?;
                 history.open_restore_basis(&rechecked, rechecked_floor, BasisRequest::Exact(Version(position))).await?;
-                forks.require_restorable_lane_history(seat_log, &rechecked.head, Version(position), rechecked_floor.position).await?;
                 self.floor = rechecked_floor.position;
             }
             Ask::Place => return self.place(),
@@ -3329,13 +3288,12 @@ impl HiddenPort<'_, '_> {
     async fn answer(&mut self, ask: rewind_run::Ask) -> Result<rewind_run::Told<Anomaly>> {
         use rewind_run::{Ask, Told};
 
-        let (log, base) = (self.log, self.base);
+        let log = self.log;
         let forks = &mut *self.forks;
         match ask {
             Ask::Judge => {
                 (self.time, self.proof) = forks.database.fork_history().exact_restore_cut(log, self.to).await?;
-                self.floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
-                forks.require_restorable_lane_history(log, base, Version(self.to.position), self.floor).await?;
+                self.floor = RestorableFloor::from_head(self.base).map_err(log_anomaly)?.position;
                 return Ok(Told::Ordered(self.order));
             }
             // The head is parked, so every row of it is in its root.

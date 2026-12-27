@@ -167,8 +167,7 @@ impl DecisionSnapshot {
         visibility: Option<&rtdb_value::scope::DecisionScope>, epoch: Option<rtdb_value::coord::WriterEpoch>,
         needed_armings: bool,
     ) -> Result<Option<PreResolved>> {
-        let rx_empty = reads.wakeup_keys().is_none_or(|keys| keys.is_empty());
-        if !speculation_step::prefetch_preresolved_eligible(epoch.is_some(), needed_armings, rx_empty) {
+        if !speculation_step::prefetch_preresolved_eligible(epoch.is_some(), needed_armings) {
             return Ok(None);
         }
         let Some(epoch) = epoch else { return Ok(None) };
@@ -304,29 +303,19 @@ impl DeadlineReader {
     }
 
     pub(crate) fn needed(&self, head: &HeadState, reads: &ReadSet) -> Result<bool> {
-        let armings_empty = self.armings(head, reads)?.is_empty();
-        Ok(speculation_step::deadline_reader_settle_needed(head.meta.placed(), reads.needs_wakeup_keys(), armings_empty))
+        Ok(!self.armings(head, reads)?.is_empty())
     }
 
     pub(crate) async fn settle(&self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission) -> Result<()> {
         let Self { log, objects, .. } = self;
-        let wakeups = !head.meta.placed() && reads.needs_wakeup_keys();
         let armings = self.armings(head, reads)?;
-        if !speculation_step::deadline_reader_settle_needed(head.meta.placed(), reads.needs_wakeup_keys(), armings.is_empty()) {
-            return Ok(());
-        }
+        if armings.is_empty() { return Ok(()); }
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()) };
         let memory = Arc::clone(admission.reservation_mut().budget());
         let deadlines = RowDeadlineIndex::new(objects, &memory, log.db.cell.as_str(), Db(log.database()));
-        if wakeups {
-            reads.settle_wakeup_keys(&deadlines, roots, admission).await?;
-        }
-        if !armings.is_empty() {
-            reads.settle_deadline_reads(armings, &deadlines, roots, admission).await?;
-        }
-        Ok(())
+        reads.settle_deadline_reads(armings, &deadlines, roots, admission).await
     }
 }
 
@@ -2569,8 +2558,14 @@ mod tests {
             hold: None,
             requested_at: None,
         });
-        let wakeup = Mutation::Wakeup(rtdb_typed::submit::wakeup_lane::WakeupMutation::Withdraw {
-            id: uuid::Uuid::from_bytes([2; 16]), owed: rtdb_typed::submit::wakeup_lane::OwedWork::Refuse,
+        let interest = Mutation::Interest(rtdb_typed::submit::interest::InterestEdit::Withdraw {
+            deadline: RowDeadlineAddress {
+                key: rtdb_typed::submit::Key {
+                    table: adapter_items_table().table_ref(),
+                    bytes: bytes::Bytes::from(rtdb_value::place::row_key(b"p1", b"seed")),
+                },
+                role: "changed".into(),
+            },
         });
         let fence = Mutation::Fence(rtdb_typed::fence::FenceWrite::Raise {
             key: rtdb_typed::fence::FenceKey::from_bytes([3; 32]),
@@ -2589,13 +2584,13 @@ mod tests {
             let (_, resolved) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await?;
             assert!(resolved.is_none(), "unsafe adapter submit must not pre-resolve");
         }
-        // Wakeup edits and fence writes never pre-resolve (even if rejected or decided at prefetch).
+        // Interest edits and fence writes never pre-resolve (even if rejected or decided at prefetch).
         for req in [
-            adapter_write(37, vec![], vec![wakeup], None, None),
+            adapter_write(37, vec![], vec![interest], None, None),
             adapter_write(38, vec![], vec![fence], None, None).with_fence_actor(Some(rtdb_typed::fence::FenceActor::new([5; 32]))),
         ] {
             if let Ok((_, resolved)) = snapshot.prefetch(&req, &[], &NoClaims, None, None, Some(EPOCH), &buffers, &mut admission, None).await {
-                assert!(resolved.is_none(), "wakeup/fence submit must not pre-resolve");
+                assert!(resolved.is_none(), "interest/fence submit must not pre-resolve");
             }
         }
 

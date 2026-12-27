@@ -23,7 +23,6 @@
     "proof::opened_step::request_body": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::erase_source": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::sweep_write": "rust/crates/tx/src/transact/opened_step.rs",
-    "proof::opened_step::open_request": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::expected_floors": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::opened_step::agrees": "rust/crates/tx/src/transact/opened_step.rs",
     "proof::witnesses_step::root": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
@@ -64,7 +63,6 @@
     "proof::expiry_carries_step::coordinate": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
     "proof::expiry_carries_step::at_cut": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
     "proof::expiry_carries_step::validate_checkpoint": "rust/crates/fold-persisted/src/history/expiry_carries_step.rs",
-    "proof::laws::opening_without_decoding_rules_out_retirement": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::distinct_floor_maps_always_refuse_the_opening": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::whole_coverage_precludes_later_exact_additions": "verification/verus/w22_c15_steps/laws.rs",
     "proof::laws::rescheduling_the_wake_keeps_the_premise": "verification/verus/w22_c15_steps/laws.rs",
@@ -177,23 +175,6 @@
         }
       ]
     },
-    "w22_c15_opened_open_request": {
-      "defect": "Omits the request of a retirement without a frame.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/opened_step.rs",
-          "find": "pub(crate) fn open_request(framed: bool, retired: bool) -> bool {\n    framed || retired\n",
-          "replace": "pub(crate) fn open_request(framed: bool, retired: bool) -> bool {\n    framed && retired\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/opened_step.rs",
-          "function": "open_request",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c15_opened_expected_floors": {
       "defect": "Requires a stored floor map for an empty arm.",
       "mutate": [
@@ -230,16 +211,20 @@
     },
     "w22_c15_witnesses_root": {
       "defect": "Indexes the original selection in place of the captured rows.",
-      "mutate": [{
-        "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-        "find": "        Root::Exact(places)\n",
-        "replace": "        Root::Exact(selected)\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
-        "function": "root",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "find": "        Root::Exact(places)\n",
+          "replace": "        Root::Exact(selected)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/witnesses_step.rs",
+          "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c15_witnesses_whole_after": {
       "defect": "Forgets a prior whole-table dependency.",
@@ -430,13 +415,37 @@
     },
     "a_portal_binds_an_empty_page": {
       "defect": "The bound page does not contain a row to execute.",
-      "mutate": [{"file": "rust/crates/session/src/inputs/input_step.rs", "find": "Some(1) => Some(arguments),", "replace": "Some(0) => Some(arguments),"}],
-      "expect": [{"file": "rust/crates/session/src/inputs/input_step.rs", "function": "bind_one", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "find": "Some(1) => Some(arguments),",
+          "replace": "Some(0) => Some(arguments),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "function": "bind_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_failed_flight_decode_tries_ingest": {
       "defect": "A malformed payload receives a second interpretation as an external upload.",
-      "mutate": [{"file": "rust/crates/session/src/inputs/input_step.rs", "find": "Err(error) => Some(Err(error)),\n    }\n}", "replace": "Err(_) => None,\n    }\n}"}],
-      "expect": [{"file": "rust/crates/session/src/inputs/input_step.rs", "function": "flight_page", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "find": "Err(error) => Some(Err(error)),\n    }\n}",
+          "replace": "Err(_) => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/inputs/input_step.rs",
+          "function": "flight_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c15_statement_batch_single": {
       "defect": "Reports an exhausted batch as a single statement.",
@@ -579,8 +588,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-due/src/asked_dues_step.rs",
-          "find": "    match kind {\n        DueKind::Erasure => Ok(Some(Work::Erase)),\n        DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Collect)),\n        DueKind::Maintenance => Ok(Some(Work::Maintain)),\n        DueKind::ScopeJob => Ok(Some(Work::CloseHold)),\n        DueKind::Awake => Ok(Some(Work::SettleHoldLease)),\n        DueKind::AfterErase => Ok(Some(Work::AfterErase)),\n        DueKind::RowDeadline | DueKind::WakeupConversion | DueKind::RowExpiry\n        | DueKind::HeldCopies | DueKind::IndexExpiry => Ok(None),\n        DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth\n        | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),\n    }\n",
-          "replace": "    match kind {\n        DueKind::Erasure => Ok(Some(Work::Erase)),\n        DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Maintain)),\n        DueKind::Maintenance => Ok(Some(Work::Maintain)),\n        DueKind::ScopeJob => Ok(Some(Work::CloseHold)),\n        DueKind::Awake => Ok(Some(Work::SettleHoldLease)),\n        DueKind::AfterErase => Ok(Some(Work::AfterErase)),\n        DueKind::RowDeadline | DueKind::WakeupConversion | DueKind::RowExpiry\n        | DueKind::HeldCopies | DueKind::IndexExpiry => Ok(None),\n        DueKind::Unbound | DueKind::Fork | DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth\n        | DueKind::Dispose | DueKind::RegisterDisposal | DueKind::Restore => Err(()),\n    }\n"
+          "find": "DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Collect)),",
+          "replace": "DueKind::Collect | DueKind::PinExpiry => Ok(Some(Work::Maintain)),"
         }
       ],
       "expect": [

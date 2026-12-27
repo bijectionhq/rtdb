@@ -373,17 +373,17 @@ fn descendant_probe_rounds_are_capped() {
     assert_eq!(reordering.probe_round().unwrap_err().code, crate::errors::INCOMPLETE);
 }
 
-/// admits an inline Submit's: a writer with no durable deadline index refuses them. GUESSED: the test cell's writer is unsharded,
-/// and the predicate is exercised directly.
 #[tokio::test]
-async fn wakeup_edits_require_a_durable_deadline_index() {
+async fn an_interest_needs_a_durable_deadline_index_and_its_timer() {
     use crate::test_support::{Cell, DATABASE};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
+    // The writer of this cell reports to no timer.
+    assert_eq!(writer.require_interest_custody().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
     writer.options.row_deadline_store = None;
-    assert_eq!(writer.require_wakeup_index().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
+    assert_eq!(writer.require_interest_custody().unwrap_err().code, crate::errors::ROW_DEADLINE_TIMER);
 }
 
 #[tokio::test]

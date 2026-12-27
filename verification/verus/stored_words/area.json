@@ -25,8 +25,6 @@
     "proof::words::branch_said": "rust/crates/tx/src/family/words.rs",
     "proof::words::minimum_arm": "rust/crates/tx/src/family/words.rs",
     "proof::words::minimum_arm_said": "rust/crates/tx/src/family/words.rs",
-    "proof::words::loss": "rust/crates/tx/src/family/words.rs",
-    "proof::words::loss_said": "rust/crates/tx/src/family/words.rs",
     "proof::words::time_unit": "rust/crates/tx/src/family/words.rs",
     "proof::words::time_unit_said": "rust/crates/tx/src/family/words.rs",
     "proof::words::instant": "rust/crates/tx/src/family/words.rs",
@@ -347,40 +345,6 @@
         {
           "file": "rust/crates/tx/src/family/words.rs",
           "function": "minimum_arm_said",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_erase_is_stored_as_a_raised_floor": {
-      "defect": "A loss by an erase is stored as one below the floor.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "find": "LossReason::Erased => Reason::Erased as i32",
-          "replace": "LossReason::Erased => Reason::BelowFloor as i32"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "function": "loss",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unsigned_change_is_read_as_inherited": {
-      "defect": "A loss of unsigned changes is read as one of inherited changes.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "find": "if code == Reason::Unsigned as i32 { return Some(LossReason::Unsigned); }",
-          "replace": "if code == Reason::Unsigned as i32 { return Some(LossReason::Inherited); }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/words.rs",
-          "function": "loss_said",
           "category": "postcondition not satisfied"
         }
       ]

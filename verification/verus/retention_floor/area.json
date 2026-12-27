@@ -1,5 +1,5 @@
 {
-  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the wakeup lane and the birth cuts of linked fork children after which nothing was decided. fenced_lane lowers that lane to the fence of a standing suspension, until an ordered raise passes the fence. past_opening says whether the log has a frame of its own at that position. holds_opening says that the floor stays at the commit that stood as the history window opened, so every state that stood at some moment of the window can be read, and what a deletion ended goes as soon as the window opens at or after it. holds_stand says whether a projected floor may still be used: only while no hold, window, raise or restore changed since.",
+  "summary": "The restorable floor that one applied prefix allows, for an awake writer and for a parked database. kept_floor takes the lowest of the readable version and every hold, then the floor the owner raised where that is higher, so only a raise passes a hold. lowest_lane is one of those holds: the lowest of the birth cuts of linked fork children after which nothing was decided. fenced_lane is another: the fence of a standing suspension, until an ordered raise passes it. past_opening says whether the log has a frame of its own at that position. holds_opening says that the floor stays at the commit that stood as the history window opened, so every state that stood at some moment of the window can be read, and what a deletion ended goes as soon as the window opens at or after it. holds_stand says whether a projected floor may still be used: only while no hold, window, raise or restore changed since.",
   "caller_sources": [
     "rust/crates/writer/src/retention.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -38,39 +38,71 @@
   "controls": {
     "an_undated_suspension_is_retired": {
       "defect": "Releases the fence when its recording time is absent.",
-      "mutate": [{
-        "file": "rust/crates/writer/src/retention/floor_step.rs",
-        "find": "Some(time) => floor > time, None => false",
-        "replace": "Some(time) => floor > time, None => true"
-      }],
-      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "fence_retired", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(time) => floor > time, None => false",
+          "replace": "Some(time) => floor > time, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "fence_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_missing_decision_skips_the_birth_index": {
       "defect": "Omits a child's hold without evidence that the window keeps the decision.",
-      "mutate": [{
-        "file": "rust/crates/writer/src/retention/floor_step.rs",
-        "find": "Some(time) => opening > time, None => true",
-        "replace": "Some(time) => opening > time, None => false"
-      }],
-      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "need_births", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "Some(time) => opening > time, None => true",
+          "replace": "Some(time) => opening > time, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "need_births",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_later_hold_displaces_an_earlier_one": {
       "defect": "Chooses the larger version of two simultaneous holds.",
-      "mutate": [{
-        "file": "rust/crates/writer/src/retention/floor_step.rs",
-        "find": "if cursor < version { after } else { standing }",
-        "replace": "if cursor > version { after } else { standing }"
-      }],
-      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "window_lane", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "if cursor < version { after } else { standing }",
+          "replace": "if cursor > version { after } else { standing }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "window_lane",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_window_search_is_inverted": {
       "defect": "Skips the search when the floor can advance.",
-      "mutate": [{
-        "file": "rust/crates/writer/src/retention/floor_step.rs",
-        "find": "    opening > floor\n",
-        "replace": "    opening < floor\n"
-      }],
-      "expect": [{"file": "rust/crates/writer/src/retention/floor_step.rs", "function": "search_opening", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "find": "    opening > floor\n",
+          "replace": "    opening < floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/retention/floor_step.rs",
+          "function": "search_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_birth_cut_never_ends": {
       "defect": "A linked child holds its birth cut after the parent moved on, so the parent keeps its history for ever.",
@@ -179,8 +211,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/retention/floor_step.rs",
-          "find": "Some(after) => fence < after,",
-          "replace": "Some(after) => fence > after,"
+          "find": "Some(raised) => raised <= fence,",
+          "replace": "Some(raised) => raised >= fence,"
         }
       ],
       "expect": [

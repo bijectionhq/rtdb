@@ -24,7 +24,7 @@ use rtdb_typed::{
         RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, UniqueCondition, UniqueGroup, WindowSide,
     },
 };
-use rtdb_value::{scope::ScopeTagColumn, place::row_key, timestamp::Timestamp, key_id::GenerationUnit};
+use rtdb_value::{scope::ScopeTagColumn, place::{Selector, row_key}, timestamp::Timestamp, key_id::GenerationUnit};
 
 use crate::{
     Batch, BoundIntentSpec, Change, Check, Coverage, Database, Due, EventKind, Expected, ExpectedDeadline, InterestTarget, Mark, Operation, ReadAnswer, Stage, Vector,
@@ -79,7 +79,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.retraction());
     vectors.push(f.uniqueness());
     vectors.push(f.instant_series());
-    vectors.push(f.keyed_wakeups());
+    vectors.push(f.change_interests());
     vectors.push(f.indexed_sealed_changes());
     vectors.push(f.change_cursor_pin());
     vectors.push(f.held_census_ranges());
@@ -801,7 +801,7 @@ impl Fixture {
         };
         Vector {
             name: "a terminal deadline walk preserves its exact fired image",
-            features: &["typed.wakeup-dues"],
+            features: &["typed.pending-dues-scope"],
             setup: vec![self.batch(1, vec![define(&def)])],
             operation: vec![
                 applied(self.batch(2, vec![
@@ -845,7 +845,7 @@ impl Fixture {
         by_family.predicate.families.insert(b"tenant".to_vec());
         Vector {
             name: "C4 place closure of rows, ranking, aggregates, change images and row dues",
-            features: &["typed.family-admission", "typed.wakeup-dues"],
+            features: &["typed.family-admission", "typed.pending-dues-scope"],
             setup: vec![],
             operation: vec![
                 applied(
@@ -2508,48 +2508,44 @@ impl Fixture {
         }
     }
 
-    fn keyed_wakeups(&self) -> Vector {
-        use rtdb_typed::{
-            changes::{KeySelector, lanes::LaneCount},
-            submit::wakeup_lane::{WakeupInterest, WakeupMutation},
-        };
+    /// Both the declared interest and its deadline outlive the event: a change that comes while the due is fired arms the next
+    /// event in the commit that ends this one.
+    fn change_interests(&self) -> Vector {
+        use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
 
-        let def = self.def("keyed_wakeups");
-        let wakeup = uuid::Uuid::from_u128(0x6b65_7965_642d_7265_6163_7469_6f6e_0001);
-        let count = LaneCount::try_from(2).unwrap();
-        let interest = WakeupInterest::new_keyed(wakeup, def.table.clone(), None, KeySelector::RowId, count).unwrap();
-        let dues = |through, save, places: Vec<Vec<u8>>| Check {
-            operation: Operation::WakeupDues { table: def.table.clone(), wakeup, through, save },
-            expected: Expected::WakeupDues { places, generation: "enrolled", count },
+        let (jobs, seats) = (self.def("interest_jobs"), self.def("interest_seats"));
+        let address = RowDeadlineAddress {
+            key: Key { table: jobs.table.table_ref(), bytes: Bytes::from(row_key(HERE, &[1])) }, role: "changed".into(),
         };
-        let debt = |place: &[u8], armed, fired, earliest| Check {
-            operation: Operation::WakeupDebt { table: def.table.clone(), wakeup, place: place.to_vec() },
-            expected: Expected::WakeupDebt { armed, fired, earliest },
+        let interest = ChangeInterest {
+            deadline: address.clone(), table: seats.table.clone(), places: Some(Selector::Places([HERE.to_vec()].into())),
+        };
+        let dues = |through, fired: bool| Check {
+            operation: Operation::Dues { table: jobs.table.clone(), place: HERE.to_vec(), through },
+            expected: Expected::Dues(fired.then(|| Due { place: HERE.to_vec(), id: vec![1], role: "changed".into() }).into_iter().collect()),
+        };
+        let cancel = |batch, through, mark| Check {
+            operation: Operation::CancelDue { batch, table: jobs.table.clone(), place: HERE.to_vec(), through },
+            expected: Expected::Applied { mark, adds: vec![] },
         };
         Vector {
-            name: "a keyed wakeup fires one exact lane wake that its enroller looks up and settles",
-            features: &["typed.keyed-wakeups", "typed.keyed-wakeups-fixed-fanout", "typed.wakeup-debt", "typed.wakeup-lane-lookup"],
-            setup: vec![self.batch(1, vec![define(&def)])],
+            name: "a declared interest arms its deadline in each matching commit and again when a change came after the firing",
+            features: &["typed.change-interests", "typed.pending-dues-scope"],
+            setup: vec![self.batch(1, vec![define(&jobs), define(&seats), put(&jobs, row(HERE, 1, "job"))])],
             operation: vec![
-                applied(self.batch(2, vec![Mutation::Wakeup(WakeupMutation::Enroll(interest))]), "enrolled"),
-                Check { operation: Operation::WakeupLayout { wakeup }, expected: Expected::WakeupLayout { generation: "enrolled", count } },
-                applied(self.batch(3, vec![put(&def, row(HERE, 1, "wake"))]), "written"),
-                dues(self.time(3), Some("firing"), vec![HERE.to_vec()]),
-                debt(HERE, 0, 1, false),
-                debt(THERE, 0, 0, false),
-                Check {
-                    operation: Operation::WakeupLane { table: def.table.clone(), firing: "firing", save: "lane" },
-                    expected: Expected::WakeupLane { key: KeySelector::RowId, generation: "enrolled", revised: "enrolled", count },
-                },
-                Check {
-                    operation: Operation::SettleWakeup { batch: self.batch(4, vec![]), firing: "firing", lane: "lane", through: "written" },
-                    expected: Expected::Applied { mark: "settled", adds: vec![] },
-                },
-                dues(self.time(4), None, vec![]),
-                debt(HERE, 0, 0, false),
-                applied(self.batch(5, vec![Mutation::Wakeup(WakeupMutation::Withdraw {
-                    id: wakeup, owed: rtdb_typed::submit::wakeup_lane::OwedWork::Refuse,
-                })]), "withdrawn"),
+                applied(self.batch(2, vec![Mutation::Interest(InterestEdit::Declare(interest))]), "declared"),
+                applied(self.batch(3, vec![put(&seats, row(THERE, 1, "outside"))]), "outside"),
+                dues(self.time(3), false),
+                applied(self.batch(4, vec![put(&seats, row(HERE, 1, "first"))]), "first"),
+                dues(self.time(4), true),
+                applied(self.batch(5, vec![put(&seats, row(HERE, 2, "second"))]), "second"),
+                cancel(self.batch(6, vec![]), self.time(5), "rearmed"),
+                dues(self.time(6), true),
+                cancel(self.batch(7, vec![]), self.time(6), "settled"),
+                dues(self.time(7), false),
+                applied(self.batch(8, vec![Mutation::Interest(InterestEdit::Withdraw { deadline: address })]), "withdrawn"),
+                applied(self.batch(9, vec![put(&seats, row(HERE, 3, "third"))]), "third"),
+                dues(self.time(9), false),
             ],
         }
     }

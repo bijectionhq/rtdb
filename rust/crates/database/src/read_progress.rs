@@ -193,7 +193,6 @@ pub struct FeedWatch {
     tables: BTreeMap<TableRef, WatchedPlaces>,
     witness_tables: BTreeMap<TableRef, usize>,
     router_tables: BTreeMap<TableRef, usize>,
-    control: usize,
 }
 
 /// What a feed watches of one table. The names are translated once, when a touch first asks for them, and the feed stays in
@@ -276,10 +275,6 @@ impl FeedWatch {
     pub fn router_table(&mut self, table: TableRef, change: WatchChange) {
         post(&mut self.router_tables, table, change);
     }
-
-    pub fn control(&mut self, change: WatchChange) { change.count(&mut self.control); }
-
-    pub(crate) fn control_progress(&self) -> bool { read_progress_step::control_has_progress(self.control) }
 
     pub fn watches_router_table(&self, table: &TableRef) -> bool {
         self.router_tables.contains_key(table)
@@ -451,8 +446,7 @@ fn conflict_loss_tag(kind: &ConflictKind) -> read_progress_step::PageLossKindTag
             | ConflictKind::GenerationEnded | ConflictKind::PoolNotEmpty | ConflictKind::PoolClosed
             | ConflictKind::GrantRootRotationStale | ConflictKind::ShardLate | ConflictKind::FenceValueChanged
             | ConflictKind::FencesUnconfirmed | ConflictKind::FenceLineageSuperseded | ConflictKind::GlobalChanged
-            | ConflictKind::WakeupFiringNotPending | ConflictKind::WakeupSourcesRetired
-            | ConflictKind::LayoutGenerationStale | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => PageLossKindTag::Other,
+            | ConflictKind::HoldGated | ConflictKind::FenceRebuildConflict => PageLossKindTag::Other,
     }
 }
 
@@ -468,7 +462,7 @@ fn non_conflict_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
             | IncorrectKind::LimitExceeded(_) | IncorrectKind::InvalidPredicate | IncorrectKind::RowPageUnbounded
             | IncorrectKind::ErasedAggregateField
             | IncorrectKind::PinConflict | IncorrectKind::OutOfWindow | IncorrectKind::NotDisposed | IncorrectKind::NotEnded
-            | IncorrectKind::UnitIdTooShort | IncorrectKind::MemberIpv4 | IncorrectKind::KeyColumnChanged
+            | IncorrectKind::UnitIdTooShort | IncorrectKind::MemberIpv4
             | IncorrectKind::ReservedColumn | IncorrectKind::PublicationWrongDatabase | IncorrectKind::StaleWorkBoundLowered
             | IncorrectKind::FounderAuthorityIntegrity | IncorrectKind::NotAFounder
             | IncorrectKind::ClientAdmissionTagInvalid | IncorrectKind::ClientAdmissionTagTooLarge) => PageLossKindTag::Other,
@@ -480,7 +474,7 @@ fn non_conflict_loss_tag(kind: &Kind) -> read_progress_step::PageLossKindTag {
             | ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken | ForbiddenKind::ImmutableLineage | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::WakeupAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => PageLossKindTag::Other,
+            | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift) => PageLossKindTag::Other,
         _ => transient_or_fault_loss_tag(kind),
     }
 }

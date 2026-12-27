@@ -58,7 +58,7 @@ pub enum RefusalKind {
     BindingConflict,
     BindingProposalExpired,
     BindingProbeRetired,
-    Wakeup,
+    Interest,
     At,
 }
 
@@ -76,7 +76,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::CounterType { .. } => Self::CounterType,
             Refusal::ZeroVector { .. } => Self::ZeroVector,
             Refusal::RowDeadline { .. } => Self::RowDeadline,
-            Refusal::Wakeup(_) => Self::Wakeup,
+            Refusal::Interest(_) => Self::Interest,
             Refusal::Expired { .. } => Self::Expired,
             Refusal::RowAbsent { .. } => Self::RowAbsent,
             Refusal::UnknownTable { .. } => Self::UnknownTable,

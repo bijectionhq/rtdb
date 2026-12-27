@@ -165,15 +165,6 @@ pub fn id_filters_within_limit(count: usize, max_filters: usize) -> bool {
     count <= max_filters
 }
 
-/// Whether a keyed interest watches control events (only when carrying a binding).
-#[cfg_attr(verus_keep_ghost, verus_spec(watches =>
-    ensures
-        watches == has_binding,
-))]
-pub fn keyed_interest_watches_control(has_binding: bool) -> bool {
-    has_binding
-}
-
 /// Whether dropping an interest emptied a table's reader-scope bucket so it should be removed.
 #[cfg_attr(verus_keep_ghost, verus_spec(remove =>
     ensures

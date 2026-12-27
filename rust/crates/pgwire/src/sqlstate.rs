@@ -29,7 +29,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::InvalidEntityId
             | IncorrectKind::UnknownBasis
             | IncorrectKind::UnitIdTooShort
-            | IncorrectKind::KeyColumnChanged
             | IncorrectKind::MemberIpv4
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::InvalidReadWitness
@@ -88,7 +87,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::ImmutableLineage | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
             | ForbiddenKind::ConstraintAboveWriter | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::WakeupAuthorityRevoked | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift
+            | ForbiddenKind::NoStableActor | ForbiddenKind::ConfigurationDrift
             | ForbiddenKind::IdTaken => {
                 SqlState("42501")
             }
@@ -115,9 +114,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
             | ConflictKind::GlobalChanged
-            | ConflictKind::LayoutGenerationStale
-            | ConflictKind::WakeupFiringNotPending
-            | ConflictKind::WakeupSourcesRetired
             | ConflictKind::RetryBirthRebound
             | ConflictKind::RetryHistoryLost
             | ConflictKind::RetryAnotherPlace => SqlState("55000"),

@@ -153,7 +153,7 @@ async fn adapter_server() -> Result<()> {
                 .operation
                 .iter()
                 .filter_map(|check| match &check.operation {
-                    Operation::Dues { through, .. } => {
+                    Operation::Dues { through, .. } | Operation::CancelDue { through, .. } => {
                         due_wait += Adapter::ROW_DUE_WAIT;
                         Some(through.0)
                     }

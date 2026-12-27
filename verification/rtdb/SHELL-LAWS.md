@@ -13,12 +13,12 @@ Every section after this one records what became of an earlier law at the commit
 
 | Shell | Required laws | Forbidden forms | Structural checks | Reads |
 | --- | ---: | ---: | --- | --- |
-| [`adapter-controls`](shells/adapter-controls.json) | 20 | 3 | - | `adapter-server` |
+| [`adapter-controls`](shells/adapter-controls.json) | 19 | 3 | - | `adapter-server` |
 | [`adapter-erase`](shells/adapter-erase.json) | 12 | 0 | - | `adapter-server`, `database`, `typed`, `writer` |
-| [`adapter-evidence`](shells/adapter-evidence.json) | 51 | 0 | - | `adapter-api`, `adapter-server` |
+| [`adapter-evidence`](shells/adapter-evidence.json) | 45 | 0 | - | `adapter-api` |
 | [`adapter-judge-step`](shells/adapter-judge-step.json) | 32 | 0 | - | `adapter-server`, `tx`, `typed-memory`, `typed` |
 | [`adapter-window`](shells/adapter-window.json) | 10 | 0 | - | `tx`, `typed` |
-| [`adopted-census`](shells/adopted-census.json) | 17 | 0 | - | `erase-ledger`, `fold-persisted`, `tx`, `writer` |
+| [`adopted-census`](shells/adopted-census.json) | 16 | 0 | - | `erase-ledger`, `fold-persisted`, `tx`, `writer` |
 | [`adopted-replay`](shells/adopted-replay.json) | 3 | 0 | - | `tx` |
 | [`aligned-directory`](shells/aligned-directory.json) | 13 | 0 | - | `value` |
 | [`aligned-switch`](shells/aligned-switch.json) | 1 | 0 | - | `tx` |
@@ -44,16 +44,14 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-erasure`](shells/authz-erasure.json) | 19 | 0 | - | `adapter-server`, `cell`, `principal`, `session`, `sql`, `trust` |
 | [`authz-event-custody`](shells/authz-event-custody.json) | 8 | 0 | - | `fold-persisted`, `format`, `maintenance` |
 | [`authz-feed-admission`](shells/authz-feed-admission.json) | 4 | 0 | - | `adapter-server`, `database`, `wire` |
-| [`authz-firing-gate`](shells/authz-firing-gate.json) | 80 | 0 | - | `database`, `fold-persisted`, `host`, `row-deadlines`, `tx`, `writer` |
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
-| [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
-| [`authz-read-release`](shells/authz-read-release.json) | 139 | 5 | - | `adapter-server`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `principal`, `query`, `session`, `trust`, `verification/authz`, `writer` |
+| [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 12 | 0 | - | `fold-persisted`, `tx` |
+| [`authz-read-release`](shells/authz-read-release.json) | 132 | 5 | - | `adapter-server`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `principal`, `query`, `session`, `trust`, `verification/authz`, `writer` |
 | [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 65 | 3 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `cell-records`, `trust` |
 | [`authz-signed-pools`](shells/authz-signed-pools.json) | 10 | 0 | - | `adapter-server`, `trust` |
-| [`authz-wakeup-authority`](shells/authz-wakeup-authority.json) | 7 | 1 | - | `auth`, `trust` |
 | [`authz-write-admission-evidence`](shells/authz-write-admission-evidence.json) | 21 | 0 | - | `domain`, `wire` |
 | [`automatic-expiry`](shells/automatic-expiry.json) | 14 | 1 | - | `row-deadlines`, `writer` |
 | [`aws-credential-composition`](shells/aws-credential-composition.json) | 3 | 3 | - | `**`, `identity-aws` |
@@ -72,7 +70,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`canonical-outputs`](shells/canonical-outputs.json) | 12 | 0 | - | `value` |
 | [`capability-use`](shells/capability-use.json) | 2 | 0 | - | `session`, `trust` |
 | [`capacity-refusal`](shells/capacity-refusal.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
-| [`captured-erasure`](shells/captured-erasure.json) | 115 | 3 | - | `collection`, `database`, `delivery`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `lineage`, `native-api`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed`, `value`, `writer` |
+| [`captured-erasure`](shells/captured-erasure.json) | 115 | 3 | - | `collection`, `database`, `delivery`, `effects`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `lineage`, `native-api`, `query-scan`, `query`, `resolve`, `session`, `sql`, `trust`, `tx`, `typed`, `value`, `writer` |
 | [`cell-aligned`](shells/cell-aligned.json) | 2 | 0 | - | `fold-persisted` |
 | [`cell-health-work-classes`](shells/cell-health-work-classes.json) | 7 | 0 | - | `host` |
 | [`cell-ingress`](shells/cell-ingress.json) | 36 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc`, `identity`, `wire` |
@@ -102,16 +100,17 @@ Every section after this one records what became of an earlier law at the commit
 | [`database-runtime`](shells/database-runtime.json) | 13 | 8 | - | `cell`, `database`, `writer` |
 | [`dated-unit-frame`](shells/dated-unit-frame.json) | 5 | 0 | - | `tx` |
 | [`dated-work-admission`](shells/dated-work-admission.json) | 6 | 0 | - | `tx`, `typed` |
-| [`deadline-copies`](shells/deadline-copies.json) | 73 | 2 | - | `cell-due`, `cell`, `collection`, `erasure`, `fold-persisted`, `keys`, `log`, `reclaim-ledger`, `row-deadlines`, `tx`, `writer` |
+| [`deadline-copies`](shells/deadline-copies.json) | 63 | 2 | - | `cell-due`, `cell`, `collection`, `erasure`, `fold-persisted`, `keys`, `log`, `reclaim-ledger`, `row-deadlines`, `tx`, `writer` |
 | [`decimal-spelling`](shells/decimal-spelling.json) | 8 | 0 | - | `tx`, `value` |
 | [`decision-lookup`](shells/decision-lookup.json) | 18 | 8 | - | `fold-persisted`, `tx`, `writer`, every crate |
 | [`decisions-refuse`](shells/decisions-refuse.json) | 18 | 0 | - | `adapter-server`, `query`, `resolve`, `session`, `tx`, `typed`, `value` |
+| [`declared-interests`](shells/declared-interests.json) | 20 | 0 | - | `fold-persisted`, `row-deadlines`, `tx`, `typed`, `writer` |
 | [`default-writer`](shells/default-writer.json) | 0 | 1 | - | `log` |
 | [`deletion-sites`](shells/deletion-sites.json) | 17 | 6 | - | `cell-due`, `cell`, `log`, `reclaim-ledger`, `row-deadlines`, `store`, `unit-store`, `writer`, every crate |
 | [`derived-read-footprint`](shells/derived-read-footprint.json) | 63 | 0 | - | `adapter-server`, `database`, `index-witness`, `index`, `tx`, `typed-memory`, `typed`, `unit-store` |
 | [`diagnostic-forms`](shells/diagnostic-forms.json) | 15 | 0 | - | `value` |
 | [`directory-sections`](shells/directory-sections.json) | 8 | 0 | - | `format` |
-| [`disposal-tombstone`](shells/disposal-tombstone.json) | 71 | 5 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, every crate |
+| [`disposal-tombstone`](shells/disposal-tombstone.json) | 70 | 5 | - | `adapter-server`, `cell-records`, `cell`, `erasure`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, every crate |
 | [`distance-rings`](shells/distance-rings.json) | 2 | 0 | - | `typed` |
 | [`domain-rendezvous`](shells/domain-rendezvous.json) | 4 | 0 | - | `domain` |
 | [`drop-deadline`](shells/drop-deadline.json) | 53 | 8 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `erasure`, `fold-persisted`, `host`, `maintenance`, `tx`, `writer` |
@@ -124,7 +123,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`edep-publish-scoped-cover`](shells/edep-publish-scoped-cover.json) | 2 | 0 | - | `erase-ledger`, `tx` |
 | [`edep-restore-head-stamp`](shells/edep-restore-head-stamp.json) | 6 | 0 | - | `tx`, `writer` |
 | [`edep-upper-bound`](shells/edep-upper-bound.json) | 1 | 0 | - | `fold-persisted` |
-| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 38 | 0 | - | `adapter-api`, `adapter-server`, `client`, `rust/proto`, `wire` |
+| [`edep-wire-cutover`](shells/edep-wire-cutover.json) | 39 | 0 | - | `adapter-api`, `adapter-server`, `client-api`, `client`, `rust/proto`, `wire` |
 | [`edep-xact-share`](shells/edep-xact-share.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`embedded-reservation`](shells/embedded-reservation.json) | 16 | 1 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
 | [`embedded-wal`](shells/embedded-wal.json) | 41 | 0 | - | `typed-memory` |
@@ -146,20 +145,19 @@ Every section after this one records what became of an earlier law at the commit
 | [`family-head`](shells/family-head.json) | 15 | 0 | - | `keys` |
 | [`family-pool-relay`](shells/family-pool-relay.json) | 19 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `grpc` |
 | [`family-subjects`](shells/family-subjects.json) | 37 | 0 | - | `adapter-api`, `adapter-server`, `cell`, `collection`, `database`, `erase-ledger`, `erasure`, `typed-memory`, `typed` |
-| [`fence-actor`](shells/fence-actor.json) | 24 | 3 | - | `**`, `adapter-server`, `principal`, `rust/proto`, `trust`, `tx`, `writer` |
+| [`fence-actor`](shells/fence-actor.json) | 9 | 1 | - | `adapter-server`, `principal`, `tx`, `writer` |
 | [`ffi-tenant-fixtures`](shells/ffi-tenant-fixtures.json) | 1 | 1 | - | `ffi` |
-| [`fired-row-dues`](shells/fired-row-dues.json) | 44 | 0 | - | `adapter-server`, `cell-due`, `cell`, `history`, `row-deadlines`, `writer` |
+| [`fired-row-dues`](shells/fired-row-dues.json) | 43 | 0 | - | `adapter-server`, `cell-due`, `cell`, `row-deadlines`, `writer` |
 | [`fixed-table-profile`](shells/fixed-table-profile.json) | 11 | 0 | - | `bench/scripts`, `host` |
 | [`flight-upload-fixtures`](shells/flight-upload-fixtures.json) | 2 | 0 | - | `grpc` |
 | [`floor-evidence`](shells/floor-evidence.json) | 7 | 0 | - | `cell-records`, `reclaim-ledger`, `writer` |
-| [`floor-raise`](shells/floor-raise.json) | 23 | 1 | - | `fold-persisted`, `history`, `writer` |
+| [`floor-raise`](shells/floor-raise.json) | 20 | 1 | - | `fold-persisted`, `history`, `writer` |
 | [`floor-reads`](shells/floor-reads.json) | 9 | 0 | - | `database`, `fold-persisted` |
 | [`floor-receipt-names-xact-and-tie-clamps`](shells/floor-receipt-names-xact-and-tie-clamps.json) | 1 | 0 | - | `adapter-server` |
 | [`fold-meta`](shells/fold-meta.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
-| [`fold-subfolds`](shells/fold-subfolds.json) | 48 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `tx`, `typed-memory`, `value`, `writer` |
+| [`fold-subfolds`](shells/fold-subfolds.json) | 46 | 0 | - | `catalog`, `fold-persisted`, `history`, `maintenance`, `tx`, `typed-memory`, `value`, `writer` |
 | [`fork-discard-fence`](shells/fork-discard-fence.json) | 43 | 0 | - | `adapter-api`, `adapter-server`, `cell-records`, `cell`, `erasure`, `history`, `log` |
 | [`fork-filter-opening`](shells/fork-filter-opening.json) | 52 | 0 | - | `adapter-server`, `cell`, `fold-persisted`, `history`, `log`, `rust/proto`, `tx`, `unit-store`, `writer` |
-| [`fork-wakeup-version`](shells/fork-wakeup-version.json) | 4 | 0 | - | `cell`, `row-deadlines`, `writer` |
 | [`format-tags`](shells/format-tags.json) | 30 | 0 | - | `blob`, `erase-ledger`, `erasure`, `format`, `log`, `query-scan`, `reclaim-ledger`, `typed-memory`, `unit-store` |
 | [`founder-authority`](shells/founder-authority.json) | 27 | 0 | - | `cell-records`, `cell`, `log`, `tx` |
 | [`founder-database-create`](shells/founder-database-create.json) | 5 | 0 | - | `adapter-server`, `cell` |
@@ -180,7 +178,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`held-copy-subject-erase`](shells/held-copy-subject-erase.json) | 56 | 6 | - | `catalog`, `database`, `erase-ledger`, `fold-persisted`, `tx`, `typed`, `writer` |
 | [`held-data-frame-reader`](shells/held-data-frame-reader.json) | 2 | 0 | - | `tx`, `writer` |
 | [`held-image-erasure`](shells/held-image-erasure.json) | 26 | 0 | - | `catalog`, `erasure`, `fold-persisted`, `maintenance`, `resolve`, `tx`, `typed-memory`, `typed`, `value` |
-| [`history-evidence-requests`](shells/history-evidence-requests.json) | 12 | 0 | - | `adapter-api`, `adapter-server` |
+| [`history-evidence-requests`](shells/history-evidence-requests.json) | 11 | 0 | - | `adapter-server` |
 | [`history-window-policy`](shells/history-window-policy.json) | 11 | 0 | - | `cell-records`, `cell`, `fold-persisted`, `tx` |
 | [`hold-after-older-erase`](shells/hold-after-older-erase.json) | 1 | 0 | - | `typed` |
 | [`hold-capture-awaits-descendant-terminals`](shells/hold-capture-awaits-descendant-terminals.json) | 1 | 0 | - | `lineage` |
@@ -208,7 +206,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`hold-undone-everywhere`](shells/hold-undone-everywhere.json) | 9 | 0 | - | `cell-records`, `lineage`, `writer` |
 | [`home-mark`](shells/home-mark.json) | 0 | 2 | - | `fold-persisted`, `tx`, `writer` |
 | [`home-resume`](shells/home-resume.json) | 1 | 0 | - | `writer` |
-| [`home-unit-prefix`](shells/home-unit-prefix.json) | 12 | 2 | - | `adapter-server`, `domain`, `fold-persisted`, `rust/proto`, `rust/release`, `tx`, `value` |
+| [`home-unit-prefix`](shells/home-unit-prefix.json) | 11 | 2 | - | `adapter-server`, `domain`, `fold-persisted`, `rust/proto`, `rust/release`, `tx`, `value` |
 | [`host-effects`](shells/host-effects.json) | 41 | 0 | - | `effects` |
 | [`host-maintenance-authority`](shells/host-maintenance-authority.json) | 10 | 1 | - | `cell`, `typed`, `writer` |
 | [`hosted-history-basis`](shells/hosted-history-basis.json) | 18 | 0 | - | `database`, `fold-persisted`, `history`, `tx`, `writer` |
@@ -229,7 +227,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`kept-total-erasure`](shells/kept-total-erasure.json) | 8 | 1 | - | `adapter-api`, `fold-persisted`, `index`, `tx`, `typed` |
 | [`key-range`](shells/key-range.json) | 3 | 0 | - | `value` |
 | [`keyed-adapters`](shells/keyed-adapters.json) | 14 | 0 | - | `value` |
-| [`keyed-changes`](shells/keyed-changes.json) | 79 | 0 | - | `adapter-api`, `adapter-server`, `cell-due`, `database`, `fold-persisted`, `history`, `row-deadlines`, `tx`, `typed-memory`, `typed`, `writer` |
+| [`keyed-changes`](shells/keyed-changes.json) | 4 | 0 | - | `database`, `history` |
 | [`keyed-merge-carriage`](shells/keyed-merge-carriage.json) | 1 | 0 | - | `fold-persisted` |
 | [`keyed-placed-erasure`](shells/keyed-placed-erasure.json) | 2 | 0 | - | `fold-persisted`, `tx` |
 | [`keyring-lease`](shells/keyring-lease.json) | 79 | 1 | - | `cell-records`, `erasure`, `index`, `keys`, `log`, `reclaim-ledger`, `scratch`, `seal`, `session`, `unit-store`, every crate |
@@ -247,7 +245,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`mark-fold`](shells/mark-fold.json) | 3 | 0 | - | `history` |
 | [`member-account-control`](shells/member-account-control.json) | 3 | 0 | - | `cell`, `identity` |
 | [`member-account-issuer`](shells/member-account-issuer.json) | 18 | 0 | - | `aws/terraform`, `deploy`, `identity-aws` |
-| [`member-account-readback`](shells/member-account-readback.json) | 9 | 1 | - | `adapter-server`, `cell`, `identity` |
+| [`member-account-readback`](shells/member-account-readback.json) | 8 | 0 | - | `adapter-server`, `cell`, `identity` |
 | [`member-network-ipv6`](shells/member-network-ipv6.json) | 31 | 13 | - | `aws/terraform`, `cell-membership`, `cell-records`, `cell`, `deploy`, `identity`, `net` |
 | [`member-service-network`](shells/member-service-network.json) | 14 | 1 | - | `cell-membership`, `cell`, `host`, `identity`, `maintenance` |
 | [`member-storage`](shells/member-storage.json) | 8 | 0 | - | `aws/terraform`, `identity-aws` |
@@ -267,7 +265,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`one-listener`](shells/one-listener.json) | 14 | 1 | - | `net`, every crate |
 | [`one-placer`](shells/one-placer.json) | 16 | 1 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `crypto`, `database`, `domain`, `keys`, `tx`, `value` |
 | [`one-refusal`](shells/one-refusal.json) | 16 | 0 | - | `columnar`, `lang`, `value` |
-| [`operator-authority`](shells/operator-authority.json) | 35 | 3 | - | `**`, `adapter-api`, `adapter-server`, `cell-records`, `cell`, `host`, `identity`, `trust`, `writer` |
+| [`operator-authority`](shells/operator-authority.json) | 34 | 3 | - | `**`, `adapter-api`, `adapter-server`, `cell-records`, `cell`, `host`, `identity`, `trust`, `writer` |
 | [`operator-names`](shells/operator-names.json) | 16 | 0 | - | `domain` |
 | [`ordered-number`](shells/ordered-number.json) | 12 | 0 | - | `scalar`, `value` |
 | [`ordered-packs`](shells/ordered-packs.json) | 11 | 0 | - | `catalog`, `cow-tree`, `fold-persisted`, `format`, `index`, `unit-store` |
@@ -333,7 +331,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`reclaim-wiring`](shells/reclaim-wiring.json) | 30 | 3 | - | `erasure`, `lineage`, `log`, every crate |
 | [`record-extension`](shells/record-extension.json) | 10 | 1 | - | `fold-persisted`, `format`, `host`, `log`, `tx`, `writer` |
 | [`recorded-request`](shells/recorded-request.json) | 33 | 0 | - | `adapter-server`, `tx`, `typed` |
-| [`recovery-certificate`](shells/recovery-certificate.json) | 99 | 4 | - | `adapter-api`, `adapter-server`, `cell`, `crypto`, `fold-persisted`, `keys`, `s3`, `writer` |
+| [`recovery-certificate`](shells/recovery-certificate.json) | 97 | 4 | - | `adapter-api`, `adapter-server`, `cell`, `crypto`, `fold-persisted`, `keys`, `s3`, `writer` |
 | [`region-answer`](shells/region-answer.json) | 7 | 4 | - | `adapter-server`, `cell`, `database`, `host`, `writer`, every crate |
 | [`region-exposure`](shells/region-exposure.json) | 6 | 0 | - | `cell`, `writer` |
 | [`registered-retained-roots`](shells/registered-retained-roots.json) | 75 | 3 | - | `cell`, `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `typed-memory`, `writer`, every crate |
@@ -358,8 +356,8 @@ Every section after this one records what became of an earlier law at the commit
 | [`root-sketches`](shells/root-sketches.json) | 1 | 0 | - | `writer` |
 | [`route-journal`](shells/route-journal.json) | 150 | 0 | - | `adapter-api`, `adapter-server`, `cell-membership`, `cell-records`, `cell` |
 | [`router-pass`](shells/router-pass.json) | 13 | 0 | - | `writer` |
-| [`row-addresses`](shells/row-addresses.json) | 30 | 5 | - | `adapter-server`, `database`, `fold-persisted`, `tx` |
-| [`row-deadline-head`](shells/row-deadline-head.json) | 33 | 0 | - | `adapter-api`, `adapter-server`, `history`, `log`, `pool-feed`, `row-deadlines`, `typed-memory`, `typed`, `writer` |
+| [`row-addresses`](shells/row-addresses.json) | 29 | 5 | - | `adapter-server`, `database`, `fold-persisted`, `tx` |
+| [`row-deadline-head`](shells/row-deadline-head.json) | 13 | 0 | - | `log`, `pool-feed`, `row-deadlines` |
 | [`row-deadline-move`](shells/row-deadline-move.json) | 9 | 0 | - | `cell-due`, `cell`, `log`, `row-deadlines` |
 | [`row-expiry`](shells/row-expiry.json) | 38 | 0 | - | `adapter-server`, `database`, `query-scan`, `tx`, `typed` |
 | [`row-filter`](shells/row-filter.json) | 8 | 0 | - | `typed` |
@@ -387,7 +385,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`seat-roll`](shells/seat-roll.json) | 56 | 1 | - | `cell`, `host`, `log`, `writer` |
 | [`section-coverage`](shells/section-coverage.json) | 31 | 3 | - | `adapter-server`, `fold-persisted`, `index`, `maintenance`, `sql-indexes`, `tx`, `typed` |
 | [`segment-unit-filter`](shells/segment-unit-filter.json) | 23 | 1 | - | `catalog`, `erasure`, `fold-core`, `fold-persisted`, `format`, `maintenance`, `writer` |
-| [`series-slots`](shells/series-slots.json) | 12 | 0 | - | `fold-persisted`, `format` |
+| [`series-slots`](shells/series-slots.json) | 10 | 0 | - | `fold-persisted`, `format` |
 | [`session-state`](shells/session-state.json) | 47 | 0 | - | `session` |
 | [`shard-arm-observations`](shells/shard-arm-observations.json) | 3 | 0 | - | `tx` |
 | [`shard-capacity`](shells/shard-capacity.json) | 1 | 0 | - | `log` |
@@ -437,7 +435,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`system-xact`](shells/system-xact.json) | 5 | 1 | - | `adapter-api`, `rust/proto`, `tx`, `typed` |
 | [`telemetry-network`](shells/telemetry-network.json) | 5 | 1 | - | `host`, `outbound` |
 | [`temporal-adapters`](shells/temporal-adapters.json) | 11 | 0 | - | `value` |
-| [`tenure-fences`](shells/tenure-fences.json) | 94 | 4 | - | `adapter-server`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `identity`, `log`, `rust/proto`, `tx`, `typed`, `writer` |
+| [`tenure-fences`](shells/tenure-fences.json) | 44 | 3 | - | `adapter-server`, `cell-membership`, `cell-records`, `cell`, `fold-persisted`, `identity`, `log`, `tx`, `typed`, `writer` |
 | [`terminal-cut-time`](shells/terminal-cut-time.json) | 4 | 0 | - | `cell`, `writer` |
 | [`terminal-disposal`](shells/terminal-disposal.json) | 40 | 1 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage`, `log`, `reclaim`, `writer` |
 | [`terminal-principal-revocations`](shells/terminal-principal-revocations.json) | 22 | 0 | - | `adapter-server`, `cell-records`, `deploy`, `domain`, `fold-persisted`, `identity` |
@@ -459,13 +457,12 @@ Every section after this one records what became of an earlier law at the commit
 | [`unit-binding-retirement`](shells/unit-binding-retirement.json) | 33 | 1 | - | `adapter-api`, `adapter-server`, `erase-ledger`, `fold-persisted`, `tx`, `typed-memory`, `typed`, `writer` |
 | [`unit-lineage-attach`](shells/unit-lineage-attach.json) | 9 | 0 | - | `database`, `tx`, `typed-memory`, `typed` |
 | [`unknown-fields`](shells/unknown-fields.json) | 1 | 5 | - | `geometry`, `value`, every crate |
-| [`value-fields`](shells/value-fields.json) | 40 | 0 | - | `value` |
+| [`value-fields`](shells/value-fields.json) | 27 | 0 | - | `value` |
 | [`value-wide`](shells/value-wide.json) | 7 | 0 | - | `value` |
 | [`version-ceiling`](shells/version-ceiling.json) | 9 | 0 | - | `log` |
 | [`version-ordinal-index`](shells/version-ordinal-index.json) | 2 | 0 | - | `typed-memory`, `typed` |
 | [`version-time`](shells/version-time.json) | 87 | 4 | - | `**`, `catalog`, `database`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `session`, `tx`, `value`, `writer` |
 | [`view-cache`](shells/view-cache.json) | 101 | 3 | - | `adapter-server`, `database`, `erase-ledger`, `fold-persisted`, `host`, `log`, `native-api`, `query`, `resolve`, `session`, `writer` |
-| [`wakeup-debt`](shells/wakeup-debt.json) | 15 | 0 | - | `adapter-server`, `cell`, `row-deadlines`, `typed-memory`, `typed` |
 | [`whole-stream`](shells/whole-stream.json) | 7 | 2 | - | `adapter-api`, `adapter-server`, `grpc`, `native-api`, every crate |
 | [`window-pending`](shells/window-pending.json) | 50 | 0 | - | `log`, `native-api`, `session`, `tx`, `writer` |
 | [`witness-owners`](shells/witness-owners.json) | 2 | 0 | - | `tx` |
@@ -3153,3 +3150,238 @@ The other rules of these shells were only written again for the new names.
 | `terminal-successor` · a contender cannot overwrite or borrow a different prepared Park cut | MOVED. Prepared cuts are in `log/src/scoped_head/seal_preparations.rs`. Kept evidence is in `log/src/scoped_head/kept_evidence.rs`, where a new rule holds the same promise. |
 | `row-deadline-head` · a birth installs its prospective slots against the exact child root before the create-only put (R73) | CHANGED. The head takes the digest of the root and not its bytes. |
 | `r60-birth` · a fork child's replay fixes its line from its birth root's cap (SHARD-v2 R60 P1 §4) | CHANGED. The log of a child begins at position 0, so its line starts there from the cut that its birth took. |
+
+## 2026-12-27: declared change interests in place of reactions
+
+RTDB schedules no reaction any more.
+It keeps an interest that its owner declares on a row, and the commit that changes what the interest selects arms a row deadline of that row.
+So the rules over lanes, layouts, cursors, debts, conversions, retirements and the authority of a firing have no subject.
+Each of them is GONE BY DESIGN, and none was given up while its code stayed.
+The shell `declared-interests` is new.
+The earlier sections of this file still tell what those rules said and when they came.
+
+| Shell | Rules | Why nothing holds them now |
+| --- | --- | --- |
+| `adapter-evidence` | 6 | The three lookup calls are gone from the wire. |
+| `authz-firing-gate` | 70 | No firing is judged by the authority of the commits behind it. A due fires a row deadline alone, and its owner decides in a submit of its own under the authority of that submit. The shell is deleted. Its rules on signed addresses, on the places of an erase and on a restore below a retired erase are in `declared-interests`. |
+| `authz-ordered-admission` | 1 | No refusal carries a retirement. |
+| `authz-wakeup-authority` | 8 | RTDB keeps no authority of a recorded commit for a later decision. The shell is deleted. |
+| `birth-deadlines` | 2 | A branch takes no interest, and a continuing child arms each interest that it finds at its cut. |
+| `deadline-copies` | 5 | A due converts nothing, and a deadline holds no erase. |
+| `fired-row-dues` | 1 | A child arms an interest by the ordinary event of its own slot. |
+| `floor-raise` | 3 | An interest has no cursor, so it holds no history. |
+| `fold-subfolds` | 2 | The fold stores no retirement of a source. |
+| `fork-wakeup-version` | 2 | A child opens the interests at its cut with the slots of its birth. The shell is deleted and its two other rules are in `birth-deadlines`. |
+| `keyed-changes` | 75 | No lane, layout, cursor, conversion or repartition exists. The rules that are left hold the feed of one place and the hash range of its keys. |
+| `row-addresses` | 1 | No feed is divided between lanes, so no erase is told to another one. |
+| `row-deadline-head` | 15 | No enrollment has a cursor to advance. `declared-interests` holds what takes its place: the declaration, its owner, its quotas and the append that records its checkpoint. |
+| `wakeup-debt` | 15 | No debt is counted. The deadline table and its listings are the only account of what is armed and fired. The shell is deleted. |
+
+The rules by name:
+
+- `adapter-evidence` · An enrollment sends the exact firing with a present empty host cursor
+- `adapter-evidence` · The lane read decodes the host before consulting the keyed firing route
+- `adapter-evidence` · The layout lookup binds the writer read to the supplied database and wakeup
+- `adapter-evidence` · The same scoped layout supplies the released cut generation count and witness
+- `adapter-evidence` · The scoped writer returns the matching lane or member answer and preserves typed history loss
+- `adapter-evidence` · The writer must report the erased reason and exact frontier
+- `keyed-changes` · a series retains the ordinary signature and joins the edit floor to the history floor
+- `keyed-changes` · exact pending authentication requires a fired slot with the supplied UUID (R74)
+- `authz-firing-gate` · C1 only the recorded revision's verified preimage decides configured withdrawal, and drift is definite
+- `authz-firing-gate` · G4 an observation behind the Submit's own admission withholds
+- `authz-firing-gate` · G4 an observation covers only the same authority at or after the admission
+- `authz-firing-gate` · L13 the structural lane check refuses a stale arm before the gate
+- `authz-firing-gate` · L14 the gate runs after the exact-retry dedupe and before any arm is judged
+- `authz-firing-gate` · L15 a family erase resolution is an owner order recognised from its record, not as a sweep
+- `authz-firing-gate` · L15 a masked source is decided from its mask fact before its admission
+- `authz-firing-gate` · L15 a member checks each matching transaction for masked events before authority
+- `authz-firing-gate` · L15 a series source whose committed sample is erased is masked
+- `authz-firing-gate` · L15 masked and absent sources retire and owner orders are live, decided by data
+- `authz-firing-gate` · L16 a fresh slot starts member progress at the commit that created it
+- `authz-firing-gate` · L16 a restore takes member progress from the selected wakeup cut
+- `authz-firing-gate` · L16 every consume passes member progress in its own commit
+- `authz-firing-gate` · L2 the retirement set is exactly the retire-class sources
+- `authz-firing-gate` · L3 a busy custody read withholds before any observation
+- `authz-firing-gate` · L3 withhold dominates retire and only an all-live prefix judges the arm
+- `authz-firing-gate` · L5 one observation decides every recorded source
+- `authz-firing-gate` · L5 one observation decides every recorded source of a gated decision
+- `authz-firing-gate` · L6 a keyed range without a source needs a complete cut over a signed line
+- `authz-firing-gate` · L6 a non-keyed prefix is found by the postings of its place, one seek for each commit
+- `authz-firing-gate` · L6 a non-keyed range is judged only over a signed line
+- `authz-firing-gate` · L6 a retired source never returns on its lane's feed
+- `authz-firing-gate` · L6 a retired source never wakes its lane
+- `authz-firing-gate` · L6 a series range is found by every edit that the head retains in it
+- `authz-firing-gate` · L6 no keyed lane over an instant series reads as one without a change
+- `authz-firing-gate` · L6 the sealed prefix skips retired sources
+- `authz-firing-gate` · a clock refusal leaves the sources and retry slot untouched
+- `authz-firing-gate` · a firing can consume each record that is applied before it, with or without a batch
+- `authz-firing-gate` · a gated refusal is decided as the recorded refusal with no arm judged
+- `authz-firing-gate` · a loss is asked over the facts of the line and the range of the caller
+- `authz-firing-gate` · a loss is stated only where the gate judges it
+- `authz-firing-gate` · a lost-key re-decision dedupes and gates again
+- `authz-firing-gate` · a mask ends no arming of a wakeup slot
+- `authz-firing-gate` · a mask wakes the wakeups of its places in its own append
+- `authz-firing-gate` · a non-keyed source retires nothing
+- `authz-firing-gate` · a restore asks for the rows and the series that the wakeups of its cut followed
+- `authz-firing-gate` · a restore names each row under a mask that had a version at its cut
+- `authz-firing-gate` · a restore tells every enrollment where a retired erase names no row
+- `authz-firing-gate` · a retained frameless sources-retired receipt replays as its recorded re-evaluate refusal
+- `authz-firing-gate` · a row that a mask takes wakes every lane of its place, since no address names its lane
+- `authz-firing-gate` · a wakeup observes the series edits of a commit beside its row effects
+- `authz-firing-gate` · a withdrawal that gives nothing up is refused before its append while work is owed
+- `authz-firing-gate` · a writer key names the slot whose mask is looked up, or the source is refused
+- `authz-firing-gate` · a writer without the cell's authority fails closed
+- `authz-firing-gate` · an erase that takes a sample wakes the wakeups of its place
+- `authz-firing-gate` · an exact erase that reached a version signs its ledger entry
+- `authz-firing-gate` · both consumes start their judged part after the stated loss
+- `authz-firing-gate` · drift answers the definite drift refusal and retires nothing
+- `authz-firing-gate` · each authority class keeps its gate class
+- `authz-firing-gate` · every serving node's writers decide through the cell's firing authority
+- `authz-firing-gate` · lost history is passed only by the exact statement of its caller
+- `authz-firing-gate` · member progress comes from the same root whose wakeup slot was quiet
+- `authz-firing-gate` · missing history is refused and never reads as an empty range
+- `authz-firing-gate` · no wakeup fires for a row whose erase left its rows in the ledger
+- `authz-firing-gate` · no wakeup of a placed database is judged from the home's line alone
+- `authz-firing-gate` · only a frameless refusal can invoke the answer projection
+- `authz-firing-gate` · only the requested wake names the predecessor checkpoint
+- `authz-firing-gate` · only the test authority repeats a supplied class for each source
+- `authz-firing-gate` · the append ends no owed work that its withdrawal did not give up
+- `authz-firing-gate` · the append of a mask reads the enrollments that it wakes
+- `authz-firing-gate` · the authority judges the labels of series edits too
+- `authz-firing-gate` · the authority receives the recorded subsequence in source order with the original firing and labels
+- `authz-firing-gate` · the gate's refusal is a frameless entry with no metadata and no effect
+- `authz-firing-gate` · the projection is decided from the receipt alone
+- `authz-firing-gate` · the reason of a loss is read from the head and keeps its name
+- `authz-firing-gate` · the retirement refusal is the recorded re-evaluate conflict
+- `authz-firing-gate` · every TxStatus answer projects a sources-retired refusal
+- `authz-firing-gate` · every submission projects the same decision at the answer boundary
+- `authz-firing-gate` · the original birth directory projects the same held answer
+- `authz-firing-gate` · the fresh answer and an exact retry project a sources-retired refusal
+- `authz-ordered-admission` · a wakeup retirement rides only the frameless sources-retired refusal
+- `authz-wakeup-authority` · FORBID wakeup authorization reads no client tag
+- `authz-wakeup-authority` · configured write coverage needs Write and every written label
+- `authz-wakeup-authority` · each decision class keeps its answer: revoked and lagging are classes, anomalous is an error
+- `authz-wakeup-authority` · only the recorded policy preimage decides configured write coverage
+- `authz-wakeup-authority` · only the recorded policy preimage withdraws a configured or development grant
+- `authz-wakeup-authority` · the recorded actor, grant and withdrawal all reach the compiled wakeup decision
+- `authz-wakeup-authority` · wakeup advancement uses one authority stream and incarnation
+- `authz-wakeup-authority` · wakeup authority is bound to the exact authenticated event and birth
+- `birth-deadlines` · a fork emits only the wakeup purpose into an empty child slot
+- `birth-deadlines` · one child checkpoint seals the projected slots and birth origin together
+- `deadline-copies` · a fire moves the head before it ends an unnamed wakeup
+- `deadline-copies` · a restore decides its wakes by the enrollments that it returns to
+- `deadline-copies` · a wake holds an erase only by the digest of its place
+- `deadline-copies` · a wake whose newest change is at or before the erase holds it
+- `deadline-copies` · wakeup progress names its place by a keyed digest
+- `fired-row-dues` · an inherited interest wake starts armed with a child-specific event
+- `floor-raise` · a capped hold reads the matching checkpoint at zero floor and propagates missing evidence errors
+- `floor-raise` · the live hold comes from the current local log and its observed head
+- `floor-raise` · the parked hold checks both retained deadline roots on the observed lineage and version window
+- `fold-subfolds` · retirement readback pairs both policy fields and validates every lane
+- `fold-subfolds` · retirement source uniqueness uses both cursor coordinates and the previous hash
+- `fork-wakeup-version` · single stream fork wakeups select the inherited version of the registered image
+- `fork-wakeup-version` · the child opens only the last wakeup checkpoint through the inherited version
+- `keyed-changes` · CheckFiring requires its explicitly supplied consumed cursor
+- `keyed-changes` · CheckFiring validates the retained prefix under the exact pending guard
+- `keyed-changes` · Submit admission validates every decoded wakeup edit, Repartition among them (R74)
+- `keyed-changes` · a birth keeps the wake and the start of each keyed lane that owes a change under the layout that it opens
+- `keyed-changes` · a changed read cut discards the earlier captured wakeup keys (R74)
+- `keyed-changes` · a firing cursor ends in a live window and cannot authenticate an empty prefix
+- `keyed-changes` · a guarded lane advance ends the exact pending firing in its staged cursor and slot publication (R74)
+- `keyed-changes` · a hosted owner page seeks each constituent cursor and stops at its last examined matching receipt (R74)
+- `keyed-changes` · a keyed lane must read under a live pin covering its least advanced frontier (R74)
+- `keyed-changes` · a keyed owner seeks from the stricter lane or transport frontier (R74)
+- `keyed-changes` · a keyed owner seeks only the requested key selector's namespace (R74)
+- `keyed-changes` · a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)
+- `keyed-changes` · a lane guard compares the exact cursor revision before an ordered edit (R74)
+- `keyed-changes` · a lane owes an erase that names no lane until its frontier passes the commit (R74)
+- `keyed-changes` · a lane passes the birth only by the proved step
+- `keyed-changes` · a lane tests a receipt against its own exclusive hash window (R74)
+- `keyed-changes` · a lane without an owed change still owes the newest erase that names no lane and that its wake observed (R74)
+- `keyed-changes` · a replacement arms only successors with matching work after their own frontier (R74)
+- `keyed-changes` · a retired prefix reports a definite mutation refusal even after handoff
+- `keyed-changes` · a sealed layout guard compares authenticated predecessor layout and authority (R74)
+- `keyed-changes` · a signed put and delete retain the bound column coordinate (R74)
+- `keyed-changes` · a successor due finds its newest receipt by a bounded back seek (R74)
+- `keyed-changes` · a wake owes the exact loss seen from the retained frontier
+- `keyed-changes` · a woken lane without a named change still hears of the loss that its wake has seen
+- `keyed-changes` · an active declared key covers Changes only since its enrollment (R74)
+- `keyed-changes` · an advance applies the monotone frontier only inside the lane (R74)
+- `keyed-changes` · an advance that leaves a part of a loss behind wakes its lane again
+- `keyed-changes` · an embedded birth keeps the wake and the start of each keyed lane that owes a change
+- `keyed-changes` · an embedded erase that names no lane wakes each lane of the place (R74)
+- `keyed-changes` · an erase is signed for a column only under the one value of every image that the row showed, or of the newest put that it takes alone (R74)
+- `keyed-changes` · an exact erase signs the ledger and repair routes before folding the receipt index (R74)
+- `keyed-changes` · an idle lane passes no wake of an older layout
+- `keyed-changes` · an ordered put guards the declared key before changing the arm overlay (R74)
+- `keyed-changes` · canonical widths route each hash to exactly one derived lane (R74)
+- `keyed-changes` · conversion coalesces only owed receipts in canonical successor lanes (R74)
+- `keyed-changes` · conversion reserves successors before the head CAS (R74)
+- `keyed-changes` · conversion retires only the exact old generation and coalesces current slots (R74)
+- `keyed-changes` · conversion seeks from each exclusive window of surviving history (R74)
+- `keyed-changes` · embedded boundary postings use the shared exclusive lane frontier (R74)
+- `keyed-changes` · embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)
+- `keyed-changes` · embedded firing requires an owed retained posting through its exact bound
+- `keyed-changes` · embedded registration opens the current lane owned by the enroller (R74)
+- `keyed-changes` · embedded rewind keeps superseded slots at their checkpoint addresses (R74)
+- `keyed-changes` · fired conversion is supplied by a bounded old-generation durable range (R74)
+- `keyed-changes` · firing lookup uses the shared exact pending-event test (R74)
+- `keyed-changes` · keyed candidates use original positions and the ordinary visibility and mask projection (R74)
+- `keyed-changes` · layout views clip every run without replacing its exclusive cursor (R74)
+- `keyed-changes` · live keyed Changes requires certified history and the current bound lane (R74)
+- `keyed-changes` · one reserved deadline checkpoint holds both successor guards and successor dues (R74)
+- `keyed-changes` · only a canonical lane of the selected checkpoint layout reopens under the marker (R74)
+- `keyed-changes` · only a keyed lane with a pending wake holds history
+- `keyed-changes` · only the commit that wakes an idle lane moves it up, in the reservation of its wake
+- `keyed-changes` · only the exact event of an older wakeup generation converts (R74)
+- `keyed-changes` · owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)
+- `keyed-changes` · persisted rewind keeps superseded slots at their checkpoint addresses (R74)
+- `keyed-changes` · place progress materializes in the posting reservation and keeps its seed (R74)
+- `keyed-changes` · repartition guards and replaces only the by-ID layout (R74)
+- `keyed-changes` · restore preserves progress and changes the layout generation without reusing its guard (R74)
+- `keyed-changes` · retired wakeup sources have a distinct typed refusal
+- `keyed-changes` · selected Submit lane commands carry their decided receipt index into the reserved append (R74)
+- `keyed-changes` · signed keyed observations settle at their current lane addresses (R74)
+- `keyed-changes` · standalone declared interests recheck their original index coverage on both sides of each page (R74)
+- `keyed-changes` · the append reserves the deadline roots produced by its lane edit (R74)
+- `keyed-changes` · the embedded decision replaces predecessor cursor and dues in one state (R74)
+- `keyed-changes` · the embedded predecessor gives the ordered judge the keys bound by its registry (R74)
+- `keyed-changes` · the hosted predecessor binds declared keys from the captured deadline register (R74)
+- `keyed-changes` · the layout image binds the read cut and owner to the named generation and count
+- `keyed-changes` · the owner posting seek stops at the exact inclusive receipt or complete cut
+- `keyed-changes` · the private canonical request retains the checked cursor
+- `keyed-changes` · the restored layout checks its lane count and visibility at the witnessed cut
+- `keyed-changes` · the selected keyed enrollment supplies same-arm receipt coordinates (R74)
+- `keyed-changes` · the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)
+- `keyed-changes` · the writer checks prefix retention and owed firing bounds at its accepted predecessor
+- `row-addresses` · a lane page looks for the erases of its rows that another lane is told of
+- `row-deadline-head` · a matching commit coalesces into one wakeup slot at its custody address (R73)
+- `row-deadline-head` · a wakeup interest is considered once per changed table and member after grouping its rows (R73)
+- `row-deadline-head` · both decisions observe their own rows before consuming the exact wakeup firing (R73)
+- `row-deadline-head` · consuming the exact firing re-arms immediately if the cursor is behind (R73)
+- `row-deadline-head` · firing replaces the armed slot with the same event still pending
+- `row-deadline-head` · public wakeup edits lower into the selected Submit mutation (R73)
+- `row-deadline-head` · the cursor must name its own enrollment and consume its firing in the selected append (R73)
+- `row-deadline-head` · the embedded owner selects and applies through the shared wakeup decision (R73)
+- `row-deadline-head` · the owner frame stages one wakeup per custody key before the same append binds its roots (R73)
+- `row-deadline-head` · the owner matches the selected branch's row effects against its edited enrollment registry (R73)
+- `row-deadline-head` · the owner principal must match the charged wakeup enrollment (R73)
+- `row-deadline-head` · the unsharded owner projects its resolved transaction into the prepared deadline append (R73)
+- `row-deadline-head` · the wakeup advance uses the same enroller and slot guard in both decisions (R73)
+- `row-deadline-head` · the wakeup checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)
+- `row-deadline-head` · the embedded decision validates the wakeup before publishing its rows and receipt (R73)
+- `wakeup-debt` · a fork routes the resulting slots through the debt-maintaining fold
+- `wakeup-debt` · a restore routes the rewound slots through the debt-maintaining fold
+- `wakeup-debt` · conversion retires the superseded slot and stages its successor rows in one fold
+- `wakeup-debt` · embedded slot replacement and retention update the captured projection and restore rebuilds it
+- `wakeup-debt` · every wakeup-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses
+- `wakeup-debt` · hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering
+- `wakeup-debt` · hosted checks live custody and returns the same slot root and cut that supplied both states
+- `wakeup-debt` · hosted reads the exact count and at most one first due at the same slot root through the shared observation
+- `wakeup-debt` · legacy coverage is built from the same authoritative slot projection before count edits
+- `wakeup-debt` · no missing counter certifies zero for an uncovered legacy enrollment
+- `wakeup-debt` · retiring the minimum clears its due entry and equal dues keep separate slot addresses
+- `wakeup-debt` · the due seek takes the first entry within the exact place prefix
+- `wakeup-debt` · the persisted fold applies debt edits to the same slot root as the slot replacements
+- `wakeup-debt` · the wire cut uses the database identity and cut of the selected holder
+- `wakeup-debt` · embedded admits unrestricted visibility and uses the same bounded exact-place observation

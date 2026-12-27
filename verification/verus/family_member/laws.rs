@@ -88,18 +88,18 @@ fn no_backwards_ancestry(born: u64, epoch: u64, observed: u64, ancestor: u64) {
 fn sealing_needs_the_entire_cut(
     database: u128, position: u64, time: Option<i64>,
     other: u128, through: u64, reading: Option<i64>, direct: bool, published: bool, whole: bool, matching_filter: bool,
-    suspended: bool, at_birth: bool, continues: bool, ordinary: bool, keyed: bool,
+    suspended: bool, at_birth: bool, continues: bool, deadlines: bool,
 ) {
     let same = crate::family_step::same_family_cut(database, position, time, other, through, reading);
-    let successor = crate::family_step::seal(same, direct, published, whole, suspended, at_birth, continues, ordinary, keyed);
+    let successor = crate::family_step::seal(same, direct, published, whole, suspended, at_birth, continues, deadlines);
     let child = crate::family_step::split_child(published, direct && same, !whole && matching_filter);
     assert((successor is Admit) == (published && whole && direct && same
-        && !suspended && at_birth && !keyed && (continues || !ordinary)));
+        && !suspended && at_birth && (continues || !deadlines)));
     assert((successor is WrongParent) == (same && !(published && whole && direct)));
     assert((successor is ChildSuspended) == (published && whole && direct && same && suspended));
     if published && whole && direct && same && !suspended {
         assert((successor is ChildAdvanced) == !at_birth);
-        assert((successor is OutstandingWork) == (at_birth && (keyed || (ordinary && !continues))));
+        assert((successor is OutstandingWork) == (at_birth && deadlines && !continues));
     }
     assert((child is Admit) == (published && !whole && matching_filter && direct && same));
     assert(!((successor is Admit) && (child is Admit)));

@@ -1614,8 +1614,6 @@ class ReadShellTests(ShellCase):
              "change_step::before_drop(batch.cut.basis.position(), at)", "batch.cut.basis.position() <= at"),
             ("change-feed", "an empty reader learns only a readable drop following a put of that table",
              "change_step::put_for_table(write.table == *table,", "change_step::put_for_table(true,"),
-            ("authz-firing-gate", "no wakeup fires for a row whose erase left its rows in the ledger",
-             "let head = whole.as_deref().unwrap_or(&head);", "let head = &head;"),
             ("erased-units", "a claim over rows that the masks left in the ledger counts as changed",
              "named_after(left.issuer, left.position)) else { return true };", "named_after(left.issuer, left.position)) else { return false };"),
         ):

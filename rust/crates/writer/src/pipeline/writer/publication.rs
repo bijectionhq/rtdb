@@ -229,14 +229,6 @@ pub(super) enum StagingRootInstall<'a> {
 }
 
 impl WriterCore {
-    /// Wakeup edits require a durable deadline index.
-    pub(super) fn require_wakeup_index(&self) -> Result<()> {
-        if !publication_flow_step::wakeup_index_present(self.options.row_deadline_store.is_some()) {
-            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Wakeup edits require a durable deadline index"));
-        }
-        Ok(())
-    }
-
     /// Stage one cell-keyed body against the caller's admitted staging stock. A Stage is refused for want of room only when no
     /// part whose lease is over holds any: a publisher that ended before its Publish must not keep its room for good. A Stage
     /// whose own publication lapsed gets no room from it: the discard closes the key, and the second try is refused with it.
@@ -303,7 +295,7 @@ impl WriterCore {
         let Some(StageLease::Requested { until } | StageLease::Admitted { until, .. }) = body.stage_lease() else {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "A staged part must have a lease"));
         };
-        body.part().require_wakeup_admission()?;
+        body.part().require_interest_admission()?;
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;

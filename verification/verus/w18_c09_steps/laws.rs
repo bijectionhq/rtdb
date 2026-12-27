@@ -1,37 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{catalog_step, frame_step, keyed_step, owed_step, seating_step::{self, Link}, slots_step};
+use crate::{catalog_step, frame_step, owed_step, seating_step::{self, Link}, slots_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// The wire host selects the empty commit. An accepted loss always lies strictly beyond it.
-fn enrollment_host_and_erasure(erased: bool, through: u64) {
-    let (position, receipt) = keyed_step::enrollment_host::<usize>();
-    let loss = keyed_step::enrollment_loss(erased, through);
-    assert(position is Some);
-    if let Some(at) = position {
-        let host = keyed_step::cursor_form(at, receipt);
-        assert(host is Commit && at == 0);
-        assert((loss is Some) <==> (erased && through > at));
-        if let Some(last) = loss {
-            assert(at < last && last == through);
-        }
-    }
-}
-
-/// A layout that a lane had at one revision stays one that it may name at every later revision.
-proof fn a_later_revision_keeps_the_layout(layout: Option<u64>, revised: u64, later: u64)
-    requires keyed_step::lays_out(layout, revised), revised <= later,
-    ensures keyed_step::lays_out(layout, later), keyed_step::names_version(Some(later)),
-{
-}
-
-/// No cursor names a receipt of the empty commit, whatever bytes it brings.
-proof fn the_empty_commit_has_no_receipt(receipt: Option<usize>)
-    ensures !(keyed_step::form_of(0, receipt) is Event),
-{
-}
 
 /// Every node has a slot, and a limit of at least one activation.
 proof fn every_node_has_a_slot(memory: u64, footprint: u64, most: usize)
@@ -63,12 +35,11 @@ proof fn dense_ordinals_rise_and_never_fall(ordinals: Seq<u32>)
     }
 }
 
-/// A frame with an effect gives no other reason for its place, and a denial is never ordered as a wakeup.
+/// A frame with an effect gives no other reason for its place.
 proof fn a_frame_gives_one_reason(denial: bool, bare: bool, reacts: bool)
     ensures
         bare ==> frame_step::founded(denial, bare, false, reacts) is ByEffect,
         frame_step::founded(true, bare, true, reacts) is ProcedureDenial <==> bare,
-        !(frame_step::founded(true, bare, true, reacts) is Wakeup),
 {
 }
 

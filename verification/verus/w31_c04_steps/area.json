@@ -1,8 +1,7 @@
 {
-  "summary": "Pure decisions for archived bases and segments, wakeup edits, serial failures and waves, and what an erase pass leaves owed.",
+  "summary": "Pure decisions for archived bases and segments, serial failures and waves, and what an erase pass leaves owed.",
   "caller_sources": [
     "rust/crates/derivation/src/archive.rs",
-    "rust/crates/typed/src/submit/wakeup_lane/decision.rs",
     "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/erasure/src/passes/erasure.rs"
   ],
@@ -23,10 +22,6 @@
     "proof::archive_step::keeps_pin": "rust/crates/derivation/src/archive/archive_step.rs",
     "proof::archive_step::is_tip": "rust/crates/derivation/src/archive/archive_step.rs",
     "proof::archive_step::is_live": "rust/crates/derivation/src/archive/archive_step.rs",
-    "proof::decision_w31_step::is_inside_keyed": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-    "proof::decision_w31_step::layout_stands": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-    "proof::decision_w31_step::needs_lane": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-    "proof::decision_w31_step::has_range": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
     "proof::decisions_w31_step::after_failure": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
     "proof::decisions_w31_step::fits_wave": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
     "proof::decisions_w31_step::fits_room": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs",
@@ -183,74 +178,6 @@
         {
           "file": "rust/crates/derivation/src/archive/archive_step.rs",
           "function": "is_live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c04_wakeup_is_inside_keyed": {
-      "defect": "Lets a lane edit through where the enrollment has no lanes.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "find": "        Some(admitted) => keyed && admitted,\n",
-          "replace": "        Some(admitted) => admitted,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "function": "is_inside_keyed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c04_wakeup_layout_stands": {
-      "defect": "Takes an edit that was made under an older layout.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "find": "generation == expected",
-          "replace": "generation >= expected"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "function": "layout_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c04_wakeup_needs_lane": {
-      "defect": "Asks for a lane to tell the loss of a whole enrollment.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "find": "    !whole && keyed\n",
-          "replace": "    keyed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "function": "needs_lane",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c04_wakeup_has_range": {
-      "defect": "Forgets a range when an interest without one follows.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "find": "    before || ranged\n",
-          "replace": "    ranged\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/submit/wakeup_lane/decision/decision_w31_step.rs",
-          "function": "has_range",
           "category": "postcondition not satisfied"
         }
       ]

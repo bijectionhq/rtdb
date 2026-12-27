@@ -482,19 +482,6 @@ pub fn should_build_points_index(has_points: bool, len: usize, threshold: usize)
     !has_points && len >= threshold
 }
 
-/// Whether a wakeup lane's key hash range lies inside the keyed selection range.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (lane_start >= sel_start && lane_end <= sel_end),
-))]
-pub fn lane_within_selection(
-    lane_start: u64,
-    lane_end: u64,
-    sel_start: u64,
-    sel_end: u64,
-) -> bool {
-    lane_start >= sel_start && lane_end <= sel_end
-}
-
 /// Fast-path selection for visible slices of an `EventList`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -33,12 +33,8 @@ pub enum Succession {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Owed {
-    /// Row deadlines, armed or fired, and the wakes of ordinary wakeups, which stand in the same slots.
+    /// Row deadlines, armed or fired, those of the declared change interests among them.
     RowDeadlines,
-    /// The wakes and cursors of keyed wakeup lanes. A lane that lost changes says so in its own page.
-    KeyedWakes,
-    /// Pending wakes of a lane layout that has been replaced, which are to be converted.
-    WakeConversions,
     /// The removal of rows whose expiry time passes.
     RowExpiry,
     /// The end of each index that is prepared under a lease.
@@ -94,7 +90,6 @@ pub enum Form {
 pub enum Timer {
     /// One timer for each armed slot, and an entry for each fired one.
     Deadlines,
-    Conversions,
     /// A timer for the first row that expires. The writer that it wakes names the next one.
     FirstExpiry,
     /// One timer for each prepared index.
@@ -162,8 +157,7 @@ verus! {
 /// `timer` pays `owed`. A debt that waits for no time names none.
 pub open spec fn pays(timer: Timer, owed: Owed) -> bool {
     match owed {
-        Owed::RowDeadlines | Owed::KeyedWakes => timer is Deadlines,
-        Owed::WakeConversions => timer is Conversions,
+        Owed::RowDeadlines => timer is Deadlines,
         Owed::RowExpiry => timer is FirstExpiry,
         Owed::IndexStages => timer is IndexStages,
         Owed::CondemnedRewrites => timer is FollowUp || timer is Stands,
@@ -176,9 +170,7 @@ pub open spec fn pays(timer: Timer, owed: Owed) -> bool {
 pub open spec fn stands_in_rows(owed: Owed) -> bool { owed is RowExpiry || owed is IndexStages }
 
 /// It leads to work outside the database, so only one database at a time may own it.
-pub open spec fn leads_outside(owed: Owed) -> bool {
-    owed is RowDeadlines || owed is KeyedWakes || owed is WakeConversions || owed is OwnerCounters
-}
+pub open spec fn leads_outside(owed: Owed) -> bool { owed is RowDeadlines || owed is OwnerCounters }
 
 /// No restore and no birth may take it back.
 pub open spec fn is_final(owed: Owed) -> bool { owed is FamilyErases || owed is FenceFloors || owed is HeldCopies }
@@ -216,13 +208,9 @@ pub fn inherit(succession: Succession, owed: Owed) -> Fate {
     use Succession::{Branch, Continue, Loss, Region, Restore};
 
     match owed {
-        Owed::RowDeadlines | Owed::KeyedWakes => match succession {
+        Owed::RowDeadlines => match succession {
             Branch => Ended(ParentPays),
             Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Deadlines },
-        },
-        Owed::WakeConversions => match succession {
-            Branch => Ended(ParentPays),
-            Continue | Loss | Region | Restore => TakenOver { form: Form::AtCut, timer: Timer::Conversions },
         },
         Owed::RowExpiry => match succession {
             Branch | Continue | Loss | Region | Restore => TakenOver { form: Form::Anew, timer: Timer::FirstExpiry },
@@ -376,7 +364,6 @@ impl From<crate::lineage::ForkPurpose> for Succession {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Timers {
     pub deadlines: bool,
-    pub conversions: bool,
     pub first_expiry: bool,
     pub index_stages: bool,
     pub report: bool,
@@ -388,7 +375,6 @@ impl Timers {
     /// With the timer that `fate` asks for, if it asks for one.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.deadlines == (self.deadlines || (fate matches Fate::TakenOver { timer, .. } && timer is Deadlines)),
-        out.conversions == (self.conversions || (fate matches Fate::TakenOver { timer, .. } && timer is Conversions)),
         out.first_expiry == (self.first_expiry || (fate matches Fate::TakenOver { timer, .. } && timer is FirstExpiry)),
         out.index_stages == (self.index_stages || (fate matches Fate::TakenOver { timer, .. } && timer is IndexStages)),
         out.report == (self.report || (fate matches Fate::TakenOver { timer, .. } && timer is Report)),
@@ -398,7 +384,6 @@ impl Timers {
         let Fate::TakenOver { form: _, timer } = fate else { return self; };
         match timer {
             Timer::Deadlines => Self { deadlines: true, ..self },
-            Timer::Conversions => Self { conversions: true, ..self },
             Timer::FirstExpiry => Self { first_expiry: true, ..self },
             Timer::IndexStages => Self { index_stages: true, ..self },
             Timer::Report => Self { report: true, ..self },
@@ -411,16 +396,14 @@ impl Timers {
 /// The timers of every debt that `succession` takes over.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.first_expiry && out.index_stages,
-    !(succession is Branch) ==> out.deadlines && out.conversions,
+    !(succession is Branch) ==> out.deadlines,
 ))]
 pub fn timers(succession: Succession) -> Timers {
     let none = Timers {
-        deadlines: false, conversions: false, first_expiry: false, index_stages: false, report: false, follow_up: false,
+        deadlines: false, first_expiry: false, index_stages: false, report: false, follow_up: false,
     };
     none
         .with(inherit(succession, Owed::RowDeadlines))
-        .with(inherit(succession, Owed::KeyedWakes))
-        .with(inherit(succession, Owed::WakeConversions))
         .with(inherit(succession, Owed::RowExpiry))
         .with(inherit(succession, Owed::IndexStages))
         .with(inherit(succession, Owed::FamilyErases))
@@ -455,7 +438,7 @@ mod tests {
         for succession in ALL {
             let timers = timers(succession);
             assert!(timers.first_expiry && timers.index_stages, "{succession:?}");
-            assert_eq!(timers.deadlines && timers.conversions, succession != Succession::Branch, "{succession:?}");
+            assert_eq!(timers.deadlines, succession != Succession::Branch, "{succession:?}");
             assert_eq!(timers.report, succession != Succession::Restore, "{succession:?}");
             assert_eq!(timers.follow_up, succession == Succession::Loss, "{succession:?}");
         }

@@ -59,16 +59,16 @@ impl RetentionSnapshot {
         }
     }
 
-    /// The lower of `after` and the fence of a standing suspension. Whoever decides over the suspended database reads at the
+    /// The fence of a standing suspension, while it holds history. Whoever decides over the suspended database reads at the
     /// fence, however long the suspension stands, and an inherited erase moves the time that the window is measured from.
     /// No ordered raise passes it, because a suspended writer admits none. A raise that an earlier build let pass left nothing
     /// to hold.
-    fn fenced(&self, after: Option<Version>) -> Result<Option<Version>> {
-        let Some(fence) = self.fence else { return Ok(after) };
+    fn fenced(&self) -> Result<Option<Version>> {
+        let Some(fence) = self.fence else { return Ok(None) };
         let at = self.stream.version(Lsn(fence.at.0))?;
         let retired = fence_retired(fence.time_micros, self.head.catalog().fold().read_floor().0);
         let raised = self.head.meta.raised_floor().map(|raised| raised.position);
-        Ok(fenced_lane(after.map(|after| after.0), at.0, raised, retired).map(Version))
+        Ok(fenced_lane(at.0, raised, retired).map(Version))
     }
 
     /// The version whose state stood as the window opened, where a floor at the `opening` would pass the commit that made it.
@@ -83,7 +83,7 @@ impl RetentionSnapshot {
         Ok(holds_opening(floor.0, opening.0, recorded.map(|time| time.0)).then_some(at))
     }
 
-    /// The lowest version that the wakeup lane (`after`), the fence of a suspension, a linked fork child or a reader at the
+    /// The lowest version that the fence of a suspension, a linked fork child or a reader at the
     /// first moment of the window ([`Self::standing_at`]) still needs, for a floor through `through` under `window`. A child holds
     /// its birth cut while this database decided nothing after it ([`lowest_lane`]), which is what a split needs whose children are not all born: each of them forks the one closing cut,
     /// and the parent records only its own expiry sweeps and publications past it. The hold ends with the child's disposal, or
@@ -91,13 +91,12 @@ impl RetentionSnapshot {
     /// files that it inherits by its own reference to their catalog, and never by this.
     ///
     /// The children are read only where the window alone would pass the last decision. Up to there no such cut is lost.
-    pub(crate) async fn held_lane(&self, after: Option<Version>, through: Timestamp, window: Duration) -> Result<Option<Version>> {
-        let after = self.fenced(after)?;
+    pub(crate) async fn held_lane(&self, through: Timestamp, window: Duration) -> Result<Option<Version>> {
         let mut history = self.head.catalog().fold().clone();
         history.fold_publish(through, window, None);
         let opening = history.read_floor();
         let standing = self.standing_at(opening).await?;
-        let held = window_lane(after.map(|cursor| cursor.0), standing.map(|version| version.0));
+        let held = window_lane(self.fenced()?.map(|fence| fence.0), standing.map(|version| version.0));
         let decided = self.head.meta.decided_through();
         let recorded = self.lane(decided).await?.and_then(|(_, time)| time);
         if !need_births(recorded.map(|time| time.0), opening.0) {

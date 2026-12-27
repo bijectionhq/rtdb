@@ -300,32 +300,10 @@ class ProtocolsShellTests(ShellCase):
             "cell-ingress", "The method decoder accepts exactly the named variants",
             "Some(Self::$name),)+ _ => None", ("Some(Self::$name),)+ _ => Some(Self::Read)",))
 
-    def test_wakeup_lane_firing_and_loss(self):
-        request = "An enrollment sends the exact firing with a present empty host cursor"
-        response = "The scoped writer returns the matching lane or member answer and preserves typed history loss"
-        for law, original, mutant in (
-            (request, "host: Some(proto::ChangeCursor { position, event }),", "host: None,"),
-            (request, "bytes::Bytes::copy_from_slice(firing.event().as_bytes())", "bytes::Bytes::new()"),
-            ("The writer must report the erased reason and exact frontier",
-             "keyed_step::enrollment_loss(lost.reason == LossReason::Erased, lost.through.0)",
-             "keyed_step::enrollment_loss(true, lost.through.0)"),
-            ("The lane read decodes the host before consulting the keyed firing route",
-             "match member_wake(body)?", "match None"),
-            (response, "Some(lost) => refused(Reason::HistoryLost(lost_history_to_wire(lost)))", "Some(_) => pre(error)"),
-            (response, "NoErasable::WakeupLane), release", "NoErasable::WakeupLane), other"),
-        ):
-            self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
-
-    def test_wakeup_layout_cut_and_witness(self):
-        layout = "The same scoped layout supplies the released cut generation count and witness"
+    def test_cut_time_keeps_its_presence(self):
         for law, original, mutant in (
             ("Cut encoding keeps the position and delegates timestamp presence to the same cut",
              "frame_step::write_cut_time(position, cut.system_time.0)", "Some(cut.system_time.0)"),
-            ("The layout lookup binds the writer read to the supplied database and wakeup",
-             "WriterRead::LookupWakeupLayout, request,", "WriterRead::LookupWakeupLane, request,"),
-            (layout, "Some(rtdb_adapter_api::typed::table_versions::cut_to_wire(read.cut))", "None"),
-            (layout, "witness: read.witness.into(),", "witness: Default::default(),"),
-            (layout, "NoErasable::WakeupLayout), release", "NoErasable::WakeupLayout), other"),
         ):
             self.check_rejected_replacements("adapter-evidence", law, original, (mutant,))
 
@@ -2060,7 +2038,6 @@ class ProtocolsShellTests(ShellCase):
             ("!budget.reserve(groups.len() + usize::from(new_group), charge)", "!budget.reserve(groups.len() + usize::from(new_group), 0)"),
             ("bytes.saturating_add(change_bytes(&held.change))", "bytes"),
             ("NonZeroU64::new(ordinal).expect(\"one-based event ordinal\")", "NonZeroU64::MIN"),
-            ("stored, scope, starts_empty) {\n                return ended();", "stored, scope, starts_empty) {\n                continue;"),
             ("self.expired_feed(cursor, scope, WhyEnded::Erased)", "self.expired_feed(cursor, scope, WhyEnded::Unread { readable: self.head })"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
@@ -2472,8 +2449,8 @@ class ProtocolsShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "change-feed", "failed authority checks are collected by handle",
-            "lapsed.push((handle, reason));",
-            ("",),
+            ".filter_map(|(handle, answer)| answer.err().map(|reason| (handle, reason))).collect()",
+            (".filter_map(|_| None).collect()",),
         )
 
     def test_adapter_feed_bound_scope_cannot_skip_authority_checks(self):

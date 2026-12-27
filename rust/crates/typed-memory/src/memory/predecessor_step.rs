@@ -144,32 +144,6 @@ pub(crate) fn scoped_holder_admitted(valid_contains: bool, live_at_time: bool) -
     valid_contains && live_at_time
 }
 
-/// Whether a `LayoutWitness` matches the predecessor's principal, unrestricted scope, and head bound.
-#[cfg_attr(verus_keep_ghost, verus_spec(valid =>
-    ensures
-        valid <==> (principal_matches && unrestricted_scope && observed <= head),
-))]
-pub(crate) fn layout_witness_context_valid(
-    principal_matches: bool,
-    unrestricted_scope: bool,
-    observed: u64,
-    head: u64,
-) -> bool {
-    principal_matches && unrestricted_scope && observed <= head
-}
-
-/// Whether a wakeup layout witness remains unchanged across incarnation and stored layout.
-#[cfg_attr(verus_keep_ghost, verus_spec(unchanged =>
-    ensures
-        unchanged <==> (same_incarnation && same_layout),
-))]
-pub(crate) fn layout_witness_unchanged(
-    same_incarnation: bool,
-    same_layout: bool,
-) -> bool {
-    same_incarnation && same_layout
-}
-
 /// Whether a retained event before the answer's cut may have invalidated the recorded answer.
 #[cfg_attr(verus_keep_ghost, verus_spec(triggers =>
     ensures

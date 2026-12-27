@@ -165,15 +165,14 @@ pub(crate) fn same_row(
     anchor == place && same_slot(key, namespace, recorded, owner)
 }
 
-/// Direct adapter evidence, including a frameless refusal, must have
-/// been written at the selected event itself.
+/// Direct adapter evidence must have been written at the selected event itself.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == ((adapter || frameless) ==> (body == event)),
+    ensures out == (adapter ==> (body == event)),
 ))]
 pub(super) fn origin_matches(
-    adapter: bool, frameless: bool, body: (u64, Timestamp), event: (u64, Timestamp),
+    adapter: bool, body: (u64, Timestamp), event: (u64, Timestamp),
 ) -> bool {
-    !(adapter || frameless) || (body.0 == event.0 && body.1.0 == event.1.0)
+    !adapter || (body.0 == event.0 && body.1.0 == event.1.0)
 }
 
 /// Decode only a present body, retaining its original coordinates.

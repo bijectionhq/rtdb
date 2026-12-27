@@ -38,7 +38,6 @@
     "proof::history_step::fold_edep_valid": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::fold_time_nondecreasing": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::host_registers_equal": "rust/crates/fold-persisted/src/history/history_step.rs",
-    "proof::history_step::reflection_in_window": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::series_floor_needs_compact": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::series_lineage_mask_blocked": "rust/crates/fold-persisted/src/history/history_step.rs",
     "proof::history_step::snapshot_family_claimed": "rust/crates/fold-persisted/src/history/history_step.rs",
@@ -516,23 +515,6 @@
         {
           "file": "rust/crates/fold-persisted/src/history/history_step.rs",
           "function": "series_lineage_mask_blocked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w9_hist_reflection_window_inclusive_after": {
-      "defect": "Includes reflections at exact after boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/history_step.rs",
-          "find": "    after < at && at <= through\n}",
-          "replace": "    after <= at && at <= through\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/history_step.rs",
-          "function": "reflection_in_window",
           "category": "postcondition not satisfied"
         }
       ]

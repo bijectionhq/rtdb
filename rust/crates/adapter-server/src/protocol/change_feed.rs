@@ -4,7 +4,6 @@ mod change_feed_step;
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::typed as typed_wire;
 use rtdb_auth::AnswerRelease;
 use bijection_effects::WallTime;
 use rtdb_database::delivery::cleared::Cleared;
@@ -201,9 +200,8 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     async fn admit(&self, admission: &Admission<Self::Authority>, selection: &rtdb_typed::interest::Selection) -> Outcome<()>;
 
     async fn admit_keyed(
-        &self, _admission: &Admission<Self::Authority>, _rows: &typed_wire::changes::keyed::KeyedRows,
-        _after: rtdb_typed::changes::WriterChangeCursor,
-    ) -> Outcome<rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>> {
+        &self, _admission: &Admission<Self::Authority>, _keyed: &rtdb_typed::changes::KeyedSelection,
+    ) -> Outcome<()> {
         Err(proto::refusal::Reason::Unindexed(proto::Empty {}))
     }
 

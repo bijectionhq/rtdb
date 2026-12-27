@@ -6,7 +6,7 @@ import "rtdb.admission.v1.proto";
 
 import "data/erasure_and_retention.proto";
 import "data/evidence.proto";
-import "data/wakeups_and_deadlines.proto";
+import "data/row_deadlines.proto";
 import "data/refusal.proto";
 import "data/types.proto";
 
@@ -59,15 +59,12 @@ message Interest {
     // The matching opaque Answer.answer_recipe.
     bytes answer_recipe = 2;
   }
+  // The rows at one place whose ids hash into a range.
   message KeyedRows {
     Table table = 1;
     bytes place = 2;
-    ChangeKeySelector key = 3;
-    CoordinateRange lane_range = 4;
-    bool ids_only = 5;
-    // Both fields identify a durable wakeup lane. Omit both for a range filter without an enrollment.
-    bytes wakeup = 6;
-    WakeupLaneGuard lane = 7;
+    CoordinateRange range = 3;
+    bool ids_only = 4;
   }
 
   // Required: 0 is an id.
@@ -147,7 +144,7 @@ message Interest {
 //   target of an interest always gives the arm, its registration is refused so.
 // A feed that never meets the arm goes on, so an upgrade ends no other client.
 // The arms below are older than this rule and need no feature. A client that does
-// not read left_out must not follow a keyed lane, and one that does not read
+// not read left_out must not follow keyed rows, and one that does not read
 // RowEvent.schema must not follow a table that can be dropped.
 
 message ChangesOpen {
@@ -310,8 +307,6 @@ message InterestRegistered {
   // that its window does not end the feed for them.
   optional sint64 lapses_at_micros = 3;
   ChangeEventPosition after_event = 4;
-  // The current durable cursor when registration binds a wakeup lane.
-  WakeupLaneCursor lane_cursor = 5;
 }
 
 // A handle accepts interest registrations until it is unregistered or ends.
@@ -515,19 +510,18 @@ message RowChangePage {
   ReadCutEvidence inherited = 18;
   // What the start of the page leaves out of its range. Every page carries one of
   // the three, on every way that it is served. A page without one did not say, and
-  // a reader refuses it. The statement speaks of interests in a keyed lane, whose
+  // a reader refuses it. The statement speaks of interests in keyed rows, whose
   // changes are listed by their signed addresses. The rows of every other interest
   // are read in full.
   // A client built without these fields skips them. It believes that the page holds
-  // every change of its keyed lane after the cursor, resumes after the page and
+  // every change of its keyed rows after the cursor, resumes after the page and
   // keeps a state that lacks the changes left out. No later page names them.
   oneof left_out {
     // The server looked, and the page holds every selected change.
     Empty nothing_left_out = 19;
     // Nobody can name the changes through this version. It is never past
-    // through.position, and it is the loss that a firing over the same range has to
-    // state. The page holds the changes after it, so the reader rebuilds its state
-    // through it and goes on with the page.
+    // through.position. The page holds the changes after it, so the reader rebuilds
+    // its state through it and goes on with the page.
     LostHistory lost = 20;
     // Changes are left out and no version is recorded from which one could name them
     // all. The reader rebuilds at a cut no earlier than through.position.

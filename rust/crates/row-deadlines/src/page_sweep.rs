@@ -10,8 +10,8 @@
 //! still walks an older head. A reader slower than that finds a page missing ([`crate::errors::PAGE_MISSING`]) and reads the
 //! head again. A page missing under a head that has not moved is lost ([`crate::errors::PAGE_LOST`]).
 //!
-//! What the head names are its own roots, the slots that an ended head keeps, and every wakeup checkpoint in them. A restore, a
-//! fork, an exported image and the successor of a loss all take their wakeups from one of these checkpoints. If one of
+//! What the head names are its own roots, the slots that an ended head keeps, and every interest checkpoint in them. A restore, a
+//! fork, an exported image and the successor of a loss all take their interests from one of these checkpoints. If one of
 //! them can not be read, the round deletes nothing.
 //!
 //! The state is in memory. The next owner of the database begins a new round.
@@ -229,8 +229,8 @@ impl State {
         let annex = log.snapshot_annex(head).await?;
         if annex.has_pending_row_deadline_append() { return Ok(None); }
         let (live, retained) = (annex.row_deadlines, annex.retained_deadline_slots);
-        let mut checkpoints = index.wakeup_cut_roots(live).await?;
-        checkpoints.extend(index.wakeup_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
+        let mut checkpoints = index.interest_cut_roots(live).await?;
+        checkpoints.extend(index.interest_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);
         let roots: BTreeSet<_> = [live.slots, live.fired, retained].into_iter().flatten().collect();
         checkpoints.retain(|root| !roots.contains(root));
         if begins && !self.checkpoints.roots.is_subset(&checkpoints) { self.checkpoints = Named::default(); }
@@ -269,17 +269,17 @@ mod tests {
         let mut armed = Slots::default();
         armed.edit("expire", Edit::Set { at_micros: 5_000 }, || Uuid::from_u128(1)).unwrap();
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), armed)])).await.unwrap();
-        let roots = index.record_wakeup_cut(roots, Version(3)).await.unwrap();
+        let roots = index.record_interest_cut(roots, Version(3)).await.unwrap();
         let live = index.stage_rows(roots, BTreeMap::from([(row.clone(), Slots::default())])).await.unwrap();
 
-        let mut checkpoints = index.wakeup_cut_roots(live).await.unwrap();
+        let mut checkpoints = index.interest_cut_roots(live).await.unwrap();
         checkpoints.remove(&live.slots.unwrap());
         assert!(!checkpoints.is_empty());
         let held = index.pages_of(checkpoints, &BTreeSet::new()).await.unwrap();
         let head = index.pages_of([live.slots.unwrap()], &BTreeSet::new()).await.unwrap();
         assert!(index.pages_of([live.slots.unwrap()], &head).await.unwrap().is_empty(), "a closed page ends the walk");
 
-        let (_, checkpoint) = index.wakeup_cut(live, Version(9)).await.unwrap().unwrap();
+        let (_, checkpoint) = index.interest_cut(live, Version(9)).await.unwrap().unwrap();
         assert!(!index.slots(checkpoint, &row).await.unwrap().is_empty());
         for page in held.difference(&head) { index.pages.objects.delete(&crate::removable_key(&index.pages.page_key(*page)).unwrap()).await.unwrap(); }
         let lost = index.slots(checkpoint, &row).await.unwrap_err();

@@ -1,7 +1,6 @@
 //! Pure verified decision steps carved from `auth/src/lib.rs`.
 //!
-//! Covers CIDR prefix bounds and decimal parsing, configured account-policy routing,
-//! password-authentication admission gates, policy-digest routing, and remote-address place classification.
+//! Covers CIDR prefix bounds and decimal parsing, password-authentication admission gates, policy-digest routing, and remote-address place classification.
 //!
 //! `verification/verus/auth_db_engine_steps` mounts this file and `rust/crates/auth` verifies it in place.
 
@@ -21,27 +20,6 @@ pub enum AuthModeKind {
     InsecureLocalRoot,
     UserList,
     OpenIdConnect,
-}
-
-/// Coarse tenant selector kind for account-policy lookup.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ActorKind {
-    Local,
-    Oidc,
-    Other,
-}
-
-/// Which configured policy source applies to an actor in a cell realm.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum AccountPolicyLookup {
-    Superuser,
-    UserGrant,
-    OidcGrant,
-    None,
 }
 
 /// Which password-verification branch handles a password login attempt.
@@ -150,64 +128,6 @@ pub fn resolve_prefix_length(is_ipv4: bool, prefix: Option<&[u8]>) -> Option<u8>
     match prefix {
         None => Some(max_prefix),
         Some(bytes) => parse_cidr_prefix(bytes, max_prefix),
-    }
-}
-
-/// Selects the configured access-policy lookup branch for an actor in a cell realm.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is Superuser <==> (
-            (auth_kind is SingleRoot || auth_kind is InsecureLocalRoot)
-            && actor_kind is Local
-            && realm_eq
-            && subject_is_root
-            && incarnation_is_root
-        ),
-        out is UserGrant <==> (
-            auth_kind is UserList
-            && actor_kind is Local
-            && realm_eq
-            && user_incarnation_matches
-        ),
-        out is OidcGrant <==> (
-            auth_kind is OpenIdConnect
-            && actor_kind is Oidc
-            && issuer_eq
-        ),
-        out is None <==> !(out is Superuser || out is UserGrant || out is OidcGrant),
-))]
-pub fn account_policy_kind(
-    auth_kind: AuthModeKind,
-    actor_kind: ActorKind,
-    realm_eq: bool,
-    subject_is_root: bool,
-    incarnation_is_root: bool,
-    user_incarnation_matches: bool,
-    issuer_eq: bool,
-) -> AccountPolicyLookup {
-    match (auth_kind, actor_kind) {
-        (AuthModeKind::SingleRoot | AuthModeKind::InsecureLocalRoot, ActorKind::Local) => {
-            if realm_eq && subject_is_root && incarnation_is_root {
-                AccountPolicyLookup::Superuser
-            } else {
-                AccountPolicyLookup::None
-            }
-        }
-        (AuthModeKind::UserList, ActorKind::Local) => {
-            if realm_eq && user_incarnation_matches {
-                AccountPolicyLookup::UserGrant
-            } else {
-                AccountPolicyLookup::None
-            }
-        }
-        (AuthModeKind::OpenIdConnect, ActorKind::Oidc) => {
-            if issuer_eq {
-                AccountPolicyLookup::OidcGrant
-            } else {
-                AccountPolicyLookup::None
-            }
-        }
-        _ => AccountPolicyLookup::None,
     }
 }
 

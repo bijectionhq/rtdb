@@ -92,8 +92,6 @@ pub(super) struct Recorded {
     pub(super) column_key: Vec<u8>,
     pub(super) column_namespace: Option<[u8; 32]>,
     pub(super) wire: Vec<u8>,
-    /// The interpreter recognizes WakeupSourcesRetired in the typed details.
-    pub(super) retired: bool,
 }
 
 struct Opened<'a> {
@@ -101,7 +99,6 @@ struct Opened<'a> {
     position: u64,
     time: Timestamp,
     adapter: bool,
-    frameless: bool,
     answer: &'a [u8],
 }
 
@@ -118,8 +115,8 @@ proof fn represented<'a>(ans: &'a [u8])
     assert(ans =~= image(ans@));
 }
 
-pub(super) open spec fn direct(a: answer::Fields, retired: bool) -> bool {
-    a.adapter is Some || (a.outcome is Refused && retired)
+pub(super) open spec fn direct(a: answer::Fields) -> bool {
+    a.adapter is Some
 }
 
 impl Recorded {
@@ -142,7 +139,7 @@ impl Recorded {
     }
 
     pub(super) open spec fn at_event(&self, position: u64, time: Timestamp) -> bool {
-        direct(self.answer(), self.retired) ==>
+        direct(self.answer()) ==>
             self.origin().position == position && Timestamp(self.origin().time) == time
     }
 
@@ -151,7 +148,6 @@ impl Recorded {
             fields: body::parse(self.wire@).unwrap().1,
             position: self.origin().position, time: Timestamp(self.origin().time),
             adapter: self.answer().adapter is Some,
-            frameless: self.answer().adapter is None && self.answer().outcome is Refused && self.retired,
             answer: image(self.payload()),
         }
     }
@@ -200,14 +196,13 @@ impl<'a> Scope<'a> {
         if let Some(evidence) = decoded.adapter {
             if decoded.outcome.paired(evidence).is_none() { return None; }
         }
-        let frameless = !adapter && matches!(decoded.outcome, answer::Decision::Refused { .. }) && body.retired;
         if !same_slot(key, self.namespace, origin.key, fields.namespace)
             || !ancestry::Ancestor::contains_origin(self.ancestors, self.local, origin.database, origin.position) {
             return None;
         }
         proof { represented(payload); }
         Some(Opened {
-            fields, position: origin.position, time: Timestamp(origin.time), adapter, frameless,
+            fields, position: origin.position, time: Timestamp(origin.time), adapter,
             answer: payload,
         })
     }
@@ -304,21 +299,21 @@ fn deliver<'a, G: Fn(Timestamp) -> Option<Timestamp>, M: Fn(u64) -> bool>(
         None => None,
         Some(row) => {
             let origin = |item: (Opened<'a>, u64, Timestamp)| -> (out: Result<Opened<'a>, Invalid>)
-                ensures out == if !(item.0.adapter || item.0.frameless) || (item.0.position == item.1 && item.0.time == item.2) {
+                ensures out == if !item.0.adapter || (item.0.position == item.1 && item.0.time == item.2) {
                     Ok(item.0)
                 } else {
                     Err(Invalid::Origin)
                 },
             {
                 let (body, position, time) = item;
-                if !retained::origin_matches(body.adapter, body.frameless, (body.position, body.time), (position, time)) {
+                if !retained::origin_matches(body.adapter, (body.position, body.time), (position, time)) {
                     return Err(Invalid::Origin);
                 }
                 Ok(body)
             };
             let decoded = row.try_map(origin)?;
             assert(row matches Retained::Body((cells, position, system_time)) ==>
-                ((cells.adapter || cells.frameless) ==> cells.position == position && cells.time == system_time)
+                (cells.adapter ==> cells.position == position && cells.time == system_time)
                 && decoded == Retained::Body(cells));
             let undo = |body: &Opened<'a>| -> (mark: (bool, u64, Timestamp))
                 ensures mark == (mask(body.position), body.position, body.time),

@@ -25,7 +25,6 @@ struct View {
     row_reads: std::cell::Cell<usize>,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
     definitions: BTreeMap<TableName, Defined>,
-    wakeup_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredWakeupKey>>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
     /// The columns that a row of `rows` does not tell.
     unread_cells: BTreeMap<(TableName, Vec<u8>), BTreeSet<String>>,
@@ -106,10 +105,6 @@ impl Predecessor for View {
     fn receipt(&self, _: &Digest, _: &rtdb_value::retry_identity::RetryIdentity) -> Result<Option<RetainedReceipt<Recorded>>, Refusal> { Ok(None) }
 
     fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.definitions.get(table)) }
-
-    fn declared_wakeup_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredWakeupKey] {
-        self.wakeup_keys.get(table).map_or(&[], Vec::as_slice)
-    }
 
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<Row>, Refusal> {
         self.row_reads.set(self.row_reads.get() + 1);
@@ -265,25 +260,6 @@ fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
     match decide(view, submit) {
         Ok(Resolution::Append(batch)) => batch.into_outcome(),
         other => panic!("an appended batch: {other:?}"),
-    }
-}
-
-#[test]
-fn a_declared_wakeup_key_refuses_a_put_even_after_an_earlier_delete_in_the_arm() {
-    use rtdb_typed::changes::DeclaredWakeupKey;
-    use rtdb_value::error::{IncorrectKind, Kind};
-
-    let mut view = defined();
-    let old = row(b"a", "east", &[]);
-    view.rows.insert((table(), old.key()), vec![old]);
-    assert!(matches!(outcome(&view, &submit(vec![put(b"a", "west")])), BatchOutcome::Writes { .. }));
-
-    view.wakeup_keys.insert(table(), vec![DeclaredWakeupKey::bind(&def(), "owner").unwrap()]);
-    assert!(matches!(outcome(&view, &submit(vec![put(b"a", "east")])), BatchOutcome::Writes { .. }));
-    let delete = |id: &[u8]| Mutation::Delete { table: table(), place: b"home".to_vec(), id: id.to_vec(), units: Default::default() };
-    for arm in [vec![delete(b"a"), put(b"a", "west")], vec![put(b"b", "east"), delete(b"b"), put(b"b", "west")]] {
-        let Err(Refusal::Wakeup(error)) = decide(&view, &submit(arm)) else { panic!("the declared key changed"); };
-        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::KeyColumnChanged));
     }
 }
 
@@ -1820,7 +1796,6 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
         fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { Default::default() }
         fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { None }
-        fn declared_wakeup_keys(&self, _: &TableName) -> &[rtdb_typed::changes::DeclaredWakeupKey] { &[] }
         fn erases_in_parts(&self) -> bool { false }
         fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed::submit::RowEnds, Refusal> { self.0.row_ends(table, key) }
         fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }

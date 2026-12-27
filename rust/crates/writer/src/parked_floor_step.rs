@@ -1,4 +1,4 @@
-//! Cold-head admission, move fencing and the inputs to wakeup retention.
+//! Cold-head admission and move fencing.
 
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
@@ -25,12 +25,6 @@ verus! {
 pub(crate) open spec fn permitted<W>(moving: bool, witnessed: W) -> Floor<W> {
     if moving { Floor::InForce } else { Floor::Project(witnessed) }
 }
-
-pub(crate) open spec fn source<S>(placed: bool, store: Option<S>) -> Option<S> {
-    if placed { None } else { store }
-}
-
-pub(crate) open spec fn roots<D>(slots: D) -> (Option<D>, Option<D>) { (Some(slots), None) }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -59,32 +53,4 @@ pub(crate) fn floor<W>(moving: bool, witnessed: W) -> Floor<W> {
 ))]
 pub(crate) fn projection_witness<W>(witnessed: W) -> Option<W> {
     Some(witnessed)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == source(placed, store),
-))]
-pub(crate) fn deadline_source<S>(placed: bool, store: Option<S>) -> Option<S> {
-    if !placed { store } else { None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == roots(slots),
-))]
-pub(crate) fn slot_roots<D>(slots: D) -> (Option<D>, Option<D>) {
-    (Some(slots), None)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match slots { Some(d) => Some(roots(d)), None => None },
-))]
-pub(crate) fn retained_roots<D>(slots: Option<D>) -> Option<(Option<D>, Option<D>)> {
-    match slots { Some(d) => Some(slot_roots(d)), None => None }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (basis, floor),
-))]
-pub(crate) fn history_versions<V>(basis: V, floor: V) -> (V, V) {
-    (basis, floor)
 }

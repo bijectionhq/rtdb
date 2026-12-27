@@ -27,25 +27,25 @@ fn page_event(reason: &Reason) -> Event {
         Busy(busy) => continuation_step::busy_event(busy.code.as_bytes(), ERASED_SINCE_BASIS.name.as_bytes()),
         // An entry retires only after its erase, so a page that needs one is older than an erase.
         ReadOvertaken(_) | EraseRetired(_) => Event::Erase,
-        CutRetired(_) | BasisRetired(_) | HistoryLost(_) | InvalidReadWitness(_) => Event::Retire,
+        CutRetired(_) | BasisRetired(_) | InvalidReadWitness(_) => Event::Retire,
         Undone(_) | IncarnationChanged(_) => Event::Restore,
         RankedContinuationStale(_) => Event::Stale,
         Unavailable(_) | ReplicationDiffers(_) | PinFloorUntaken(_) | Cancelled(_) | Internal(_) | UnrecordableDecision(_)
         | SealUnavailable(_) | RetryHistoryLost(_) | RetryAnotherPlace(_) | KeyMissing(_) | RetryUnverifiable(_)
         | KeyExpired(_) | Fenced(_) | WriterEpochStale(_) | LogRegressed(_) | HistoryTruncated(_) | Gone(_) | Moved(_)
         | NotWriter(_) | Redirect(_) | AppendEnvelopeExceeded(_) | Unauthorized(_) | FenceEnrolledCellMove(_)
-        | WakeupAuthorityRevoked(_) | NoStableActor(_) | LifecycleCapabilityRequired(_) | ConfigurationDrift(_)
+        | NoStableActor(_) | LifecycleCapabilityRequired(_) | ConfigurationDrift(_)
         | Forbidden(_) | DatabaseIdTaken(_) | ImmutableLineage(_) | ConstraintAboveWriter(_)
         | GrantRootRotationNotAuthorized(_) | ProtectedRowUnreadable(_) | FounderAuthorityIntegrity(_)
         | NotAFounder(_) | ClientAdmissionTagInvalid(_) | ClientAdmissionTagTooLarge(_) | OutOfWindow(_)
-        | InvalidPredicate(_) | RowPageUnbounded(_) | KeyColumnChanged(_) | MemberIpv4(_) | UnitIdTooShort(_) | ErasedAggregateField(_)
+        | InvalidPredicate(_) | RowPageUnbounded(_) | MemberIpv4(_) | UnitIdTooShort(_) | ErasedAggregateField(_)
         | VectorWork(_) | LimitExceeded(_) | InvalidRequest(_) | Unsupported(_) | ReservationDisabled(_)
         | StagingExhausted(_) | ErasureBehind(_) | Overloaded(_) | SpanBusy(_) | ReservationStockExhausted(_)
         | ScopedEvidenceMoved(_) | UnitErasedSinceDecision(_) | FounderUndeclared(_) | UnknownTable(_)
         | CutUnsealable(_) | Withdrawn(_) | NoBirthPool(_) | Unindexed(_) | IncompleteHistory(_)
         | NotSeat(_) | NotResident(_) | VectorUncalibrated(_) | CertificateRequired(_) | CursorExpired(_)
-        | BackupErased(_) | Conflict(_) | LayoutGenerationStale(_) | WakeupFiringNotPending(_)
-        | WakeupSourcesRetired(_) | NothingLost(_) | FusionImageConflict(_) | NotAfterPredecessor(_)
+        | BackupErased(_) | Conflict(_)
+        | FusionImageConflict(_) | NotAfterPredecessor(_)
         | LeadsTooFar(_) | AssertFailed(_) | KeyConflict(_) | PublicationWrongDatabase(_)
         | RetryBirthRebound(_) | EraseStagingHeld(_)
         | ErasureFenced(_) | CounterBound(_) | Withheld(_) | ClockExhausted(_) | BasisAfterPredecessor(_)

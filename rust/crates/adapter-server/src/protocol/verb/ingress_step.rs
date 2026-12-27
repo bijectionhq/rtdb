@@ -256,16 +256,12 @@ pub(crate) fn key_claim(keyed: bool, sent: bool) -> KeyClaim {
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WriterRead {
-    LookupWakeupLane,
-    LookupWakeupLayout,
     ReadRecoveryCertificate,
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns writer_read_verb(read)))]
 pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
     match read {
-        WriterRead::LookupWakeupLane => Verb::LookupWakeupLane,
-        WriterRead::LookupWakeupLayout => Verb::LookupWakeupLayout,
         WriterRead::ReadRecoveryCertificate => Verb::ReadRecoveryCertificate,
     }
 }
@@ -274,12 +270,10 @@ pub(crate) fn writer_read_verb(read: WriterRead) -> Verb {
 #[cfg_attr(verus_keep_ghost, verus_verify(dual_spec, open), verus_spec(returns needs_witness(verb)))]
 pub(crate) fn needs_witness(verb: Verb) -> bool {
     match verb {
-        Verb::Read | Verb::PlaceCensus
-        | Verb::LookupWakeupLane
-        | Verb::LookupWakeupLayout | Verb::ReadRecoveryCertificate => true,
+        Verb::Read | Verb::PlaceCensus | Verb::ReadRecoveryCertificate => true,
         Verb::ReadIndex | Verb::FamilyRelayCapabilities | Verb::FamilyScan | Verb::FamilyMemberPage
         | Verb::DescendantBindingProbe | Verb::Place | Verb::Submit | Verb::Changes
-        | Verb::PendingRowDues | Verb::WakeupDebt | Verb::PinFeed | Verb::ReleaseFeedPin | Verb::ReadPinRegister
+        | Verb::PendingRowDues | Verb::PinFeed | Verb::ReleaseFeedPin | Verb::ReadPinRegister
         | Verb::EraseStatus | Verb::RetainedFootprint | Verb::RestorableFloors | Verb::RetainedFloor
         | Verb::RaiseFloor | Verb::TableStorageTotals | Verb::Capabilities
         | Verb::WatchSession | Verb::Heads | Verb::SealsAfter | Verb::RestoreChain
@@ -400,7 +394,7 @@ mod tests {
     #[test]
     fn a_writer_read_has_the_verb_of_its_name() {
         for read in [
-            WriterRead::LookupWakeupLane, WriterRead::LookupWakeupLayout, WriterRead::ReadRecoveryCertificate,
+            WriterRead::ReadRecoveryCertificate,
         ] {
             assert_eq!(format!("{read:?}"), format!("{:?}", writer_read_verb(read)));
         }

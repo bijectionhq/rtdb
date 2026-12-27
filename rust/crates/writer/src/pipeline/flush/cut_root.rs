@@ -53,7 +53,7 @@ impl FlushWriter<'_> {
     /// the log's frame chain, which must stand at `end` and which the root's `RootPublish` names. The log's record chain
     /// there is the sealed head's, not the root's. Every row must already be in files.
     /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
-    /// A parked restore supplies the reopened checkpoint's lane hold, and a park supplies the current lane hold.
+    /// `lane` is the lowest version whose history a park still holds ([`WriterCore::history_lane`]).
     /// `owed` is the family erases the root still owes ([`RootRef::owed`]): none under a writer, which resolved them before
     /// it served, and those of the root a parked restore opened, since it seats no writer to resolve them.
     #[allow(clippy::too_many_arguments)]

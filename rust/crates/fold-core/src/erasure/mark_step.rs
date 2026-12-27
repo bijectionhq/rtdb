@@ -81,15 +81,6 @@ impl EraseMark {
         if version != self.version { return version < self.version; }
         ordinal <= self.ordinal
     }
-
-    /// Whether the erase took effect above `cut`. The place of an erase that this history reflects ends just before the version
-    /// that reflects it, with every ordinal.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self.version > cut || (self.version == cut && self.ordinal == u64::MAX)),
-    ))]
-    pub(super) fn is_since(self, cut: u64) -> bool {
-        self.version > cut || (self.version == cut && self.ordinal == u64::MAX)
-    }
 }
 
 /// The first version of the reader's history that knows of the erase: what was decided below it was decided without the erase.

@@ -1,7 +1,7 @@
 # Where RTDB ends and Bijection begins
 
 This is the plan for the last cut between RTDB and Bijection.
-Its first step and [one Submit for every batch](#one-submit-for-every-batch) are built, and so are parts of steps 2, 4 and 5, as [the order of the cut](#the-order-of-the-cut) says. All of that is unverified. The rest is a proposal.
+Its first step and [one Submit for every batch](#one-submit-for-every-batch) are built, and so are steps 4 and 7 and parts of steps 2, 3 and 5, as [the order of the cut](#the-order-of-the-cut) says. All of that is unverified. The rest is a proposal.
 
 ## The rule
 
@@ -57,7 +57,6 @@ No primitive names a pool, a member, a shard or a route.
 | `Changes` | Watch. The history of a sealed database is a range that ends. |
 | `PinFeed`, `ReleaseFeedPin`, `RaiseFloor` | Retain. |
 | `ReadRecoveryCertificate` | Attest. |
-| `LookupWakeupLane`, `LookupWakeupLayout`, `WakeupDebt` | Bijection. A lane, its cursor and its debt are ordinary rows of the scheduler. RTDB keeps the declared interest whose matching commit arms a deadline. |
 | `Capabilities` | `Capabilities`. |
 
 ### `rtdb.cell.v1.Cell`
@@ -127,9 +126,6 @@ So the limit moved, and no second framing was added to the stream: it would need
 A batch still has to fit one log record, which is 4 MiB as stored and 64 MiB before compression.
 A larger decision is refused `LimitExceeded` with `LIMIT_KIND_RECORD_SIZE`.
 
-A `Repartition` of a reaction was accepted only from a Publish.
-`Submit` takes it now, beside the row edits that go with it, and the writer still refuses a second edit of the same enrollment in one arm.
-
 What is left:
 
 - **The writer still holds the staging directory**, and nothing outside its own tests fills it: `rtdb_writer::publication`, `rtdb_tx::publication`, the staging root and payloads of `rtdb-fold-persisted`, their entry in the reclaim ledger, and the error kinds `PublicationMoved`, `PublicationAbandoned`, `StagedErased` and `StagedRestored`, which the adapter tells as a plain `Conflict`. It is stored in heads, checkpoints and log frames, so it leaves in a cut of its own that resets the databases.
@@ -176,7 +172,7 @@ What stays is what an archive reads: the sealed rows, the cuts and the erasure o
 Each step is a hard cutover that lands alone, and none leaves an alias.
 
 1. **Neutral names where no wire message changes (built, unverified).**
-   `duty` is `wakeup` in `rtdb-typed` and `rtdb-adapter-api`, and `custody_observation` is `erase_observation` in `rtdb-domain`.
+   `custody_observation` is `erase_observation` in `rtdb-domain`.
    The ingress reads membership through `PoolRouter`.
    `tools/crate-graph/kernel_vocabulary.py` stops new application terms in the storage crates.
    Beside it, `Submit` takes every batch, and the four staging calls are gone. The staging directory of the writer is left.
@@ -184,16 +180,14 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    The ingress takes the database id, and `rtdb-client` names no pool.
    [`PoolTarget` stays](#the-router) for the calls that name no single database, and until the last caller has stopped finding pools.
    The seven topology calls move to the peer plane once Bijection has stopped reading them.
-3. **One table of deadlines.**
-   `ArmedDeadlines`, `FiredDeadlines` and `PendingRowDues` become one system table and one Watch.
-4. **Interests in place of reactions.**
-   RTDB keeps a declared selector that arms a deadline in the matching commit.
-   Lanes, layouts, repartition and debt go to Bijection, with the three lookup calls.
-   The names are cut (built, unverified): the lane, its debt and its retirement say `wakeup` in RTDB's own code, from `rtdb_row_deadlines::wakeup_debt` to `rtdb_typed::submit::wakeup_lane`, and a lane's deadline has the reserved purpose `wakeup-lane`.
-   It differs from the purpose `wakeup` of the [wakeup pair](#the-order-of-the-cut), because a caller may name that one and not this one.
-   `reaction` stood on 2,559 lines of the storage crates and stands on none, stored forms included.
-   The wire says `wakeup` too: `WakeupEdit`, `WakeupLaneGuard`, `WakeupDebt`, `LookupWakeupLane`, `LookupWakeupLayout`, the capabilities `typed.wakeup-*` and the codes `rtdb.wakeup/*`.
-   The mechanism itself has not moved yet.
+3. **One table of deadlines (the table is built, unverified).**
+   `rtdb.row_deadlines` holds each deadline that a submission armed, and `Watch` tells each that fired. The deadlines that an interest arms stand in the deadline index alone, so the table does not show them yet.
+   `ArmedDeadlines`, `FiredDeadlines` and `PendingRowDues` still read it beside `Read`. They become one read of that table, which first has to show a caller only the deadlines of rows that it may read.
+4. **Interests in place of reactions (built, unverified).**
+   RTDB keeps a [declared change interest](control-plane.md#declared-change-interests-r73), which arms one row deadline in the commit that changes what it selects.
+   The lanes, their layouts, cursors, guards and debt are gone, and so are repartition, the synthetic row keys below `0xffff` and `0xfffd`, the reserved purposes `wakeup-lane` and `wakeup`, and the three lookup calls.
+   With them went the re-admission of each source of a firing. What a handler may do with the work of a revoked actor is the handler's rule.
+   A scheduler keeps its lanes, cursors and retries in rows of its own, and one submission writes them with its effects.
 5. **Retention holds in place of legal holds (built in `rtdb-lineage`, unverified).**
    In `rtdb-lineage` a retention hold is a set of opaque unit digests that the family's `ForkFence` keeps from erasure.
    `fork_retention` records which children keep a parent's files, and `unconfirmed_holds` what an ended database left undecided.
@@ -208,9 +202,8 @@ Each step is a hard cutover that lands alone, and none leaves an alias.
    In the other storage crates the identifiers and the hash domains of a held image say `retention_hold`.
    The stored message `rtdb.tx.LegalHold` keeps its name, which stands on four lines of `rtdb-tx`.
 6. **System tables in place of register reads**, and the forms of Submit joined into Commit.
-7. **The wakeup pair leaves RTDB.**
-   `rtdb_typed::wakeup` composes a row, a payload row and a deadline from public types.
-   Bijection's store port already declares its own table for it, and can own the rest, with its proofs.
+7. **The pair of a payload row and a deadline leaves RTDB (built, unverified).**
+   `rtdb_typed` composes no row of an application any more. Bijection declares its own tables for the pair, with its proofs.
 
 ## What crosses the boundary
 
@@ -220,6 +213,6 @@ The installation controls the credentials and independently checks signed eviden
 
 The adapter uses the database session for ordinary exact reads.
 It keeps its restricted pool for signer-bound operations and still needs the operator roster and placement envelope.
-A caller that selects fired deadlines by purpose takes `rtdb_history::row_deadline::WAKEUP_PURPOSE`.
+A caller that selects fired deadlines by purpose names its own purpose. RTDB reserves none.
 An installation names its own ranked dependencies and projects a change of interpretation onto the watch.
 The storage engine has no reserved name for an installation's catalog.

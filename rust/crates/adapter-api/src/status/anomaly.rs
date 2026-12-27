@@ -101,11 +101,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::Fenced) => Reason::Fenced(Fenced {
             epoch: error.epoch_in_force(),
         }),
-        Kind::Conflict(ConflictKind::WakeupFiringNotPending) => Reason::WakeupFiringNotPending(Empty {}),
-        Kind::Conflict(ConflictKind::WakeupSourcesRetired) => Reason::WakeupSourcesRetired(Empty {}),
         Kind::Conflict(ConflictKind::GlobalChanged) => Reason::AssertFailed(Default::default()),
-        Kind::Incorrect(IncorrectKind::KeyColumnChanged) => Reason::KeyColumnChanged(Empty {}),
-        Kind::Conflict(ConflictKind::LayoutGenerationStale) => Reason::LayoutGenerationStale(Empty {}),
         Kind::Incorrect(IncorrectKind::MemberIpv4) => Reason::MemberIpv4(Empty {}),
         Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
         Kind::Conflict(ConflictKind::FusionImageConflict) => Reason::FusionImageConflict(Empty {}),
@@ -149,7 +145,6 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::RetryBirthRebound) => Reason::RetryBirthRebound(Empty {}),
         Kind::Conflict(ConflictKind::RetryHistoryLost) => Reason::RetryHistoryLost(Empty {}),
         Kind::Conflict(ConflictKind::RetryAnotherPlace) => Reason::RetryAnotherPlace(Empty {}),
-        Kind::Forbidden(ForbiddenKind::WakeupAuthorityRevoked) => Reason::WakeupAuthorityRevoked(Empty {}),
         Kind::Forbidden(ForbiddenKind::NoStableActor) => Reason::NoStableActor(Empty {}),
         Kind::Forbidden(ForbiddenKind::ConfigurationDrift) => Reason::ConfigurationDrift(Empty {}),
         // The decision that ended the staged publication.

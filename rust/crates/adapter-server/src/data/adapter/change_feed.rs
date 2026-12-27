@@ -6,13 +6,8 @@ mod change_feed_step;
 use rtdb_adapter_api::evidence::edep;
 use super::*;
 use crate::cell::heads::route::FloorsSealer;
-use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use crate::protocol::{interests::{Recheck, WatchedWitness}, lapse_step::micros_until_lapse, change_feed::{changes_read_refusal, require_every_row}};
-use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::Lane},
-    read::ReadReport,
-    submit::wakeup_lane::WakeupLaneAddress,
-};
+use rtdb_typed::{changes::KeyedSelection, read::ReadReport};
 
 /// The typed change feed of the database the call that opened it is bound to: the ports of `verbs::change_feed`. The
 /// service binds a feed only to the catalog attachment where the database's writer applies, so its head advances with
@@ -127,8 +122,6 @@ impl FeedPort {
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
         let lapsed = interests_lapsed(request.interests, self.opened.wall.now()).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
-        let lapsed = self.keyed_lapsed(request.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         self.clear_feed_family(()).await.map(drop)?;
         self.require_history_pin(request.after).await?;
         let attachment = self.opened.attachment();
@@ -138,8 +131,6 @@ impl FeedPort {
             None
         };
         let page = self.opened.poll_changes(request, head.as_ref()).await;
-        let lapsed = self.keyed_lapsed(request.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
         let (advances, invalid) = self.witness_advances(request.interests, witness_head, request.witness_after.unwrap_or(request.after)).await;
         let snapshot = self.opened.monotonic.now();
@@ -159,7 +150,7 @@ impl FeedPort {
     /// ends alone, and the page is read again for the others.
     async fn redefined(&self, request: FeedRead<'_, ReadCall>) -> Outcome<Vec<(InterestId, Reason)>> {
         let interests = request.interests;
-        let tables = interests.tables().chain(interests.keyed().map(|(_, keyed, _)| &keyed.rows.selection.table))
+        let tables = interests.tables().chain(interests.keyed().map(|(_, keyed, _)| &keyed.rows().table))
             .collect::<std::collections::BTreeSet<_>>();
         let mut ended = Vec::new();
         for table in tables {
@@ -172,22 +163,6 @@ impl FeedPort {
             }
         }
         Ok(ended)
-    }
-
-    async fn keyed_lapsed(&self, interests: &InterestIndex<ReadCall>) -> Vec<(InterestId, Reason)> {
-        let mut ended = Vec::new();
-        for (id, keyed, admission) in interests.keyed() {
-            let call = &admission.authority;
-            let current = if keyed.rows.binding.is_some() {
-                call.open_bound_lane(&keyed.rows).await.map(|_| ())
-            } else {
-                call.require_standalone_key(&keyed.rows, keyed.lane.retained_after().version()).await
-            };
-            if let Err(reason) = current {
-                ended.push((id, reason));
-            }
-        }
-        ended
     }
 
     async fn witness_advances(
@@ -297,25 +272,6 @@ async fn interests_lapsed(
 }
 
 impl ReadCall {
-    async fn require_standalone_key(&self, rows: &KeyedRows, predecessor: Version) -> Outcome<()> {
-        if matches!(rows.key, KeySelector::DeclaredColumn(_)) {
-            self.attachment().require_declared_key_history(rows.selection.table.table_ref(), rows.key.clone(), predecessor)
-                .await.map_err(|error| refusal_of(&error))?;
-        }
-        Ok(())
-    }
-
-    async fn open_bound_lane(&self, rows: &KeyedRows) -> Outcome<Lane<WriterChangeCursor>> {
-        let invalid = || Reason::InvalidRequest(Default::default());
-        let (wakeup, guard) = rows.binding.ok_or_else(invalid)?;
-        let place = rows.selection.places.first().ok_or_else(invalid)?;
-        let address = WakeupLaneAddress::new(rows.selection.table.table_ref(), place, wakeup).ok_or_else(invalid)?;
-        let (key, lane) = self.attachment().open_wakeup_lane(address, submit_principal(&self.principal), guard).await
-            .map_err(|error| refusal_of(&error))?;
-        if !change_feed_step::lane_matches(key == rows.key, lane.range() == rows.lane_range) { return Err(invalid()); }
-        Ok(lane)
-    }
-
     /// An interest's own scope: its principal is still provisioned on the database, and its writer epoch lease and
     /// capability or configured credentials still hold.
     async fn interest_scope(&self) -> Outcome<()> {
@@ -398,24 +354,11 @@ impl ChangeFeedPort for FeedPort {
         selection.check_projection(&defined.def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))
     }
 
-    async fn admit_keyed(
-        &self, admission: &Admission<ReadCall>, rows: &KeyedRows, after: WriterChangeCursor,
-    ) -> Outcome<Lane<WriterChangeCursor>> {
-        self.admit(admission, &rows.selection).await?;
+    async fn admit_keyed(&self, admission: &Admission<ReadCall>, keyed: &KeyedSelection) -> Outcome<()> {
+        self.admit(admission, keyed.rows()).await?;
         let call = &admission.authority;
         call.attachment().require_keyed_history().await.map_err(|error| refusal_of(&error))?;
-        let lane = if rows.binding.is_some() {
-            let lane = call.open_bound_lane(rows).await?;
-            if after > lane.retained_after() { return Err(Reason::IncompleteHistory(proto::Empty {})); }
-            lane
-        } else {
-            let before = Version(after.version().0.saturating_sub(u64::from(after.receipt().is_some())));
-            call.require_standalone_key(rows, before).await?;
-            let baseline = WriterChangeCursor::commit(before);
-            Lane::uniform(rows.lane_range, baseline, Version(0))
-        };
-        call.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok(lane)
+        call.interest_scope_after_snapshot(self.opened.monotonic.now()).await
     }
 
     async fn admit_witness(
@@ -563,10 +506,9 @@ impl TypedChangeSource for AttachedChanges<'_> {
     }
 
     async fn keyed_touches(
-        &self, request: rtdb_database::feeds::AdapterChangesRequest, interest: &KeyedInterest,
+        &self, request: rtdb_database::feeds::AdapterChangesRequest, keyed: &KeyedSelection,
     ) -> Outcome<rtdb_database::feeds::AdapterChanges> {
-        self.attachment.adapter_keyed_changes(request, interest.place(), &interest.rows.key, &interest.lane, self.cancellation)
-            .await.map_err(|error| refusal_of(&error))
+        self.attachment.adapter_keyed_changes(request, keyed, self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 
     async fn seal_positioned_page(&self, page: &mut proto::RowChangePage) -> Outcome<()> {

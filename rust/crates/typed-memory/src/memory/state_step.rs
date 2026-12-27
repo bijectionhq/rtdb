@@ -19,10 +19,6 @@ pub open spec fn declared<T>(live: Option<Option<T>>, dropped: Option<T>) -> Opt
 pub open spec fn first_visibility(rows: Option<bool>) -> bool {
     rows != Some(true)
 }
-
-pub open spec fn retain_deadline(wakeup: bool, included: bool) -> bool {
-    wakeup || included
-}
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -30,13 +26,6 @@ pub open spec fn retain_deadline(wakeup: bool, included: bool) -> bool {
 ))]
 pub(crate) fn keep_section(survives: bool, head: bool) -> bool {
     survives == head
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == retain_deadline(wakeup, included),
-))]
-pub(crate) fn deadline_stays(wakeup: bool, included: bool) -> bool {
-    included || wakeup
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

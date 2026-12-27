@@ -166,7 +166,7 @@
 -- Ordered change delivery retains point and half-open span edits even on empty input, with stable commit-local ordinals through purge.
 -- Closure removes a put image and leaves its point retraction at the same ordinal, so replay cannot resurrect an overwritten sample.
 -- Full interests receive the admitted edit without unit identities and id-only interests receive a touch.
--- Refuse keyed lanes, filters and column projections on native series.
+-- Refuse keyed interests, filters and column projections on native series.
 -- A sealed EmptyRange witness authenticates a retained absence interval on one owner.
 -- For an admitted fixed-point equality scan in one place, an exhausted empty first page covers every id of that key.
 -- At the ordered predecessor, Absent compares live matches at the assigned clock.
@@ -246,8 +246,8 @@
 -- A fence whose value differs or whose lineage is unconfirmed produces one refused receipt and no branch writes.
 -- An owner without the current open's enrollment confirmation returns a retryable refusal without allocating a receipt.
 -- The fence edit section folds an admitted mutation batch atomically at its ordered version.
--- A successful Submit can order wakeup edits without changing rows.
--- Its frame records the wakeup order and replay checks it against the selected request arm.
+-- A successful Submit can order interest edits without changing rows.
+-- Its frame records them and replay checks it against the selected request arm.
 -- Owners fold the same tenure fence edit at the home's version before later grants.
 -- A fence edit cannot install a generation below the local stamp floor, even if its authorization read preceded a lineage swap.
 -- A fence-only batch that changes nothing reads back its answer from the committed register and allocates no position.
@@ -284,7 +284,7 @@
 -- The listener's admission reads that deadline once for every admitted Data, Cell, Admin and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
 -- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
 -- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.
--- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census and the lookups of a wakeup. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
+-- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
 -- It counts like the statement time, from the arrival of the request head through the last page of the answer, and the shorter of it and the call's own deadline ends the call. The refusal has the code `rtdb.adapter/read-time`, `DEADLINE_EXCEEDED` and `NOT_APPLIED`.
 -- A family scan ends after its own time. A typed feed and a typed write have no limit of the node.
 -- An answer that always has its next part ready ends there as well.
@@ -996,8 +996,6 @@ entity TypedRecord {
     -- The decision's read scope and write labels are request-local and enter neither the canonical request, its record nor the fingerprint.
     recorded_fingerprint: Bytes
     canonical_fingerprint: Bytes
-    -- WakeupSourcesRetired is a recorded refusal without an application frame.
-    sources_retired: Boolean
     frame_fingerprint: Bytes?
     -- A whole applied frame supplies ordered storage declarations and ordered row effects, including empty lists.
     -- Each exact erase repeats the routed iid, version marks and visible-end flag at its ordinal.
@@ -1512,7 +1510,7 @@ rule FailSessionTransaction {
 -- at its head before it applies the record, so every replica holds the same entries.
 -- For a put, a delete or a bounded add the leader and the replay read the versions of the row that stand from the least valid time of the write on, or from the head's time where that is earlier, back to those that settle it, through one key function (RowRead).
 -- So a write of a row whose versions hold from their commits on, as those of an SQL table without a stated valid time and of a bound do, reads the newest one, and a write into the past reads the versions that it ends.
--- A row of a typed table other than a bound is read over all of valid time, because its lifetime or a wakeup key may compare slices that the write leaves alone.
+-- A row of a typed table other than a bound is read over all of valid time, because its lifetime may compare slices that the write leaves alone.
 -- Such a row whose table keeps valid time is read whole at each write, unless one version settles it over all of valid time.
 -- The entries, the deadlines and the sections derived from those versions equal the ones derived from the whole history, so a record of an earlier build replays to what that build derived.
 -- A typed Unchanged guard reads of each row that the change index names the versions after its basis and those that stood there, and of a pinned row only what stands.
@@ -1957,7 +1955,7 @@ rule RecordDeadlinesCancelledByRowRemoval {
 -- A shared current-row seek cannot discharge a change interval, whose original basis and before-images remain necessary even after a matching insertion disappears.
 -- A stale or unavailable selected observation refuses the decision without falling through to another arm.
 -- The unused arm's observations add no guard reads, claim or reservation footprint, or witness dependencies to the decision.
--- The final arm alone determines whether metadata requires an append, including a wakeup enrollment with no row writes.
+-- The final arm alone determines whether metadata requires an append, including a change interest with no row writes.
 -- Discarded candidate metadata never occupies a retry key.
 -- In direct Submit an ordinary arm with no effects or results validates with its selected branch at the predecessor and leaves the key free.
 -- Publish still records its settlement for a validated arm.
@@ -2347,7 +2345,7 @@ rule DefineTypedTable {
 rule RefuseDropOfOwnPut {
     -- A dropped table's next generation begins at the position of the drop, and a row belongs to the generation of its position.
     -- The next table of the name keeps the placement, the visibility column and the rule of a single label per transaction. A native one is erasable only if it declares so again.
-    -- An enrolled wakeup names its table by name. One that no declared column keys outlives the drop, a drop alone wakes nothing, and the rows of the next table wake it.
+    -- A change interest names its source table by name. It outlives a drop of that table, a drop alone arms nothing, and the rows of the next table arm it. It ends with the table that holds its own row.
     -- The row counts and column sketches that steer a plan still include the rows of the earlier table until a rewrite removes them. They change no answer.
     -- A rebuilt expiry index can name rows of an earlier table. The sweep judges the stored rows of the current one, so it ends none of them early.
     -- A batch that puts or adds a row and then drops its table is refused InvalidMutation at the drop, so the row never appears in the next table.
@@ -2372,60 +2370,29 @@ rule RefuseIncompatibleDefinition {
 -- Durable and embedded submissions use the same passive transaction judge at a confirmed predecessor.
 -- The embedded log publishes its row histories and signed index entries together at the decided cut.
 -- An embedded decision that is installed again names the log it was decided on, and installs only on the engine whose log that is. An equal database, position and time are not enough.
--- A record that ends a firing which the engine does not hold comes from the journal of an earlier build, which did not wake a lane for every erase. It is refused rtdb.typed/embedded-format and changes nothing.
 -- An erase that takes the position between the decision and the install leaves the record without one. Nothing was answered from it, its key is free, and the owner removes it from its journal.
 
 
--- R73: Data Submit carries enrollment, withdrawal and a guarded cursor advance as selected-branch wakeup edits.
--- Part admission holds wakeup edits as bytes.
--- At one owner, Publish joins those edits and its terminal edits into the same selected-branch decision as inline Submit.
--- The embedded decision uses the same wakeup registry and slot transitions and publishes them with its rows and receipt.
--- The enrollment receipt names the inclusive start version for matching changes, including changes in the enrollment commit.
--- The owner applies the selected branch's enrollments and withdrawals before matching its resolved row changes.
--- A wakeup runs no code in the database and has no rights of its own.
--- The writes of a handler are an ordinary Submit of the authenticated principal that enrolled the wakeup, judged under the rights and the write labels that this principal has at the time of that Submit.
--- Every wakeup edit also needs unrestricted read authority, so a principal whose authority is limited to labels can neither enroll nor settle.
+-- R73: Data Submit carries the declaration and the withdrawal of change interests as edits of an arm, beside its rows and row deadlines.
+-- Part admission holds interest edits as bytes, and Publish joins them into the same decision as inline Submit.
+-- A change interest names the row deadline that a matching commit arms, a source table and the places of it that count. An interest without places counts every place.
+-- The deciding owner takes the edits of the selected arm before it matches the changes of the arm, so a declaration hears the changes of its own commit.
+-- The embedded engine takes the same decision through the same registry and publishes it with its rows and its receipt.
+-- An interest runs no code in the database and has no rights of its own.
+-- What a handler writes is an ordinary Submit, judged under the rights that its principal has at that time. RTDB does not judge again who wrote what the handler read.
+-- An interest edit needs unrestricted read authority, so a principal whose authority is limited to labels can neither declare nor withdraw.
 -- A fresh decision asks this before it reads any row, so the refusal tells nothing of one.
--- Only the principal that enrolled a wakeup can advance, check, repartition or withdraw it, and another one is refused Forbidden.
--- That principal is a stable actor or account and not a credential, so a rotated key or another grant keeps its wakeups.
--- An enrollment outlives the rights of its principal. Nobody else can list it, withdraw it or take over its wakes.
--- One principal has at most 32 enrollments in a database, and a database has at most 256. One more is refused Busy, and a repeated enrollment takes no further place.
--- While a keyed wakeup on a declared column is enrolled, that column is fixed for every writer: a put that changes its value in a stored row, a definition that changes the column, and a drop of the table are refused KeyColumnChanged.
--- A put into such a table also needs authority to read the versions that it replaces.
--- A withdrawal states whether it gives up the wakes, armed or fired, that its enrollment holds. One that does not is refused as an unrecorded conflict while a slot exists, in every arm before the append and in the selected arm in the append that would end the slots. A request without the statement is invalid.
--- The cursor's event and consumed version settle with the handler's guarded writes.
--- An Advance or CheckFiring beside any other effect is re-authorized against every source it consumes before its arm is judged.
--- A refused source of a keyed firing is retired in the frameless recorded WakeupSourcesRetired refusal, which moves the lane guard so a stale arm is refused.
--- A non-keyed handler progresses past a refused commit only by a bare consume, which publishes no effect derived from it.
--- An edit of an instant series is a change that a non-keyed wakeup on its table observes, under the place and series id as its row key. It is no row effect and signs no address.
--- The gate names the commits of such a range by the edits that the head retains. A range that starts before the oldest of them has lost its start for the reason below-floor, also where no floor was raised, and the firing states it as any other loss. An erase blanks an edit down to its table, so it names its commit for every place and key range, and the committed entry says whether it was of this one. A source whose committed sample is erased is refused, and so is a commit whose entry is no longer retained and that only a blanked edit names.
--- An erase that takes a sample wakes every non-keyed wakeup of the sample's place at the version of the erase. The fold of the erase names the place alone and the head keeps only the table, so a key range narrows nothing. It is no source of a firing.
--- The feed of the place then ends once, cut at the applied head, and the wakeup goes on from there.
--- An erase of a row whose images had more than one value in a declared key column names no lane of it (read.allium). It wakes each lane of the place once, whatever the lane has consumed and however many rows it takes, because the page of each ends there.
--- A lane keeps such a wake until its frontier passes the commit of the erase: an Advance that ends before it arms the successor for it, and a conversion after a Repartition gives it to each lane that has yet to pass it. An Advance through that commit ends it, whether the range is consumed or given up, and nothing arms it again.
--- An erase that a fork inherits wakes the fork's wakeups too. The resolution names the rows that the fork wrote. The lineage mask wakes the place of each inherited row and sample that the erase takes a version from, at the version of the mask, and every lane of a keyed place. It is no source of a firing.
--- A restore undoes the wakes of the erases above its cut, and the erases stay. So it wakes, at its own version, the wakeups that followed the cut: at the place of each erased row that had a version there, on every lane of a keyed place, and at each place with a series of a table that lost a sample above the cut. A place whose erase its wakeups had already seen is woken once more. A lane keeps its frontier, and a wake is no source of a firing.
--- A row that no kept version names any more, and a place whose every sample is erased, are named by nothing at the restore. So the restore tells every enrollment on the table, keyed or not and whatever places it selects, that something is lost up to the restore's own version. It does so where an erase above the cut names such a row, and wherever a table lost a sample above the cut.
--- The loss is one ordinary wake for each enrollment, at a row key without a place, and is published with the restore. It says neither how many rows or samples are lost nor of which place, and a refusal that names it says only the version and the reason erased. A row that was put and erased whole above the cut is told as well, because nothing says any more that it did not stand there.
--- An erase whose ledger entry is retired names no row any more, in the database that issued it and in each fork that took it over. So a restore to or below the last version at which such an erase took effect is refused EraseRetired before anything is recorded, in a fork as in the root. The refusal names the earliest version to which a restore still goes, where the database knows one.
--- Where an entry retires after that judgement, the restore tells every enrollment of every table that a wakeup followed at the cut. So after an accepted restore each enrollment whose row an erase took is told (area restored_wake).
--- Both an embedded lookup and a hosted lookup authenticate the enrollment principal and require unrestricted visibility.
--- From one committed root they bind the table, enrollment and pending event, reporting the merged loss through its latest observation even when the head has moved on.
--- A stale or merely armed firing yields WakeupFiringNotPending and discloses no outstanding loss of a different firing.
--- The host reads the version from the refusal HistoryLost of LookupWakeupLane, rebuilds what the wakeup derived, and settles the loss with an Advance that has an empty place, the wake's event and exactly that version as both its cursor and its loss. Any other version is refused with the one that is owed, so a second loss that joined the first stays owed. As with every loss, the Advance stands beside an effect.
--- An Advance names an empty place for no other reason, and no caller can arm such a wake. A place never has the row key of an enrollment (Verus area wakeup_key).
--- A handler that rebuilds nothing keeps what it derived from the erased data.
--- A firing can consume every record that is applied before it, also one that wrote no batch.
--- Every other change that a wakeup is matched with has a signed address in its commit. The matcher and the signer read the changed row from one function, and the author refuses a record that would change a typed row without signing it. An erase that reached no version changes no row.
--- A keyed wakeup on an instant series is refused at its enrollment, because its lanes know a change by its signed address alone. A lane that exists on such a table is refused at every firing.
--- R74: A Submit, or a Publish of the ordered writer, takes a Repartition, and it is the selected arm's sole wakeup edit for its enrollment.
--- The canonical request binds the command, expected generation, desired count and witnessed guard.
--- A prospective disposition does not move the layout while a part is staged or a branch is refused.
--- The common witnessed guard compares the observed layout to the ordered predecessor even when the request keeps the same count.
--- A stale layout witness refuses AssertFailed with its common-guard ordinal.
--- A changed declared wakeup key is Incorrect(KeyColumnChanged), before effects or postings, including changes to untouched predecessor slices.
--- CheckFiring uses the same generation, revision and pending-event guard as Advance and leaves both progress and the slot intact.
--- A superseded generation refuses Conflict(LayoutGenerationStale) before checking the revision or pending event.
+-- Only the principal that declared an interest can declare it again or withdraw it, and another one is refused Forbidden.
+-- That principal is a stable actor or account and not a credential, so a rotated key or another grant keeps its interests.
+-- One principal has at most 32 interests in a database, and a database has at most 256. One more is refused Busy.
+-- An arm edits one interest at most once, and a database that is placed over several owners refuses every interest edit.
+-- A handler ends its event with the ordinary cancel of the deadline, in the submission that records its effects. A stale event refuses that submission as a whole.
+-- An ordinary set or move of the deadline of an interest is refused, because its time belongs to the changes.
+-- Every row change of a selected place counts: a put, a delete, a bounded add, an expiry, a purge and an edit of an instant series.
+-- An erase counts as a change of each place that it takes a version from. Where only the table is known, every interest on the table is told.
+-- An erase that a fork inherits counts in the fork, for the rows that it wrote and for those that it took over.
+-- A put, a delete or an erase that ends the row of the interest ends the interest, and the same commit arms nothing for it.
+-- The matcher reads the changed row from the one function that also signs its address, and the author refuses a record that would change a typed row without signing it.
 
 
 -- R87 R94: an optional common guard names a definition version or a named global's Home generation.
@@ -2579,8 +2546,6 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A replay, a reservation guard, a validation or an unrecorded refusal identifies a request-only reply.
 -- Neither durable writer accepts that reply, and no staged or reopened transaction may apply it.
 -- The database forwards the receipt itself, including its reservation guard, on status and adapter frame lookup.
--- Its answer adds derived adapter evidence only for a frameless WakeupSourcesRetired refusal.
--- This projection preserves eligibility at every cut, is idempotent and commutes with the replay marker.
 -- A different decision or ambiguous key is an anomaly, never an empty disclosure.
 -- A refusal, a validation answered without a record, and an entry beyond retention (below the log floor, trimmed, or inherited from a fork parent) disclose no evidence, which means the evidence is not retained there.
 -- Disclosure adds no field to the receipt row, the receipt reply or the outcome protocol.

@@ -19,7 +19,6 @@
     "proof::auth_step::cidr_prefix_max": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::parse_cidr_prefix": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::resolve_prefix_length": "rust/crates/auth/src/auth_step.rs",
-    "proof::auth_step::account_policy_kind": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::single_root_password_admits": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::user_list_password_admits": "rust/crates/auth/src/auth_step.rs",
     "proof::auth_step::password_auth_route": "rust/crates/auth/src/auth_step.rs",
@@ -171,23 +170,6 @@
         {
           "file": "rust/crates/auth/src/auth_step.rs",
           "function": "resolve_prefix_length",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "account_policy_kind_skips_realm_check": {
-      "defect": "Single-root policy ignores realm match.",
-      "mutate": [
-        {
-          "file": "rust/crates/auth/src/auth_step.rs",
-          "find": "if realm_eq && subject_is_root && incarnation_is_root {",
-          "replace": "if subject_is_root && incarnation_is_root {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/auth/src/auth_step.rs",
-          "function": "account_policy_kind",
           "category": "postcondition not satisfied"
         }
       ]

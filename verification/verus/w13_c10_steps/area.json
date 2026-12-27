@@ -75,7 +75,6 @@
     "proof::pool_watch_step::database_bytes": "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_watch_step.rs",
     "proof::change_feed_step::principal_source": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::change_feed_step::pool_permitted": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
-    "proof::change_feed_step::lane_matches": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
     "proof::laws::stable_witness_rechecks_in_the_future": "verification/verus/w13_c10_steps/laws.rs",
     "proof::laws::silence_defers_a_due_witness": "verification/verus/w13_c10_steps/laws.rs",
     "proof::change_feed_step::floor_sealer": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
@@ -762,23 +761,6 @@
         {
           "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
           "function": "pool_permitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w13_c10_change_feed_lane_matches": {
-      "defect": "lane_matches returns `same_key` instead of enforcing its decision rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
-          "find": "    same_key && same_range\n}",
-          "replace": "    same_key\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-server/src/data/adapter/change_feed/change_feed_step.rs",
-          "function": "lane_matches",
           "category": "postcondition not satisfied"
         }
       ]

@@ -68,7 +68,6 @@
     "proof::memory_step::gate_global_generations": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::is_sole_edit": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::is_told_no_more": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "proof::memory_step::lane_within_selection": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::receipt_stays_comparable": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::receipt_undone_by_restore": "rust/crates/typed-memory/src/memory/memory_step.rs",
     "proof::memory_step::should_build_points_index": "rust/crates/typed-memory/src/memory/memory_step.rs",
@@ -1725,23 +1724,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "function": "should_build_points_index",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "memory_lane_within_selection_ignores_end": {
-      "defect": "A wakeup lane extending past selection end is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "find": ") -> bool {\n    lane_start >= sel_start && lane_end <= sel_end\n}",
-          "replace": ") -> bool {\n    lane_start >= sel_start\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-          "function": "lane_within_selection",
           "category": "postcondition not satisfied"
         }
       ]

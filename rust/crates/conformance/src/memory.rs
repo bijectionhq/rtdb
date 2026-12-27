@@ -5,7 +5,7 @@ use rtdb_typed_memory::durable::LocalDatabase;
 use rtdb_typed_memory::memory::{CursorPin, ForkShare, IndexedSealedChanges, MemoryDatabase, SubmitOrder, WitnessChanges};
 use rtdb_history::{history_pin::{FeedPinRequest, feed_pin_name}, row_deadline::RowRange};
 use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed, lanes::LaneCount},
+    changes::{ChangeCursor, ChangeLimits, Changes, HeldFeed},
     erase::binding::{MemberSubjectPosition, SubjectPage},
     errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
     filter::Predicate,
@@ -14,7 +14,6 @@ use rtdb_typed::{
     place_census::{Request, Start},
     query::{Answer, Query},
     reservation::Order,
-    submit::wakeup_lane::{WakeupLaneAddress, WakeupDebtSelection, WakeupFiring},
     submit::{Evidence, Submit},
 };
 use rtdb_value::{
@@ -24,7 +23,7 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use crate::{Batch, CensusPage, Change, Database, Decision, Due, Interest, InterestEvents, WakeupDue, WakeupLane, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
+use crate::{Batch, CensusPage, Change, Database, Decision, Due, FiredDue, Interest, InterestEvents, Read, ReadAnswer, Receipt, Result, Runner, SealedWindow};
 
 /// The one principal that submits, holds and enrolls in the embedded runner.
 const PRINCIPAL: [u8; 32] = [9; 32];
@@ -277,35 +276,6 @@ impl Runner for Memory {
         }).collect())
     }
 
-    async fn wakeup_layout(&mut self, wakeup: uuid::Uuid) -> Result<(Version, LaneCount)> {
-        let read = self.parent.lookup_wakeup_layout(wakeup, PRINCIPAL, &ScopeFilter::Unrestricted)?;
-        Ok((read.layout.generation, read.layout.count))
-    }
-
-    async fn wakeup_dues(&mut self, table: &TableName, wakeup: uuid::Uuid, through: Timestamp) -> Result<Vec<WakeupDue>> {
-        self.fire(through)?;
-        let start = WakeupLaneAddress::lane_prefix(wakeup);
-        let end = crate::prefix_end(&start);
-        let table = table.table_ref();
-        let range = RowRange { table: Some(&table), start: &start, end: end.as_deref() };
-        Ok(self.pending(range)?.into_iter()
-            .map(|due| WakeupDue { row_key: due.row.row_key, event: due.slot.armed.event_id })
-            .collect())
-    }
-
-    async fn wakeup_debt(&mut self, table: &TableName, wakeup: uuid::Uuid, place: &[u8]) -> Result<crate::WakeupDebt> {
-        let selection = WakeupDebtSelection::new(table.table_ref(), place, wakeup).ok_or("an invalid wakeup debt place")?;
-        let debt = self.parent.wakeup_debt(&selection, &ScopeFilter::Unrestricted)?;
-        Ok(crate::WakeupDebt { armed: debt.armed(), fired: debt.fired(), earliest_armed_at_micros: debt.earliest_armed_at_micros() })
-    }
-
-    async fn wakeup_lane(&mut self, table: &TableName, due: &WakeupDue) -> Result<WakeupLane> {
-        let firing = WakeupFiring::new(table.table_ref(), &due.row_key, due.event).ok_or("an invalid wakeup firing")?;
-        let lookup = self.parent.wakeup_lane_for_firing(&firing, PRINCIPAL, &ScopeFilter::Unrestricted)?;
-        let range = lookup.lane.range();
-        Ok(WakeupLane { key: lookup.key, guard: lookup.lane.guard(), range: (range.start(), range.end()) })
-    }
-
     async fn seal(&mut self) -> Result<()> {
         if self.directory.is_some() { return Err("standalone seal".into()); }
         self.parent.seal()?;
@@ -534,7 +504,7 @@ impl Runner for Memory {
         table: &TableName,
         place: &[u8],
         through: Timestamp,
-    ) -> Result<Vec<Due>> {
+    ) -> Result<Vec<FiredDue>> {
         self.fire(through)?;
         let (start, end) = place_key_range(place).ok_or("invalid place in due range")?;
         let table = table.table_ref();
@@ -547,10 +517,9 @@ impl Runner for Memory {
             .into_iter()
             .map(|due| {
                 let (place, id) = split_key(&due.row.row_key).ok_or("invalid due key")?;
-                Ok(Due {
-                    place: place.to_vec(),
-                    id: id.to_vec(),
-                    role: due.role,
+                Ok(FiredDue {
+                    due: Due { place: place.to_vec(), id: id.to_vec(), role: due.role },
+                    event: due.slot.armed.event_id,
                 })
             })
             .collect()

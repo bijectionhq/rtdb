@@ -101,9 +101,8 @@ pub struct PoolPorts {
     /// The cell authority used by rare, home-ordered tenure fence writes.
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
-    /// The cell's grant-root observation every writer's firing gate decides through; a writer without it withholds
-    /// every gated wakeup arm.
-    pub firing_authority: Option<Arc<dyn crate::writer::firing_gate::FiringAuthority>>,
+    /// Whether the roots that a write was admitted under still stand. A writer of no cell has none.
+    pub admission_roots: Option<Arc<dyn crate::writer::admission_roots::AdmissionRoots>>,
     /// Where a writer records an equivocation, and the quarantine it causes, before it answers the refused writes.
     pub equivocations: Option<Arc<dyn crate::EquivocationRecorder>>,
     /// The operator's records of keeper stores that no longer exist.
@@ -121,7 +120,7 @@ impl PoolPorts {
             row_deadline_store: None,
             fence_registers: None,
             principal_revocations: None,
-            firing_authority: None,
+            admission_roots: None,
             equivocations: None,
             destroyed_stores: Arc::new(rtdb_log::unread::NoneDestroyed),
         }
@@ -389,7 +388,7 @@ impl DatabaseOpener {
             row_deadline_store: self.ports.row_deadline_store.clone(),
             fence_registers: self.ports.fence_registers.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
-            firing_authority: self.ports.firing_authority.clone(),
+            admission_roots: self.ports.admission_roots.clone(),
             equivocations: self.ports.equivocations.clone(),
             destroyed_stores: Arc::clone(&self.ports.destroyed_stores),
             incidents: Arc::clone(&self.incidents),
@@ -635,7 +634,6 @@ impl DatabaseOpener {
             adapter_receipt_retention: self.settings.adapter_receipt_retention,
             successors: Arc::clone(&self.reclaim) as Arc<dyn SuccessorSource>,
             masking_marks: self.ports.masking_marks.clone(),
-            row_deadline_store: self.ports.row_deadline_store.clone(),
             due_reporter: self.ports.due_reporter.clone(),
             frame_facts: self.frame_facts(),
             head_codec: self.head_codec(),

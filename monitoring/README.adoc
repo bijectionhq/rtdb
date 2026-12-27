@@ -295,10 +295,6 @@ With the code `rtdb.multi/erase-outlasts-lease` one file of an erase takes longe
 |A row deadline of an application does not fire.
 |Work of a customer is late. Handle it first. Check the keepers and the control store, and that the database opens.
 
-|`wakeup_conversion`
-|Deadlines of a replaced wakeup are not converted to the new one.
-|Such a wakeup can be late. Check that the database opens.
-
 |`row_expiry`
 |A parked database is not woken to remove expired rows.
 |Expired rows stay stored. Check that the database opens.
@@ -521,7 +517,7 @@ What to do: the log line names the database, the table, the bound and the reason
 Each node that opens the database holds all of it in memory. The schema page and the statistics page have a hard limit besides: above 480 MiB no root is stored any more. The count goes on then. The database opens from its last root and its log, and it takes writes until its unpublished rows fill their limit. After that it refuses every write, erases included. The registers beside the pages have no such limit.
 The stored bytes of all three count against the execution memory of the node from the opening on. Where the log line says that the node has no room for the root, the database serves on, but once it is closed it opens only on a node with room. Give the nodes more memory before the next restart, and make the named section smaller while the database is open.
 What to do, by section:
-`row_addresses`, the addresses of the changed rows of each commit since the history floor: raise the history floor (`RaiseFloor`) as far as the restores and feeds of the database allow. A raise needs no room for rows, so it also works after the database refuses writes, and once it answers the database takes writes again. A pin, a hold, a fork or a waiting wakeup can keep the raise back, and its answer names what does.
+`row_addresses`, the addresses of the changed rows of each commit since the history floor: raise the history floor (`RaiseFloor`) as far as the restores and feeds of the database allow. A raise needs no room for rows, so it also works after the database refuses writes, and once it answers the database takes writes again. A pin, a hold or a fork can keep the raise back, and its answer names what does.
 `instant_series` counts the checkpoint visibility index and retained edit metadata, including value commitments.
 The value pages themselves consume object storage outside that section.
 `text_counts`, the counts of the text indexes, which each version of an indexed row adds to: drop the text indexes of the tables whose rows change most. A raise does not help.
@@ -568,8 +564,7 @@ Only the series below have an alert so far.
 |From one margin before the deadline of an erase on, a database still stores a root, a page or an upload that the erase covers.
 The error log names the database, what holds it and who keeps the root. In `damaged` it lists each root object that does not open. Such an object ends its wait when the database cuts its next root. The collection asks for that root: it wakes a parked database, and it tells the writer of one that is awake. A fork that has not yet resolved an erase of its parent is one cause.
 A damaged object is another. Where `held` is `Retired` or `Upload` and the collection passes of the database, its parent or a fork fail with `rtdb.erasure/recovery-point-incomplete`, the erase waits for the repair, also past its deadline, because a legal hold can cover what waits. Repair the objects that the error names: first from the files that a merge read to write them, which are still stored, or from a version that the storage provider keeps. The next collection pass then ends the wait. Do not delete the waiting objects by hand.
-Two causes end only by an action of the app or its operator. The erase status names them from the first request on, in `holds`, to a caller that may read the whole database:
-`wake` with an enrollment: a wakeup has not consumed its wake on a place of an erased row. Let its handler run and consume it with an `Advance`. If the handler cannot do the work, send an `Advance` alone in a submit, which ends this one wake without the work. Only a firing with effects may state `lost`, and only what its range lost. If nobody needs the wakeup any more, withdraw the enrollment and give up what it owes.
+One cause ends only by an action of the app or its operator. The erase status names it from the first request on, in `holds`, to a caller that may read the whole database:
 `census` with a group: the census declaration names the place of an erased row. Replace the register without that group, and raise the history floor past the edit if the erase must not wait for the floor.
 `holds` tells what stands now. An empty list does not say that nothing holds the erase, and an entry of a kind that the client does not know still holds it.
 |`RtdbErasureImagesHeldLate`

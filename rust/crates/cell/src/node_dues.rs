@@ -165,12 +165,6 @@ pub trait PoolDueWork: Send + Sync {
     /// when logical closure completed while unfenced provider handles still retain durable physical
     /// reclamation obligations, or [`FireOutcome::Done`] once the attempt is physically settled.
     async fn collect_fork_staging(&self, child: Db, attempt: Uuid) -> Result<FireOutcome>;
-    /// Converts the exact superseded event if this keyed wake belongs to an older layout.
-    async fn convert_wakeup_due(&self, db: Db, due: &EventTimer) -> Result<bool>;
-    /// Visits one bounded page of superseded, fired-pending invitations from durable custody.
-    async fn convert_wakeup_firings(
-        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
-    ) -> Result<FireOutcome>;
 
     /// Whether the follow-up `after` of an erase of `issuer` is still owed by its owner, read from the erase's ledger
     /// entry and progress records alone, waking no database (SHARD-v2 R52, R53): `false` once the owner's witness is
@@ -710,21 +704,6 @@ impl PoolDueWork for NodePoolDueWork {
             Some(mover) => mover.serve_woken(db).await,
             None => self.acts.release_unserved(db).await,
         }
-    }
-
-    async fn convert_wakeup_due(&self, db: Db, due: &EventTimer) -> Result<bool> {
-        row_deadlines::convert_wakeup_due(
-            &self.registers, &self.log.database(db.0), &self.pool, db,
-            self.databases.opener(), due,
-        ).await
-    }
-
-    async fn convert_wakeup_firings(
-        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
-    ) -> Result<FireOutcome> {
-        row_deadlines::convert_wakeup_firings(
-            &self.registers, &self.log.database(db.0), &self.pool, db, self.databases.opener(), enrollment, generation,
-        ).await
     }
 
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
@@ -1662,12 +1641,8 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn fire_row_deadline(&self, db: Db, due: &EventTimer) -> Result<()> {
-        if self.work.convert_wakeup_due(db, due).await? { return Ok(()); }
         let fired = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, due, &self.memory).await?;
-        if !fired && !self.work.convert_wakeup_due(db, due).await? {
-            return Err(log_error(Refusal::Busy));
-        }
-        Ok(())
+        if fired { Ok(()) } else { Err(log_error(Refusal::Busy)) }
     }
 
     async fn confirmed_time(&self) -> Result<rtdb_value::timestamp::Timestamp> {
@@ -1690,17 +1665,6 @@ impl DueExecutor for NodeDueExecutor {
             }
         }
         ended
-    }
-
-    async fn convert_wakeup_firings(
-        &self, db: Db, enrollment: Uuid, generation: rtdb_value::coord::Version,
-    ) -> Result<FireOutcome> {
-        match self.classify_head(db).await? {
-            HeadFireState::Hot | HeadFireState::Cold => self.work.convert_wakeup_firings(db, enrollment, generation).await,
-            HeadFireState::Suspended => Ok(FireOutcome::Deferred),
-            HeadFireState::EndMoved => Ok(FireOutcome::Rerouted),
-            HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
-        }
     }
 
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome> {

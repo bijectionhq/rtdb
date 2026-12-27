@@ -42,7 +42,7 @@ use std::{
 };
 
 use rtdb_typed::interest::{IndexedSelection, PlaceFamilyRows, Selection};
-use rtdb_typed::changes::{WriterChangeCursor, lanes::Lane};
+use rtdb_typed::changes::KeyedSelection;
 use rtdb_budget::memory::MemoryReservation;
 use bijection_effects::WallTime;
 use rtdb_typed::model::TableName;
@@ -116,27 +116,14 @@ pub enum Target {
     Selection(Selection),
     LatestRows(PlaceFamilyRows),
     Witnessed(WatchedWitness),
-    Keyed(KeyedInterest),
-}
-
-pub struct KeyedInterest {
-    pub rows: typed_wire::changes::keyed::KeyedRows,
-    pub lane: Lane<WriterChangeCursor>,
-}
-
-impl KeyedInterest {
-    #[allow(clippy::expect_used, reason = "`keyed_rows` gives every keyed interest one place.")]
-    pub fn place(&self) -> &[u8] {
-        self.rows.selection.places.first().expect("a keyed interest names one place")
-    }
+    Keyed(KeyedSelection),
 }
 
 impl Target {
     // Row delivery outlives witness judgment while an invalidation drains.
     fn amend_rows(&self, watch: &mut FeedWatch, change: WatchChange) {
         if let Self::Keyed(keyed) = self {
-            watch.place(keyed.rows.selection.table.table_ref(), keyed.place(), change);
-            if interests_step::keyed_interest_watches_control(keyed.rows.binding.is_some()) { watch.control(change); }
+            watch.place(keyed.rows().table.table_ref(), keyed.place(), change);
         } else if let Some(selection) = self.selection() {
             match selection.named_places() {
                 NamedPlaces::Listed(places) => for place in places.all() {
@@ -398,7 +385,7 @@ impl<A> InterestIndex<A> {
     /// The live interest `id`.
     pub fn get(&self, id: InterestId) -> Option<&Selection> {
         match self.target(id)? {
-            Target::Keyed(interest) => Some(&interest.rows.selection),
+            Target::Keyed(keyed) => Some(keyed.rows()),
             target => target.selection(),
         }
     }
@@ -416,7 +403,7 @@ impl<A> InterestIndex<A> {
     }
 
     #[allow(clippy::unreachable, reason = "A posting without its target would leave a live interest without its changes, and nobody would know.")]
-    pub fn keyed(&self) -> impl Iterator<Item = (InterestId, &KeyedInterest, &Admission<A>)> {
+    pub fn keyed(&self) -> impl Iterator<Item = (InterestId, &KeyedSelection, &Admission<A>)> {
         self.keyed.iter().map(move |&id| {
             let registered = self.live(id);
             let Target::Keyed(keyed) = &registered.target else { unreachable!("the keyed index names a keyed target") };

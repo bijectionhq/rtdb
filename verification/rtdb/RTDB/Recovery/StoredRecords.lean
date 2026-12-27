@@ -616,24 +616,6 @@ def FamilyBirth.fields : Iso (Bool × List Byte) FamilyBirth where
 
 def familyBirth : Codec FamilyBirth := ((flag.pair (fixed 16)).behind [3]).along FamilyBirth.fields
 
-/-- `submit/wakeup_lane/layout/stored.rs`. -/
-structure Witness where
-  incarnation : Nat
-  observed : Nat
-  principal : List Byte
-  id : List Byte
-  generation : Nat
-  count : Nat
-
-def Witness.fields : Iso (Nat × Nat × List Byte × List Byte × Nat × Nat) Witness where
-  make p := ⟨p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2.1, p.2.2.2.2.2⟩
-  split r := (r.incarnation, r.observed, r.principal, r.id, r.generation, r.count)
-  split_make _ := rfl
-  make_split _ := rfl
-
-def witness : Codec Witness :=
-  ((word 8).pair ((word 8).pair ((fixed 32).pair ((fixed 16).pair ((word 8).pair (word 4)))))).along Witness.fields
-
 /-- `reservation/stored.rs`. The footprint follows it. -/
 structure ConflictHeader where
   database : List Byte

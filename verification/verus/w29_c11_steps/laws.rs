@@ -2,7 +2,7 @@
 
 use crate::checkpoint_w29_step::{due, moves};
 use crate::commit_proof_step::{fits, grade, left};
-use crate::decisions_w29_step::{erases, least, room, takes};
+use crate::decisions_w29_step::{least, room, takes};
 use crate::movement_w29_step::{joins, stands};
 use vstd::prelude::*;
 
@@ -53,12 +53,6 @@ proof fn a_move_needs_two_pools_and_a_segment(same_database: bool, same_epoch: b
 proof fn a_wave_never_overfills_the_pipeline(most: usize, in_flight: usize, places: usize, members: usize, eligible: bool)
     requires room(most, in_flight) == Some(places), takes(members, places, eligible),
     ensures places >= least(), in_flight + members + 1 <= most,
-{
-}
-
-/// A refused order erases nothing, whatever it asked for.
-proof fn a_refused_order_erases_nothing(asked: bool)
-    ensures !erases(asked, true),
 {
 }
 

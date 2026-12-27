@@ -1,0 +1,69 @@
+{
+  "summary": "A restore is refused where an erase whose ledger entry is retired can lie above its cut (loses_names), since the masks name none of the rows of such an erase and the restore could bring back a deadline or a change interest of a row that is gone. The refusal names the earliest version that is left (earliest_restore), and that version is accepted. Read in the source: that `erases_named_from` is at or after the version at which each erase with a retired entry took effect (area told_erases has the step of one ledger), and that the refusal comes before the record.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::retired_erase::loses_names": "rust/crates/history/src/row_deadline/retired_erase.rs",
+    "proof::retired_erase::earliest_restore": "rust/crates/history/src/row_deadline/retired_erase.rs",
+    "proof::laws::an_accepted_restore_undoes_no_forgotten_erase": "verification/verus/retired_erase/laws.rs",
+    "proof::laws::a_named_version_is_accepted": "verification/verus/retired_erase/laws.rs"
+  },
+  "controls": {
+    "a_restore_below_a_forgotten_erase_is_accepted": {
+      "defect": "A restore goes below an erase that nothing names any more, and can bring back an interest of a row that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/retired_erase.rs",
+          "find": "{ cut <= unnamed }",
+          "replace": "{ false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/retired_erase.rs",
+          "function": "loses_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_names_a_version_that_is_refused": {
+      "defect": "The refusal names the version of the forgotten erase itself, and a restore to it is refused again.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/retired_erase.rs",
+          "find": "Some(unnamed + 1)",
+          "replace": "Some(unnamed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/retired_erase.rs",
+          "function": "earliest_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_names_a_version_that_is_gone": {
+      "defect": "The refusal names a version below the floor, which the database no longer keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/retired_erase.rs",
+          "find": "    } else if unnamed < floor {\n        Some(floor)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/retired_erase.rs",
+          "function": "earliest_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

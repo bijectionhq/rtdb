@@ -174,16 +174,6 @@ impl UnopenedHead {
     /// Whether this head reads the stored file or page view `file` for `table`. It opens no row.
     pub async fn reads_file(&self, table: &TableRef, file: &str) -> Result<bool> { self.0.fold().reads_file(table, file).await }
 
-    /// The newest work at this head of one wakeup lane whose wake has observed `observed`, from the signed row addresses.
-    pub fn newest_lane_work(
-        &self, table: &TableRef, place: &[u8], key: &rtdb_typed::changes::KeySelector,
-        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>, observed: rtdb_value::coord::Version,
-    ) -> Result<Option<rtdb_typed::changes::lanes::LaneWork<rtdb_typed::changes::WriterChangeCursor>>> {
-        let head = self.0.fold();
-        let place = head.snapshot().lineage_keys().change_place(table, place);
-        head.meta.newest_lane_work(table, place, key, lane, observed, head.cut().basis.version())
-    }
-
     /// The head for this crate's readers of registers, definitions and signed addresses, which hand on no row image.
     /// The shell gate names each of them.
     pub(crate) fn registers(&self) -> &CapturedHead { &self.0 }

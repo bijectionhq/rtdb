@@ -1,21 +1,9 @@
 //! Consequences of composing the decisions in the mounted callers.
 
-use crate::{client_input_step, edits::edits_step, patch_step, scan_admission_step, terminal_step, time_step};
+use crate::{client_input_step, patch_step, scan_admission_step, terminal_step, time_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn editing_lanes_never_conflicts_with_an_advance(registered: bool, again: bool)
-    requires edits_step::can_edit_lanes(registered, again),
-    ensures edits_step::can_advance(registered),
-{
-}
-
-proof fn a_moved_layout_still_covers_enrollment(old: u64, enrolled: u64, at: u64, same: bool)
-    requires edits_step::current(old, enrolled), edits_step::moves(same, old, at),
-    ensures edits_step::current(at, enrolled), !edits_step::moves(same, at, at),
-{
-}
 
 proof fn high_bytes_decide_before_low_bytes(a: u64, b: u64, low: u64, other: u64)
     requires a < b,

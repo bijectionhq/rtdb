@@ -236,7 +236,6 @@ import RTDB.Writer.PlacedDelete
 import RTDB.Writer.PlacedMove
 import RTDB.Writer.AnchoredReceipts
 import RTDB.Writer.KeptRun
-import RTDB.Writer.KeyedWake
 import RTDB.Erase
 import RTDB.Log.Port
 import RTDB.Log.ReplayOrder
@@ -277,7 +276,6 @@ import RTDB.Query.All
 import RTDB.Trust.CertificateEnd
 import RTDB.Trust.DialBudget
 import RTDB.Trust.ListenerWait
-import RTDB.Trust.WakeupFiring
 import RTDB.Trust.ReceiptScope
 import RTDB.Trust.RecordedPermit
 import RTDB.Trust.RootStaleness

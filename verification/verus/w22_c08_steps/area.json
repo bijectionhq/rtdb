@@ -1,11 +1,10 @@
 {
-  "summary": "Pure decisions for step meters, local write cuts, restore openings, bound ledgers, wakeup observations and geodesic encounters.",
+  "summary": "Pure decisions for step meters, local write cuts, restore openings, bound ledgers and geodesic encounters.",
   "caller_sources": [
     "rust/crates/host/src/metrics/step.rs",
     "rust/crates/database/src/held_read.rs",
     "rust/crates/history/src/frame_header.rs",
     "rust/crates/typed/src/bound/ledger.rs",
-    "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups.rs",
     "rust/crates/geometry/src/encounters.rs",
     "rust/crates/geometry/src/encounters/geodesic.rs"
   ],
@@ -33,12 +32,6 @@
     "proof::ledger_step::is_missing": "rust/crates/typed/src/bound/ledger_step.rs",
     "proof::ledger_step::column_bytes": "rust/crates/typed/src/bound/ledger_step.rs",
     "proof::ledger_step::lists_next": "rust/crates/typed/src/bound/ledger_step.rs",
-    "proof::wakeups_step::is_enrolled": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-    "proof::wakeups_step::wake_for": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-    "proof::wakeups_step::combine": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-    "proof::wakeups_step::takes_place": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-    "proof::wakeups_step::takes_nothing": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-    "proof::wakeups_step::observed": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
     "proof::geodesic_step::compare_neighbour": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::inside_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
     "proof::geodesic_step::closest_cut": "rust/crates/geometry/src/encounters/geodesic_step.rs",
@@ -65,9 +58,6 @@
     "proof::laws::a_reclaim_waits_only_for_unread_owners": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::listed_owners_ascend": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::each_owner_adds_two_numbers": "verification/verus/w22_c08_steps/laws.rs",
-    "proof::laws::an_enrollment_stays": "verification/verus/w22_c08_steps/laws.rs",
-    "proof::laws::an_erase_reaches_every_lane": "verification/verus/w22_c08_steps/laws.rs",
-    "proof::laws::a_signed_address_keeps_its_coordinate": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::an_end_is_never_tangent": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_tangent_cut_is_bounded": "verification/verus/w22_c08_steps/laws.rs",
     "proof::laws::a_tangent_stays_out_of_the_inside_span": "verification/verus/w22_c08_steps/laws.rs",
@@ -77,55 +67,71 @@
   "controls": {
     "encounter_instant_extends_to_end": {
       "defect": "A lone contact lasts until the end of the motion.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "find": "from: at, to: at, closest: at",
-        "replace": "from: at, to: 1.0, closest: at"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "function": "instant",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "from: at, to: at, closest: at",
+          "replace": "from: at, to: 1.0, closest: at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "function": "instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "encounter_throughout_last_minimum": {
       "defect": "The last instant wins when the separation stays constant.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "find": "to: 1.0, closest: 0.0",
-        "replace": "to: 1.0, closest: 1.0"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "function": "throughout",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "to: 1.0, closest: 0.0",
+          "replace": "to: 1.0, closest: 1.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "function": "throughout",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "encounter_splits_touching_pieces": {
       "defect": "Equal endpoints force two encounters.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "find": "!at_most(piece.from, previous.to)",
-        "replace": "!is_above(previous.to, piece.from)"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "function": "append",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "!at_most(piece.from, previous.to)",
+          "replace": "!is_above(previous.to, piece.from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "encounter_detached_instant": {
       "defect": "A new shorter distance keeps the old minimum's timestamp.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "find": "        (piece.closest, piece.distance_m)\n    } else",
-        "replace": "        (previous.closest, piece.distance_m)\n    } else"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/pieces.rs",
-        "function": "append",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "find": "        (piece.closest, piece.distance_m)\n    } else",
+          "replace": "        (previous.closest, piece.distance_m)\n    } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/pieces.rs",
+          "function": "append",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c08_carry_ended": {
       "defect": "Shows nothing for a step that was closed in time.",
@@ -399,198 +405,124 @@
         }
       ]
     },
-    "w22_c08_wakeups_is_enrolled": {
-      "defect": "Leaves out the version that the enrollment begins at.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "find": "    enrolled_at <= at\n}",
-          "replace": "    enrolled_at < at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "function": "is_enrolled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c08_wakeups_wake_for": {
-      "defect": "A row erased across several lane values leaves no wake.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "find": "        None if erase => Some(Wake::Every),",
-          "replace": "        None if erase => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "function": "wake_for",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c08_wakeups_combine": {
-      "defect": "An erase that follows a signed row reaches only the lane at zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "find": "        (None, Wake::One(_)) | (_, Wake::Every) => None,",
-          "replace": "        (Some(set), Wake::Every) => Some((set, 0)),\n        (None, _) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "function": "combine",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c08_wakeups_takes_place": {
-      "defect": "Lets an interest without a selector take no place.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "find": "{ Some(admits) => admits, None => true }",
-          "replace": "{ Some(admits) => admits, None => false }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "function": "takes_place",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c08_wakeups_takes_nothing": {
-      "defect": "Forgets the losses that nothing names.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "find": "    no_rows && no_series && no_unnamed\n",
-          "replace": "    no_rows && no_series\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "function": "takes_nothing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c08_wakeups_observed": {
-      "defect": "Reports observations where there are none.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "find": "    if empty { None } else { Some(value) }\n",
-          "replace": "    Some(value)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/wakeups_step.rs",
-          "function": "observed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c08_geodesic_neighbour_tie": {
       "defect": "A neighbouring cut exactly on the radius counts as outside.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "find": "is_above(beside, radius)",
-        "replace": "at_most(radius, beside)"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "function": "compare_neighbour",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "is_above(beside, radius)",
+          "replace": "at_most(radius, beside)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "function": "compare_neighbour",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c08_geodesic_inside_tangent": {
       "defect": "An exact tangency is also reported as an inside endpoint.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "find": "!touches && at_most(measured, radius)",
-        "replace": "at_most(measured, radius)"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "function": "inside_cut",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "!touches && at_most(measured, radius)",
+          "replace": "at_most(measured, radius)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "function": "inside_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c08_geodesic_reverse_minimum": {
       "defect": "The later cut wins when the earlier one is nearer.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "find": "if at_most(first, second) { from } else { to }",
-        "replace": "if at_most(first, second) { to } else { from }"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "function": "closest_cut",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "if at_most(first, second) { from } else { to }",
+          "replace": "if at_most(first, second) { to } else { from }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "function": "closest_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c08_geodesic_reuse_forward_distances": {
       "defect": "Reversing the path does not reverse its paired distance observations.",
-      "mutate": [{
-        "file": "verification/verus/w22_c08_steps/laws.rs",
-        "find": "geodesic::closest_cut(to, from, second, first)",
-        "replace": "geodesic::closest_cut(to, from, first, second)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w22_c08_steps/laws.rs",
-        "function": "the_minimum_is_independent_of_direction",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c08_steps/laws.rs",
+          "find": "geodesic::closest_cut(to, from, second, first)",
+          "replace": "geodesic::closest_cut(to, from, first, second)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c08_steps/laws.rs",
+          "function": "the_minimum_is_independent_of_direction",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w22_c08_geodesic_forgets_tangency": {
       "defect": "The span test ignores the tangent recorded at the cut.",
-      "mutate": [{
-        "file": "verification/verus/w22_c08_steps/laws.rs",
-        "find": "geodesic::inside_cut(touches, current, radius)",
-        "replace": "geodesic::inside_cut(false, current, radius)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w22_c08_steps/laws.rs",
-        "function": "a_tangent_stays_out_of_the_inside_span",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c08_steps/laws.rs",
+          "find": "geodesic::inside_cut(touches, current, radius)",
+          "replace": "geodesic::inside_cut(false, current, radius)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c08_steps/laws.rs",
+          "function": "a_tangent_stays_out_of_the_inside_span",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w22_c08_geodesic_drops_last_latitude": {
       "defect": "The last fix may leave the pole while the whole encounter is still reported there.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "find": "b == a && c == a && d == a",
-        "replace": "b == a && c == a"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "function": "stands_on_pole",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "b == a && c == a && d == a",
+          "replace": "b == a && c == a"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "function": "stands_on_pole",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c08_geodesic_open_contact_band": {
       "defect": "An exact precision gap misses the contact.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "find": "magnitude <= precision",
-        "replace": "magnitude < precision"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
-        "function": "contact_band",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "find": "magnitude <= precision",
+          "replace": "magnitude < precision"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/encounters/geodesic_step.rs",
+          "function": "contact_band",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c08_geodesic_stands_on_pole": {
       "defect": "Takes any shared latitude for a pole.",

@@ -262,43 +262,6 @@ impl AssignedTime {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.from()))]
     pub(crate) fn grant(self) -> GrantedTime { self.grant }
-
-    /// The cut and the census moment of a retired wakeup source, a real decision without a Submit frame. It is subject to
-    /// the order that a replay checks.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == {
-            let time = self.at();
-            let moment = match census {
-                Some(t) => t,
-                None => if time.0 >= floor.0 { time } else { floor },
-            };
-            if head.basis.version.0 < position && time.0 < i64::MAX
-                && (head.basis.version.0 == 0 || head.system_time.0 <= time.0)
-                && floor.0 <= moment.0 < i64::MAX {
-                Some((TimedCut {
-                    basis: rtdb_value::coord::Cut { database: head.basis.database, version: Version(position) },
-                    system_time: time,
-                }, moment))
-            } else { None }
-        },
-    ))]
-    pub(crate) fn retirement(self, head: TimedCut, position: u64,
-        floor: Timestamp, census: Option<Timestamp>,
-    ) -> Option<(TimedCut, Timestamp)> {
-        let time = self.time;
-        let cut = TimedCut {
-            basis: rtdb_value::coord::Cut::new(head.basis.database_id(), position),
-            system_time: time,
-        };
-        let moment = match census {
-            Some(t) => t,
-            None => Timestamp(time.0.max(floor.0)),
-        };
-        if RecordOrder::check(head, position, cut, false, floor, moment).is_none() {
-            return None;
-        }
-        Some((cut, moment))
-    }
 }
 
 impl FrameOrder {
@@ -485,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn retirement_needs_a_real_assignment_even_for_an_earlier_observation() {
+    fn an_assignment_needs_a_free_time_and_the_head_as_its_predecessor() {
         let head = at(4, 17);
         let last = GrantedTime {
             predecessor: Some(Timestamp(i64::MAX - 1)),
@@ -495,19 +458,5 @@ mod tests {
         assert_eq!(GrantedTime::at_head(head, Timestamp::MAX, None), Err(Ungranted::Refused(TimeRefusal::Exhausted)));
         let stale = GrantedTime { predecessor: Some(Timestamp(16)), request: TimeReq::Observed(32), ..last };
         assert_eq!(GrantedTime::at_head(head, Timestamp(32), Some(stale)), Err(Ungranted::Uncovered));
-    }
-
-    #[test]
-    fn retirement_census_and_receipt_pass_the_same_check_on_replay() {
-        let head = at(4, 17);
-        let grant = GrantedTime::at_head(head, Timestamp(9), None).unwrap();
-        let floor = Timestamp(19);
-        let (receipt, census) = grant.retirement(head, 6, floor, None).unwrap();
-        assert_eq!((receipt, census), (at(6, 18), floor));
-        assert!(RecordOrder::check(head, 6, receipt, false, floor, census).is_some());
-        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(22))), Some((receipt, Timestamp(22))));
-        assert_eq!(grant.retirement(head, 4, floor, None), None);
-        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp(18))), None);
-        assert_eq!(grant.retirement(head, 6, floor, Some(Timestamp::MAX)), None);
     }
 }

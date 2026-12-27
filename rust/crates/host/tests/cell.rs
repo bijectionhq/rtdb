@@ -995,7 +995,7 @@ async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
         assert_eq!(opened.succeeds_loss().unwrap().0, lost.0.into_bytes());
         assert!(opened.root.is_some());
     }
-    // A wakeup lane that starts at the beginning reads inherited pages, then the successor's own.
+    // A feed that starts at the beginning reads inherited pages, then the successor's own.
     let database = node.attached(successor).unwrap();
     let adapter = database.serving().placed();
     let opening = adapter.adapter_cut_opening(1).await.unwrap();

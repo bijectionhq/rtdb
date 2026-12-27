@@ -25,36 +25,6 @@ pub fn stored_row_key<'e>(events: impl IntoIterator<Item = &'e StoredEvent>) -> 
 }
 
 impl ReadSet {
-    /// Whether the set still lacks the wakeup keys its decision checks: [`ReadSet::settle_wakeup_keys`] reads them.
-    pub fn needs_wakeup_keys(&self) -> bool { step::needs_keys(self.wakeup_keys.is_some()) }
-
-    /// Reads the single owner's protected columns from its committed deadline root, `roots`, which the caller read from
-    /// the database log's head.
-    /// An enrollment edit is a writer barrier, so ordinary speculative writes share that committed registry.
-    pub async fn settle_wakeup_keys(
-        &mut self, deadlines: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, admission: &mut Admission,
-    ) -> Result<()> {
-        if !self.needs_wakeup_keys() { return Ok(()); }
-        let enrollments = deadlines.wakeup_enrollments(roots).await?;
-        let keys = DeclaredWakeupKeys::from_interests(enrollments.iter().map(|entry| &entry.interest));
-        let layouts: BTreeMap<_, _> = enrollments.iter().filter_map(|entry| {
-            step::layout_entry(entry.interest.id, entry.principal, entry.layout())
-        }).collect();
-        let layout_bytes = (2 * layouts.len() * std::mem::size_of::<
-            (uuid::Uuid, (rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout))
-        >()) as u64;
-        admission.charge(step::retained(keys.retained_bytes(), layout_bytes))?;
-        self.wakeup_keys = Some(keys);
-        self.wakeup_layouts = layouts;
-        Ok(())
-    }
-
-    pub fn wakeup_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
-        self.wakeup_layouts.get(&id).copied()
-    }
-
-    pub fn wakeup_keys(&self) -> Option<&DeclaredWakeupKeys> { self.wakeup_keys.as_ref() }
-
     /// The durable armings the decision's deadline seeks name and the set has not settled: those `durable` covers.
     /// An arming whose row the set has not read is left out: the decision asks for that row before it uses the arming,
     /// and the round that reads it settles the arming.

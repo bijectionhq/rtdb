@@ -17,7 +17,6 @@ Four readers use them:
 | Reader | What it asks | How far back |
 |---|---|---|
 | A page of a change feed | the changes of its lane between its cursor and the head, and the erases that name no key | to its cursor |
-| A keyed wakeup | whether its lane has work after its frontier | to the frontier of the lane |
 | `by` lanes of a feed | the same, for each window of the lane | to the oldest window |
 | Progress of a waiting read | which rows a commit touched | a few commits |
 
@@ -132,7 +131,7 @@ The page is repaired like other pages of a root, from the copy of another region
 
 ### 7. No hold for addresses
 
-Wakeups and feeds need no hold on the history for the sake of addresses, and none is built.
+Feeds need no hold on the history for the sake of addresses, and none is built.
 
 ## How a root names its runs
 
@@ -154,13 +153,10 @@ Wakeups and feeds need no hold on the history for the sake of addresses, and non
 - Such a page has no limit on its number of events.
 - A feed over a whole table leaves out the markers of erased events there and does not say so.
 
-**A block shared with the wakeup checkpoints.** The wakeup checkpoints of a log head are also a list that grows for good.
-Their pages hang on another root, so storage and collection cannot be shared. The list of runs with its three steps can.
-
 ## Every section of the head
 
 "Raise" is an ordered raise of the history floor. "Read floor" is the floor of the readable window.
-With a window of 100 years neither moves, so what only they trim is never trimmed. The deadlines of rows and wakeups lie outside this table.
+With a window of 100 years neither moves, so what only they trim is never trimmed. The row deadlines lie outside this table.
 
 ### What grows without an end
 

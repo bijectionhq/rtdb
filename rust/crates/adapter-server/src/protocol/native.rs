@@ -714,7 +714,7 @@ fn lower_mutations(
                 }))
             }
             Some(Op::RowDeadline(edit)) => Ok(tx::Mutation::RowDeadline(lower_row_deadline(edit)?)),
-            Some(Op::Wakeup(edit)) => Ok(tx::Mutation::Wakeup(typed_wire::wakeup_from_wire(edit)?)),
+            Some(Op::Interest(edit)) => Ok(tx::Mutation::Interest(typed_wire::interest_from_wire(edit)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
             }
@@ -790,22 +790,20 @@ mod tests {
     }
 
     #[test]
-    fn public_wakeup_edits_round_trip_through_submit_admission() {
-        use rtdb_typed::submit::wakeup_lane::{WakeupInterest, WakeupMutation};
-        use rtdb_value::{coord::Version, place::Selector};
-        use rtdb_domain::{cell::KeyHashRange};
-        use uuid::Uuid;
+    fn change_interest_edits_round_trip_through_submit_admission() {
+        use rtdb_typed::submit::interest::{ChangeInterest, InterestEdit};
+        use rtdb_value::place::{Selector, row_key};
 
         let database = DatabaseId([7; 16]);
-        let id = Uuid::from_u128(73);
-        let event = Uuid::from_u128(74);
-        let table = TableName::new("app", "jobs").unwrap();
-        let enroll = WakeupInterest::new(id, table,
-            Some(Selector::Places([b"member".to_vec()].into())), KeyHashRange::new(0, 1 << 32)).unwrap();
+        let deadline = tx::RowDeadlineAddress {
+            key: tx::Key { table: TableRef::new("app", "handlers"), bytes: row_key(b"home", b"totals").into() }, role: "refresh".into(),
+        };
         let ops = vec![
-            tx::Mutation::Wakeup(WakeupMutation::Enroll(enroll)),
-            tx::Mutation::Wakeup(WakeupMutation::Advance { interest: id, place: b"member".to_vec(), event, through: Version(9), lost: None }),
-            tx::Mutation::Wakeup(WakeupMutation::Withdraw { id, owed: rtdb_typed::submit::wakeup_lane::OwedWork::GiveUp }),
+            tx::Mutation::Interest(InterestEdit::Declare(ChangeInterest {
+                deadline: deadline.clone(), table: TableName::new("app", "jobs").unwrap(),
+                places: Some(Selector::Places([b"queue".to_vec()].into())),
+            })),
+            tx::Mutation::Interest(InterestEdit::Withdraw { deadline }),
         ];
         let submit = tx::Submit {
             fence_lineage: None, blinding: None,
@@ -814,12 +812,11 @@ mod tests {
         };
         let mut wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), None).unwrap();
         assert_eq!(lower_submit_branches(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap().0, ops);
-        let Some(proto::mutation::Op::Wakeup(advance)) = &mut wire.mutations[1].op else { panic!("expected a wakeup mutation"); };
-        let Some(proto::wakeup_edit::Edit::Advance(advance)) = &mut advance.edit else { panic!("expected a cursor advance"); };
-        advance.through = None;
+        let Some(proto::mutation::Op::Interest(declared)) = &mut wire.mutations[0].op else { panic!("expected a change interest"); };
+        let Some(proto::change_interest_edit::Edit::Declare(interest)) = &mut declared.edit else { panic!("expected a declaration"); };
+        interest.selector = None;
         assert!(matches!(lower_submit_branches(&wire, &rtdb_budget::memory::MemoryBudget::new(1 << 26)), Err(DataSubmitError::Malformed(_))));
     }
-
 
     #[test]
     fn a_submit_says_which_incarnation_it_is_for() {

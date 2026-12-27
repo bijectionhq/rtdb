@@ -90,34 +90,33 @@ proof fn the_lane_only_falls(after: Option<u64>, decided: Option<u64>, births: S
 
 /// While a suspension stands and no ordered raise passed its fence, the floor stays at or below the fence.
 proof fn the_fence_of_a_suspension_stays(
-    readable: u64, holds: Seq<u64>, after: Option<u64>, decided: Option<u64>, births: Seq<u64>,
+    readable: u64, holds: Seq<u64>, decided: Option<u64>, births: Seq<u64>,
     fence: u64, raised: Option<u64>, h: int,
 )
     requires
         fence_stands(fence, raised, false),
         0 <= h < holds.len(),
-        Some(holds[h]) == lane(fenced(after, fence, raised, false), decided, births, births.len() as int),
+        Some(holds[h]) == lane(fenced(fence, raised, false), decided, births, births.len() as int),
     ensures kept(readable, holds, raised) <= fence,
 {
-    the_lane_only_falls(fenced(after, fence, raised, false), decided, births, births.len() as int);
+    the_lane_only_falls(fenced(fence, raised, false), decided, births, births.len() as int);
     the_lowest_is_below_each(readable, holds, holds.len() as int, h);
 }
 
 fn a_merged_lane_keeps_the_fence_and_the_window(
-    after: Option<u64>, fence: u64, raised: Option<u64>, recorded: Option<i64>, floor: i64, version: u64,
+    fence: u64, raised: Option<u64>, recorded: Option<i64>, floor: i64, version: u64,
 ) {
     let retired = crate::floor_step::fence_retired(recorded, floor);
-    let cursor = crate::floor_step::fenced_lane(after, fence, raised, retired);
+    let cursor = crate::floor_step::fenced_lane(fence, raised, retired);
     let held = crate::floor_step::window_lane(cursor, Some(version));
     assert(held is Some && held->0 <= version);
-    assert(after is Some ==> held->0 <= after->0);
     assert(recorded is None && (raised is None || raised->0 <= fence) ==> held->0 <= fence);
 }
 
 /// The fence delays no ordered destruction: once the owner raised the floor past it, it holds nothing.
-proof fn an_ordered_raise_ends_the_hold_of_a_fence(after: Option<u64>, fence: u64, raised: u64, retired: bool)
+proof fn an_ordered_raise_ends_the_hold_of_a_fence(fence: u64, raised: u64, retired: bool)
     requires raised > fence,
-    ensures fenced(after, fence, Some(raised), retired) == after,
+    ensures fenced(fence, Some(raised), retired) is None,
 {
 }
 

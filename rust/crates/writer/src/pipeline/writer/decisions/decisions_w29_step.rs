@@ -20,10 +20,6 @@ pub(crate) open spec fn room(most: usize, in_flight: usize) -> Option<usize> {
 pub(crate) open spec fn takes(members: usize, room: usize, eligible: bool) -> bool {
     members < room && eligible
 }
-
-pub(crate) open spec fn erases(asked: bool, refused: bool) -> bool {
-    asked && !refused
-}
 }
 
 /// The places left in flight for a wave, or `None` where too few are left for one.
@@ -51,22 +47,6 @@ pub(super) fn wave_takes(members: usize, room: usize, eligible: bool) -> bool {
 ))]
 pub(super) fn wave_repays(members: usize) -> bool {
     members >= 4
-}
-
-/// A refusal that the firing gate recorded commits no effect, so it erases nothing however the Submit was written.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == erases(asked, refused),
-))]
-pub(super) fn erases_now(asked: bool, refused: bool) -> bool {
-    asked && !refused
-}
-
-/// Reads that were resolved before an erase or a wakeup edit may not decide anything after it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (erases || wakeup_edits),
-))]
-pub(super) fn opens_generation(erases: bool, wakeup_edits: bool) -> bool {
-    erases || wakeup_edits
 }
 
 /// The lapse of a ticket is exclusive: at that moment it is over.

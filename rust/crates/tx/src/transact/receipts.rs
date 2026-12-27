@@ -194,11 +194,10 @@ fn receipt_row_at(reads: &Reads<'_>, anchor: Place, key: &RetryIdentity, namespa
         {
             return Err(invalid_record());
         }
-        // Direct adapter answers, including frameless firing refusals, are
-        // staged at the decision itself. A valid older basis in this lineage
-        // does not authenticate a body transplanted into another event.
+        // Direct adapter answers are staged at the decision itself. A valid older basis in this lineage does not authenticate a
+        // body transplanted into another event.
         if !retained::origin_matches(
-            stored.receipt.adapter.is_some(), stored.receipt.sources_retired(),
+            stored.receipt.adapter.is_some(),
             (stored.receipt.basis.position(), stored.receipt.system_time), (position, system_time),
         ) {
             return Err(invalid_record().with_prior_use_unknown());
@@ -459,7 +458,7 @@ impl TransactState {
                     let meta = &self.head().meta;
                     let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
                     let stored = retained.at_floor(key, retention, meta.witnessed_lower()).body()?;
-                    if !stored.compare(fingerprint) || (stored.receipt.adapter.is_none() && !stored.receipt.sources_retired()) {
+                    if !stored.compare(fingerprint) || stored.receipt.adapter.is_none() {
                         return Err(conflicting_key());
                     }
                     stored

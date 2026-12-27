@@ -1,6 +1,6 @@
 //! Composition of the production steps at their callers' boundaries.
 
-use crate::{declared_key_step, earliest_end, incidents_step, keeper_premises_step, rows_only_step, zone_peers_step};
+use crate::{earliest_end, incidents_step, keeper_premises_step, rows_only_step, zone_peers_step};
 use vstd::prelude::*;
 
 verus! {
@@ -45,14 +45,6 @@ proof fn each_wall_reading_keeps_its_label(names: (u8, u8), gap: (i64, i64))
         keeper_premises_step::reading(true, names, gap),
         keeper_premises_step::reading(false, names, gap),
     ) == seq![(names.0, gap.0), (names.1, gap.1)],
-{
-}
-
-proof fn a_bad_cell_is_never_an_immutable_key(same: bool)
-    ensures
-        declared_key_step::evidence(declared_key_step::accepted(same, false))
-            == Err(declared_key_step::Violation::Invalid(declared_key_step::Invalid::Cell)),
-        declared_key_step::evidence(declared_key_step::accepted(same, true)) == Ok(()) <==> same,
 {
 }
 

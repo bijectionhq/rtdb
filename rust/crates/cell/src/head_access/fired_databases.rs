@@ -247,7 +247,9 @@ mod tests {
 
     fn cleared(db: u128) -> (FiredRowDue, NamedSlot, [u8; 16]) {
         let due = due(db);
-        let slot = NamedSlot { row: due.row.row.clone(), role: due.row.role.clone(), slot: Slot::FiredPending(due.row.slot) };
+        let slot = NamedSlot {
+            row: due.row.row.clone(), role: due.row.role.clone(), slot: Slot::FiredPending(due.row.slot), interest: false,
+        };
         (due, slot, [0; 16])
     }
 

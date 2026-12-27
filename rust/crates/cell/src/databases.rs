@@ -80,7 +80,7 @@ pub fn pool_ports(
         fence_registers: None,
         principal_revocations: Some(Arc::new(registers.control_records())),
         // The serving host injects the cell's grant-root observation (`rtdb_host::process::node_domain`).
-        firing_authority: None,
+        admission_roots: None,
         // The serving host injects the pool's recorder, which needs the pool's logs.
         equivocations: None,
         destroyed_stores: Arc::new(crate::disposal::RecordedStores::new(registers.control_records(), cell.clone())),

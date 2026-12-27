@@ -1,14 +1,14 @@
 // What the deadlines of rows rely on when their timers fire, move and are cleared.
 use crate::row_step::{
-    Clearing, Pass, clearing, ends_with_the_move, entry_goes, is_converted, is_early, is_given_back, moves_the_head_first, pass_ends, timer_goes,
+    Clearing, clearing, ends_with_the_move, entry_goes, is_early, is_given_back, timer_goes,
 };
 use vstd::prelude::*;
 
 verus! {
 
 /// Whatever else is known of them, the timer and the fired entry of a deadline that the head names stay.
-fn what_the_head_names_stays(readable: bool, wakeup: bool, armed: bool) {
-    let timer = timer_goes(readable, wakeup, true);
+fn what_the_head_names_stays(readable: bool, armed: bool) {
+    let timer = timer_goes(readable, true);
     let pending = entry_goes(true, armed);
     let fired_before_its_head = entry_goes(armed, true);
     assert(!timer && !pending && !fired_before_its_head);
@@ -29,20 +29,6 @@ fn no_timer_ends_before_the_route_follows() {
     assert(!without && !elsewhere);
 }
 
-/// A wake of the layout that won, or of a later one, is not converted again.
-fn a_wake_is_converted_only_forward(current: u64, held: u64) {
-    let back = is_converted(Some(current), held);
-    let again = is_converted(Some(current), current);
-    assert(back ==> held < current);
-    assert(!again);
-}
-
-/// The timer of a wakeup that no head names yet ends only after the head moved, so the conversion that armed it notices.
-fn an_unnamed_wakeup_moves_the_head() {
-    let moves = moves_the_head_first(false, true);
-    assert(moves);
-}
-
 /// A database that stays in its pool loses no copy only because it is listed: without a selected move the head has to move first.
 fn a_live_database_is_cleared_behind_a_moved_head() {
     let how = clearing(false, false, false);
@@ -53,12 +39,6 @@ fn a_live_database_is_cleared_behind_a_moved_head() {
 fn a_late_stager_leaves_nothing() {
     let back = is_given_back(true, false);
     assert(back);
-}
-
-/// A full page is never taken for the last one.
-fn a_full_page_is_not_the_end(limit: usize) {
-    let end = pass_ends(false, limit, limit);
-    assert(end is Again);
 }
 
 }

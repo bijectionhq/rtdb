@@ -30,10 +30,7 @@ pub mod data_paths {
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
-    pub const LOOKUP_WAKEUP_LAYOUT: &str = "/rtdb.data.v1.Data/LookupWakeupLayout";
-    pub const LOOKUP_WAKEUP_LANE: &str = "/rtdb.data.v1.Data/LookupWakeupLane";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
-    pub const WAKEUP_DEBT: &str = "/rtdb.data.v1.Data/WakeupDebt";
     pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
     pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
     pub const READ_PIN_REGISTER: &str = "/rtdb.data.v1.Data/ReadPinRegister";
@@ -262,9 +259,6 @@ where
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
-    unary!(lookup_wakeup_layout, data_paths::LOOKUP_WAKEUP_LAYOUT, data::LookupWakeupLayoutRequest, data::LookupWakeupLayoutReply);
-    unary!(wakeup_debt, data_paths::WAKEUP_DEBT, data::WakeupDebtRequest, data::WakeupDebtReply);
-    unary!(lookup_wakeup_lane, data_paths::LOOKUP_WAKEUP_LANE, data::LookupWakeupLaneRequest, data::LookupWakeupLaneReply);
     unary!(
         /// The pending row dues of one database: replaces Flight's `pending_row_dues` exchange.
         pending_row_dues, data_paths::PENDING_ROW_DUES, data::PendingRowDuesRequest, data::PendingRowDuesReply
@@ -494,7 +488,6 @@ mod tests {
         client.read(data::ReadRequest::default()).await.unwrap_err();
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
         client.pending_row_dues(data::PendingRowDuesRequest::default()).await.unwrap_err();
-        client.wakeup_debt(data::WakeupDebtRequest::default()).await.unwrap_err();
         client.pin_feed(data::PinFeedRequest::default()).await.unwrap_err();
         client.release_feed_pin(data::ReleaseFeedPinRequest::default()).await.unwrap_err();
         client.read_pin_register(data::ReadPinRegisterRequest::default()).await.unwrap_err();
@@ -510,7 +503,7 @@ mod tests {
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT,
-            data_paths::PENDING_ROW_DUES, data_paths::WAKEUP_DEBT, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
+            data_paths::PENDING_ROW_DUES, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::READ_PIN_REGISTER,
             data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE,
             data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,

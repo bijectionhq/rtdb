@@ -1,4 +1,4 @@
-//! Composition laws for the bounds of a wait, the counts of an owner's partial and the evidence of a firing's sources.
+//! Composition laws for the bounds of a wait and the counts of an owner's partial.
 
 use vstd::prelude::*;
 
@@ -43,6 +43,5 @@ proof fn a_later_cut_holds_the_partial(through: u64, cut: u64, later: u64)
     ensures partials_step::within(through, later),
 {
 }
-
 
 }

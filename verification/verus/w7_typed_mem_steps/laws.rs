@@ -1,14 +1,12 @@
 //! Cross-step invariants over the pure decision modules carved from `rtdb-typed`
-//! (`model`, `bound`, `fence`, `workspace`, `changes/lanes`, `submit/wakeup_lane`) and
+//! (`model`, `bound`, `fence`, `workspace`, `changes/lanes`) and
 //! `rtdb-typed-memory` (`retention`, `ended_rows`, `place_census`, `source`,
 //! `submissions`, `decided`).
 
 use crate::bound_step;
 use crate::decided_step;
 use crate::fence_step;
-use crate::lanes_step;
 use crate::model_step;
-use crate::wakeup_lane_step;
 use crate::retention_step;
 use crate::source_step;
 use crate::submissions_step;
@@ -164,36 +162,17 @@ fn fence_and_workspace_accounting_invariants_hold(
     }
 }
 
-/// Lane member consume is monotonic, empty retirements are refused, and wakeup gating
-/// requires both an effect and at least one source-consuming edit.
-fn lane_and_wakeup_gating_invariants_hold(
-    after: u64, through: u64, consumes: usize, at: u64,
-) {
-    let rh = lanes_step::retire_header_valid(true, 0, at);
-    assert(!rh);
-    let ms = lanes_step::member_sealed_valid(after, after);
-    assert(!ms);
-    let next_after = lanes_step::member_consume_after(after, through);
-    assert(next_after >= after && next_after >= through);
-    let ag0 = wakeup_lane_step::arm_is_gated(false, consumes);
-    assert(!ag0);
-    let ag1 = wakeup_lane_step::arm_is_gated(true, 0);
-    assert(!ag1);
-    let ic = wakeup_lane_step::interest_check_verdict(false, true, true, true, true, true);
-    assert(ic is RangeAndKeyed);
-}
-
 /// Retention floor collection never regresses `old`, sealed partial truncation stays
 /// strictly above `after`, budget headroom never exceeds available room, and decided
 /// coherence refuses zero-through records while next-cut strictly advances position.
 fn memory_retention_source_and_decided_invariants_hold(
-    old: u64, requested: u64, min_blocker: u64, wakeup: Option<u64>,
+    old: u64, requested: u64, min_blocker: u64,
     room: u64, ceiling: Option<u64>, charged: u64,
     head: u64, last_time: Option<i64>, time: i64,
 ) {
-    let floor = retention_step::retained_floor_step(old, requested, min_blocker, wakeup);
+    let floor = retention_step::retained_floor_step(old, requested, min_blocker);
     assert(floor >= old);
-    let repeated = retention_step::retained_floor_step(floor, requested, min_blocker, wakeup);
+    let repeated = retention_step::retained_floor_step(floor, requested, min_blocker);
     assert(repeated == floor);
     let total = source_step::budget_checked_total(charged, room);
     if let Some(held) = total {

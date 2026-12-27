@@ -34,9 +34,9 @@ theorem link_fence_stands (fence : Nat) (raised : Option Nat) (expired : Bool) :
     fence_stands fence raised expired ↔ RetentionHolds.stands fence raised expired := by
   cases raised <;> cases expired <;> simp [fence_stands, RetentionHolds.stands]
 
-theorem link_fenced (cursor : Option Nat) (fence : Nat) (raised : Option Nat) (expired : Bool) :
-    fenced cursor fence raised expired = RetentionHolds.fenced cursor fence raised expired := by
-  simp [fenced, link_fence_stands, link_window_lane_spec, RetentionHolds.stands, RetentionHolds.fenced]
+theorem link_fenced (fence : Nat) (raised : Option Nat) (expired : Bool) :
+    fenced fence raised expired = RetentionHolds.fenced fence raised expired := by
+  simp [fenced, link_fence_stands, RetentionHolds.stands, RetentionHolds.fenced]
 
 theorem link_search_opening_spec (floor opening : Int) :
     search_opening_spec floor opening ↔ RetentionHolds.searchOpening floor opening := by
