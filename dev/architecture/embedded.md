@@ -6,6 +6,14 @@ A registered installation or a family keeps opaque images in the [journal](../..
 The sections below hold for the standalone database unless they name an installation.
 The installed family profile admits 128 MiB images. The opaque journal limits each stored object to 256 MiB.
 
+## The interface
+
+`Session` answers `rtdb_client_api::Database`, the interface that `rtdb-client` answers for a hosted database. [The client chapter](client.md) states what both promise.
+A session is the database under one principal and one scope filter, and `with_authority` gives another caller its own.
+A call works on the caller's thread and holds the database for that long.
+Only `changes` waits, and it holds nothing while it does: each turn that can have committed wakes it, and it looks again.
+Work that the host does on the database itself, such as a sweep or a checkpoint, goes through `Session::turn`, so that followers hear of it.
+
 ## The decision log
 
 `DecisionLog` is the port between the typed writer and the log.

@@ -15,7 +15,7 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'budget codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec scalar seal sql-ident sql-syntax text text-epochs typed value wire',
+    'Foundation': 'budget client-api codec-derive columnar crypto derivation domain effects format geometry history index index-witness layout observe pg-codec scalar seal sql-ident sql-syntax text text-epochs typed value wire',
     'Storage and log': 'azure gcs blob cow-tree delivery identity identity-aws keys lineage log log-release net outbound read-tiers reclaim reclaim-ledger s3 scratch store store-fs trust unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted row-deadlines',
     'Write path': 'erasure maintenance tx writer',
@@ -24,7 +24,7 @@ BANDS = {
     'Database serving': 'database typed-memory embedded',
     'Control plane': 'cell-records cell-membership cell-due cell pool-feed head-look',
     'Data plane': 'auth session',
-    'Protocols': 'adapter-api adapter-server analytical-client flight-sql grpc native-api pgwire xtdb-wire',
+    'Protocols': 'adapter-api adapter-server analytical-client client flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance conformance deploy ffi host identity-issuer sim cli',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -37,10 +37,10 @@ UPWARD_TEST_USES = set()
 PLUGINS = {'sql-indexes'}
 QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql', 'resolve'} - PLUGINS
 PROTOCOL_CONTRACTS = {'adapter-api', 'xtdb-wire'}
-PROTOCOL_CLIENTS = {'analytical-client'}
+PROTOCOL_CLIENTS = {'analytical-client', 'client'}
 
 EMBEDDED_USES = {
-    'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
+    'rtdb-client-api', 'rtdb-effects', 'rtdb-history', 'rtdb-typed', 'rtdb-typed-memory', 'rtdb-value',
     'bijection-effects', 'keyhome', 'logkeeper', 'logkeeper-contract', 'logkeeper-durable', 'logkeeper-local',
 }
 # What the C library takes above Foundation: the embedded composition with its wire contract and policies, and the host and
@@ -101,6 +101,7 @@ USES = {
     'session': 'auth database keys log tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
     'adapter-server': 'cell cell-records cell-membership cell-due grpc head-look identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'client': 'adapter-api trust',  # Trust names the header that carries a capability chain.
     'flight-sql': 'grpc lang outbound trust',
     'pgwire': 'net scratch',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades. COPY input spools sealed.
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
@@ -129,6 +130,12 @@ FORBIDDEN = {
     ('rtdb-adapter-api', 'rtdb-cell-membership'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-cell-due'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
+    ('rtdb-embedded', 'hyper'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-embedded', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-embedded', 'tonic'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi', 'hyper'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi', 'rtdb-client'): 'An application that embeds RTDB links no network client.',
+    ('rtdb-ffi', 'tonic'): 'An application that embeds RTDB links no network client.',
     ('rtdb-flight-sql', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",

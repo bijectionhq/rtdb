@@ -1,0 +1,257 @@
+//! What the replies of `rtdb.data.v1` say, and what is made of one that cannot be read.
+use bytes::Bytes;
+use prost::Message;
+use rtdb_adapter_api::{
+    data::v1::{self as proto, refusal::Reason},
+    status,
+    typed::{self, SealedSectionCursor},
+};
+use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, ReadAt, ReadPage, ReadRequest, Rebuild, SubmitError};
+use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
+use rtdb_value::{
+    coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
+    error::{Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind, UnsupportedKind},
+    timestamp::Timestamp,
+};
+use tonic::{Code, Status};
+
+/// A reply that breaks the contract. It settles nothing, whatever it says.
+pub(crate) fn malformed() -> Anomaly {
+    Anomaly::from_code(Kind::Fault(FaultKind::Internal).code(), "The reply of the server cannot be read").with_prior_use_unknown()
+}
+
+fn unreadable(_: Status) -> Anomaly { malformed() }
+
+/// Reads the status that ended a call. Only a server that says so has applied nothing.
+pub(crate) fn failed(ended: Status) -> Anomaly {
+    if let Some(anomaly) = rtdb_wire::grpc::decode_status_anomaly(&ended) { return anomaly; }
+    match status::decode_refusal(&ended) {
+        Ok(Some(refusal)) => return status::refused(&refusal),
+        Ok(None) => {}
+        Err(_) => return malformed(),
+    }
+    let kind = match ended.code() {
+        Code::Unauthenticated => Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
+        Code::PermissionDenied => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        Code::InvalidArgument | Code::OutOfRange => Kind::Incorrect(IncorrectKind::Invalid),
+        Code::Unimplemented => Kind::Unsupported(UnsupportedKind::Unsupported),
+        Code::ResourceExhausted => Kind::Busy(BusyKind::ResourceExhausted),
+        Code::Internal | Code::DataLoss => Kind::Fault(FaultKind::Internal),
+        Code::Ok | Code::Cancelled | Code::Unknown | Code::DeadlineExceeded | Code::NotFound | Code::AlreadyExists
+        | Code::FailedPrecondition | Code::Aborted | Code::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
+    };
+    Anomaly::from_code(kind.code(), ended.message()).with_prior_use_unknown()
+}
+
+/// A call that got no answer in the time that it has.
+pub(crate) fn unanswered() -> Anomaly {
+    Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), "The server did not answer in time").with_prior_use_unknown()
+}
+
+pub(crate) fn from_database(id: DatabaseId, told: &Bytes) -> Result<(), Anomaly> {
+    if told.as_ref() == id.0.as_slice() { Ok(()) } else { Err(malformed()) }
+}
+
+pub(crate) fn cut(id: DatabaseId, cut: &proto::Cut) -> Result<TimedCut, Anomaly> {
+    from_database(id, &cut.database_id)?;
+    typed::epochs::cut_from_wire(cut).map_err(unreadable)
+}
+
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message) }
+
+pub(crate) fn query(ask: &Ask) -> Result<proto::Query, Anomaly> {
+    if ask.query.section_after.is_some() { return Err(invalid("A continuation stands beside its query")); }
+    let after = ask.after.as_ref().map(|after| {
+        let cursor = proto::SectionCursor::decode(after.as_bytes()).map_err(|_| invalid("The continuation is not one of this database"))?;
+        SealedSectionCursor::from_wire(&cursor).map_err(|_| invalid("The continuation is not one of this database"))
+    }).transpose()?;
+    // Nothing is sent for a query that has no form on the wire, so nothing was applied.
+    typed::query_to_wire(&ask.query, after.as_ref()).map_err(|status| invalid(status.message()))
+}
+
+/// Reads the one page of a read.
+pub(crate) fn page(id: DatabaseId, asked: &ReadRequest, page: &proto::ReadPage) -> Result<ReadPage, Anomaly> {
+    let cut = cut(id, page.cut.as_ref().ok_or_else(malformed)?)?;
+    let at = cut.basis.version();
+    let fits = match asked.at {
+        ReadAt::Head => true,
+        ReadAt::Exact(version) => at == version,
+        ReadAt::AtLeast(version) => at >= version,
+    };
+    if !fits || !page.complete || page.answers.len() != asked.asks.len() { return Err(malformed()); }
+    let definitions = page.definitions.iter().map(|definition| typed::definition(definition).map(|decoded| std::sync::Arc::new(decoded.def)))
+        .collect::<Result<Vec<_>, _>>().map_err(unreadable)?;
+    let answers = asked.asks.iter().zip(&page.answers).map(|(ask, wire)| {
+        let def = definitions.iter().find(|def| def.table == ask.query.predicate.table).ok_or_else(malformed)?;
+        let decoded = typed::answer(def, wire).map_err(unreadable)?;
+        let observation = match (asked.record, decoded.recorded_answer) {
+            (true, Some(sealed)) => Some(AnswerObservation { sealed: sealed.to_vec(), recipe: decoded.answer_recipe.to_vec() }),
+            _ => None,
+        };
+        let carried = |cursor: SealedSectionCursor| Ok::<_, Anomaly>(Continuation::from_bytes(cursor.to_wire().encode_to_vec()));
+        Ok(Answered { def: def.clone(), answer: decoded.answer.carry(carried, |_| ())?, observation })
+    }).collect::<Result<_, Anomaly>>()?;
+    Ok(ReadPage { cut, order_time: page.order_time_micros.map(Timestamp), answers })
+}
+
+/// Reads the last reply to a submission. Everything that cannot be read leaves its outcome unknown.
+pub(crate) fn decision(id: DatabaseId, reply: &proto::SubmitReply) -> Result<Decision, SubmitError> {
+    use proto::submit_reply::Outcome;
+    let unknown = SubmitError::Unknown;
+    from_database(id, &reply.database_id).map_err(unknown)?;
+    match reply.outcome.as_ref().ok_or_else(|| unknown(malformed()))? {
+        Outcome::Applied(applied) => applied_at(id, applied, false),
+        Outcome::ErasedLate(late) => applied_at(id, late.applied.as_ref().ok_or_else(|| unknown(malformed()))?, true),
+        Outcome::Validated(validated) => validated_at(id, validated).map_err(unknown),
+        Outcome::Refusal(refusal) => refused(refusal, reply.refusal_site),
+        Outcome::AnswerErased(_) => Err(SubmitError::Forgotten(Anomaly::from_code(
+            Kind::Conflict(ConflictKind::RetryHistoryLost).code(), "The submission was applied, and its answer was erased",
+        ))),
+        Outcome::Decided(_) => Err(unknown(malformed())),
+    }
+}
+
+fn applied_at(id: DatabaseId, wire: &proto::Applied, late: bool) -> Result<Decision, SubmitError> {
+    let evidence = wire.cut.as_ref().ok_or_else(malformed).and_then(|at| cut(id, at))
+        .and_then(|_| typed::outcome::applied(id, wire).map_err(unreadable)).map_err(SubmitError::Unknown)?;
+    Ok(match Decision::of(Ok(evidence))? {
+        Decision::Applied(applied) => Decision::Applied(Applied { late, ..applied }),
+        other => other,
+    })
+}
+
+fn validated_at(id: DatabaseId, wire: &proto::Validated) -> Result<Decision, Anomaly> {
+    let named = wire.cut.as_ref().ok_or_else(malformed)?;
+    from_database(id, &named.database_id)?;
+    let through = Version(named.position.ok_or_else(malformed)?);
+    Ok(Decision::Validated {
+        head: Head { cut: LogCut { log: LogId::of(id), through }, time: named.time_micros.map(Timestamp) },
+        branch: if wire.took_alternative.ok_or_else(malformed)? { Branch::Alternative } else { Branch::Primary },
+    })
+}
+
+fn refused(refusal: &proto::Refusal, site: Option<i32>) -> Result<Decision, SubmitError> {
+    let unreadable = || SubmitError::Unknown(malformed());
+    let site = site.map(proto::SubmitSite::try_from).transpose().map_err(|_| unreadable())?;
+    let reason = refusal.reason.as_ref().ok_or_else(|| SubmitError::Unknown(status::refused(refusal)))?;
+    let judged = typed::submit_refusal_from_wire(reason, site).map_err(|_| unreadable())?;
+    let doubted = refusal.effect() != proto::refusal::Effect::NotApplied;
+    match judged {
+        Some(judged) if refusal.recorded_cut.is_some() => Decision::of(Ok(Evidence::Refused(judged))),
+        Some(judged) => unrecorded(judged, doubted, refusal),
+        None if refusal.recorded_cut.is_some() => Err(unreadable()),
+        None => {
+            let anomaly = status::refused(refusal);
+            Err(match anomaly.kind {
+                Kind::Conflict(ConflictKind::RetryHistoryLost | ConflictKind::RetryAnotherPlace) => SubmitError::Forgotten(anomaly),
+                _ if anomaly.effect() == OutcomeEffect::MayHaveApplied => SubmitError::Unknown(anomaly),
+                _ => SubmitError::NotApplied(anomaly),
+            })
+        }
+    }
+}
+
+/// A refusal of this send. If the server doubts the key, only a refusal that speaks of the key itself settles anything.
+fn unrecorded(judged: Refusal, doubted: bool, refusal: &proto::Refusal) -> Result<Decision, SubmitError> {
+    match Decision::of(Err(judged)) {
+        Err(SubmitError::Forgotten(anomaly)) => Err(SubmitError::Forgotten(anomaly)),
+        Ok(decision) if !doubted || decision.settles_the_key() => Ok(decision),
+        Err(error) if !doubted => Err(error),
+        _ => Err(SubmitError::Unknown(status::refused(refusal))),
+    }
+}
+
+/// How a feed ends at a cursor that no page follows. `None` for any other refusal.
+pub(crate) fn expired(id: DatabaseId, refusal: &proto::Refusal) -> Result<Option<Rebuild>, Anomaly> {
+    use proto::refusal::cursor_expired::{End, Restores};
+    let Some(Reason::CursorExpired(expired)) = &refusal.reason else { return Ok(None) };
+    let (End::Retired(at) | End::Cut(at) | End::Reread(at) | End::Anew(at)) = expired.end.as_ref().ok_or_else(malformed)?;
+    from_database(id, &at.database_id)?;
+    let last_restore = match expired.restores.as_ref().ok_or_else(malformed)? {
+        Restores::NoRestore(_) => None,
+        Restores::LastRestore(restored) => Some(restore(restored)?),
+    };
+    Ok(Some(Rebuild { at_least: Some(Version(at.position.ok_or_else(malformed)?)), last_restore }))
+}
+
+pub(crate) fn restore(restored: &proto::ChangesRestored) -> Result<LastRestore, Anomaly> {
+    Ok(LastRestore {
+        cap: Version(restored.cap.ok_or_else(malformed)?), at: Version(restored.at.ok_or_else(malformed)?),
+        cap_time: restored.cap_time_micros.map(Timestamp),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use proto::{RefusalEffect, refusal, submit_reply::Outcome};
+    use rtdb_typed::submit::WindowSide;
+
+    use super::*;
+
+    const ID: DatabaseId = DatabaseId([7; 16]);
+
+    fn at(position: u64) -> proto::Cut {
+        proto::Cut { database_id: ID.0.to_vec().into(), position: Some(position), time_micros: Some(9) }
+    }
+
+    fn told(outcome: Outcome) -> Result<Decision, SubmitError> {
+        decision(ID, &proto::SubmitReply { database_id: ID.0.to_vec().into(), outcome: Some(outcome), ..Default::default() })
+    }
+
+    fn late() -> Reason { Reason::OutsideWindow(refusal::OutsideWindow { side: refusal::outside_window::Side::Late.into() }) }
+
+    #[test]
+    fn a_refusal_is_recorded_only_if_it_names_its_cut() {
+        let refusal = Refusal::OutsideWindow(WindowSide::Late);
+        assert_eq!(
+            told(Outcome::Refusal(proto::Refusal::recorded(at(4), late()))),
+            Ok(Decision::Refused { refusal: refusal.clone(), recorded: true }),
+        );
+        let unrecorded = proto::Refusal::new(late(), RefusalEffect::NotApplied);
+        assert_eq!(told(Outcome::Refusal(unrecorded)), Ok(Decision::Refused { refusal, recorded: false }));
+    }
+
+    #[test]
+    fn a_doubted_refusal_leaves_the_outcome_unknown_unless_it_speaks_of_the_key() {
+        let doubted = |reason| told(Outcome::Refusal(proto::Refusal::new(reason, RefusalEffect::MayHaveApplied)));
+        assert!(matches!(doubted(late()), Err(SubmitError::Unknown(_))));
+        assert!(matches!(doubted(Reason::Unavailable(proto::Empty {})), Err(SubmitError::Unknown(_))));
+        assert!(matches!(doubted(Reason::KeyConflict(proto::Empty {})), Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. })));
+        assert!(matches!(doubted(Reason::KeyExpired(proto::Empty {})), Err(SubmitError::Forgotten(_))));
+        assert!(matches!(doubted(Reason::RetryHistoryLost(proto::Empty {})), Err(SubmitError::Forgotten(_))));
+    }
+
+    #[test]
+    fn a_reply_that_cannot_be_read_settles_nothing() {
+        let foreign = proto::SubmitReply {
+            database_id: vec![8; 16].into(), outcome: Some(Outcome::Refusal(proto::Refusal::recorded(at(4), late()))), ..Default::default()
+        };
+        assert!(matches!(decision(ID, &foreign), Err(SubmitError::Unknown(_))));
+        for outcome in [
+            Outcome::Applied(proto::Applied::default()), Outcome::Validated(proto::Validated { cut: Some(at(3)), took_alternative: None }),
+            Outcome::Refusal(proto::Refusal::default()), Outcome::ErasedLate(proto::ErasedLate::default()),
+        ] {
+            assert!(matches!(told(outcome), Err(SubmitError::Unknown(_))));
+        }
+    }
+
+    #[test]
+    fn a_status_without_details_does_not_say_that_nothing_was_applied() {
+        assert_eq!(failed(Status::unavailable("reset")).effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(failed(status::invalid_request_status("no")).effect(), OutcomeEffect::NotApplied);
+    }
+
+    #[test]
+    fn an_expired_cursor_tells_from_where_to_read_again() {
+        use refusal::cursor_expired::{End, Restores};
+        let ended = |restores| proto::Refusal::new(
+            Reason::CursorExpired(refusal::CursorExpired { end: Some(End::Retired(at(12))), restores }), RefusalEffect::NotApplied,
+        );
+        assert_eq!(
+            expired(ID, &ended(Some(Restores::NoRestore(proto::Empty {})))),
+            Ok(Some(Rebuild { at_least: Some(Version(12)), last_restore: None })),
+        );
+        assert!(expired(ID, &ended(None)).is_err());
+        assert_eq!(expired(ID, &proto::Refusal::new(late(), RefusalEffect::NotApplied)), Ok(None));
+    }
+}

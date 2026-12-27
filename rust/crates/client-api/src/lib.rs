@@ -1,0 +1,99 @@
+//! What a caller of one RTDB database can ask of it, wherever the database runs.
+//!
+//! `rtdb-embedded` answers [`Database`] from a directory of this process, and `rtdb-client` from a cell over gRPC.
+//! A handle is bound to one database and one authority when it is made, so no call names either.
+//! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
+
+mod decision;
+mod feed;
+mod read;
+
+use async_trait::async_trait;
+use rtdb_history::history_pin::{PinClass, RaisedFloor};
+use rtdb_typed::submit::{EraseUnits, Mutation, Refusal, Submit};
+use rtdb_value::{
+    coord::{DatabaseId, LogId, TimedCut, Version},
+    error::{Anomaly, IncorrectKind, Kind},
+    retry_identity::RetryIdentity,
+    timestamp::Timestamp,
+};
+
+pub use decision::{Applied, Decision, Settlement, SubmitError, closing_request};
+pub use feed::{ChangeEvent, ChangePage, Feed, Follow, Rebuild};
+pub use read::{Answered, Ask, Continuation, ReadAt, ReadPage, ReadRequest};
+
+/// A hold on the history after one version, under a name of the caller's choice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Pin {
+    /// Scoped to the authority of the handle. The same id again renews the hold.
+    pub id: u64,
+    /// Every version after this one stays readable by a feed.
+    pub after: Version,
+    pub until: Timestamp,
+    pub class: PinClass,
+}
+
+/// One RTDB database under one authority.
+///
+/// A future that is dropped ends the wait and nothing else. A submission that was dropped may still be decided, so its caller
+/// treats it as [`SubmitError::Unknown`].
+#[async_trait]
+pub trait Database: Send + Sync {
+    fn id(&self) -> DatabaseId;
+
+    /// Decides one request. A decision is durable before it is returned, and the same request again gets the same decision.
+    async fn submit(&self, request: &Submit) -> Result<Decision, SubmitError>;
+
+    /// Answers every ask at one cut.
+    async fn read(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly>;
+
+    /// Waits until the database commits something after the cursor, and returns the first page that follows it. The page holds
+    /// whole commits and can hold none, where nothing up to its end is selected. The caller goes on from the end of the page.
+    async fn changes(&self, follow: &Follow) -> Result<Feed, Anomaly>;
+
+    /// Holds the history after a version, and returns the cut at which the hold was recorded.
+    async fn pin(&self, pin: Pin) -> Result<TimedCut, Anomaly>;
+
+    /// Ends a hold. A hold that is not there is an end that already happened.
+    async fn unpin(&self, id: u64) -> Result<(), Anomaly>;
+
+    /// Gives up the history below `floor`, as far as no pin or hold keeps it. The answer names what stopped it.
+    async fn raise_floor(&self, floor: Version) -> Result<RaisedFloor<TimedCut>, Anomaly>;
+
+    /// Finds out what became of a request whose answer was lost, and closes its key if nothing did.
+    ///
+    /// The closing request has the key of `request` and a window that ended long ago, so whichever of the two is ordered first
+    /// excludes the other. An error settles nothing, and the call can be repeated. Give the request exactly as it was sent.
+    async fn settle(&self, request: &Submit) -> Result<Settlement, Anomaly> {
+        match self.submit(&closing_request(request)).await {
+            Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. }) => {},
+            closing => return decision::closed(closing),
+        }
+        decision::recovered(self.submit(request).await)
+    }
+
+    /// Retires every row of a scope, now and for good: the units of the scope are closed, no read at or after the decision
+    /// returns a row that depends on one, and no later write can use one.
+    ///
+    /// A scope is the set of erasure units that its rows were written under. The bytes are removed afterwards, under the
+    /// deadline of the erase, and the decision does not wait for that.
+    async fn retire_scope(&self, retry_key: RetryIdentity, scope: EraseUnits) -> Result<Decision, SubmitError> {
+        self.submit(&Submit {
+            database_id: LogId::of(self.id()).bytes(), retry_key, guards: Vec::new(), ops: vec![Mutation::Erase(scope)],
+            alternative: None, within: None, fence_lineage: None, blinding: None,
+        }).await
+    }
+}
+
+/// Refuses a submission that names the log of another database.
+pub fn require_log(id: DatabaseId, request: &Submit) -> Result<(), SubmitError> {
+    if request.database_id == LogId::of(id).bytes() { return Ok(()); }
+    Err(SubmitError::NotApplied(invalid("The submission names another database")))
+}
+
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message) }
+
+#[cfg(test)]
+mod tests;

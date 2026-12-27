@@ -121,7 +121,7 @@ What is left:
 - **`AdmitPublicationPart`, `Publish`, `PublishPages` and `Abandon` are still served.** Bijection's `store_hosted` calls them. They go, with the staging directory of the writer and `rtdb_adapter_api::typed::publication`, once it has stopped.
 - **A staged publication can still be larger than a batch**: its parts together have no limit but the staging stock and the log record. A batch above `SUBMIT_BATCH` has to become two.
 - **An erase beside other edits** is executed last in the embedded database. The hosted `Submit` executes it where it stands.
-- **`rtdb-client` has not landed.** It needs nothing for a large batch except to send it.
+- **`rtdb-client` sends a batch as it is** ([client.md](client.md)). It is built and unverified, and no caller uses it yet.
 
 ## What the names hide
 

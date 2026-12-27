@@ -130,6 +130,13 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== One interface for an embedded and a hosted database
+
+`rtdb-client-api` declares `Database`: submit, settle, read, follow changes, pin, raise the floor and retire a scope.
+`rtdb_embedded::Session` answers it from a directory, and the new crate `rtdb-client` from a cell over `rtdb.data.v1`.
+The hosted client owns its connections, the second copy of a slow exact read, the order of submissions that meet, the change feed and the retries.
+`dev/architecture/client.md` states what both promise and where they differ.
+
 === One Submit takes a batch of up to 8 MiB
 
 `Submit` admits 8192 guards, 8192 mutations and 8 MiB in one request, in place of 2048, 2048 and 4 MiB, and `Capabilities.append_envelope` says so.

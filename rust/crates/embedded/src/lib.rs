@@ -5,6 +5,7 @@
 //! host projection to a group-capable writer. [`Linked`] publishes a whole
 //! family and its projection under one directory barrier. Each uses the
 //! existing typed judge and recovery fold in `rtdb-typed-memory`.
+//! [`Session`] answers the interface that `rtdb-client` answers for a hosted database.
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(
@@ -25,6 +26,7 @@ mod log;
 mod record;
 mod registered;
 pub mod replica;
+mod session;
 pub mod sim_fs;
 #[cfg(feature = "sim")]
 mod simulation;
@@ -45,6 +47,7 @@ pub use rtdb_effects::journal::JournalDirectory;
 use rtdb_history::decision_log::{CreateLog, DecisionLog, OpenLog, ReplayLog, Tip};
 #[cfg(feature = "sim")]
 pub use simulation::Simulation;
+pub use session::Session;
 pub use site::AlreadyOpen;
 
 /// A directory that one log owns.

@@ -109,6 +109,16 @@ class Architecture(unittest.TestCase):
         for name in ('rtdb-session', 'rtdb-database', 'rtdb-adapter-api'):
             self.assertFalse(ideal.permits('rtdb-analytical-client', name, 'normal'))
 
+    def test_the_hosted_client_and_the_embedded_database_share_the_interface_alone(self):
+        for name in ('rtdb-client-api', 'rtdb-adapter-api', 'rtdb-trust', 'rtdb-wire'):
+            self.assertTrue(ideal.permits('rtdb-client', name, 'normal'), name)
+        for name in ('rtdb-session', 'rtdb-database', 'rtdb-cell', 'rtdb-embedded', 'rtdb-typed-memory'):
+            self.assertFalse(ideal.permits('rtdb-client', name, 'normal'), name)
+        self.assertEqual(ideal.MAP['rtdb-client-api'], 'Foundation')
+        self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-client-api', 'normal'))
+        for name in ('rtdb-embedded', 'rtdb-ffi'):
+            self.assertFalse(ideal.permits(name, 'rtdb-client', 'normal'), name)
+
     def test_only_the_directory_adapter_opens_local_logkeeper(self):
         packages = {name: package() for name in ideal.MAP}
         packages['rtdb-embedded'] = package([
@@ -251,6 +261,12 @@ class Architecture(unittest.TestCase):
             ('rtdb-adapter-api', 'rtdb-database'),
             ('rtdb-adapter-api', 'rtdb-session'),
             ('rtdb-adapter-server', 'rtdb-session'),
+            ('rtdb-embedded', 'hyper'),
+            ('rtdb-embedded', 'rtdb-client'),
+            ('rtdb-embedded', 'tonic'),
+            ('rtdb-ffi', 'hyper'),
+            ('rtdb-ffi', 'rtdb-client'),
+            ('rtdb-ffi', 'tonic'),
             ('rtdb-flight-sql', 'rtdb-catalog'),
             ('rtdb-flight-sql', 'rtdb-cow-tree'),
             ('rtdb-flight-sql', 'rtdb-erase-ledger'),

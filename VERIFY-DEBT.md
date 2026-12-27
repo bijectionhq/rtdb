@@ -10772,3 +10772,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **refactor(erasure,lineage,unit-store): a lost region ends under a registered trust root (2026-12-27, by reading).** `UnitStore::with_statement_roots` names the root, and `settlement/lost_regions.rs` names no signer.
   Owes the build and tests of `rtdb-unit-store`, `rtdb-lineage`, `rtdb-erasure`, `rtdb-cell` and `rtdb-host`. Nothing was compiled or run.
   Open: the port in `rtdb-keys` is still named `ControlStatements`, and `CertifiedControl` is still a field of the signed statement.
+- **feat(client-api,embedded,client): one interface for an embedded and a hosted database (2026-12-27, by reading).** `rtdb-client-api` declares `Database`, `rtdb_embedded::Session` and the new `rtdb-client` answer it. `status::refused`, `typed::submit_refusal_from_wire` and `typed::changes::from_wire_untyped` read what the server writes. `errors::BASIS_AHEAD` moved from `rtdb-fold-persisted` to `rtdb-value`.
+  Owes the build and tests of `rtdb-client-api`, `rtdb-client`, `rtdb-embedded` (new: `tests/session.rs`), `rtdb-adapter-api`, `rtdb-typed`, `rtdb-history`, `rtdb-value`, `rtdb-fold-persisted`, `rtdb-database`, `rtdb-cell`, `rtdb-adapter-server`, `rtdb-conformance` and `rtdb-host`, and clippy.
+  `Cargo.lock` was edited by hand. Owes `cargo metadata --locked`, `tools/crate-graph/check.py` with its tests, `allium check` of `spec/transaction.allium`, and a regenerated census and inventory.
+  Owes a run of `HostedDatabase` against a cell. No test drives it whole.

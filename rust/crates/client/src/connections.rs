@@ -1,0 +1,132 @@
+//! The HTTP/2 connections to one cell.
+use std::{net::SocketAddr, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
+
+use bijection_effects::{Entropy, Monotonic};
+use rtdb_adapter_api::DataClient;
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
+use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
+
+use crate::hedge::Hedges;
+
+/// Calls and feeds have connections of their own. A feed holds its stream for as long as it is followed, and a connection
+/// carries a bounded number of streams, so feeds would otherwise take the room of the calls.
+const CALL_CONNECTIONS: usize = 8;
+const FEED_CONNECTIONS: usize = 4;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A connection with an open stream that answers no ping for this long is given up.
+const PING_EVERY: Duration = Duration::from_secs(15);
+const PING_TIMEOUT: Duration = Duration::from_secs(5);
+/// The largest window that HTTP/2 has. Each stream is bounded on its own, so a stalled one never holds up the others.
+const CONNECTION_WINDOW: u32 = (1 << 31) - 1;
+const STREAM_WINDOW: u32 = 256 << 10;
+/// The largest message that a server of `rtdb.data.v1` sends.
+const MAX_ANSWER_BYTES: usize = 64 << 20;
+
+/// The time and the randomness of the client, which its host supplies.
+#[derive(Clone)]
+pub struct Effects {
+    pub clock: Arc<dyn Monotonic>,
+    pub entropy: Arc<dyn Entropy>,
+}
+
+/// Where a cell is reached. Every origin is authenticated or on this machine.
+#[derive(Clone, Debug)]
+pub struct Origin(Endpoint);
+
+impl Origin {
+    /// `uri` has the scheme `https`. `tls` names the authority of the server and holds the certificate of the caller.
+    pub fn tls(uri: String, tls: ClientTlsConfig) -> Result<Self, Anomaly> {
+        let endpoint = Endpoint::from_shared(uri).map_err(|error| refused(&error.to_string()))?;
+        if endpoint.uri().scheme_str() != Some("https") { return Err(refused("A cell is reached over https")); }
+        endpoint.tls_config(tls).map(|endpoint| Self(tuned(endpoint))).map_err(|error| refused(&error.to_string()))
+    }
+
+    /// A cell of this machine without TLS, for development and tests.
+    pub fn loopback(address: SocketAddr) -> Result<Self, Anomaly> {
+        if !address.ip().is_loopback() { return Err(refused("Only a loopback address is reached without TLS")); }
+        Endpoint::from_shared(format!("http://{address}")).map(|endpoint| Self(tuned(endpoint))).map_err(|error| refused(&error.to_string()))
+    }
+}
+
+fn refused(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message) }
+
+fn tuned(endpoint: Endpoint) -> Endpoint {
+    endpoint.connect_timeout(CONNECT_TIMEOUT).tcp_nodelay(true).initial_connection_window_size(CONNECTION_WINDOW)
+        .initial_stream_window_size(STREAM_WINDOW).http2_keep_alive_interval(PING_EVERY).keep_alive_timeout(PING_TIMEOUT)
+}
+
+/// Connections that are opened when they are first used and opened again after they end.
+struct Lanes {
+    first: Channel,
+    rest: Vec<Channel>,
+    next: AtomicUsize,
+}
+
+/// One connection of a set.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Lane(usize);
+
+impl Lane {
+    /// The connection beside this one, for a second copy.
+    pub(crate) fn beside(self) -> Self { Self(self.0.wrapping_add(1)) }
+}
+
+impl Lanes {
+    fn open(endpoint: &Endpoint, count: usize) -> Self {
+        let rest = (1..count).map(|_| endpoint.connect_lazy()).collect();
+        Self { first: endpoint.connect_lazy(), rest, next: AtomicUsize::new(0) }
+    }
+
+    fn turn(&self) -> Lane { Lane(self.next.fetch_add(1, Ordering::Relaxed)) }
+
+    fn client(&self, lane: Lane) -> DataClient<Channel> {
+        let channel = match lane.0 % (self.rest.len() + 1) {
+            0 => &self.first,
+            at => self.rest.get(at - 1).unwrap_or(&self.first),
+        };
+        DataClient::new(channel.clone()).max_decoding_message_size(MAX_ANSWER_BYTES)
+    }
+}
+
+/// The connections of a process to one cell. All its databases there share them and the budget of second copies.
+pub struct Connections {
+    calls: Lanes,
+    feeds: Lanes,
+    pub(crate) hedges: Hedges,
+    pub(crate) effects: Effects,
+}
+
+impl Connections {
+    /// Connects to nothing yet. Call it inside a Tokio runtime, which then drives the connections.
+    pub fn new(origin: &Origin, effects: Effects) -> Self {
+        Self {
+            calls: Lanes::open(&origin.0, CALL_CONNECTIONS), feeds: Lanes::open(&origin.0, FEED_CONNECTIONS), hedges: Hedges::new(), effects,
+        }
+    }
+
+    pub(crate) fn turn(&self) -> Lane { self.calls.turn() }
+
+    pub(crate) fn call(&self, lane: Lane) -> DataClient<Channel> { self.calls.client(lane) }
+
+    pub(crate) fn feed(&self) -> DataClient<Channel> { self.feeds.client(self.feeds.turn()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_origin_without_tls_is_on_this_machine() {
+        assert!(Origin::loopback("127.0.0.1:7000".parse().unwrap()).is_ok());
+        assert!(Origin::loopback("[::1]:7000".parse().unwrap()).is_ok());
+        assert!(Origin::loopback("10.0.0.1:7000".parse().unwrap()).is_err());
+        assert!(Origin::tls("http://cell.example:7000".into(), ClientTlsConfig::new()).is_err());
+    }
+
+    #[test]
+    fn a_second_copy_never_shares_the_connection_of_the_first() {
+        for at in 0..2 * CALL_CONNECTIONS {
+            assert_ne!(Lane(at).0 % CALL_CONNECTIONS, Lane(at).beside().0 % CALL_CONNECTIONS);
+        }
+    }
+}

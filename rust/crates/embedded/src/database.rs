@@ -389,6 +389,12 @@ impl EmbeddedDatabase {
         })
     }
 
+    /// Gives up the history below `floor`, as far as no pin keeps it. The caller names the version, so the clock has no say.
+    pub fn raise_floor(&mut self, floor: Version) -> io::Result<Result<RaisedFloor<TimedCut>, Anomaly>> {
+        self.compact()?;
+        self.owner.local.reclaim(floor)
+    }
+
     fn at_end_of_life<T>(
         &mut self, work: impl FnOnce(&mut LocalDatabase, Timestamp) -> io::Result<T>,
     ) -> io::Result<Lifetime<T>> {

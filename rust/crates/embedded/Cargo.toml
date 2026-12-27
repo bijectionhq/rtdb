@@ -13,6 +13,7 @@ sim = ["logkeeper-local/sim"]
 test-support = ["logkeeper-local/test-support", "rtdb-typed-memory/test-support"]
 
 [dependencies]
+async-trait.workspace = true
 bijection-effects.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
@@ -21,6 +22,7 @@ logkeeper-contract.workspace = true
 logkeeper-durable.workspace = true
 logkeeper-local.workspace = true
 parking_lot.workspace = true
+rtdb-client-api.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
 rtdb-typed.workspace = true

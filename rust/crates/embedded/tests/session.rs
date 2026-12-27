@@ -1,0 +1,156 @@
+//! The embedded database behind the interface that a hosted one has.
+use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
+
+use rtdb_client_api::{ChangeEvent, Database, Decision, Feed, Follow, Pin, ReadAt, ReadRequest, Settlement, SubmitError};
+use rtdb_embedded::{EmbeddedDatabase, Session};
+use rtdb_history::history_pin::PinClass;
+use rtdb_typed::{
+    changes::ChangeAction,
+    filter::{Predicate, ValidSelect},
+    interest::{ChangeProjection, Selection},
+    query::{Answer, Projection, Query, Shape},
+    submit::{EraseUnits, Mutation, Refusal},
+};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, retry_identity::RetryIdentity, scope::ScopeFilter, timestamp::Timestamp};
+
+mod common;
+use common::*;
+
+fn open() -> (tempfile::TempDir, Session) {
+    let parent = tempfile::tempdir().unwrap();
+    let database = EmbeddedDatabase::open_local(parent.path().join("db"), config()).unwrap();
+    (parent, Session::new(database, PRINCIPAL, ScopeFilter::Unrestricted).unwrap())
+}
+
+fn commit(session: &Session, tag: u8, ops: Vec<Mutation>) -> Version {
+    match wait(session.submit(&request(tag, ops))) {
+        Ok(Decision::Applied(applied)) => applied.head.cut.through,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn notes(at: ReadAt) -> ReadRequest {
+    let query = Query {
+        predicate: Predicate {
+            table: table(), places: [PLACE.to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+        },
+        shape: Shape::Rows { project: Projection::All, order: vec![], limit: 100, after: None },
+        staged: Default::default(), section_after: None,
+    };
+    ReadRequest { at, asks: vec![query.into()], ..Default::default() }
+}
+
+fn count(session: &Session, at: ReadAt) -> usize {
+    match &wait(session.read(&notes(at))).unwrap().answers[0].answer {
+        Answer::Rows { rows, .. } => rows.len(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn follow(after: Version, limit_commits: u32) -> Follow {
+    let selection = Selection {
+        table: table(), places: Default::default(), families: Default::default(), filter: None, projection: ChangeProjection::Full,
+    };
+    Follow { selection, after, limit_commits }
+}
+
+#[test]
+fn a_session_is_shared_between_threads_as_any_database() {
+    let (_parent, session) = open();
+    let session: Arc<dyn Database> = Arc::new(session);
+    assert_eq!(std::thread::spawn(move || session.id()).join().unwrap(), DatabaseId(ID));
+}
+
+#[test]
+fn the_same_request_again_has_the_same_decision() {
+    let (_parent, session) = open();
+    let first = commit(&session, 1, vec![define()]);
+    assert_eq!(commit(&session, 1, vec![define()]), first);
+    let other = wait(session.submit(&request(1, vec![put(1, "other")])));
+    assert!(matches!(other, Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. })));
+}
+
+#[test]
+fn a_read_is_at_the_cut_that_it_names() {
+    let (_parent, session) = open();
+    let empty = commit(&session, 1, vec![define()]);
+    let head = commit(&session, 2, vec![put(1, "a")]);
+    assert_eq!((count(&session, ReadAt::Head), count(&session, ReadAt::AtLeast(head)), count(&session, ReadAt::Exact(empty))), (1, 1, 0));
+    let ahead = wait(session.read(&notes(ReadAt::AtLeast(Version(head.0 + 9))))).unwrap_err();
+    assert_eq!(ahead.kind, Kind::Busy(BusyKind::BasisAhead));
+}
+
+#[test]
+fn a_follower_waits_for_a_commit_and_goes_on_from_the_page() {
+    let (_parent, session) = open();
+    let after = commit(&session, 1, vec![define()]);
+    let asked = follow(after, 0);
+    let mut waiting = pin!(session.changes(&asked));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(waiting.as_mut().poll(&mut context).is_pending());
+    assert_eq!(count(&session, ReadAt::Head), 0);
+    assert!(waiting.as_mut().poll(&mut context).is_pending());
+
+    let first = commit(&session, 2, vec![put(1, "a"), put(2, "b")]);
+    let second = commit(&session, 3, vec![put(3, "c")]);
+    let Poll::Ready(Ok(Feed::Page(page))) = waiting.as_mut().poll(&mut context) else { panic!("the commit wakes the follower") };
+    assert_eq!(page.through.basis.version(), second);
+    assert_eq!(page.commits.iter().map(|commit| (commit.at, commit.events.len())).collect::<Vec<_>>(), [(first, 2), (second, 1)]);
+    assert!(matches!(&page.commits[1].events[0], ChangeEvent::Row { change, .. } if matches!(change.action, ChangeAction::Put(_))));
+
+    let Ok(Feed::Page(page)) = wait(session.changes(&follow(after, 1))) else { panic!("a page") };
+    assert_eq!((page.through.basis.version(), page.commits.len()), (first, 1));
+}
+
+#[test]
+fn a_request_that_was_never_sent_is_excluded_for_good() {
+    let (_parent, session) = open();
+    commit(&session, 1, vec![define()]);
+    let lost = request(2, vec![put(1, "a")]);
+    assert_eq!(wait(session.settle(&lost)), Ok(Settlement::Excluded));
+    assert_eq!(wait(session.settle(&lost)), Ok(Settlement::Excluded));
+    assert!(matches!(wait(session.submit(&lost)), Ok(Decision::Refused { refusal: Refusal::KeyConflict, .. })));
+    assert_eq!(count(&session, ReadAt::Head), 0);
+}
+
+#[test]
+fn a_request_that_was_applied_settles_to_its_decision() {
+    let (_parent, session) = open();
+    commit(&session, 1, vec![define()]);
+    let version = commit(&session, 2, vec![put(1, "a")]);
+    let Ok(Settlement::Decided(Decision::Applied(applied))) = wait(session.settle(&request(2, vec![put(1, "a")]))) else { panic!("decided") };
+    assert_eq!(applied.head.cut.through, version);
+}
+
+#[test]
+fn a_retired_scope_takes_its_rows_and_no_others() {
+    let (_parent, session) = open();
+    commit(&session, 1, vec![define()]);
+    commit(&session, 2, vec![put_of(1, "a", b"0123456789abcdef"), put(2, "b")]);
+    let scope = EraseUnits { units: [b"0123456789abcdef".to_vec()].into(), permit: [1; 32], hold: None, requested_at: None };
+    let retired = wait(session.retire_scope(RetryIdentity::perpetual([5; 16]).unwrap(), scope));
+    assert!(matches!(retired, Ok(Decision::Applied(_))));
+    assert_eq!(count(&session, ReadAt::Head), 1);
+}
+
+#[test]
+fn a_pin_keeps_the_history_that_a_raise_would_take() {
+    let (_parent, session) = open();
+    let after = commit(&session, 1, vec![define()]);
+    let head = commit(&session, 2, vec![put(1, "a")]);
+    let now = wait(session.read(&notes(ReadAt::Head))).unwrap().cut.system_time;
+    let pin = Pin { id: 7, after, until: Timestamp(now.0 + HOUR), class: PinClass::Durable };
+    wait(session.pin(pin)).unwrap();
+    assert!(wait(session.raise_floor(head)).unwrap().clamp.is_some());
+    wait(session.unpin(7)).unwrap();
+    wait(session.unpin(7)).unwrap();
+    assert_eq!(wait(session.raise_floor(head)).unwrap().floor.basis.version(), head);
+}
+
+#[test]
+fn a_request_for_another_database_is_not_applied() {
+    let (_parent, session) = open();
+    let mut foreign = request(1, vec![define()]);
+    foreign.database_id = [3; 32];
+    assert!(matches!(wait(session.submit(&foreign)), Err(SubmitError::NotApplied(_))));
+}

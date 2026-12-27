@@ -3995,6 +3995,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-client"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bijection-effects",
+ "bytes",
+ "futures",
+ "parking_lot",
+ "prost",
+ "rtdb-adapter-api",
+ "rtdb-client-api",
+ "rtdb-domain",
+ "rtdb-history",
+ "rtdb-trust",
+ "rtdb-typed",
+ "rtdb-value",
+ "rtdb-wire",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
+name = "rtdb-client-api"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-history",
+ "rtdb-typed",
+ "rtdb-value",
+]
+
+[[package]]
 name = "rtdb-codec-derive"
 version = "0.1.0"
 dependencies = [
@@ -4236,6 +4268,7 @@ dependencies = [
 name = "rtdb-embedded"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bijection-effects",
  "bytes",
  "keyhome",
@@ -4245,6 +4278,7 @@ dependencies = [
  "logkeeper-keeper",
  "logkeeper-local",
  "parking_lot",
+ "rtdb-client-api",
  "rtdb-effects",
  "rtdb-history",
  "rtdb-typed",

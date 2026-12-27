@@ -35,6 +35,8 @@ rtdb-row-deadlines = { path = "rust/crates/row-deadlines" }
 rtdb-domain = { path = "rust/crates/domain" }
 rtdb-scalar = { path = "rust/crates/scalar" }
 rtdb-value = { path = "rust/crates/value" }
+rtdb-client = { path = "rust/crates/client" }
+rtdb-client-api = { path = "rust/crates/client-api" }
 rtdb-codec-derive = { path = "rust/crates/codec-derive" }
 rtdb-wire = { path = "rust/crates/wire" }
 rtdb-columnar = { path = "rust/crates/columnar" }

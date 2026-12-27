@@ -1,0 +1,63 @@
+//! Pages of whole commits.
+use rtdb_typed::{
+    changes::{ChangeAction, ChangeGroup, LastRestore, Replaced, RowChange},
+    interest::Selection,
+    model::TableName,
+};
+use rtdb_value::coord::{TimedCut, Version};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Follow {
+    pub selection: Selection,
+    /// Every commit up to this one is known to the caller, by a read or by an earlier page.
+    pub after: Version,
+    /// The most commits with changes in one page. Zero asks for as many as the database gives.
+    pub limit_commits: u32,
+}
+
+/// What follows a cursor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Feed {
+    Page(ChangePage),
+    /// The cursor lies in a span that a restore undid. Drop what came after `cap`, and go on from `at`.
+    Restored(LastRestore),
+    /// No page can tell of everything after the cursor.
+    Expired(Rebuild),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChangePage {
+    /// The page covers every version after the cursor up to this one.
+    pub through: TimedCut,
+    pub commits: Vec<ChangeGroup<ChangeEvent>>,
+}
+
+/// The caller reads again what it follows, in place of all that it holds, and goes on from the cut of that read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rebuild {
+    /// The new read is at this version or later. `None` for a cursor that names no version of this database.
+    pub at_least: Option<Version>,
+    pub last_restore: Option<LastRestore>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChangeEvent {
+    Row {
+        change: RowChange,
+        /// What a put says of the images it replaced.
+        replaced: Replaced,
+    },
+    /// Every row of the place whose key is in the range is gone. The end is a storage key.
+    ErasedRange { table: TableName, place: Vec<u8>, id: Vec<u8>, end: Option<Vec<u8>> },
+    /// An erase took rows of the table that the event cannot name. Read again what is followed of the table.
+    Unnamed { table: TableName },
+}
+
+impl ChangeEvent {
+    pub fn of_row(change: RowChange, replaced: Replaced) -> Self {
+        match change.action {
+            ChangeAction::ErasedAddress => Self::Unnamed { table: change.table },
+            _ => Self::Row { change, replaced },
+        }
+    }
+}

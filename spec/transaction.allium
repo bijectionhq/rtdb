@@ -2690,3 +2690,26 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 -- writer. An exhausted intake still answers an immutable replay or expiry.
 -- Birth and changed heads publish one intake epoch per turn. A stationary reply
 -- publishes none unless the same turn resolves another member's outstanding write.
+
+-- One interface answers for an embedded and for a hosted database, and dev/architecture/client.md states it.
+-- A handle keeps one place per submission. Two submissions meet if one names a row or a table that the other names.
+-- A guard counts as a write. A request that does not say which rows it reaches meets every other one.
+-- Submissions of one handle that meet are sent one after the other, in the order in which they were made, and a repeat keeps its place.
+-- Two handles have no order between them, and a place is no guard: another writer can still commit in between.
+entity ClientSubmissionPair {
+    same_handle: Boolean
+    footprints_meet: Boolean
+    earlier_settled: Boolean
+    later_sent: Boolean
+}
+
+invariant MeetingSubmissionsGoInTurn {
+    for pair in ClientSubmissionPair:
+        (pair.same_handle and pair.footprints_meet and pair.later_sent) implies pair.earlier_settled
+}
+
+-- A place is settled once its caller has an answer or has given the wait up. What was given up is unknown, not refused.
+-- Once one send has no answer, only a decision of the key itself settles the submission. Any other refusal speaks of its own send.
+-- Only a read at an exact cut that records nothing is asked for twice, and the copies stay within a twentieth of the reads and a small burst.
+-- A feed goes on at the end of the last page that its caller has. A page that starts elsewhere is never shown, and another feed is opened at the cursor.
+-- A page that states a loss is never shown either. The caller hears that it has to read again, at the end of that page or later.
