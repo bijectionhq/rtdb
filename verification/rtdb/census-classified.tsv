@@ -21850,11 +21850,11 @@ rust/crates/ipc/src/file.rs	seek	shell	read_step decides
 rust/crates/ipc/src/file.rs	with_header	shell	read_step decides
 rust/crates/ipc/src/fragment.rs	flush	shell	the fragment has no pending output after append
 rust/crates/ipc/src/fragment.rs	fmt	shell	writes only the length of the fragment to the formatter
-rust/crates/ipc/src/fragment.rs	into_ipc_buffer	shell	transfers the fragment and its reservation to the Arrow buffer owner
+rust/crates/ipc/src/fragment.rs	into_ipc_buffer	shell	transfers the fragment and its reservation to Bytes::from_owner and wraps the bytes in an Arrow Buffer
 rust/crates/ipc/src/fragment.rs	new	shell	creates an empty paid byte vector against the supplied budget
-rust/crates/ipc/src/fragment.rs	room_for	shell	passes the requested growth and any reservation error through PaidVec
-rust/crates/ipc/src/fragment.rs	truncate	shell	forwards the requested length to PaidVec
-rust/crates/ipc/src/fragment.rs	write	shell	appends through PaidVec and reports the full input length on success
+rust/crates/ipc/src/fragment.rs	room_for	shell	forwards the byte count and result through PaidVec::room_for, where paid_step::wants and paid_step::retry_size decide growth and retry
+rust/crates/ipc/src/fragment.rs	truncate	shell	passes the requested length to PaidVec::truncate, retaining the buffer and its reservation
+rust/crates/ipc/src/fragment.rs	write	shell	appends the whole slice through PaidVec::append, maps a refusal to io::Error and reports the slice length on success
 rust/crates/ipc/src/funded.rs	admit	shell	funded_step::extended and outgrows decide; grows the reservation
 rust/crates/ipc/src/funded.rs	after_metadata	shell	funded_step::after_message decides; reads the message and starts the digest with the length of the stream
 rust/crates/ipc/src/funded.rs	append_bytes	shell	reserves, then copies the bytes
