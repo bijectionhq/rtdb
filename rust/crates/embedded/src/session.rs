@@ -19,9 +19,9 @@ use rtdb_typed::{
 };
 use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions, local_receipt::CutWitness};
 use rtdb_value::{
-    coord::{DatabaseId, TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
+    coord::{DatabaseId, TimedCut, Version},
     error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind}, hash::Digest,
-    scope::ScopeFilter, timestamp::Timestamp,
+    scope::ScopeFilter, table_versions::{ObservedVersions, VersionExpectation, VersionRefusal}, timestamp::Timestamp,
 };
 use tokio::sync::watch;
 
@@ -114,8 +114,8 @@ impl EmbeddedDatabase<Bound> {
         Decision::of(decided.outcome)
     }
 
-    /// What the engine answers, and the epochs that the read expects and the record that it has verified at the same cut.
-    fn looked_up(&self, request: &ReadRequest) -> Result<(MemoryRead, Option<ObservedEpochs>, Option<VerifiedCut>), Anomaly> {
+    /// What the engine answers, and the versions that the read expects and the record that it has verified at the same cut.
+    fn looked_up(&self, request: &ReadRequest) -> Result<(MemoryRead, Option<ObservedVersions>, Option<VerifiedCut>), Anomaly> {
         if request.verify == Verify::Certified { return Err(uncertified()); }
         let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
         let options = read_options(request);
@@ -124,25 +124,25 @@ impl EmbeddedDatabase<Bound> {
             database.resume().map_err(storage)?;
             require_reached(database, session_step::least(asked))?;
             // Under one lock with the read, so both stand at one cut.
-            let epochs = epochs(database, request.expect_epochs.as_ref(), asked)?;
+            let versions = versions(database, request.expect_versions.as_ref(), asked)?;
             let read = run_inline(database.read(&queries, session_step::exact(asked), &self.owner.scope, usize::MAX, options, None))
                 .map_err(|suspended| unavailable(&suspended.to_string()))?
                 .map_err(storage)?
                 .map_err(|refusal| refusal.reason)?;
             let verified = verified(database, request.verify, read.cut)?;
-            Ok::<_, Anomaly>((read, epochs, verified))
+            Ok::<_, Anomaly>((read, versions, verified))
         };
         // Only a recorded answer is written, so no other read wakes a follower.
         if request.record { self.turn(read) } else { read(&mut self.owner.shared.core.database.lock()) }
     }
 
     fn answer(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
-        let (read, epochs, verified) = self.looked_up(request)?;
+        let (read, versions, verified) = self.looked_up(request)?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
             cut: read.cut,
             order_time: read.order_time.map(|time| time.timestamp()),
-            epochs,
+            versions,
             verified,
             answers: read.result.answers.into_iter().zip(observations).map(|(answered, observation)| Ok(Answered {
                 def: answered.def,
@@ -177,13 +177,13 @@ impl EmbeddedDatabase<Bound> {
         let mut database = self.owner.shared.core.database.lock();
         database.resume().map_err(storage)?;
         require_reached(&database, session_step::least(asked))?;
-        let epochs = epochs(&database, request.expect_epochs.as_ref(), asked)?;
+        let versions = versions(&database, request.expect_versions.as_ref(), asked)?;
         let mut pages = HeldPages { database: &mut database, at: session_step::exact(asked), scope: &self.owner.scope, stood: None };
         let answer = run_inline(read_join(&mut pages, &request.join, Account::default()))
             .map_err(|suspended| unavailable(&suspended.to_string()))??;
         let (cut, order_time) = pages.stood.ok_or_else(|| broken("A join read no page"))?;
         let verified = verified(&database, request.verify, cut)?;
-        Ok(JoinedPage { cut, order_time, epochs, verified, answer })
+        Ok(JoinedPage { cut, order_time, versions, verified, answer })
     }
 
     /// What follows the cursor now, or `None` if nothing does.
@@ -244,11 +244,11 @@ fn asked(at: ReadAt) -> Asked {
     }
 }
 
-/// The structural epochs that the read expects, at the cut that it will answer at.
-fn epochs(database: &EmbeddedDatabase, expected: Option<&EpochExpectation>, asked: Asked) -> Result<Option<ObservedEpochs>, Anomaly> {
+/// The versions that the read expects, at the cut that it will answer at.
+fn versions(database: &EmbeddedDatabase, expected: Option<&VersionExpectation>, asked: Asked) -> Result<Option<ObservedVersions>, Anomaly> {
     let Some(expected) = expected else { return Ok(None) };
     let snapshot = database.snapshot().map_err(storage)?;
-    snapshot.check_structural_epochs(session_step::exact(asked).map(Version), expected).map(Some).map_err(EpochRefusal::into_anomaly)
+    snapshot.check_table_versions(session_step::exact(asked).map(Version), expected).map(Some).map_err(VersionRefusal::into_anomaly)
 }
 
 /// The record at the cut of an answer. The log of this process holds it, so its digest is that of the record itself.

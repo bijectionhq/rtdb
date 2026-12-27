@@ -19,7 +19,7 @@ use rtdb_typed::{
     submit::{EraseUnits, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
-use rtdb_value::{coord::{DatabaseId, Version}, epochs::{EpochExpectation, EpochMismatch}, error::{BusyKind, Kind}, retry_identity::RetryIdentity, scope::ScopeFilter, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{BusyKind, Kind}, retry_identity::RetryIdentity, scope::ScopeFilter, table_versions::{VersionExpectation, VersionMismatch}, timestamp::Timestamp};
 
 mod common;
 use common::*;
@@ -130,16 +130,16 @@ fn a_read_is_at_the_cut_that_it_names() {
 }
 
 #[test]
-fn a_read_that_expects_epochs_observes_them_or_learns_which_moved() {
+fn a_read_that_expects_versions_observes_them_or_learns_which_moved() {
     let (_parent, session) = open();
     let defined = commit(&session, 1, vec![define()]);
-    let expecting = |at, catalog| ReadRequest { expect_epochs: EpochExpectation::new(Some(catalog), None, vec![]), ..notes(at) };
+    let expecting = |at, catalog| ReadRequest { expect_versions: VersionExpectation::new(Some(catalog), None, vec![]), ..notes(at) };
     let moved = wait(session.read(&expecting(ReadAt::Head, u64::MAX))).unwrap_err();
-    let observed = EpochMismatch::of_anomaly(&moved).expect("the mismatch").observed;
+    let observed = VersionMismatch::of_anomaly(&moved).expect("the mismatch").observed;
     for at in [ReadAt::Head, ReadAt::Exact(defined), ReadAt::AtLeast(defined)] {
-        assert_eq!(wait(session.read(&expecting(at, observed.catalog))).unwrap().epochs.as_ref(), Some(&observed));
+        assert_eq!(wait(session.read(&expecting(at, observed.catalog))).unwrap().versions.as_ref(), Some(&observed));
     }
-    assert_eq!(wait(session.read(&notes(ReadAt::Head))).unwrap().epochs, None);
+    assert_eq!(wait(session.read(&notes(ReadAt::Head))).unwrap().versions, None);
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
     let text = |text: &str| Value::Utf8(text.into());
     let held = |session: &EmbeddedDatabase<Bound>, at, view: &ViewDef, scope: Vec<Value>| {
         let selected = notes(at).asks.remove(0).query.predicate;
-        let request = ViewRequest { at, view: view.clone(), selected, scope, expect_epochs: None, verify: Verify::No };
+        let request = ViewRequest { at, view: view.clone(), selected, scope, expect_versions: None, verify: Verify::No };
         wait(session.read_view(&request)).unwrap().content
     };
     let sum = |rows, sum| ViewContent::Sums { rows, sums: vec![sum] };
@@ -284,9 +284,9 @@ fn a_join_is_held_to_what_a_read_is_held_to() {
     assert_eq!(ahead.kind, Kind::Busy(BusyKind::BasisAhead));
     let verified = wait(session.query_join(&JoinRequest { verify: Verify::Certified, ..pairs(ReadAt::Head) })).unwrap_err();
     assert!(matches!(verified.kind, Kind::Unsupported(_)));
-    let expect_epochs = EpochExpectation::new(Some(u64::MAX), None, vec![]);
-    let moved = wait(session.query_join(&JoinRequest { expect_epochs, ..pairs(ReadAt::Head) })).unwrap_err();
-    assert!(EpochMismatch::of_anomaly(&moved).is_some());
+    let expect_versions = VersionExpectation::new(Some(u64::MAX), None, vec![]);
+    let moved = wait(session.query_join(&JoinRequest { expect_versions, ..pairs(ReadAt::Head) })).unwrap_err();
+    assert!(VersionMismatch::of_anomaly(&moved).is_some());
 }
 
 #[test]

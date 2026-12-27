@@ -201,14 +201,14 @@ mod attachment_access_tests {
     }
 }
 
-/// A typed read at a committed cut: its answers, the view that fences their delivery, and the structural epochs of the
+/// A typed read at a committed cut: its answers, the view that fences their delivery, and the versions of the
 /// head that answered it, which commits made since cannot retire.
 pub struct CommittedRead {
     pub rows: crate::feeds::AdapterRows,
     pub delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
-    pub epochs: rtdb_fold_persisted::history::StructuralEpochView,
-    /// Structural epochs observed during the pre-scan epoch check when an expectation was supplied.
-    pub observed_epochs: Option<rtdb_value::epochs::ObservedEpochs>,
+    pub versions: rtdb_fold_persisted::history::TableVersionView,
+    /// The versions observed before the scan, where the read carried an expectation.
+    pub observed_versions: Option<rtdb_value::table_versions::ObservedVersions>,
 }
 
 /// What one committed read asks: its queries, or one join of several tables. Either is answered at one cut.
@@ -236,20 +236,20 @@ impl ReadBody {
     }
 }
 
-/// The outcome of a committed typed read that may carry a pre-scan structural epoch expectation.
+/// The outcome of a committed typed read that may carry an expectation of versions, checked before the scan.
 pub enum CommittedReadOutcome {
-    /// The read's structural epoch expectation (if any) matched at `cut`, and the queries ran.
+    /// The read's expectation of versions (if any) matched at `cut`, and the queries ran.
     Read(CommittedRead),
-    /// The pre-scan structural epoch check mismatched at `cut`; zero queries or data pages were read.
-    EpochMismatch {
+    /// The check of the versions before the scan mismatched at `cut`; zero queries or data pages were read.
+    VersionMismatch {
         cut: Cut,
-        mismatch: rtdb_value::epochs::EpochMismatch,
+        mismatch: rtdb_value::table_versions::VersionMismatch,
         history_truncated: bool,
         delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
     },
-    /// The pre-scan structural epoch check refused the expectation at `cut` (`Unsupported` or `CutRetired`);
+    /// The check of the versions before the scan refused the expectation at `cut` (`Unsupported` or `CutRetired`);
     /// zero queries or data pages were read.
-    EpochRefused {
+    VersionRefused {
         cut: Cut,
         refusal: Anomaly,
         delivery: Arc<dyn crate::feeds::AdapterReadDelivery>,
@@ -257,20 +257,20 @@ pub enum CommittedReadOutcome {
 }
 
 impl CommittedReadOutcome {
-    /// The answer of a read that carried no epoch expectation.
+    /// The answer of a read that carried no expectation of versions.
     fn into_read(self) -> Result<CommittedRead> {
         match self {
             Self::Read(read) => Ok(read),
-            Self::EpochRefused { refusal, .. } => Err(refusal),
-            Self::EpochMismatch { .. } => {
-                Err(crate::errors::broken_read("A read without an epoch expectation answered a mismatch"))
+            Self::VersionRefused { refusal, .. } => Err(refusal),
+            Self::VersionMismatch { .. } => {
+                Err(crate::errors::broken_read("A read without an expectation of versions answered a mismatch"))
             }
         }
     }
 }
 
 impl CommittedRead {
-    /// The answers alone, for a caller that carries no epoch expectation.
+    /// The answers alone, for a caller that carries no expectation of versions.
     fn into_answer(self) -> (crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>) { (self.rows, self.delivery) }
 }
 
@@ -656,17 +656,17 @@ impl HostedDatabase {
             .and_then(CommittedReadOutcome::into_read)
     }
 
-    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling, pre-scan epoch expectation,
-    /// and whether to record answers for `Guard::Answer` / `HeldAnswers`.
+    /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling, an expectation of versions
+    /// checked before the scan, and whether to record answers for `Guard::Answer` / `HeldAnswers`.
     #[allow(clippy::too_many_arguments)]
     pub async fn adapter_read_columnar_bounded(
         &self, queries: impl Into<ReadBody>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-        max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read_with_epochs(queries.into(), at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_versions(queries.into(), at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
     }
 
     /// The cut that `read` is bounded by, which a followed replica may wait `until` to apply.
@@ -751,10 +751,10 @@ impl HostedDatabase {
     pub async fn adapter_read_at_least_columnar_bounded(
         &self, queries: impl Into<ReadBody>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
-        max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.typed_read_with_epochs(queries.into(), TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_versions(queries.into(), TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -774,21 +774,21 @@ impl HostedDatabase {
         &self, queries: impl Into<ReadBody>, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
-        expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.adapter_read_replica_mode(queries.into(), read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_versions, record_answers).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
         &self, queries: ReadBody, read: ReplicaRead, until: bijection_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
-        prefer_columnar: bool, max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        prefer_columnar: bool, max_page_bytes: Option<u64>, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = self.replica_cut(read, until)?;
-        self.typed_read_with_epochs(queries, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_versions(queries, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, expect_versions, record_answers).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -863,23 +863,23 @@ impl HostedDatabase {
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
-        self.typed_read_with_epochs(queries.into(), at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
+        self.typed_read_with_versions(queries.into(), at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
             .await
             .and_then(CommittedReadOutcome::into_read)
     }
 
-    fn check_typed_read_epochs(
-        epochs: &rtdb_fold_persisted::history::StructuralEpochView,
+    fn check_typed_read_versions(
+        versions: &rtdb_fold_persisted::history::TableVersionView,
         cut: Cut,
-        expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
-    ) -> std::result::Result<Option<rtdb_value::epochs::ObservedEpochs>, TypedReadInner> {
-        let Some(expected) = expect_epochs else { return Ok(None); };
-        match epochs.check_at(cut.basis.version(), expected) {
+        expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
+    ) -> std::result::Result<Option<rtdb_value::table_versions::ObservedVersions>, TypedReadInner> {
+        let Some(expected) = expect_versions else { return Ok(None); };
+        match versions.check_at(cut.basis.version(), expected) {
             Ok(observed) => Ok(observed),
-            Err(rtdb_value::epochs::EpochRefusal::Mismatch(mismatch)) => Err(TypedReadInner::EpochMismatch {
-                cut, mismatch, history_truncated: epochs.history_truncated(),
+            Err(rtdb_value::table_versions::VersionRefusal::Mismatch(mismatch)) => Err(TypedReadInner::VersionMismatch {
+                cut, mismatch, history_truncated: versions.history_truncated(),
             }),
-            Err(rtdb_value::epochs::EpochRefusal::Refused(refusal)) => Err(TypedReadInner::EpochRefused { cut, refusal }),
+            Err(rtdb_value::table_versions::VersionRefusal::Refused(refusal)) => Err(TypedReadInner::VersionRefused { cut, refusal }),
         }
     }
 
@@ -954,18 +954,18 @@ impl HostedDatabase {
         &self, head: &CapturedHead, storage: &DatabaseFiles, queries: &[rtdb_typed::query::Query],
         cut: Cut, admission: &ReadAdmission,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ScopeFilter, strict_scan: bool,
-        options: crate::feeds::TypedReadOptions, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        options: crate::feeds::TypedReadOptions, expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
         work: &rtdb_typed::read::ReadReport,
-    ) -> Result<std::result::Result<(crate::feeds::AdapterRows, rtdb_fold_persisted::history::StructuralEpochView, Option<rtdb_value::epochs::ObservedEpochs>), TypedReadInner>> {
+    ) -> Result<std::result::Result<(crate::feeds::AdapterRows, rtdb_fold_persisted::history::TableVersionView, Option<rtdb_value::table_versions::ObservedVersions>), TypedReadInner>> {
         admission.require_cut(cut.basis.position())?;
-        let epochs = head.fold().meta.index().structural_epoch_view();
-        let observed_epochs = match Self::check_typed_read_epochs(&epochs, cut, expect_epochs) {
+        let versions = head.fold().meta.index().table_version_view();
+        let observed_versions = match Self::check_typed_read_versions(&versions, cut, expect_versions) {
             Ok(observed) => observed,
             Err(early) => return Ok(Err(early)),
         };
         let mut rows = self.execute_typed_read_queries(head, storage, queries, cut, scope, strict_scan, options, work).await?;
         self.attach_cut_opening(&mut rows, strict_scan, evidence).await?;
-        Ok(Ok((rows, epochs, observed_epochs)))
+        Ok(Ok((rows, versions, observed_versions)))
     }
 
     /// Answers the join of a read inside the capture and the fence that the read already has.
@@ -985,11 +985,11 @@ impl HostedDatabase {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn typed_read_with_epochs(
+    async fn typed_read_with_versions(
         &self, queries: ReadBody, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ScopeFilter, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
-        expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
+        expect_versions: Option<&rtdb_value::table_versions::VersionExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let (asks, queries) = (&queries, queries.queries());
@@ -1010,8 +1010,8 @@ impl HostedDatabase {
                 let storage = self.storage.with_read_context(&read_ctx);
                 let exact = at.selected(&head)?;
                 let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, exact).await?;
-                let (mut rows, epochs, observed_epochs) = match self.run_typed_read_inner(
-                    &head, &storage, queries, cut, admission, evidence, scope, strict_scan, options, expect_epochs, work,
+                let (mut rows, versions, observed_versions) = match self.run_typed_read_inner(
+                    &head, &storage, queries, cut, admission, evidence, scope, strict_scan, options, expect_versions, work,
                 ).await? {
                     Ok(done) => done,
                     Err(early) => return Ok(early),
@@ -1020,7 +1020,7 @@ impl HostedDatabase {
                     self.answer_join(&head, &storage, join, cut, scope, work, &mut rows).await?;
                 }
                 if let Some(custody) = custody { rows.bind_answers(&self.tokens, custody, &head).await?; }
-                Ok(TypedReadInner::Read { rows, epochs, observed_epochs })
+                Ok(TypedReadInner::Read { rows, versions, observed_versions })
             }).await
         })).await.ok_or_else(interrupted)??;
         Ok(inner.into_outcome(view))
@@ -1528,15 +1528,15 @@ fn operation_cancelled() -> Anomaly {
 enum TypedReadInner {
     Read {
         rows: crate::feeds::AdapterRows,
-        epochs: rtdb_fold_persisted::history::StructuralEpochView,
-        observed_epochs: Option<rtdb_value::epochs::ObservedEpochs>,
+        versions: rtdb_fold_persisted::history::TableVersionView,
+        observed_versions: Option<rtdb_value::table_versions::ObservedVersions>,
     },
-    EpochMismatch {
+    VersionMismatch {
         cut: Cut,
-        mismatch: rtdb_value::epochs::EpochMismatch,
+        mismatch: rtdb_value::table_versions::VersionMismatch,
         history_truncated: bool,
     },
-    EpochRefused {
+    VersionRefused {
         cut: Cut,
         refusal: Anomaly,
     },
@@ -1545,9 +1545,9 @@ enum TypedReadInner {
 impl TypedReadInner {
     fn into_outcome(self, delivery: Arc<dyn crate::feeds::AdapterReadDelivery>) -> CommittedReadOutcome {
         match self {
-            Self::Read { rows, epochs, observed_epochs } => CommittedReadOutcome::Read(CommittedRead { rows, delivery, epochs, observed_epochs }),
-            Self::EpochMismatch { cut, mismatch, history_truncated } => CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, delivery },
-            Self::EpochRefused { cut, refusal } => CommittedReadOutcome::EpochRefused { cut, refusal, delivery },
+            Self::Read { rows, versions, observed_versions } => CommittedReadOutcome::Read(CommittedRead { rows, delivery, versions, observed_versions }),
+            Self::VersionMismatch { cut, mismatch, history_truncated } => CommittedReadOutcome::VersionMismatch { cut, mismatch, history_truncated, delivery },
+            Self::VersionRefused { cut, refusal } => CommittedReadOutcome::VersionRefused { cut, refusal, delivery },
         }
     }
 }

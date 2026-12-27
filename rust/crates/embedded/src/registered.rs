@@ -18,7 +18,7 @@ use rtdb_typed_memory::{
     },
 };
 use rtdb_value::{
-    coord::{TimedCut, Version}, epochs::EpochRefusal, error::Anomaly, scope::ScopeFilter,
+    coord::{TimedCut, Version}, error::Anomaly, scope::ScopeFilter, table_versions::VersionRefusal,
     lapse::WitnessedLower, timestamp::Timestamp,
 };
 
@@ -103,7 +103,7 @@ impl EmbeddedDatabase<Registered> {
     pub fn submit_projected<T>(
         &mut self, input: LocalSubmission<'_>,
         project: impl FnOnce(&Submission) -> io::Result<Projection<T>>,
-    ) -> io::Result<Result<Published<T>, EpochRefusal>> {
+    ) -> io::Result<Result<Published<T>, VersionRefusal>> {
         self.owner.session.submit(input, project)
     }
 

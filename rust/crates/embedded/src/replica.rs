@@ -77,7 +77,7 @@ fn definition() -> Mutation {
     let column = |name: &str| ColumnDef { name: name.to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None };
     Mutation::Define(TableDef {
         table: table(), columns: vec![column(CUT), column(CURSOR)], indexes: Vec::new(), valid_mode: false.into(),
-        expires: false, place_by: None, domain: None,
+        expires: false, place_by: None,
     })
 }
 
