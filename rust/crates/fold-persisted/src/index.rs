@@ -52,7 +52,7 @@ pub fn require_read_owner(head: &HeadState, basis: rtdb_value::coord::Cut) -> Re
         return Err(Anomaly::from_code(crate::errors::FOREIGN_BASIS, "The section cut belongs to another database"));
     }
     if basis.version() > head.cut().frontier(head.applied_version()) {
-        return Err(Anomaly::from_code(crate::errors::BASIS_AHEAD, "The section cut exceeds the held predecessor"));
+        return Err(Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The section cut exceeds the held predecessor"));
     }
     head.meta.check_retained_version(basis.version())?;
     head.check_not_undone(basis.position())
@@ -1194,7 +1194,7 @@ mod tests {
         let at = Cut::new([1; 16], 2);
         require_read_owner(&head, at).unwrap();
         assert_eq!(require_read_owner(&head, Cut::new([2; 16], 2)).unwrap_err().code, crate::errors::FOREIGN_BASIS);
-        assert_eq!(require_read_owner(&head, Cut::new([1; 16], 3)).unwrap_err().code, crate::errors::BASIS_AHEAD);
+        assert_eq!(require_read_owner(&head, Cut::new([1; 16], 3)).unwrap_err().code, rtdb_value::errors::BASIS_AHEAD);
         let moved = crate::history::test_admission::admit_retired_family(&head.meta).unwrap();
         assert!(require_read_owner(&head.clone().with_meta(Arc::new(moved)), at).is_err());
         require_read_owner(&head, at).unwrap();

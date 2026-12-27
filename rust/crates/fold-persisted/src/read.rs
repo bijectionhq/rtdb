@@ -493,8 +493,8 @@ mod tests {
         for private in [empty, populated] {
             assert_eq!(private.cut(), base.cut());
             private.require_floor(base.cut().basis)?;
-            assert_eq!(private.require_floor(Basis::new([7; 16], 1)).unwrap_err().code, crate::errors::BASIS_AHEAD);
-            assert_eq!(private.require_floor(Basis::new([8; 16], 0)).unwrap_err().code, crate::errors::BASIS_AHEAD);
+            assert_eq!(private.require_floor(Basis::new([7; 16], 1)).unwrap_err().code, rtdb_value::errors::BASIS_AHEAD);
+            assert_eq!(private.require_floor(Basis::new([8; 16], 0)).unwrap_err().code, rtdb_value::errors::BASIS_AHEAD);
             assert_eq!(private.erase_head(), base.erase_head());
             assert!(Arc::ptr_eq(&private.erase_masks(), &base.erase_masks()));
             assert!(private.erase_masks().closes_in_memory(&[1; 32]));

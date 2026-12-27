@@ -198,7 +198,7 @@ fn astray() -> Anomaly {
 
 /// A commit can still be timed up to the asked time, so the state as of it is not known yet. Nothing here waits for it.
 fn time_not_settled() -> Anomaly {
-    Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The asked time is not settled yet: a commit can still be timed up to it. Ask again in a second, or once that time has passed")
+    Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The asked time is not settled yet: a commit can still be timed up to it. Ask again in a second, or once that time has passed")
 }
 
 /// Which reader answers for `head`.

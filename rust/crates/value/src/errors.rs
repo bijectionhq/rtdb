@@ -1,7 +1,7 @@
 //! The codes this crate raises, each bound to its kind at declaration. A code that a contract names is written as its
 //! fields, which Verus reads as a value.
 
-use crate::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
+use crate::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
 #[path = "errors_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -9,6 +9,8 @@ mod errors_step;
 
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const ACCOUNT_ID: Code = Code { name: "rtdb.identity/account-id", kind: Kind::Incorrect(IncorrectKind::Invalid) };
+/// The head of the reader is below the cut that a request names, and can still reach it.
+pub const BASIS_AHEAD: Code = Code::new("rtdb/basis-ahead", Kind::Busy(BusyKind::BasisAhead));
 pub const BASIS_ENCODING: Code = Code::new("rtdb/invalid-basis", Kind::Incorrect(IncorrectKind::Invalid));
 pub const CANONICAL_SIZE_OVERFLOW: Code = Code::new("rtdb.value/canonical-size-overflow", Kind::Fault(FaultKind::Internal));
 pub const DATE_OUT_OF_RANGE: Code = Code::new("rtdb.value/date-out-of-range", Kind::Incorrect(IncorrectKind::Invalid));

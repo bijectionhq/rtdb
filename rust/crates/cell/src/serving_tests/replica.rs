@@ -247,7 +247,7 @@ async fn a_follower_refuses_a_read_whose_min_cut_lies_above_its_admitted_cut() {
 
     let unwritten = applied.cut().basis.position() + 1;
     let refused = replica.admitted(unwritten, monotonic().now()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
+    assert_eq!(refused.code, rtdb_value::errors::BASIS_AHEAD);
     assert_eq!(refused.retry(), rtdb_value::error::Retry::Later, "a follower behind the min cut is retried, never answered below it");
     assert_eq!(refused.context.get("min-cut").and_then(|cut| cut.as_u64()), Some(unwritten));
 }
@@ -291,7 +291,7 @@ async fn a_replica_never_shows_a_position_whose_claim_was_refused_even_once_it_e
     assert!(folded.position() >= second.basis.position(), "the replica folded the commit");
     assert!(handle.follower_head().unwrap().cut().basis.position() < second.basis.position());
     let stale = handle.caught_up_follower_head().await.unwrap_err();
-    assert_eq!(stale.code, rtdb_fold_persisted::errors::BASIS_AHEAD, "a read of the log head is refused, not answered below it");
+    assert_eq!(stale.code, rtdb_value::errors::BASIS_AHEAD, "a read of the log head is refused, not answered below it");
 
     let _successor = cell.writer(DATABASE, 2).await;
     tokio::time::timeout(Duration::from_secs(30), handle.follower_end()).await.expect("the fenced replica ends");

@@ -2603,7 +2603,7 @@ mod tests {
 
         fn basis_ahead_refusal() -> Option<Reason> {
             Some(Reason::Busy(proto::refusal::Busy {
-                code: rtdb_fold_persisted::errors::BASIS_AHEAD.name.into(), class: proto::refusal::StorageRefusal::BasisAhead.into(),
+                code: rtdb_value::errors::BASIS_AHEAD.name.into(), class: proto::refusal::StorageRefusal::BasisAhead.into(),
             }))
         }
 

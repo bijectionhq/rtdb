@@ -427,7 +427,7 @@ async fn no_commit_after_a_restore_time_was_told_is_timed_up_to_it() {
         let mut told = node.seats().resolve_restore_time(db, at).await;
         for _ in 0..100 {
             // The writer marks the time only after a quiet second.
-            if !matches!(&told, Err(ahead) if ahead.code == rtdb_fold_persisted::errors::BASIS_AHEAD) { break; }
+            if !matches!(&told, Err(ahead) if ahead.code == rtdb_value::errors::BASIS_AHEAD) { break; }
             tokio::time::sleep(Duration::from_millis(100)).await;
             told = node.seats().resolve_restore_time(db, at).await;
         }
@@ -453,7 +453,7 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
         panic!("expected restore time");
     };
     let to_come = node.seats().resolve_restore_time(db, at + 3_600_000_000).await.unwrap_err();
-    assert_eq!(to_come.code, rtdb_fold_persisted::errors::BASIS_AHEAD, "a commit can still land before that time");
+    assert_eq!(to_come.code, rtdb_value::errors::BASIS_AHEAD, "a commit can still land before that time");
     let LifecycleReadAnswer::RestorePoints(points) = node.acts().read(LifecycleRead::RestorePoints { db }).await.unwrap() else {
         panic!("expected restore points");
     };

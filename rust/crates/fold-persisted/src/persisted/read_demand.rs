@@ -97,7 +97,7 @@ pub async fn scoped_cut(
 }
 
 pub fn basis_ahead() -> Anomaly {
-    Anomaly::from_code(crate::errors::BASIS_AHEAD, "The requested basis has not applied")
+    Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The requested basis has not applied")
 }
 
 pub fn visible_to_labels(visibility: Option<&ScopeTagColumn>, event: &StoredEvent, labels: &ScopeGrant) -> bool {

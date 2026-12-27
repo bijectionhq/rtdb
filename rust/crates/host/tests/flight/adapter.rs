@@ -1029,7 +1029,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     assert!(
         matches!(
             refused.reason.as_ref(),
-            Some(proto::refusal::Reason::Busy(busy)) if busy.code == rtdb_fold_persisted::errors::BASIS_AHEAD.name
+            Some(proto::refusal::Reason::Busy(busy)) if busy.code == rtdb_value::errors::BASIS_AHEAD.name
         ),
         "the follower's basis-ahead refusal comes back through the relay, to be retried: {refused:?}",
     );

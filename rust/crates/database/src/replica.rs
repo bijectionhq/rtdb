@@ -1052,7 +1052,7 @@ fn withheld(standing: ServedStanding, clock: &dyn Monotonic) -> Anomaly {
 }
 
 fn behind(min_cut: u64, applied: u64) -> Anomaly {
-    Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The follower has not applied the cut the read must see")
+    Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The follower has not applied the cut the read must see")
         .with_context("min-cut", min_cut.into())
         .with_context("applied", applied.into())
 }

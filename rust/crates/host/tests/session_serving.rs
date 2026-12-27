@@ -946,7 +946,7 @@ async fn a_read_as_of_a_time_is_never_served_short() {
         assert_eq!(read.cut().basis, first.basis);
     }
     let refused = writer.query().admit(ReadSelector::as_of(ahead), clock.now(), &cancellation).await.err().unwrap();
-    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
+    assert_eq!(refused.code, rtdb_value::errors::BASIS_AHEAD);
 
     let _successor = Seat::new(cell.writer(Uuid::from_u128(1), 2).await);
     let settled = writer.query().admit(ReadSelector::as_of(past), clock.now(), &cancellation).await.unwrap();

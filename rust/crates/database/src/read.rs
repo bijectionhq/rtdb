@@ -244,7 +244,7 @@ impl DatabaseHandle {
 }
 
 fn basis_ahead(min_cut: u64) -> Anomaly {
-    Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The head is below the cut the read must see")
+    Anomaly::from_code(rtdb_value::errors::BASIS_AHEAD, "The head is below the cut the read must see")
         .with_context("min-cut", min_cut.into())
 }
 

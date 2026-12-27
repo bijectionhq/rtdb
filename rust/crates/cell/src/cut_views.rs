@@ -334,7 +334,7 @@ mod tests {
         }).await.unwrap();
         assert_eq!(hosted.handle().applied_head().await.unwrap().cut().basis, cut.basis);
         let ahead = hosted.handle().admitted_head(later.basis.position(), hosted.handle().monotonic().now()).await.unwrap_err();
-        assert_eq!(ahead.code, rtdb_fold_persisted::errors::BASIS_AHEAD);
+        assert_eq!(ahead.code, rtdb_value::errors::BASIS_AHEAD);
         drop((hosted, view));
 
         let BasisRead { reader, permit, .. } = views
