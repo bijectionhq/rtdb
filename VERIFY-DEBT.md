@@ -897,6 +897,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- `fix(schemas): follow owner imports and published descriptor paths (unverified)`
+  Run `cargo check --locked -p rtdb-tx-contract -p rtdb-fold-persisted` to qualify generated descriptors and the published proto directory.
+
 - `fix(verification): check shared storage calls and direct SDK senders (unverified)`
   By hand, compare the pinned object client’s multipart, deletion and retention requests with the data policy envelope. The Python check sees the RTDB port calls and the grants, while the external SDK implementation requires separate qualification.
 

@@ -3,7 +3,7 @@
 
 Replaces `dev/lint-format-rows.py` (Pass B §3.3, owner ruling of 2026-12-07):
 1. Every `(SYMBOL, proto_file, MessageName)` family declared in a crate's `build.rs` resolves to a
-   real `package` and `message` in `proto/<proto_file>`, and its fully-qualified protobuf family
+   real `package` and `message` in the local or imported proto directory, and its fully-qualified protobuf family
    name is globally unique across the workspace.
 2. Every production `impl Schema for <Type>` uses a build-derived `NAME` and `ID` (never a
    hand-numbered `SchemaId([...])` literal), claims a unique family name, has no duplicate or
@@ -16,6 +16,7 @@ import argparse
 import re
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 BUILD_FAMILY_RE = re.compile(r'\(\s*"([A-Z0-9_]+)"\s*,\s*"([^"]+\.proto)"\s*,\s*"([A-Za-z_]\w*)"\s*\)')
@@ -100,6 +101,26 @@ def extract_block(text, open_brace_idx):
     return text[open_brace_idx + 1 :]
 
 
+def imported_families(crate, build):
+    """Resolve the match arms that join a file to a dependency's DEP_*_PROTO directory."""
+    bindings = dict(re.findall(r'let (\w+) = imported\("([\w-]+)"\)\?;', build))
+    if not bindings:
+        return {}
+    deps = tomllib.loads((crate / "Cargo.toml").read_text())["dependencies"]
+    paths = {}
+    for patterns, variable in re.findall(r'((?:"[^"]+\.proto"\s*\|\s*)*"[^"]+\.proto")\s*=>\s*(\w+)\.join\(file\)', build):
+        owner = bindings.get(variable)
+        if owner not in deps:
+            raise ValueError(f"{variable} has no direct proto dependency")
+        directory = crate.parent / owner.removeprefix("rtdb-")
+        package = tomllib.loads((directory / "Cargo.toml").read_text())["package"]
+        if package.get("links") != owner or "cargo::metadata=proto=" not in (directory / "build.rs").read_text():
+            raise ValueError(f"{owner} does not publish its proto directory")
+        for name in re.findall(r'"([^"]+\.proto)"', patterns):
+            paths[name] = directory / "proto" / name
+    return paths
+
+
 def collect_build_families(crates_dir):
     errors = []
     # crate_name -> { f"{SYMBOL}_NAME": fq_name, f"{SYMBOL}_ID": fq_name }
@@ -111,8 +132,13 @@ def collect_build_families(crates_dir):
             continue
         text = build_rs.read_text(encoding="utf-8")
         crate_syms = {}
+        try:
+            imported = imported_families(crate, text)
+        except (OSError, ValueError, KeyError) as error:
+            errors.append(f"{build_rs}: {error}")
+            continue
         for symbol, proto_rel, message in BUILD_FAMILY_RE.findall(text):
-            proto_path = crate / "proto" / proto_rel
+            proto_path = imported.get(proto_rel, crate / "proto" / proto_rel)
             if not proto_path.is_file():
                 errors.append(f"{build_rs}: family {symbol} references missing proto {proto_rel}")
                 continue
@@ -268,6 +294,23 @@ def selftest():
         assert check_repo(root) == [], f"clean fixture failed: {check_repo(root)}"
 
         demo = root / "rust/crates/demo/src"
+        shared = root / "rust/crates/shared"
+        (shared / "proto").mkdir(parents=True)
+        (shared / "Cargo.toml").write_text('[package]\nlinks = "rtdb-shared"\n')
+        (shared / "build.rs").write_text('println!("cargo::metadata=proto={}/proto", root);')
+        (demo.parent / "Cargo.toml").write_text('[dependencies]\nrtdb-shared.workspace = true\n')
+        build = demo.parent / "build.rs"
+        local = build.read_text()
+        build.write_text(local + 'let shared = imported("rtdb-shared")?;\n"other.proto" | "demo.proto" => shared.join(file),')
+        proto = demo.parent / "proto/demo.proto"
+        moved = shared / "proto/demo.proto"
+        assert any("missing proto" in e for e in check_repo(root))
+        proto.rename(moved)
+        assert check_repo(root) == []
+        (shared / "Cargo.toml").write_text('[package]\nlinks = "wrong"\n')
+        assert any("does not publish" in e for e in check_repo(root))
+        moved.rename(proto)
+        build.write_text(local)
         fixture = demo / "fixture.rs"
         fixture.write_text(good_impl.replace("REC_ID", "SchemaId([1; 32])"), encoding="utf-8")
         for guard in ('#[cfg(test)]', '#[cfg(any(test, feature = "test-support"))]'):
@@ -311,7 +354,7 @@ def selftest():
         (root / "rust/crates/fold-persisted/src/catalog/roots.rs").write_text(good_inv, encoding="utf-8")
         (root / "rust/crates/format/src/lib.rs").write_text("pub const FORMAT_VERSION: u32 = 280;\n", encoding="utf-8")
         assert any("FORMAT_VERSION" in e for e in check_repo(root)), "missed reintroduced FORMAT_VERSION"
-    print("schema-families: selftest passed (8 mutants killed)")
+    print("schema-families: selftest passed (10 mutants killed)")
 
 
 def main():

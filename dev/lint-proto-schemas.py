@@ -118,6 +118,27 @@ def check_proto(path, check_deprecated=True):
     return errors
 
 
+def compiled_protos(proto_dir, build_text):
+    """Prost compiles imports transitively. Only follow files owned by this crate."""
+    files = {path.relative_to(proto_dir).as_posix(): path for path in proto_dir.rglob("*.proto")}
+    pending = [name for name in files if f'"{name}"' in build_text or f'"proto/{name}"' in build_text]
+    reached = set()
+    while pending:
+        name = pending.pop()
+        if name in reached:
+            continue
+        reached.add(name)
+        words = [word for word, _ in tokens(files[name].read_text(encoding="utf-8"))]
+        for i, word in enumerate(words):
+            if word == "import":
+                target = i + 1
+                if words[target:target + 1] in (["public"], ["weak"]):
+                    target += 1
+                if target < len(words) and words[target].strip('"') in files:
+                    pending.append(words[target].strip('"'))
+    return reached
+
+
 def check_repo(root):
     errors = []
     client_protos = sorted((root / "rust/proto").rglob("*.proto")) if (root / "rust/proto").is_dir() else []
@@ -132,12 +153,13 @@ def check_repo(root):
                 continue
             build_rs = crate / "build.rs"
             build_text = build_rs.read_text(encoding="utf-8") if build_rs.is_file() else ""
+            compiled = compiled_protos(proto_dir, build_text)
             for path in sorted(proto_dir.rglob("*.proto")):
                 rel = path.relative_to(proto_dir).as_posix()
                 errors.extend(check_proto(path, check_deprecated=True))
                 if not build_rs.is_file():
                     errors.append(f"{path}: owner proto has no {crate.name}/build.rs")
-                elif rel not in build_text and path.name not in build_text:
+                elif rel not in compiled:
                     errors.append(f"{path}: owner proto is not referenced in {build_rs}")
     return errors
 
@@ -152,6 +174,16 @@ def selftest():
         (root / "rust/proto/client.proto").write_text(good, encoding="utf-8")
         (root / "rust/crates/demo/proto/demo.proto").write_text(good, encoding="utf-8")
         assert check_repo(root) == [], f"clean repo failed: {check_repo(root)}"
+
+        owner = root / "rust/crates/demo/proto"
+        (owner / "demo.proto").write_text('import "part.proto";', encoding="utf-8")
+        (owner / "part.proto").write_text('import public "leaf.proto";', encoding="utf-8")
+        (owner / "leaf.proto").write_text(good, encoding="utf-8")
+        assert check_repo(root) == []
+        (owner / "part.proto").write_text('// import "leaf.proto";', encoding="utf-8")
+        assert any("leaf.proto: owner proto is not referenced" in e for e in check_repo(root))
+        (owner / "part.proto").unlink()
+        (owner / "leaf.proto").unlink()
 
         # Mutant 1: duplicate field number in owner proto
         (root / "rust/crates/demo/proto/demo.proto").write_text(
@@ -212,7 +244,7 @@ def selftest():
         )
         assert any("types.proto" in e and "reuses reserved number 2" in e for e in check_repo(root)), \
             "missed reserved number in a nested client proto"
-    print("proto-schemas: selftest passed (8 mutants killed)")
+    print("proto-schemas: selftest passed (9 mutants killed)")
 
 
 def main():
