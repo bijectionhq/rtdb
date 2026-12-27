@@ -21,6 +21,7 @@
     "proof::key_step::writer_claim_older": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::has_retired_leases_to_write": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::terminal_cursor_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+    "proof::key_step::unit_key_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::key_step::classify_root_send": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::drop_step::page_backlog": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",

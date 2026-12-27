@@ -30025,6 +30025,7 @@ rust/crates/reclaim-ledger/src/collection.rs	claims_listing	shell	thin async I/O
 rust/crates/reclaim-ledger/src/collection.rs	clear_key_sweep_cursor	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	commit_log_tail	shell	thin collection shell; key_step::should_commit_log_tail decides
 rust/crates/reclaim-ledger/src/collection.rs	cover_boundary	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	cursor_kind	shell	Projects sweep and drop cursors into the cursor input of unit_key_step.
 rust/crates/reclaim-ledger/src/collection.rs	database	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	decode	shell	thin collection shell; key_step::format_matches decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
@@ -30075,7 +30076,7 @@ rust/crates/reclaim-ledger/src/collection.rs	journal_listed	shell	collection_w35
 rust/crates/reclaim-ledger/src/collection.rs	journal_tiles_predecessor_prefix	shell	thin collection shell; frontier::predecessor decides
 rust/crates/reclaim-ledger/src/collection.rs	key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	key_sweep_cursor	shell	thin collection shell; key_step::format_matches decides
-rust/crates/reclaim-ledger/src/collection.rs	kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	kind	shell	Uses unit_key_step for database records and projects the named kind otherwise.
 rust/crates/reclaim-ledger/src/collection.rs	lease_edit_act	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	lease_edit_error	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	living_descendants	shell	thin collection shell; lineage::descendants decides
@@ -30096,11 +30097,12 @@ rust/crates/reclaim-ledger/src/collection.rs	owe_segment_drop	shell	Uses keep_ge
 rust/crates/reclaim-ledger/src/collection.rs	owed_a_drop	shell	thin collection shell; drop_gate::owed decides
 rust/crates/reclaim-ledger/src/collection.rs	park_checkpoint	shell	projects the writer and checkpoint to ParkedObject::registration and sends only the resulting covered root to edit_roots
 rust/crates/reclaim-ledger/src/collection.rs	parse	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse_cursor_unit_key	shell	Builds the cursor input of unit_key_step from the parsed database.
 rust/crates/reclaim-ledger/src/collection.rs	parse_disposal_unit_key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	parse_named_key	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	parse_register_unit_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse_register_unit_key	shell	Builds the register input of unit_key_step from the parsed database.
 rust/crates/reclaim-ledger/src/collection.rs	parse_retirement_key	shell	parse and parse_hex_bytes decide over the two parts of the name; words the refusals
-rust/crates/reclaim-ledger/src/collection.rs	parse_unit_key	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	parse_unit_key	shell	Uses unit_key_step over the three database projections and refuses a missing name otherwise.
 rust/crates/reclaim-ledger/src/collection.rs	poll_follow	shell	Polls reconciliation once and hands over only a confirmed regional retirement.
 rust/crates/reclaim-ledger/src/collection.rs	predecessor_drop_admitted	shell	thin collection shell; drop_step::admit_predecessor_extent decides
 rust/crates/reclaim-ledger/src/collection.rs	prepare	shell	thin collection projection or adapter over verified steps
@@ -30130,7 +30132,7 @@ rust/crates/reclaim-ledger/src/collection.rs	recover_key_step	shell	runs one ste
 rust/crates/reclaim-ledger/src/collection.rs	recover_segment_leases	shell	Drives probes, ordered follows and witnessed publication for one durable row.
 rust/crates/reclaim-ledger/src/collection.rs	recovery_error	shell	keeps_held decides and chosen takes the failure that is told
 rust/crates/reclaim-ledger/src/collection.rs	refused_edit	shell	thin collection projection or adapter over verified steps
-rust/crates/reclaim-ledger/src/collection.rs	register_kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	register_kind	shell	Projects database registers into the register input of unit_key_step.
 rust/crates/reclaim-ledger/src/collection.rs	register_segment_lease	shell	thin collection shell; key_sweep::below decides
 rust/crates/reclaim-ledger/src/collection.rs	register_writer_roots	shell	passes the root history and its uncovered root to edit_roots, which decides
 rust/crates/reclaim-ledger/src/collection.rs	registered_epoch	shell	thin async I/O shell over verified collection steps

@@ -91797,6 +91797,7 @@
         "rtdb_reclaim_ledger::collection::key_step::should_delete_before_install": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::should_retire_disposed_payloads": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::terminal_cursor_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+        "rtdb_reclaim_ledger::collection::key_step::unit_key_step": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_step::writer_claim_older": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
         "rtdb_reclaim_ledger::collection::key_sweep::add": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
@@ -92352,6 +92353,20 @@
           "find": "if publishable(bound, record) { Some(record) } else { None }",
           "replace": "if publishable(bound, record) { Some(bound) } else { None }",
           "defect": "Loses a raised deadline by publishing the pre-sweep receipt."
+        },
+        "unit_key_drops_cursor": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::unit_key_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "if cursor.is_some() { return cursor; }",
+          "replace": "if cursor.is_some() { return None; }",
+          "defect": "Requires a record name for a cursor owned by the database."
+        },
+        "unit_key_drops_register": {
+          "function": "rtdb_reclaim_ledger::collection::key_step::unit_key_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
+          "find": "if register.is_some() { return register; }",
+          "replace": "if register.is_some() { return disposal; }",
+          "defect": "Loses a database register when the disposal projection is absent."
         },
         "key_sweep_listed_returns_false": {
           "function": "rtdb_reclaim_ledger::collection::key_sweep::listed",

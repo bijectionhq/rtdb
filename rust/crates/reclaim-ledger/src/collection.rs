@@ -203,11 +203,17 @@ impl CollectionKey {
             Self::RootRegister { .. } => Some(CollectionKind::RootRegister),
             Self::LogKeysRetired { .. } => Some(CollectionKind::LogKeysRetired),
             Self::LostCut { .. } => Some(CollectionKind::LostCut),
+            Self::RetiredKeyLeases { .. } => Some(CollectionKind::RetiredKeyLeases),
+            Self::KeeperRegistration { .. } => Some(CollectionKind::KeeperRegistration),
+            _ => None,
+        }
+    }
+
+    fn cursor_kind(&self) -> Option<CollectionKind> {
+        match self {
             Self::KeySweepCursor { .. } => Some(CollectionKind::KeySweepCursor),
             Self::SegmentDropCursor { .. } => Some(CollectionKind::SegmentDropCursor),
             Self::WriterDropCursor { .. } => Some(CollectionKind::WriterDropCursor),
-            Self::RetiredKeyLeases { .. } => Some(CollectionKind::RetiredKeyLeases),
-            Self::KeeperRegistration { .. } => Some(CollectionKind::KeeperRegistration),
             _ => None,
         }
     }
@@ -239,9 +245,10 @@ impl CollectionKey {
     }
 
     pub fn kind(&self) -> CollectionKind {
-        if let Some(kind) = self.register_kind() { return kind; }
-        if let Some(kind) = self.disposal_kind() { return kind; }
-        self.named_kind()
+        match key_step::unit_key_step(self.register_kind(), self.cursor_kind(), self.disposal_kind()) {
+            Some(kind) => kind,
+            None => self.named_kind(),
+        }
     }
 
     pub fn encode(&self) -> Result<ObjectKey> {
@@ -269,11 +276,17 @@ impl CollectionKey {
             CollectionKind::RootRegister => Some(Self::RootRegister { database }),
             CollectionKind::LogKeysRetired => Some(Self::LogKeysRetired { database }),
             CollectionKind::LostCut => Some(Self::LostCut { database }),
+            CollectionKind::RetiredKeyLeases => Some(Self::RetiredKeyLeases { database }),
+            CollectionKind::KeeperRegistration => Some(Self::KeeperRegistration { database }),
+            _ => None,
+        }
+    }
+
+    fn parse_cursor_unit_key(kind: CollectionKind, database: Uuid) -> Option<Self> {
+        match kind {
             CollectionKind::KeySweepCursor => Some(Self::KeySweepCursor { database }),
             CollectionKind::SegmentDropCursor => Some(Self::SegmentDropCursor { database }),
             CollectionKind::WriterDropCursor => Some(Self::WriterDropCursor { database }),
-            CollectionKind::RetiredKeyLeases => Some(Self::RetiredKeyLeases { database }),
-            CollectionKind::KeeperRegistration => Some(Self::KeeperRegistration { database }),
             _ => None,
         }
     }
@@ -292,9 +305,11 @@ impl CollectionKey {
     }
 
     fn parse_unit_key(kind: CollectionKind, database: Uuid, key: &ObjectKey) -> Result<Self> {
-        Self::parse_register_unit_key(kind, database)
-            .or_else(|| Self::parse_disposal_unit_key(kind, database))
-            .ok_or_else(|| bad_key(key, "missing record name"))
+        key_step::unit_key_step(
+            Self::parse_register_unit_key(kind, database),
+            Self::parse_cursor_unit_key(kind, database),
+            Self::parse_disposal_unit_key(kind, database),
+        ).ok_or_else(|| bad_key(key, "missing record name"))
     }
 
     fn parse_retirement_key(database: Uuid, name: &str, key: &ObjectKey) -> Result<Self> {
@@ -3737,6 +3752,11 @@ mod tests {
         let other_db = Uuid::from_bytes([0x55; 16]);
         for expected in cases {
             let encoded = expected.encode().unwrap();
+            let (kind, database, name) = CollectionKind::read(&encoded).unwrap();
+            let projections = [expected.register_kind(), expected.cursor_kind(), expected.disposal_kind()];
+            assert_eq!(projections.iter().flatten().count(), usize::from(name.is_none()));
+            assert_eq!(projections.into_iter().flatten().next(), name.is_none().then_some(kind));
+            assert_eq!(database, db);
             assert_eq!(KeyFamily::of(&encoded).unwrap(), KeyFamily::CollectionOfNames);
             assert_eq!(CollectionKey::parse(&encoded, db).unwrap(), expected);
             let foreign = CollectionKey::parse(&encoded, other_db).unwrap_err();

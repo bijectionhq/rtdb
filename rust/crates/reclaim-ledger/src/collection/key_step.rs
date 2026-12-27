@@ -55,6 +55,20 @@ pub(super) fn root_reply_step<W, A, E>(reply: Result<RootSend, E>, write: W, ans
     }
 }
 
+/// Encoding and decoding use the same choice among the three families without a record name.
+/// Only a key outside all three needs a name.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> (register is None && cursor is None && disposal is None),
+    register is Some ==> out == register,
+    register is None && cursor is Some ==> out == cursor,
+    register is None && cursor is None ==> out == disposal,
+))]
+pub(crate) fn unit_key_step<T>(register: Option<T>, cursor: Option<T>, disposal: Option<T>) -> Option<T> {
+    if register.is_some() { return register; }
+    if cursor.is_some() { return cursor; }
+    disposal
+}
+
 /// Whether an observed wire format byte matches the expected collection format version.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (found == expected),
