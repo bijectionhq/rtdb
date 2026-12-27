@@ -2,8 +2,8 @@
   {
     "name": "live_binding_invalidates_old_rows",
     "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
-    "find": "Some(live) => retention_hold || !live,",
-    "replace": "Some(live) => retention_hold || live,",
+    "find": "Some(live) => !live,",
+    "replace": "Some(live) => live,",
     "theorem": "link_epoch_gates_erasure_spec"
   },
   {

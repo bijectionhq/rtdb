@@ -8,6 +8,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: inherited_index = RTDB.Recovery.InheritedIndex.complete
 pub(super) open spec fn covered(recorded: Option<bool>) -> bool {
     recorded != Some(false)
 }

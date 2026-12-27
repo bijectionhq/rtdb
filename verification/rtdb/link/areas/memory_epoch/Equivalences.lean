@@ -5,8 +5,8 @@ namespace RTDB.Link.memory_epoch
 
 open RTDB.Read.EpochSlice
 
-theorem link_epoch_gates_erasure_spec (hold : Bool) (binding : Option Bool) :
-    epoch_gates_erasure_spec hold binding ↔ gatesErasure hold binding = true := by
+theorem link_epoch_gates_erasure_spec (binding : Option Bool) :
+    epoch_gates_erasure_spec binding ↔ gatesErasure false binding = true := by
   cases binding with
   | none => simp [epoch_gates_erasure_spec, gatesErasure]
   | some live => cases live <;> simp [epoch_gates_erasure_spec, gatesErasure]
