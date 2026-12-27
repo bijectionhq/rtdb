@@ -126,5 +126,3 @@ impl From<crate::coercion::Refusal> for crate::error::Anomaly {
         ))
     }
 }
-
-#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
