@@ -9,7 +9,7 @@ use rtdb_effects::journal::{
     Write,
 };
 
-use super::{decisions_w32_step, invalid};
+use super::invalid;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod attachment_step;
@@ -111,7 +111,7 @@ impl AttachmentJournal {
         let mut at = self.through();
         let mut refused = None;
         let result = self.storage.replay(&mut |ordinal, bytes| {
-            require!(decisions_w32_step::continues(at, ordinal), "attachment decision gap");
+            require!(attachment_step::continues(at, ordinal), "attachment decision gap");
             if let Err(error) = apply(bytes) {
                 refused = Some(error);
                 return Err(invalid("attachment refused"));
@@ -159,7 +159,7 @@ impl AttachmentJournal {
 
     pub fn append(&mut self, body: &[u8], checkpoint_bytes: usize) -> Result<Expectation, CommitError> {
         self.check_append(body.len(), checkpoint_bytes)?;
-        let end = decisions_w32_step::next_position(self.storage.end())
+        let end = attachment_step::next_position(self.storage.end())
             .ok_or_else(|| CommitError::Refused(invalid("attachment sequence exhausted")))?;
         self.publish(Write { position: Position::Decision(end), bytes: body })
     }
@@ -167,7 +167,7 @@ impl AttachmentJournal {
     /// On successful return the keeper has retired the covered objects.
     pub fn checkpoint(&mut self, image: &[u8]) -> Result<Expectation, CommitError> {
         self.check_append(0, image.len())?;
-        let next = decisions_w32_step::next_position(self.generation)
+        let next = attachment_step::next_position(self.generation)
             .ok_or_else(|| CommitError::Refused(invalid("attachment generation exhausted")))?;
         let at = self.storage.end();
         let bytes = root(next, at, image).map_err(CommitError::Refused)?;

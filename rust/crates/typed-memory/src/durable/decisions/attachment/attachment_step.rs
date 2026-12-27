@@ -75,3 +75,18 @@ pub(super) fn fits(body: usize, successor: Option<usize>, limit: usize) -> bool 
 pub(super) fn is_published(at: u64, end: u64, image_held: bool, same_position: bool) -> bool {
     end == at && image_held && same_position
 }
+
+/// Whether `ordinal` is the immediate successor of `at` without overflow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at < u64::MAX && ordinal == at + 1))]
+pub(super) fn continues(at: u64, ordinal: u64) -> bool {
+    at < u64::MAX && ordinal == at + 1
+}
+
+/// The immediate successor of `position`, or `None` at `u64::MAX`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> position < u64::MAX,
+    out matches Some(next) ==> next == position + 1,
+))]
+pub(super) fn next_position(position: u64) -> Option<u64> {
+    if position < u64::MAX { Some(position + 1) } else { None }
+}

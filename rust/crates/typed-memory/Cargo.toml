@@ -38,6 +38,7 @@ rtdb-index = { workspace = true, features = ["token-sealing"] }
 rtdb-index-witness.workspace = true
 rtdb-typed.workspace = true
 rtdb-value.workspace = true
+serde.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 
