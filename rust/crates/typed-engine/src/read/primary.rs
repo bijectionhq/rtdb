@@ -1,5 +1,5 @@
 use rtdb_typed_model::{
-    filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate}, key_walk::{self, KeyIs, WindowEnd},
+    filter::{Column, Filter, Keyset, OrderKey, Predicate}, key_walk::{self, WindowEnd},
     model::{ColumnType, Defined, ID, Row, TableDef, VALID_FROM, Value},
     query::{effective_limit, Answer, Projection, Query, Shape},
     read::{
@@ -19,10 +19,13 @@ use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
 use {rtdb_value::{budget::Budget, error::{Anomaly, Result}, index_key::KeyRange, place::row_key, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
-use crate::{filter::{masked, Page}, seek};
+use crate::filter::{masked, Page};
+use rtdb_typed_model::operators::seek::place_range;
 
 #[cfg(test)]
 use super::page_room::most_edits;
+#[cfg(test)]
+use rtdb_typed_model::filter::Compare;
 use super::{
     after_window::{after_window, AfterWindow}, page_room::{history_cost, WalkCount}, page_takes,
     walk_ranges::{owed_ranges, page_cut, walks_in_order}, window_rows::{in_walk, split_staged}, Admission, QueryWork,
@@ -517,46 +520,6 @@ fn position_keyset(key: Vec<u8>, start: Option<i64>) -> Keyset {
 
 /// The position after every slice of `key`, for a page that ends with the last key that it looked at.
 fn after_key(key: &[u8], temporal: bool) -> Keyset { position_keyset(key.to_vec(), temporal.then_some(i64::MAX)) }
-
-fn compare_key_side(op: Compare) -> Option<KeyIs> {
-    match op {
-        Compare::Eq => Some(KeyIs::At),
-        Compare::Gt => Some(KeyIs::Above),
-        Compare::Ge => Some(KeyIs::AtOrAbove),
-        Compare::Lt => Some(KeyIs::Below),
-        Compare::Le => Some(KeyIs::AtOrBelow),
-        Compare::Ne => None,
-    }
-}
-
-fn narrow_place_range(range: KeyRange, place: &[u8], term: &Filter) -> KeyRange {
-    match term {
-        Filter::Compare { column: Column::Id, op, value: Value::Id(id) } => {
-            match compare_key_side(*op) {
-                Some(side) => key_walk::compared(range, side, row_key(place, id)),
-                None => range,
-            }
-        }
-        Filter::Prefix { column: Column::Id, prefix: Value::Binary(prefix) } => {
-            key_walk::begun(range, row_key(place, prefix))
-        }
-        _ => range,
-    }
-}
-
-/// Intersect the explicit place's bounds with conjuncts on its id.
-pub(super) fn place_range(predicate: &Predicate, place: &[u8]) -> KeyRange {
-    let mut range = seek::place_rows(place);
-    let terms = match predicate.row_filter() {
-        Some(Filter::And(terms)) => terms.as_slice(),
-        Some(term) => std::slice::from_ref(term),
-        None => &[],
-    };
-    for term in terms {
-        range = narrow_place_range(range, place, term);
-    }
-    range
-}
 
 fn initial_row_ranges(
     query: &Query, placed: bool, destinations: Option<&BTreeSet<Vec<u8>>>, reverse: bool,

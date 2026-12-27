@@ -969,6 +969,7 @@ name = "rtdb-budget"
 version = "0.1.0"
 dependencies = [
  "allocator-api2",
+ "parking_lot",
  "rtdb-domain",
  "rtdb-value",
 ]

@@ -28,7 +28,7 @@ mod page_hits;
 use page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
 
 use super::leaf_walk::LeafPlace;
-use crate::maintained::TextStatistics;
+use rtdb_typed_model::maintained::TextStatistics;
 use rtdb_budget::admission::Admission;
 
 /// The best page and the first excluded position, without its projected image.
@@ -261,7 +261,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
                 return Err(Anomaly::from_code(rtdb_typed_model::errors::INVALID_PREDICATE, "A fused image lacks a required field"));
             }
             null_bytes = rtdb_typed_model::workspace::checked_add_bytes(null_bytes,
-                crate::workspace::checked_field_bytes(name, &rtdb_typed_model::model::Value::Null)?)?;
+                rtdb_typed_model::workspace::checked_field_bytes(name, &rtdb_typed_model::model::Value::Null)?)?;
         }
         self.add_hit(Some(table), row, score.into(), (Version(0), 0),
             || (project.held_bytes(row) as u64).saturating_add(null_bytes),

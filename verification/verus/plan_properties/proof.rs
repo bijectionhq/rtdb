@@ -15,7 +15,7 @@ pub mod read {
 #[path = "../../../rust/crates/typed-model/src/algebra/properties.rs"]
 pub mod properties;
 
-#[path = "../../../rust/crates/typed-engine/src/algebra/evidence.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/algebra/evidence.rs"]
 pub mod evidence;
 
 /// The names that `planning` takes from `algebra`.

@@ -14,7 +14,7 @@ mod top_k_step;
 mod sum_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/believed/believed_step.rs"]
 mod believed_step;
-#[path = "../../../rust/crates/typed-engine/src/query/resumable/equality/equality_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/resumable/equality/equality_step.rs"]
 mod equality_step;
 #[path = "../../../rust/crates/geometry/src/encounters/encounter_step.rs"]
 mod encounter_step;

@@ -41,9 +41,9 @@ use rtdb_typed_model::{
     submit::columnar::arrow_value_at,
 };
 use rtdb_typed_engine::read as engine_read;
+use rtdb_typed_model::operators::planning::ShownReceipt;
 use rtdb_typed_engine::{
     interest::{RegistrySnapshot, WitnessInterest},
-    planning::ShownReceipt,
     read::{KeyIndex, PrimaryWalk, RowWindow, SectionSource, QueryWork, StageProgress, unknown_table},
     recorded_answer::RecordedAnswer,
     storage::{DirectAnswer, DirectRead, Evaluated, Redemption, TypedBatch, TypedReadView, TypedStoragePort},
@@ -1471,9 +1471,9 @@ impl DurableSnapshotStats<'_> {
 
     /// The statistics of a table of which nothing is withheld.
     fn counted_stats(
-        &self, probe: &rtdb_typed_engine::planning::RelationStatsProbe<'_>, table_ref: &TableRef, access: RowAccess<'_>,
-    ) -> rtdb_typed_engine::planning::RelationStats {
-        use rtdb_typed_engine::planning::RelationStats;
+        &self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, table_ref: &TableRef, access: RowAccess<'_>,
+    ) -> rtdb_typed_model::operators::planning::RelationStats {
+        use rtdb_typed_model::operators::planning::RelationStats;
 
         let dropped = || RelationStats::from_catalog_sketch(self.cut, 0, None, probe.index_shape, None, true);
         if self.has_active_erasure(table_ref) {
@@ -1497,14 +1497,14 @@ impl DurableSnapshotStats<'_> {
 
     /// How many keys the index of `probe` tells apart among the `rows` of its table.
     fn distinct_keys(
-        probe: &rtdb_typed_engine::planning::RelationStatsProbe<'_>, sketches: Option<&BTreeMap<String, Vec<u8>>>,
+        probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, sketches: Option<&BTreeMap<String, Vec<u8>>>,
         flushed: u64, live: u64, rows: u64,
     ) -> Option<u64> {
         use plan_page_step::DistinctKeys;
 
         let first = probe.key_columns.first();
         let by_id = first.is_some_and(|column| column == ID);
-        let unique = matches!(probe.index_shape, rtdb_typed_engine::planning::IndexShape::UniqueExactKey);
+        let unique = matches!(probe.index_shape, rtdb_typed_model::operators::planning::IndexShape::UniqueExactKey);
         match plan_page_step::distinct_keys(probe.key_columns.len(), by_id, rows, unique) {
             DistinctKeys::Unknown => None,
             DistinctKeys::Zero => Some(0),
@@ -1514,8 +1514,8 @@ impl DurableSnapshotStats<'_> {
     }
 
     /// The share of its rows that a filter of `probe` on one column selects.
-    fn selectivity(&self, probe: &rtdb_typed_engine::planning::RelationStatsProbe<'_>, access: RowAccess<'_>) -> Option<u16> {
-        use rtdb_typed_engine::planning::SnapshotStatsSource;
+    fn selectivity(&self, probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>, access: RowAccess<'_>) -> Option<u16> {
+        use rtdb_typed_model::operators::planning::SnapshotStatsSource;
 
         let distinct = self.table_column_distinct(probe.table, probe.filter_column?, access)?;
         plan_page_step::has_values(distinct).then(|| adapter_read_step::selectivity_bps_from_ndv(distinct))
@@ -1532,18 +1532,18 @@ impl DurableSnapshotStats<'_> {
     }
 }
 
-impl rtdb_typed_engine::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
+impl rtdb_typed_model::operators::planning::SnapshotStatsSource for DurableSnapshotStats<'_> {
     fn snapshot_cut(&self) -> u64 {
         self.cut
     }
 
     fn relation_stats(
         &self,
-        probe: &rtdb_typed_engine::planning::RelationStatsProbe<'_>,
+        probe: &rtdb_typed_model::operators::planning::RelationStatsProbe<'_>,
         access: RowAccess<'_>,
-    ) -> rtdb_typed_engine::planning::RelationStats {
+    ) -> rtdb_typed_model::operators::planning::RelationStats {
         use plan_page_step::Withheld;
-        use rtdb_typed_engine::planning::RelationStats;
+        use rtdb_typed_model::operators::planning::RelationStats;
 
         let table_ref = probe.table.table_ref();
         match self.withheld(probe.table, &table_ref, access) {
@@ -1590,14 +1590,14 @@ impl rtdb_typed_engine::planning::SnapshotStatsSource for DurableSnapshotStats<'
 }
 
 /// Plan a bounded multiway join order against durable snapshot statistics at `cut`
-/// using the single authoritative RTDB planner (`rtdb_typed_engine::planning::plan_join_order_from_source`).
+/// using the single authoritative RTDB planner (`rtdb_typed_model::operators::planning::plan_join_order_from_source`).
 pub fn plan_join_order_at(
     head: &CapturedHead,
     cut: u64,
     definitions: Option<&BTreeMap<TableName, Defined>>,
-    request: &rtdb_typed_engine::planning::JoinOrderPlanRequest,
+    request: &rtdb_typed_model::operators::planning::JoinOrderPlanRequest,
     scope: &ScopeFilter,
-) -> Result<rtdb_typed_engine::planning::PlanChoice<Vec<usize>>> {
+) -> Result<rtdb_typed_model::operators::planning::PlanChoice<Vec<usize>>> {
     if let Some(definitions) = definitions {
         // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
         request.check_key_types(&|table| {
@@ -1609,8 +1609,8 @@ pub fn plan_join_order_at(
     }
     let access = request.stats_access(scope);
     let source = DurableSnapshotStats { head, cut, definitions, scope };
-    let choice = rtdb_typed_engine::planning::plan_join_order_from_source(&source, request, access)?;
-    rtdb_typed_engine::planning::validate_join_order_choice(request, &choice)?;
+    let choice = rtdb_typed_model::operators::planning::plan_join_order_from_source(&source, request, access)?;
+    rtdb_typed_model::operators::planning::validate_join_order_choice(request, &choice)?;
     Ok(choice)
 }
 
@@ -2712,8 +2712,8 @@ struct TypedCoveringPlan {
     descriptor: rtdb_index::coverage::IndexCoverageDescriptor,
     plan: rtdb_index::coverage::IndexCoveragePlan,
     predicate_in_ranges: bool,
-    window: Option<rtdb_typed_engine::seek::OrderedWindow>,
-    ordered_page: Option<rtdb_typed_engine::seek::OrderedPage>,
+    window: Option<rtdb_typed_model::operators::seek::OrderedWindow>,
+    ordered_page: Option<rtdb_typed_model::operators::seek::OrderedPage>,
     /// True when the query is a single-place primary-ordered Rows request served via a fully-pinned
     /// ordered index (so its `resume` cursor must use the physical primary storage-key format).
     use_primary_resume: bool,
@@ -2924,11 +2924,11 @@ enum CoveringWalk {
     Count {
         index: String,
         columns: Vec<String>,
-        window: rtdb_typed_engine::seek::OrderedWindow,
+        window: rtdb_typed_model::operators::seek::OrderedWindow,
         predicate_in_ranges: bool,
     },
     Rows {
-        page: rtdb_typed_engine::seek::OrderedPage,
+        page: rtdb_typed_model::operators::seek::OrderedPage,
         columns: Vec<String>,
         primary: bool,
         shape: rtdb_index::coverage::CoverageQueryShape,
@@ -2938,7 +2938,7 @@ enum CoveringWalk {
 fn covering_count(
     defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>, place_access: bool,
 ) -> Option<CoveringWalk> {
-    use rtdb_typed_model::seek;
+    use rtdb_typed_model::operators::seek;
 
     let labels = match access {
         RowAccess::All => None,
@@ -2958,8 +2958,8 @@ fn covering_count(
 }
 
 fn ordered_count(defined: &Defined, query: &Query) -> Option<CoveringWalk> {
-    use rtdb_typed_model::{model::IndexKind, seek::{self}};
-    use rtdb_typed_engine::seek::ReadSeek;
+    use rtdb_typed_model::{model::IndexKind, operators::seek};
+    use rtdb_typed_model::operators::seek::ReadSeek;
 
     let ReadSeek::Ordered { index, window, .. } = seek::read_seek(&defined.def, query.predicate.row_filter()) else {
         return None;
@@ -3003,7 +3003,7 @@ fn covering_walk(
     defined: &Defined, query: &Query, visibility: Option<&ScopeTagColumn>, access: RowAccess<'_>,
     place_access: bool, has_fork_ancestry: bool, record_answers: bool,
 ) -> Option<CoveringWalk> {
-    use rtdb_typed_model::{model::IndexKind, query::Shape, seek};
+    use rtdb_typed_model::{model::IndexKind, query::Shape, operators::seek};
 
     let Shape::Rows { project, order, limit, after } = &query.shape else {
         return match query.shape {
@@ -3080,7 +3080,7 @@ fn eligible_covering_walk(
     ) {
         return None;
     }
-    let place_access = engine_read::ordered_rows_admitted(&query.predicate, visibility.map(|v| v.column.as_str()), access);
+    let place_access = rtdb_typed_model::operators::seek::ordered_rows_admitted(&query.predicate, visibility.map(|v| v.column.as_str()), access);
     let split = adapter_read_w29_step::splits_places(access == RowAccess::All, rows, query.predicate.places.len());
     let place_access = adapter_read_w42_step::scan_access(head.fold().snapshot().has_overlays(), rows, place_access, split)?;
     let has_fork_ancestry = !head.fold().meta.ancestors().is_empty() || !head.fold().meta.fork_caps().is_empty();
@@ -3184,7 +3184,7 @@ fn zone_pruned<'a>(
 }
 
 /// The key ranges of a count, in ascending order.
-fn counted_ranges(query: &Query, window: &rtdb_typed_engine::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
+fn counted_ranges(query: &Query, window: &rtdb_typed_model::operators::seek::OrderedWindow, budget: &mut ReadBudget) -> Result<Vec<KeyRange>> {
     let mut ranges = Vec::new();
     for range in query.predicate.places.iter().flat_map(|place| window.ranges(place)) {
         budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
@@ -4962,7 +4962,7 @@ mod covering_scan_tests {
         let (source, defs) = open_typed_sections(
             &at, &files, &scope, &BTreeSet::from([def.table.clone()]), head.expiry_at(res_out.cut), &mut budget,
         ).await.unwrap();
-        let us = || vec![rtdb_typed_engine::seek::place_rows(b"us")];
+        let us = || vec![rtdb_typed_model::operators::seek::place_rows(b"us")];
         let (mut whole, mut light) = (files.read_budget().unwrap(), files.read_budget().unwrap());
         let rows = source.rows(&defs[&def.table], us(), rtdb_typed_engine::read::RowTime::Cut, &mut whole).await.unwrap().remove(0);
         assert!(!rows.is_empty());
@@ -5888,7 +5888,7 @@ mod covering_scan_tests {
             algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
             planning::{PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis}, query::equijoin::Mode,
         };
-        use rtdb_typed_engine::planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget};
+        use rtdb_typed_model::operators::planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget};
 
         let make_hll = |distinct: u32| -> Vec<u8> {
             let mut hll = Hll::default();

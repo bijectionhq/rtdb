@@ -16,12 +16,12 @@ pub mod observation {
 /// Bounded releases and the cursor from which a reader resumes.
 pub mod history {
     pub use rtdb_typed_model::replication::{Cursor, Refusal};
-    pub use rtdb_typed_engine::replication::{History, Loss, Resume, Step};
+    pub use rtdb_typed_model::replication::history::{History, Loss, Resume, Step};
 }
 
 /// Correct a population and maintain its grouped reductions.
 pub mod maintained {
-    pub use rtdb_typed_engine::maintained::{Groups, Published, Reduction};
+    pub use rtdb_typed_model::operators::maintained::{Groups, Published, Reduction};
     pub use rtdb_typed_model::maintained::{Cell, Refusal};
     pub use rtdb_typed_model::replication::population::{Contribution, Error as CorrectionError, Image, Population};
 }

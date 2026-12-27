@@ -1,7 +1,7 @@
 //! The typed tables, queries, submissions, change pages and erasures of RTDB as data.
 //!
-//! A client, a catalog and an index fold name these values and the pure decisions over them. This crate executes nothing: the
-//! planner, the evaluation of a page and the judge of a write are `rtdb-typed-engine`.
+//! A client, a catalog and an index fold name these values and the pure decisions over them. The operators plan and fold disclosed
+//! inputs on the caller’s task. Reading sections and judging writes belong to `rtdb-typed-engine`.
 //!
 //! The proof harnesses that mount the modules listed under `areas_only` set `typed_area`.
 //! Their contracts use the harness types. Cargo Verus checks the rest of the crate with the full types.
@@ -26,6 +26,7 @@ use rtdb_domain::liveness;
 pub mod filter;
 pub mod model;
 pub mod maintained;
+pub mod operators;
 pub mod ordered_merge;
 pub mod owner_counter;
 pub mod planning;

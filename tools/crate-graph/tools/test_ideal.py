@@ -183,7 +183,7 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-typed-model'], 'Data models and wire contracts')
         self.assertEqual(ideal.MAP['rtdb-typed-engine'], 'Query engine')
         self.assertFalse(ideal.permits('rtdb-typed-model', 'rtdb-typed-engine', 'normal'))
-        for name in ('erase-ledger', 'fold-persisted', 'erasure', 'cell-records', 'adapter-api', 'client'):
+        for name in ('client-api', 'erase-ledger', 'fold-persisted', 'erasure', 'cell-records', 'adapter-api', 'client'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-model', 'normal'), name)
             self.assertFalse(ideal.permits(f'rtdb-{name}', 'rtdb-typed-engine', 'normal'), name)
         for name in ('tx', 'writer', 'database', 'typed-memory', 'embedded', 'adapter-services'):
@@ -215,10 +215,10 @@ class Architecture(unittest.TestCase):
 
     def test_client_operators_do_not_open_the_typed_engine_to_sql_or_storage(self):
         facade = 'rtdb-client-api'
-        self.assertEqual(ideal.MAP[facade], 'Query engine')
-        for name in ('budget', 'typed-model', 'typed-engine'):
+        self.assertEqual(ideal.MAP[facade], 'Data models and wire contracts')
+        for name in ('budget', 'typed-model'):
             self.assertTrue(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
-        for name in ('query', 'sql', 'store', 'database', 'writer', 'typed-memory', 'client', 'wire'):
+        for name in ('typed-engine', 'query', 'sql', 'store', 'database', 'writer', 'typed-memory', 'client', 'wire'):
             self.assertFalse(ideal.permits(facade, f'rtdb-{name}', 'normal'), name)
         for name in ('typed-model', 'typed-engine', 'query', 'sql', 'sql-indexes', 'session', 'store', 'adapter-api'):
             self.assertFalse(ideal.permits(f'rtdb-{name}', facade, 'normal'), name)

@@ -8,7 +8,7 @@ use super::{
     join::{JoinAccess, JoinStrategy, window::WindowOp},
 };
 use crate::{filter::{OrderKey, Predicate}, model::{TableDef, TableName}, query::{Query, equijoin::Mode}};
-use rtdb_typed_engine::{
+use rtdb_typed_model::operators::{
     planning::{self as native, ShownReceipt as _},
     query::window::{WindowSeekInputs, plan_window_with_receipt},
     seek::{RangeAccess, aggregate_index, range_access},

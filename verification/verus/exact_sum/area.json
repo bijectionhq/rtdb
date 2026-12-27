@@ -4,7 +4,7 @@
     "rust/crates/value/src/exact_sum.rs",
     "rust/crates/typed-model/src/query.rs",
     "rust/crates/typed-model/src/series_buckets.rs",
-    "rust/crates/typed-engine/src/maintained.rs",
+    "rust/crates/typed-model/src/operators/maintained.rs",
     "rust/crates/query-operators/src/reduction.rs",
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/value/src/exact_sum/wide.rs"

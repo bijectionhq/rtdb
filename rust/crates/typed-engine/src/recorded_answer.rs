@@ -1,4 +1,5 @@
 use rtdb_typed_model::{
+    operators::seek,
     filter::{Keyset, NamedPlaces, ValidSelect, WitnessSelection}, index_projection::{index_targets, section_key, Image},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName},
     query::{spatial::Met, AggregateFragment, Answer, Group, Nearness, Query, RankedPage, SectionPosition, Shape},
@@ -28,7 +29,7 @@ use crate::{
         admitted_staged_rows, ordered_row_plan, replay_ordered, replay_ranked, row_answer_with_staged, KeyIndex,
         RankedPageSource, RowUnits, SectionSource,
     },
-    seek, total_basis::TotalBasis,
+    total_basis::TotalBasis,
 };
 use rtdb_budget::admission::Admission;
 
@@ -574,7 +575,7 @@ impl RecordedAnswer {
     pub fn is_ordered_page(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
         let Shape::Rows { order, after, .. } = &self.query.shape else { return false; };
         !self.query.reads_expiry() && self.query.staged.is_empty()
-            && crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access)
+            && seek::ordered_rows_admitted(&self.query.predicate, visibility, access)
             && ordered_row_plan(def, &self.query, order, after.as_ref()).is_some()
     }
 

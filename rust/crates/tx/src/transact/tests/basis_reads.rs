@@ -328,7 +328,7 @@ async fn a_guard_that_no_row_matches_reads_only_what_stands_of_the_rows_that_an_
         assert!(applies, "only older versions of the row matched");
         let iid = seats.author.head().snapshot()
             .row_iid(&stored, &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
-        let (lo, hi) = rtdb_typed_engine::seek::place_rows(b"home");
+        let (lo, hi) = rtdb_typed_model::operators::seek::place_rows(b"home");
         let held = reads.believed(&stored, iid, Timestamp::MIN)
             .or_else(|_| reads.seek(&stored, &lo, &hi).map(|rows| rows[0].1.as_slice()))?;
         assert_eq!(held.iter().map(|event| event.system_from.0).collect::<Vec<_>>(), [120]);

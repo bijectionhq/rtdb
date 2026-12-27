@@ -45,7 +45,7 @@ pub mod index_key {
 #[path = "../../../rust/crates/typed-model/src/key_walk.rs"]
 pub mod key_walk;
 
-#[path = "../../../rust/crates/typed-engine/src/seek/window.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/seek/window.rs"]
 pub mod window;
 
 fn main() {}

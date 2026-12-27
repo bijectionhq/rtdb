@@ -7,7 +7,7 @@ use rtdb_client_api::{
         AggregateMerger, MergedAggregate,
         algebra::{AccessPredicate, ValidTime},
         planning::{AccessClass, IndexShape, JoinOrderRequest, JoinOrderStep, JoinOrderTarget},
-        workspace::{Admission, Workspace},
+        workspace::{Account, Admission, Workspace},
     },
     publication::{Relation, history::{Cursor, History, Loss, Refusal, Resume}, observation::{encode, from_wire}},
     query::{AggregateFragment, Shape, equijoin::Mode},
@@ -23,6 +23,20 @@ fn overlapping_interests_preserve_copies_within_one_selection() {
 fn vector_declarations_use_the_public_dimension_limit() {
     assert!(ColumnType::Vector { dims: MAX_VECTOR_DIMS }.valid());
     assert!(!ColumnType::Vector { dims: MAX_VECTOR_DIMS + 1 }.valid());
+}
+
+#[test]
+fn an_operator_hold_and_its_sibling_share_the_request_limit() {
+    let account = Account::new(8);
+    let sibling = account.hold(3).unwrap();
+    let mut operator = account.empty_hold().into_admission();
+    operator.charge(5).unwrap();
+    assert!(operator.charge(1).is_err());
+    assert_eq!(account.charged(), 8);
+    drop(operator);
+    assert_eq!(account.charged(), 3);
+    sibling.release();
+    assert_eq!(account.charged(), 0);
 }
 
 #[test]

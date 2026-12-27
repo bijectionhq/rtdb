@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/typed-model/src/count_contributors/row.rs",
     "rust/crates/typed-engine/src/count_contributors.rs",
-    "rust/crates/typed-engine/src/maintained/relational.rs",
+    "rust/crates/typed-model/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/model.rs"
   ],
   "flags": [

@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for resumed group pages, the reservation book, SQL lexemes, message counts, census aggregates and key hashes.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/query/resumable.rs",
+    "rust/crates/typed-model/src/operators/query/resumable.rs",
     "rust/crates/fold-persisted/src/history/reservation.rs",
     "rust/crates/sql-syntax/src/lexer.rs",
     "rust/crates/adapter-api/src/lib.rs",
@@ -20,20 +20,20 @@
   ],
   "required_functions": {
     "proof::census_step::holds_rows": "rust/crates/fold-persisted/src/census/census_step.rs",
-    "proof::resumable_step::run_total": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::replays_one_page": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::within_window": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::shape_refusal": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::lead_refusal": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::first_dimension": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::leads_base": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::null_pass": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::key_fits": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::sorted_by_key": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::next_start": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::page_length": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::page_resumes": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
-    "proof::resumable_step::charged_bytes": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+    "proof::resumable_step::run_total": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::replays_one_page": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::within_window": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::shape_refusal": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::lead_refusal": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::first_dimension": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::leads_base": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::null_pass": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::key_fits": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::sorted_by_key": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::next_start": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::page_length": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::page_resumes": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
+    "proof::resumable_step::charged_bytes": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
     "proof::reservation_step::within_budget": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
     "proof::reservation_step::with_turn": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
     "proof::reservation_step::receipts_size": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
@@ -129,14 +129,14 @@
       "defect": "Forgets the rows that a page emitted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "        Some(emitted + now)\n",
           "replace": "        Some(emitted)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "run_total",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Splits again before the pending rows are replayed.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "    pending == 0 && now <= limit\n}",
           "replace": "    now <= limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "replays_one_page",
           "category": "postcondition not satisfied"
         }
@@ -163,14 +163,14 @@
       "defect": "Leaves the new rows out of the bound of a window.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "Some(total) => Some(total <= limit),",
           "replace": "Some(_) => Some(emitted <= limit),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "within_window",
           "category": "postcondition not satisfied"
         }
@@ -180,14 +180,14 @@
       "defect": "Names the eager bound where a sum can overflow.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "        Some(SeekRefusal::Overflow)\n",
           "replace": "        Some(SeekRefusal::EagerBound)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "shape_refusal",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "Refuses an index that stores its column in value order.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "        Some(true) => None,\n",
           "replace": "        Some(true) => Some(SeekRefusal::Order),\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "lead_refusal",
           "category": "postcondition not satisfied"
         }
@@ -214,14 +214,14 @@
       "defect": "Streams a descending order from an ascending index.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "    } else if descending {\n        None\n",
           "replace": "    } else if descending {\n        key\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "first_dimension",
           "category": "postcondition not satisfied"
         }
@@ -231,14 +231,14 @@
       "defect": "Takes a column of a joined relation for one of the base.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "Some(at) => at == 0 && same_field,",
           "replace": "Some(_) => same_field,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "leads_base",
           "category": "postcondition not satisfied"
         }
@@ -248,14 +248,14 @@
       "defect": "Reads the rows without a key where the selection excludes them.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "    nullable && !excluded\n}",
           "replace": "    nullable\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "null_pass",
           "category": "postcondition not satisfied"
         }
@@ -265,14 +265,14 @@
       "defect": "Admits a continuation with too few parts.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "    parts == width\n}",
           "replace": "    parts <= width\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "key_fits",
           "category": "postcondition not satisfied"
         }
@@ -282,14 +282,14 @@
       "defect": "Halves a snapshot that a measure sorts.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "    terms == 0\n}",
           "replace": "    terms <= 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "sorted_by_key",
           "category": "postcondition not satisfied"
         }
@@ -299,14 +299,14 @@
       "defect": "Emits the last group of a page a second time.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "Some(at) => if at < held { Some(at + 1) } else { None },",
           "replace": "Some(at) => if at < held { Some(at) } else { None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "next_start",
           "category": "postcondition not satisfied"
         }
@@ -316,14 +316,14 @@
       "defect": "Answers every remaining group in one page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "        Some(size)\n",
           "replace": "        Some(left)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "page_length",
           "category": "postcondition not satisfied"
         }
@@ -333,14 +333,14 @@
       "defect": "Resumes behind the last group.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "    taken < left\n}",
           "replace": "    taken <= left\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "page_resumes",
           "category": "postcondition not satisfied"
         }
@@ -350,14 +350,14 @@
       "defect": "Charges nothing for a snapshot without a count.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "find": "        None => u64::MAX,\n",
           "replace": "        None => 0,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/resumable/resumable_step.rs",
+          "file": "rust/crates/typed-model/src/operators/query/resumable/resumable_step.rs",
           "function": "charged_bytes",
           "category": "postcondition not satisfied"
         }

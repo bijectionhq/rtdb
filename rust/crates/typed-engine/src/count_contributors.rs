@@ -1,6 +1,7 @@
 //! Redeems the admitted occurrences of a held Count under the ordinary typed read capture.
 
 use rtdb_typed_model::{
+    operators::seek,
     count_contributors::{
         count_contributors_step as step, cursor, row::Projected, Contributor, Occurrence, PAGE_BYTES, PAGE_OCCURRENCES,
         Page, Position, Request,
@@ -17,7 +18,6 @@ use {rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef}, rtdb_dom
 
 use crate::{
     read::{admitted_staged_rows, owed_ranges, PrimaryWalk, RowRange, SectionSource}, recorded_answer::RecordedAnswer,
-    seek,
 };
 use rtdb_budget::admission::Admission;
 

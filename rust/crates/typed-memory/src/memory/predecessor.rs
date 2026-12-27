@@ -105,7 +105,7 @@ impl<'a> PredecessorView<'a> {
             let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
             if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
             let rows = registry_rows.entry((registry.table.clone(), registry.place.clone())).or_insert_with(|| {
-                let (lo, hi) = rtdb_typed_engine::seek::place_rows(&registry.place);
+                let (lo, hi) = rtdb_typed_model::operators::seek::place_rows(&registry.place);
                 table.rows.range::<Vec<u8>, _>(lo..hi).flat_map(|(_, events)| table.visible(events, |event| event.erased(erased)))
                     .map(|(row, _)| row).collect::<ReplayRows<'_>>()
             });
@@ -248,7 +248,7 @@ impl<'a> PredecessorView<'a> {
         let seen_places = noted_places.entry(table).or_default();
         for place in places {
             if !seen_places.insert(place.to_vec()) { continue; }
-            let range = rtdb_typed_engine::seek::place_rows(place);
+            let range = rtdb_typed_model::operators::seek::place_rows(place);
             for (_, events) in data.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
                 self.record_guard_events(table, data, events);
             }
@@ -797,7 +797,7 @@ impl PredecessorView<'_> {
             let registry = self.db.state.tables.get(&name)?;
             let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
             let rows = registry_rows.entry((name, membership.place.clone())).or_insert_with(|| {
-                let (lo, hi) = rtdb_typed_engine::seek::place_rows(&membership.place);
+                let (lo, hi) = rtdb_typed_model::operators::seek::place_rows(&membership.place);
                 registry.rows.range::<Vec<u8>, _>(lo..hi)
                     .flat_map(|(_, events)| registry.visible(events, |event| event.erased(self.erased)))
                     .map(|(row, _)| row).collect::<ReplayRows<'_>>()

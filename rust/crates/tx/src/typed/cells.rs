@@ -270,7 +270,7 @@ fn read_columns(
         let cell = match (source, default) {
             (ColumnSource::Stored, _) => value(&column.name, &column.ty)?,
             (ColumnSource::Default, Some(default)) => {
-                admit_default(rtdb_typed_engine::workspace::checked_field_bytes(&column.name, default)?)?;
+                admit_default(rtdb_typed_model::workspace::checked_field_bytes(&column.name, default)?)?;
                 default.clone()
             }
             (ColumnSource::Default | ColumnSource::Absent, _) => continue,
@@ -565,7 +565,7 @@ mod tests {
     #[test]
     fn a_change_scan_admits_only_needed_defaults_before_copying_them() {
         use rtdb_typed_model::workspace::Workspace;
-        use rtdb_typed_engine::workspace::checked_field_bytes;
+        use rtdb_typed_model::workspace::checked_field_bytes;
         use rtdb_budget::admission::Admission;
         let mut defined = backfilled();
         let key = rtdb_value::place::row_key(b"p", b"k");

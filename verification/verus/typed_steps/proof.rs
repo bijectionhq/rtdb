@@ -14,13 +14,13 @@ mod earliest_end;
 mod page_cut;
 #[path = "../../../rust/crates/typed-engine/src/submit/global_changes/resume.rs"]
 mod resume;
-#[path = "../../../rust/crates/typed-engine/src/query/window/recharge.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/window/recharge.rs"]
 mod recharge;
 #[path = "../../../rust/crates/typed-model/src/query/tuple_expr/rescale.rs"]
 mod rescale;
-#[path = "../../../rust/crates/typed-engine/src/maintained/seed_tranche.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/seed_tranche.rs"]
 mod seed_tranche;
-#[path = "../../../rust/crates/typed-engine/src/query/join_chain/stage.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/join_chain/stage.rs"]
 mod stage;
 
 mod laws;

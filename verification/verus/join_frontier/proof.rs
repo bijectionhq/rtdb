@@ -14,7 +14,7 @@ pub mod join_runs;
 pub mod planning { pub use crate::join_runs; }
 #[path = "../../../rust/crates/typed-model/src/query/join_mode.rs"]
 pub mod join_mode;
-#[path = "../../../rust/crates/typed-engine/src/query/join_frontier.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/join_frontier.rs"]
 mod join_frontier;
 
 mod laws;

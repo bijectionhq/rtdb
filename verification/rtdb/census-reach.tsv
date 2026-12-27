@@ -357,7 +357,7 @@ rust/crates/text/	rust/crates/text	kernel	reachable	typed index reads	10	1454	11
 rust/crates/trust/	rust/crates/trust	kernel	reachable	writer, recovery, reads and background jobs	19	4569	3695	96	97	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/tx/	rust/crates/tx	kernel	reachable	writer, recovery, reads and background jobs	113	32114	27117	96	739	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/typed-memory/	rust/crates/typed-memory	kernel	reachable	embedded store	15	7966	7106	97	181	the embedded store; only tests linked it at this commit, and since then rust/crates/embedded/Cargo.toml:28 and rust/crates/ffi/Cargo.toml:23 do
-rust/crates/typed-engine/src/algebra	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	2162	1730	99	18	adapter-services data service
+rust/crates/typed-model/src/operators/algebra	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	2162	1730	99	18	adapter-services data service
 rust/crates/typed-model/src/bound	rust/crates/typed-model	kernel	reachable	typed reads and submits	6	1629	1206	100	0	adapter-services data service
 rust/crates/typed-model/src/changes	rust/crates/typed-model	kernel	reachable	typed reads and submits	6	1410	1094	100	0	adapter-services data service
 rust/crates/typed-model/src/count_contributors	rust/crates/typed-model	kernel	reachable	typed reads and submits	4	979	830	100	0	adapter-services data service
@@ -373,20 +373,20 @@ rust/crates/typed-model/src/interest	rust/crates/typed-model	kernel	reachable	ty
 rust/crates/typed-engine/src/judge	rust/crates/typed-engine	kernel	reachable	typed reads and submits	8	4102	3561	99	23	adapter-services data service
 rust/crates/typed-model/src/key_walk.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	95	72	100	0	adapter-services data service
 rust/crates/typed-model/src/lib.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	155	133	100	0	adapter-services data service
-rust/crates/typed-engine/src/maintained	rust/crates/typed-engine	kernel	reachable	typed reads and submits	8	11974	10439	97	286	adapter-services data service
+rust/crates/typed-model/src/operators/maintained	rust/crates/typed-model	kernel	reachable	typed reads and submits	8	11974	10439	97	286	adapter-services data service
 rust/crates/typed-model/src/model	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	1040	778	100	0	adapter-services data service
-rust/crates/typed-engine/src/optimizer.rs	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	162	97	100	0	adapter-services data service
+rust/crates/typed-model/src/operators/optimizer.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	162	97	100	0	adapter-services data service
 rust/crates/typed-model/src/ordered_merge	rust/crates/typed-model	kernel	reachable	typed reads and submits	3	432	339	100	0	adapter-services data service
 rust/crates/typed-model/src/owner_counter	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	79	65	100	0	adapter-services data service
 rust/crates/typed-engine/src/place_census	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	336	281	100	0	adapter-services data service
-rust/crates/typed-engine/src/planning.rs	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	3228	2698	97	64	adapter-services data service
+rust/crates/typed-model/src/operators/planning.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	3228	2698	97	64	adapter-services data service
 rust/crates/typed-model/src/primary_order.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	44	33	100	0	adapter-services data service
 rust/crates/typed-model/src/purge.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	483	356	92	17	adapter-services data service
 rust/crates/typed-engine/src/query	rust/crates/typed-engine	kernel	reachable	typed reads and submits	18	10572	8683	98	165	adapter-services data service
 rust/crates/typed-engine/src/read	rust/crates/typed-engine	kernel	reachable	typed reads and submits	11	6709	5948	99	52	adapter-services data service
 rust/crates/typed-engine/src/recorded_answer	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	927	818	100	0	adapter-services data service
 rust/crates/typed-model/src/reservation	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	598	422	100	0	adapter-services data service
-rust/crates/typed-engine/src/seek	rust/crates/typed-engine	kernel	reachable	typed reads and submits	2	1084	832	97	13	adapter-services data service
+rust/crates/typed-model/src/operators/seek	rust/crates/typed-model	kernel	reachable	typed reads and submits	2	1084	832	97	13	adapter-services data service
 rust/crates/typed-model/src/series_buckets	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	557	423	100	0	adapter-services data service
 rust/crates/typed-model/src/series_frames.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	206	149	100	0	adapter-services data service
 rust/crates/typed-model/src/series_resample.rs	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	239	163	100	0	adapter-services data service
@@ -394,7 +394,7 @@ rust/crates/typed-model/src/submit	rust/crates/typed-model	kernel	reachable	type
 rust/crates/typed-model/src/summary_witness	rust/crates/typed-model	kernel	reachable	typed reads and submits	1	210	181	100	0	adapter-services data service
 rust/crates/typed-engine/src/temporal_join	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	288	226	94	12	adapter-services data service
 rust/crates/typed-engine/src/text	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	634	536	99	5	adapter-services data service
-rust/crates/typed-engine/src/workspace.rs	rust/crates/typed-engine	kernel	reachable	typed reads and submits	1	613	394	92	25	adapter-services data service
+rust/crates/budget/src/workspace.rs	rust/crates/budget	kernel	reachable	typed reads and submits	1	613	394	92	25	adapter-services data service
 rust/crates/unit-store/	rust/crates/unit-store	kernel	reachable	writer, recovery, reads and background jobs	32	6949	5522	93	222	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/value/	rust/crates/value	kernel	reachable	writer, recovery, reads and background jobs	84	15795	12739	89	147	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it
 rust/crates/wire/	rust/crates/wire	kernel	reachable	writer, recovery, reads and background jobs	5	1074	969	99	6	host/src/process.rs start_node, host/src/worker.rs and host/src/follower.rs assemble it

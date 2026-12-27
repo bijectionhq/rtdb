@@ -4009,6 +4009,7 @@ name = "rtdb-budget"
 version = "0.1.0"
 dependencies = [
  "allocator-api2",
+ "parking_lot",
  "rtdb-domain",
  "rtdb-value",
 ]
@@ -4369,12 +4370,10 @@ dependencies = [
  "arrow-array",
  "async-trait",
  "futures",
- "rtdb-budget",
  "rtdb-domain",
  "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-index",
- "rtdb-typed-engine",
  "rtdb-typed-model",
  "rtdb-value",
  "serde",

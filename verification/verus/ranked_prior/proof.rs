@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-engine/src/maintained/prior.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/prior.rs"]
 pub mod prior;
 
 fn main() {}

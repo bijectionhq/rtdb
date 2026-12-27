@@ -1,8 +1,8 @@
 {
   "summary": "What an operator delivers meets what the next one asks, joined inputs keep every restriction of either, and a plan enters a retained page, a maintained view, an ordered seek or a ranked view only where its answer allows it. A governed view that asks for no evidence is one that every reader may share. A maintained view answers only with evidence from one lookup that shows all of that, for the read, the cut and the authority of the plan, and a delivery claims no more than its source did. A plan receipt keeps what depends on data only for a read whose input every reader may see, and statistics steer a plan only where they describe exactly the rows of the read. A join order is taken from a planner only where it runs each step once and after its prerequisites, and a receipt lists fitting alternatives, few and each once.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/algebra.rs",
-    "rust/crates/typed-engine/src/planning.rs"
+    "rust/crates/typed-model/src/operators/algebra.rs",
+    "rust/crates/typed-model/src/operators/planning.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -29,45 +29,45 @@
     "proof::properties::Properties::can_use_ordered_seek": "rust/crates/typed-model/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_existence_access": "rust/crates/typed-model/src/algebra/properties.rs",
     "proof::properties::Properties::can_use_ranked_top_k_maintenance": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::evidence::a_shared_view_owes_nothing": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::a_licensed_view_meets_what_it_owes": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::same": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::reached": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::first": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::is_last": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::RequestedApproximation::allows_approximate": "rust/crates/typed-engine/src/algebra/evidence.rs",
+    "proof::evidence::a_shared_view_owes_nothing": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::a_licensed_view_meets_what_it_owes": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::same": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::reached": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::first": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::is_last": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::RequestedApproximation::allows_approximate": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
     "proof::properties::FastPathRefusal::into_composition_refusal": "rust/crates/typed-model/src/algebra/properties.rs",
-    "proof::evidence::MaintainedKind::same_as": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedScopeBinding::new": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedScopeBinding::read_digest": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedScopeBinding::cut_pos": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedScopeBinding::authority_epoch_digest": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedScopeBinding::equals": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedAdmissionEvidence::kind": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedAdmissionEvidence::scope": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedAdmissionEvidence::epochs_digest": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedAdmissionEvidence::present_micros": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedAdmissionEvidence::valid_until_micros": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedAdmissionEvidence::execution_source": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::MaintainedAdmissionEvidence::satisfies_group_properties": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::ExecutionSource::is_claimed_as": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AchievedMaintenance::is_direct_hit": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::admit": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::bind_maintained_scope": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::maintained_scope": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::requested": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::eligible": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::refine_eligible": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::can_use_retained_pages": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::can_use_maintained_answers": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::check_scoped_maintained_structure": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::can_use_ordered_seek": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::can_use_ranked_top_k_maintenance": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::owes_time_bound": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::validate_maintained_admission": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::accept": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::check_source": "rust/crates/typed-engine/src/algebra/evidence.rs",
-    "proof::evidence::AdmittedPlan::check_delivery": "rust/crates/typed-engine/src/algebra/evidence.rs",
+    "proof::evidence::MaintainedKind::same_as": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::new": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::read_digest": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::cut_pos": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::authority_epoch_digest": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedScopeBinding::equals": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::kind": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::scope": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::epochs_digest": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::present_micros": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::valid_until_micros": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::execution_source": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::MaintainedAdmissionEvidence::satisfies_group_properties": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::ExecutionSource::is_claimed_as": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AchievedMaintenance::is_direct_hit": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::admit": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::bind_maintained_scope": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::maintained_scope": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::requested": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::eligible": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::refine_eligible": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_retained_pages": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_maintained_answers": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::check_scoped_maintained_structure": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_ordered_seek": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::can_use_ranked_top_k_maintenance": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::owes_time_bound": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::validate_maintained_admission": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::accept": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::check_source": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
+    "proof::evidence::AdmittedPlan::check_delivery": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
     "proof::scope_admitted::is_public_clear": "rust/crates/typed-model/src/planning/scope_admitted.rs",
     "proof::scope_admitted::is_public_clear_atemporal": "rust/crates/typed-model/src/planning/scope_admitted.rs",
     "proof::scope_admitted::SelectionBasis::shown": "rust/crates/typed-model/src/planning/scope_admitted.rs",
@@ -174,14 +174,14 @@
       "defect": "A view made under other grants answers a read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "            || !same(&check.view_authority_epoch_digest, &plan_scope.authority_epoch_digest)\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "validate_maintained_admission",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "A view that a later commit changed answers at the earlier cut.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "Some(at) => at > check.cut_pos,",
           "replace": "Some(_) => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "validate_maintained_admission",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "A view answers at the instant at which one of its rows expires.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "Some(bound) => bound <= at,",
           "replace": "Some(bound) => bound < at,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "reached",
           "category": "postcondition not satisfied"
         }
@@ -225,14 +225,14 @@
       "defect": "A view whose answer changes with time answers without a bound on it.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "None => !owes_time_bound,",
           "replace": "None => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "validate_maintained_admission",
           "category": "postcondition not satisfied"
         }
@@ -242,14 +242,14 @@
       "defect": "Evidence for one read delivers the answer of another.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "Some(scope) => if scope.equals(&evidence.scope) { Ok(()) } else { Err(FastPathRefusal::ScopeMismatch) },",
           "replace": "Some(_) => Ok(()),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "accept",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "A fresh answer is reported as served from a maintained view.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "!maintenance.is_direct_hit() && !matches!",
           "replace": "!matches!"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "is_claimed_as",
           "category": "postcondition not satisfied"
         }
@@ -429,14 +429,14 @@
       "defect": "`allows_approximate` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "matches!(self, Self::RecallBoundedAllowed)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "allows_approximate",
           "category": "postcondition not satisfied"
         }
@@ -446,14 +446,14 @@
       "defect": "`same_as` answers `matches!(other, Self::ScopedDelta)` where it must answer `matches!(other, Self::PlainDelta)` for `Self::PlainDelta`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "Self::PlainDelta => matches!(other, Self::PlainDelta),",
           "replace": "Self::PlainDelta => matches!(other, Self::ScopedDelta),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "same_as",
           "category": "postcondition not satisfied"
         }
@@ -463,14 +463,14 @@
       "defect": "`same` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "same\n}",
           "replace": "true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "same",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "`first` answers `b` where it must answer `match b { Some(y) => if x <= y { a } else { b }, None => a, }` for `Some(x)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "Some(x) => match b {\n            Some(y) => if x <= y { a } else { b },\n            None => a,\n        },",
           "replace": "Some(x) => b,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "first",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "`is_last` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "const fn is_last(next: Continuation) -> bool { matches!(next, Continuation::None | Continuation::Forbidden) }",
           "replace": "const fn is_last(next: Continuation) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "is_last",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "`cut_pos` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.cut_pos\n    }",
           "replace": "0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "cut_pos",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "`equals` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.cut_pos == other.cut_pos && same(&self.read_digest, &other.read_digest)\n            && same(&self.authority_epoch_digest, &other.authority_epoch_digest)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "equals",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "`present_micros` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.present_micros\n    }",
           "replace": "0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "present_micros",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "`valid_until_micros` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.valid_until_micros\n    }",
           "replace": "None\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "valid_until_micros",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "`execution_source` answers `ExecutionSource::MaintainedScopedDeltaHit(self)` where it must answer `ExecutionSource::MaintainedDeltaHit(self)` for `MaintainedKind::PlainDelta`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "match self.kind {\n            MaintainedKind::PlainDelta => ExecutionSource::MaintainedDeltaHit(self),",
           "replace": "match self.kind {\n            MaintainedKind::PlainDelta => ExecutionSource::MaintainedScopedDeltaHit(self),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "execution_source",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "`satisfies_group_properties` calls `is_err` in place of `is_ok` in `props.can_use_maintained_answers().is_ok()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "MaintainedKind::PlainDelta => props.can_use_maintained_answers().is_ok(),",
           "replace": "MaintainedKind::PlainDelta => props.can_use_maintained_answers().is_err(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "satisfies_group_properties",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "`is_direct_hit` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "matches!(self, Self::MaintainedDeltaHit | Self::MaintainedRankedHit)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "is_direct_hit",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "`maintained_scope` always ends with the answer `None`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.maintained_scope\n    }",
           "replace": "None\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "maintained_scope",
           "category": "postcondition not satisfied"
         }
@@ -888,14 +888,14 @@
       "defect": "`new` omits the check that both digests are set.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "if same(&read_digest, &ZERO_DIGEST) || same(&authority_epoch_digest, &ZERO_DIGEST) {",
           "replace": "if false && (same(&read_digest, &ZERO_DIGEST) || same(&authority_epoch_digest, &ZERO_DIGEST)) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -905,14 +905,14 @@
       "defect": "`admit` omits the check `!eligible.access_predicate.clear_fields_only`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "if !eligible.access_predicate.clear_fields_only {",
           "replace": "if false && !eligible.access_predicate.clear_fields_only {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -922,14 +922,14 @@
       "defect": "`bind_maintained_scope` answers `None` in place of `Some(scope)`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "Self { requested: self.requested, eligible: self.eligible, maintained_scope: Some(scope) }",
           "replace": "Self { requested: self.requested, eligible: self.eligible, maintained_scope: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "bind_maintained_scope",
           "category": "postcondition not satisfied"
         }
@@ -939,14 +939,14 @@
       "defect": "`can_use_retained_pages` always ends with the answer `Ok(())`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.eligible.can_use_retained_pages()",
           "replace": "Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "can_use_retained_pages",
           "category": "postcondition not satisfied"
         }
@@ -956,14 +956,14 @@
       "defect": "`can_use_maintained_answers` always ends with the answer `Ok(())`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.eligible.can_use_maintained_answers()",
           "replace": "Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "can_use_maintained_answers",
           "category": "postcondition not satisfied"
         }
@@ -973,14 +973,14 @@
       "defect": "`can_use_ordered_seek` always ends with the answer `Ok(())`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.eligible.can_use_ordered_seek()",
           "replace": "Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "can_use_ordered_seek",
           "category": "postcondition not satisfied"
         }
@@ -990,14 +990,14 @@
       "defect": "`can_use_ranked_top_k_maintenance` always ends with the answer `Ok(())`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "self.eligible.can_use_ranked_top_k_maintenance()",
           "replace": "Ok(())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "can_use_ranked_top_k_maintenance",
           "category": "postcondition not satisfied"
         }
@@ -1007,14 +1007,14 @@
       "defect": "`owes_time_bound` answers `true` where it must answer `false`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "Ok(false)",
           "replace": "Ok(true)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "owes_time_bound",
           "category": "postcondition not satisfied"
         }
@@ -1024,14 +1024,14 @@
       "defect": "`check_source` omits the check `outcome.approximation.is_recall_bounded()`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "ExecutionSource::MaintainedRankedHit(evidence) => {\n                if outcome.approximation.is_recall_bounded() {",
           "replace": "ExecutionSource::MaintainedRankedHit(evidence) => {\n                if false && outcome.approximation.is_recall_bounded() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "check_source",
           "category": "postcondition not satisfied"
         }
@@ -1041,14 +1041,14 @@
       "defect": "`check_delivery` omits the check `outcome.approximation.is_recall_bounded() && !(self.requested.approximation.allows_approximate() ...`.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "if outcome.approximation.is_recall_bounded() && !(self.requested.approximation.allows_approximate() && last) {",
           "replace": "if false && outcome.approximation.is_recall_bounded() && !(self.requested.approximation.allows_approximate() && last) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "check_delivery",
           "category": "postcondition not satisfied"
         }
@@ -1194,14 +1194,14 @@
       "defect": "A plan whose properties are refined loses the scope that it was bound to.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "eligible: refined.eligible, maintained_scope: self.maintained_scope })",
           "replace": "eligible: refined.eligible, maintained_scope: None })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "refine_eligible",
           "category": "postcondition not satisfied"
         }
@@ -1228,14 +1228,14 @@
       "defect": "A scope tells its authority for its read.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "        self.read_digest\n",
           "replace": "        self.authority_epoch_digest\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "read_digest",
           "category": "postcondition not satisfied"
         }
@@ -1245,14 +1245,14 @@
       "defect": "A scope tells its read for its authority.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "        self.authority_epoch_digest\n",
           "replace": "        self.read_digest\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "authority_epoch_digest",
           "category": "postcondition not satisfied"
         }
@@ -1262,14 +1262,14 @@
       "defect": "Evidence licenses another kind.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "out == self.licenses()",
           "replace": "out != self.licenses()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "kind",
           "category": "postcondition not satisfied"
         }
@@ -1279,14 +1279,14 @@
       "defect": "Evidence is bound to another scope.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "out == self.bound_to()",
           "replace": "out != self.bound_to()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "scope",
           "category": "postcondition not satisfied"
         }
@@ -1296,14 +1296,14 @@
       "defect": "Evidence names no epochs.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "        self.epochs_digest\n",
           "replace": "        [0; 32]\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "epochs_digest",
           "category": "postcondition not satisfied"
         }
@@ -1313,14 +1313,14 @@
       "defect": "An admitted plan shows another request.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "*out == self.wants()",
           "replace": "*out != self.wants()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "requested",
           "category": "postcondition not satisfied"
         }
@@ -1330,14 +1330,14 @@
       "defect": "An admitted plan shows other properties.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "*out == self.holds()",
           "replace": "*out != self.holds()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "eligible",
           "category": "postcondition not satisfied"
         }
@@ -1347,14 +1347,14 @@
       "defect": "A plan that may be kept is refused.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "find": "out is Ok == scopable(self.holds())",
           "replace": "out is Err == scopable(self.holds())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/algebra/evidence.rs",
+          "file": "rust/crates/typed-model/src/operators/algebra/evidence.rs",
           "function": "check_scoped_maintained_structure",
           "category": "postcondition not satisfied"
         }

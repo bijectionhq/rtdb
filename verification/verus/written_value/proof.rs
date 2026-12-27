@@ -106,7 +106,7 @@ pub mod extremum;
 pub mod written_order;
 #[path = "../written_order/laws.rs"]
 mod written_laws;
-#[path = "../../../rust/crates/typed-engine/src/query/tuple_expr/written_value.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs"]
 mod written_value;
 
 #[path = "../../../rust/crates/scalar/src/comparison.rs"]
@@ -115,7 +115,7 @@ pub mod comparison;
 pub mod lookup;
 #[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
-#[path = "../../../rust/crates/typed-engine/src/maintained/bags.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/bags.rs"]
 pub mod bags;
 
 mod laws;

@@ -2,7 +2,7 @@
   "summary": "Cache replay, numeric sum admission, key-watch retention, grouped counts, Arrow inputs and list pages.",
   "caller_sources": [
     "rust/crates/query-operators/src/compiled.rs",
-    "rust/crates/typed-engine/src/maintained/number_sum.rs",
+    "rust/crates/typed-model/src/operators/maintained/number_sum.rs",
     "rust/crates/cell/src/agent/key_watch.rs",
     "rust/crates/fold-persisted/src/history/group_counts.rs",
     "rust/crates/lang/src/arrow_kernel.rs",
@@ -24,14 +24,14 @@
     "proof::compiled_step::comparison": "rust/crates/query-operators/src/compiled_step.rs",
     "proof::compiled_step::has_parameters": "rust/crates/query-operators/src/compiled_step.rs",
     "proof::compiled_step::single_conjunct": "rust/crates/query-operators/src/compiled_step.rs",
-    "proof::number_sum_step::scale_allowed": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
-    "proof::number_sum_step::can_start": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
-    "proof::number_sum_step::adding": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
-    "proof::number_sum_step::has_fraction": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
-    "proof::number_sum_step::double_allowed": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
-    "proof::number_sum_step::double_growth": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
-    "proof::number_sum_step::decimal_request": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
-    "proof::number_sum_step::first_decimal": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+    "proof::number_sum_step::scale_allowed": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
+    "proof::number_sum_step::can_start": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
+    "proof::number_sum_step::adding": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
+    "proof::number_sum_step::has_fraction": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
+    "proof::number_sum_step::double_allowed": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
+    "proof::number_sum_step::double_growth": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
+    "proof::number_sum_step::decimal_request": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
+    "proof::number_sum_step::first_decimal": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
     "proof::key_watch_step::same_segment": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::same_seat": "rust/crates/cell/src/agent/key_watch_step.rs",
     "proof::key_watch_step::failure_for": "rust/crates/cell/src/agent/key_watch_step.rs",
@@ -219,14 +219,14 @@
       "defect": "Rejects the maximum decimal scale.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    scale <= limit\n",
           "replace": "    scale < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "scale_allowed",
           "category": "postcondition not satisfied"
         }
@@ -236,14 +236,14 @@
       "defect": "Refuses a zero multiplicity in an empty sum.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    delta >= 0\n",
           "replace": "    delta > 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "can_start",
           "category": "postcondition not satisfied"
         }
@@ -253,14 +253,14 @@
       "defect": "Widens a decimal on a zero change.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    delta > 0\n",
           "replace": "    delta >= 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "adding",
           "category": "postcondition not satisfied"
         }
@@ -270,14 +270,14 @@
       "defect": "Confuses split and inline storage.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    held > 0\n",
           "replace": "    held == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "has_fraction",
           "category": "postcondition not satisfied"
         }
@@ -287,14 +287,14 @@
       "defect": "Rejects the first positive double.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    has_fraction(held) || can_start(delta)\n",
           "replace": "    has_fraction(held) && can_start(delta)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "double_allowed",
           "category": "postcondition not satisfied"
         }
@@ -304,14 +304,14 @@
       "defect": "Charges the bytes already held by a split sum.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    full - held\n",
           "replace": "    full\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "double_growth",
           "category": "postcondition not satisfied"
         }
@@ -321,14 +321,14 @@
       "defect": "Suppresses growth on a positive change.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    if scale_allowed(scale, limit) { Ok(adding(delta)) } else { Err(invalid) }\n",
           "replace": "    if scale_allowed(scale, limit) { Ok(false) } else { Err(invalid) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "decimal_request",
           "category": "postcondition not satisfied"
         }
@@ -338,14 +338,14 @@
       "defect": "Permits a negative first decimal.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "find": "    if can_start(delta) { Ok(0) } else { Err(negative) }\n",
           "replace": "    if can_start(delta) { Ok(0) } else { Ok(0) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/number_sum_step.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/number_sum_step.rs",
           "function": "first_decimal",
           "category": "postcondition not satisfied"
         }

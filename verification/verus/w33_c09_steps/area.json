@@ -2,7 +2,7 @@
   "summary": "Pure decisions for retained predecessors, resting routes, bound names, renewed leases, merge columns and simulated sites.",
   "caller_sources": [
     "rust/crates/local-log/src/simulation.rs",
-    "rust/crates/typed-engine/src/replication.rs",
+    "rust/crates/typed-model/src/replication/history.rs",
     "rust/crates/cell-registers/src/records/routes.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/unit-store/src/lineage/fork_fence/gate.rs",

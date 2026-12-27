@@ -7,7 +7,7 @@ use rtdb_typed_model::{
     changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, LastRestore, RangeCompleteness, ReceiptedChange, assembly::intersect_source, page::{self, InvalidPage}},
     interest::Selection,
 };
-use rtdb_typed_engine::changes::{assembly::{Refused, Work}, whole::WholeWindow};
+use rtdb_typed_model::changes::{assembly::{Refused, Work}, whole::WholeWindow};
 use {rtdb_value::{coord::{TimedCut, Version}, error::Anomaly, timestamp::Timestamp}, rtdb_domain::scope::ScopeFilter};
 
 use super::{FeedSpan, MemoryDatabase, RegisteredWitness, WitnessVerdict};

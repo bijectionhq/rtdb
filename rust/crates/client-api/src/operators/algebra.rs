@@ -5,7 +5,7 @@ pub use rtdb_typed_model::algebra::{
     CursorBinding, Dependency, FastPathRefusal, Identity, Maintenance, Multiplicity, Order, OrderTerm,
     Properties, RankOrder, ScopedMaintenanceObligations, ValidTime,
 };
-pub use rtdb_typed_engine::algebra::{
+pub use rtdb_typed_model::operators::algebra::{
     AchievedMaintenance, AdmittedPlan, AttemptedFastPath, DeliveredProperties, ExecutionOutcome,
     ExecutionSource, FallbackReason, FilterPlacement, GroupSpec, JoinSpec, MaintainedAdmissionEvidence,
     MaintainedKind, MaintainedLiveCheck, MaintainedScopeBinding, OrderLimitSpec, RequestedApproximation,

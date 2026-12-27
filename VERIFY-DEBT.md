@@ -12177,3 +12177,10 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Bijection `625e755e8b1` also names retired `model::{SPAN, WRITTEN_COLUMN, PLACE}` and `submit::{SubmitSite, Branch, BoundDisposition}`.
   Cut those callers over to the current key prefix, declared columns and single submission decision.
   Reconcile `TableDef.primary_key` in place of `domain`, the spatial join relation, and callers assuming `BoundCrossing.site` or `PutRow.bound_debits`.
+- **refactor(client-api): share passive operators below the typed engine (unverified)**
+  Run `cargo test --locked -p rtdb-client-api --test passive`, `cargo test --locked -p rtdb-client-api --lib operators::planning`, `cargo test --locked -p rtdb-budget workspace`, `cargo test --locked -p rtdb-typed-model operators`, `cargo test --locked -p rtdb-typed-model replication::history` and `cargo test --locked -p rtdb-typed-model changes`.
+  Run `cargo test --locked -p rtdb-typed-engine seek`, `cargo test --locked -p rtdb-typed-engine query`, `cargo test --locked -p rtdb-typed-engine negation_matches_empty_text` and `cargo check --locked --all-targets -p rtdb-adapter-feeds -p rtdb-embedded -p rtdb-tx -p rtdb-typed-memory`.
+  Run `python3 verification/rtdb/check_verus_bindings.py`, `python3 verification/rtdb/shell_gate.py`, `python3 verification/rtdb/census.py` and `python3 verification/verify_queue.py --since aea634eb2db`.
+  Rerun the affected areas, their controls and in-place proofs for budget, typed-model and typed-engine, and regenerate census totals after the splits.
+  Against this RTDB revision in Bijection run `cargo check --locked --all-targets -p store_client -p store_arrow -p store_publication -p store_conformance`.
+  The Python source audit checks public paths only and cannot establish Rust visibility in every configuration, signatures or behaviour.

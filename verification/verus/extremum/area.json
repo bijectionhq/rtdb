@@ -5,7 +5,7 @@
     "rust/crates/query-operators/src/reduction.rs",
     "rust/crates/query-operators/src/vectorized_agg.rs",
     "rust/crates/typed-engine/src/query.rs",
-    "rust/crates/typed-engine/src/query/aggregate.rs"
+    "rust/crates/typed-model/src/operators/query/aggregate.rs"
   ],
   "flags": [
     "--no-external-by-default",

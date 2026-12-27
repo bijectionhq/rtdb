@@ -747,7 +747,7 @@
     },
     {
       "paths": [
-        "rust/crates/typed-engine/src/seek.rs"
+        "rust/crates/typed-model/src/operators/seek.rs"
       ],
       "require": {
         "An ordered candidate cursor excludes the completed row in its place": "(?s)pub fn after_candidate\\(&mut self, suffix: Vec<u8>, place: Vec<u8>\\) \\{\\s*self\\.cursor = Some\\(OrderedCursor \\{ suffix, place: Some\\(place\\), within_row: false \\}\\);\\s*\\}.*?let \\(lo, hi\\) = match &self\\.cursor \\{\\s*Some\\(after\\) => page::after\\(\\s*\\(lo, hi\\), &prefix\\[\\.\\.suffix_start\\], place, self\\.reverse, \\(after\\.suffix\\.as_slice\\(\\), after\\.place\\.as_deref\\(\\)\\), after\\.within_row,"

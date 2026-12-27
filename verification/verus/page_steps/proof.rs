@@ -20,9 +20,9 @@ pub mod algebra { pub use crate::algebra_heap as heap; }
 mod selection;
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 mod page;
-#[path = "../../../rust/crates/typed-engine/src/ordered_merge/observed.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/observed.rs"]
 mod observed;
-#[path = "../../../rust/crates/typed-engine/src/ordered_merge/step_parts.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/step_parts.rs"]
 mod step_parts;
 
 pub(crate) mod ordered_merge {

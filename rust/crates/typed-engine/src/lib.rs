@@ -12,19 +12,13 @@
 
 #![forbid(unsafe_code)]
 
-pub mod algebra;
 pub mod bound;
 pub mod client_write;
 use rtdb_domain::liveness;
 pub mod filter;
-pub mod maintained;
-pub mod optimizer;
 pub mod ordered_merge;
 mod page_note;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod planning;
 pub mod query;
-pub mod replication;
 pub mod seek;
 pub mod storage;
 pub mod text;
@@ -39,7 +33,6 @@ pub mod submit;
 pub mod suspension;
 pub mod witness_expiry;
 pub mod interest;
-pub mod workspace;
 
 pub mod changes;
 pub mod count_contributors;

@@ -4,7 +4,7 @@
     "rust/crates/typed-model/src/model.rs",
     "rust/crates/typed-model/src/bound.rs",
     "rust/crates/typed-model/src/fence.rs",
-    "rust/crates/typed-engine/src/workspace.rs",
+    "rust/crates/budget/src/workspace.rs",
     "rust/crates/typed-memory/src/durable/maintenance.rs",
     "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
@@ -51,14 +51,14 @@
     "proof::fence_step::register_is_empty": "rust/crates/typed-model/src/fence/fence_step.rs",
     "proof::fence_step::confirm_changes_register": "rust/crates/typed-model/src/fence/fence_step.rs",
     "proof::fence_step::issuer_record_changes": "rust/crates/typed-model/src/fence/fence_step.rs",
-    "proof::workspace_step::hierarchy_walk_noop": "rust/crates/typed-model/src/workspace/workspace_step.rs",
-    "proof::workspace_step::hold_set_action": "rust/crates/typed-model/src/workspace/workspace_step.rs",
-    "proof::workspace_step::checked_add_u64": "rust/crates/typed-model/src/workspace/workspace_step.rs",
-    "proof::workspace_step::checked_mul_u64": "rust/crates/typed-model/src/workspace/workspace_step.rs",
-    "proof::workspace_step::try_absorb_checked": "rust/crates/typed-model/src/workspace/workspace_step.rs",
-    "proof::workspace_step::is_over_limit": "rust/crates/typed-model/src/workspace/workspace_step.rs",
-    "proof::workspace_step::should_propagate_release": "rust/crates/typed-model/src/workspace/workspace_step.rs",
-    "proof::workspace_step::should_drop_release": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+    "proof::workspace_step::hierarchy_walk_noop": "rust/crates/budget/src/workspace/workspace_step.rs",
+    "proof::workspace_step::hold_set_action": "rust/crates/budget/src/workspace/workspace_step.rs",
+    "proof::workspace_step::checked_add_u64": "rust/crates/budget/src/workspace/workspace_step.rs",
+    "proof::workspace_step::checked_mul_u64": "rust/crates/budget/src/workspace/workspace_step.rs",
+    "proof::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs",
+    "proof::workspace_step::is_over_limit": "rust/crates/budget/src/workspace/workspace_step.rs",
+    "proof::workspace_step::should_propagate_release": "rust/crates/budget/src/workspace/workspace_step.rs",
+    "proof::workspace_step::should_drop_release": "rust/crates/budget/src/workspace/workspace_step.rs",
     "proof::retention_step::clock_witness": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::child_stamp": "rust/crates/typed-memory/src/memory/retention_step.rs",
     "proof::retention_step::extend_family_order": "rust/crates/typed-memory/src/memory/retention_step.rs",
@@ -918,14 +918,14 @@
       "defect": "Ignores stop-node LCA when short-circuiting hierarchy walk.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "pub fn hierarchy_walk_noop(bytes: u64, at_stop: bool) -> bool {\n    bytes == 0 || at_stop\n}",
           "replace": "pub fn hierarchy_walk_noop(bytes: u64, at_stop: bool) -> bool {\n    bytes == 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "hierarchy_walk_noop",
           "category": "postcondition not satisfied"
         }
@@ -935,14 +935,14 @@
       "defect": "Returns Shrink(0) instead of Shrink(held - actual).",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "    if actual <= held {\n        HoldSetAction::Shrink(held - actual)\n    }",
           "replace": "    if actual <= held {\n        HoldSetAction::Shrink(0)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "hold_set_action",
           "category": "postcondition not satisfied"
         }
@@ -952,14 +952,14 @@
       "defect": "Returns None even when a + b fits in u64.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "    if a <= u64::MAX - b {\n        Some(a + b)\n    }",
           "replace": "    if a < u64::MAX - b {\n        Some(a + b)\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "checked_add_u64",
           "category": "postcondition not satisfied"
         }
@@ -969,14 +969,14 @@
       "defect": "Returns Some(0) on multiplication overflow.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "    match a.checked_mul(b) {\n        Some(v) => Some(v),\n        None => None,\n    }",
           "replace": "    match a.checked_mul(b) {\n        Some(v) => Some(v),\n        None => Some(0),\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "checked_mul_u64",
           "category": "postcondition not satisfied"
         }
@@ -986,14 +986,14 @@
       "defect": "Merges holds belonging to different accounts.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "    if !same_account {\n        None\n    } else {\n        checked_add_u64(current, incoming)\n    }",
           "replace": "    checked_add_u64(current, incoming)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "try_absorb_checked",
           "category": "postcondition not satisfied"
         }
@@ -1003,14 +1003,14 @@
       "defect": "Treats zero excess as over limit.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "pub fn is_over_limit(excess: u64) -> bool {\n    excess > 0\n}",
           "replace": "pub fn is_over_limit(excess: u64) -> bool {\n    excess >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "is_over_limit",
           "category": "postcondition not satisfied"
         }
@@ -1020,14 +1020,14 @@
       "defect": "Propagates zero-byte release to parent.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "pub fn should_propagate_release(released: u64, has_parent: bool) -> bool {\n    released > 0 && has_parent\n}",
           "replace": "pub fn should_propagate_release(released: u64, has_parent: bool) -> bool {\n    has_parent\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "should_propagate_release",
           "category": "postcondition not satisfied"
         }
@@ -1037,14 +1037,14 @@
       "defect": "Always releases on drop even when bytes == 0.",
       "mutate": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "find": "pub fn should_drop_release(bytes: u64) -> bool {\n    bytes > 0\n}",
           "replace": "pub fn should_drop_release(bytes: u64) -> bool {\n    true\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-model/src/workspace/workspace_step.rs",
+          "file": "rust/crates/budget/src/workspace/workspace_step.rs",
           "function": "should_drop_release",
           "category": "postcondition not satisfied"
         }

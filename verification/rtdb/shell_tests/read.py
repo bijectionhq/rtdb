@@ -219,7 +219,7 @@ class ReadShellTests(ShellCase):
             (points, "predicate.closed_places().is_some(), rows", "true, rows"),
             (points, "Filter::And(terms) => terms.as_slice(),", "Filter::And(terms) => &terms[1..],"),
             (window, "point_ids_for(predicate, placed, true)", "point_ids_for(predicate, true, true)"),
-            (window, "primary::place_range(predicate, place) !=", "primary::place_range(predicate, place) =="),
+            (window, "place_range(predicate, place) !=", "place_range(predicate, place) =="),
             (window, "read_step::restricts_primary(points, narrowed)", "read_step::restricts_primary(points, Some(true))"),
         ):
             with self.subTest(original=original):

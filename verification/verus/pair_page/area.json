@@ -1,25 +1,25 @@
 {
   "summary": "Pages of an equality join that follow each other's positions give every pair of the join once and in order. A page ends at its limit with the position of the next pair, and a position that names no such pair is stale. How many pairs a left slot gives depends on the mode and on its matches only. One table of the join modes says whether a match gives a pair and whether a left row stands alone, and a run cut into pages gives its left row alone at most once.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/query/equijoin.rs",
+    "rust/crates/typed-model/src/operators/query/equijoin.rs",
     "rust/crates/typed-model/src/query.rs",
-    "rust/crates/typed-engine/src/query/join_traversal.rs"
+    "rust/crates/typed-model/src/operators/query/join_traversal.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::pair_page::emissions": "rust/crates/typed-engine/src/query/pair_page.rs",
-    "proof::pair_page::PairPage::starting": "rust/crates/typed-engine/src/query/pair_page.rs",
-    "proof::pair_page::PairPage::skipped": "rust/crates/typed-engine/src/query/pair_page.rs",
-    "proof::pair_page::PairPage::take": "rust/crates/typed-engine/src/query/pair_page.rs",
+    "proof::pair_page::emissions": "rust/crates/typed-model/src/operators/query/pair_page.rs",
+    "proof::pair_page::PairPage::starting": "rust/crates/typed-model/src/operators/query/pair_page.rs",
+    "proof::pair_page::PairPage::skipped": "rust/crates/typed-model/src/operators/query/pair_page.rs",
+    "proof::pair_page::PairPage::take": "rust/crates/typed-model/src/operators/query/pair_page.rs",
     "proof::laws::a_page_loses_no_pair": "verification/verus/pair_page/laws.rs",
     "proof::laws::the_modes_share_the_left_slots": "verification/verus/pair_page/laws.rs",
     "proof::join_mode::shows_right": "rust/crates/typed-model/src/query/join_mode.rs",
     "proof::join_mode::left_alone": "rust/crates/typed-model/src/query/join_mode.rs",
     "proof::join_mode::alone_on_page": "rust/crates/typed-model/src/query/join_mode.rs",
     "proof::laws::a_run_stands_alone_once": "verification/verus/pair_page/laws.rs",
-    "proof::pair_page::slots_without_pair": "rust/crates/typed-engine/src/query/pair_page.rs",
+    "proof::pair_page::slots_without_pair": "rust/crates/typed-model/src/operators/query/pair_page.rs",
     "proof::join_mode::reads_on": "rust/crates/typed-model/src/query/join_mode.rs"
   },
   "controls": {
@@ -27,14 +27,14 @@
       "defect": "A page gives the pairs of its first left slot again.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "find": "if left == self.from.left { self.from.emitted } else { 0 }",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "function": "skipped",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "A position that names no pair is taken.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "find": "        if first > 0 && first >= count {",
           "replace": "        if first > count {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "A full page names the first pair of the left slot as the next.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "find": "Some(Resume { left, emitted: end })",
           "replace": "Some(Resume { left, emitted: first })"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "A position behind the last left slot starts a page.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "find": "        if from.left >= lefts && (from.left > 0 || from.emitted > 0) {",
           "replace": "        if from.left > lefts {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "function": "starting",
           "category": "postcondition not satisfied"
         }
@@ -146,14 +146,14 @@
       "defect": "Count a pair for each match whatever the mode.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "find": "if matched && shows_right(mode) { matches }",
           "replace": "if matched { matches }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "function": "emissions",
           "category": "postcondition not satisfied"
         }
@@ -197,14 +197,14 @@
       "defect": "A left slot whose pairs an earlier page gave is counted as one without a pair.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "find": "let gives = (begun && left == from) || (",
           "replace": "let gives = ("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/pair_page.rs",
+          "file": "rust/crates/typed-model/src/operators/query/pair_page.rs",
           "function": "slots_without_pair",
           "category": "invariant not satisfied at end of loop body"
         }

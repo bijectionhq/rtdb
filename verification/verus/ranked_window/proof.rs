@@ -13,16 +13,16 @@ pub mod lex;
 pub mod byte_order_keys;
 #[path = "../../../rust/crates/scalar/src/float_bits.rs"]
 pub mod float_bits;
-#[path = "../../../rust/crates/typed-engine/src/maintained/window_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/window_step.rs"]
 pub mod window_step;
-#[path = "../../../rust/crates/typed-engine/src/maintained/ranked_key.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_key.rs"]
 pub mod ranked_key;
 pub mod maintained { pub use crate::ranked_key; }
 #[path = "../../../rust/crates/typed-engine/src/judge/sweep_page.rs"]
 mod sweep_page;
-#[path = "../../../rust/crates/typed-engine/src/maintained/window_key.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/window_key.rs"]
 pub mod window_key;
-#[path = "../../../rust/crates/typed-engine/src/maintained/window_maps.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/window_maps.rs"]
 pub mod window_maps;
 
 /// The proof looks at no reason.
@@ -35,7 +35,7 @@ pub mod ranked_plan {
     }
 }
 
-#[path = "../../../rust/crates/typed-engine/src/maintained/window.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/window.rs"]
 mod production;
 
 mod laws;

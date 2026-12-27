@@ -229,18 +229,7 @@ impl Term {
     }
 }
 
-pub(crate) fn document<'a>(row: &'a Row, column: &str) -> Option<&'a str> {
-    match row.columns.get(column) {
-        Some(Value::Utf8(text)) => Some(text.as_str()),
-        _ => None,
-    }
-}
-
-/// A missing document contributes zero tokens to the corpus, but never a hit.
-/// An actual empty string can match a query with only negated operands.
-pub(crate) fn matches_document(query: &Query, text: Option<&str>) -> bool {
-    text.is_some_and(|text| query.matches_text(text))
-}
+use rtdb_typed_model::text::{document, matches_document};
 
 /// A query's terms, valid selector and expiry instant are shared across its pinned partitions.
 pub struct TextRead<'a> {
@@ -714,6 +703,20 @@ mod tests {
     use rtdb_value::id::TableRef;
 
     use super::*;
+
+    #[test]
+    fn negation_matches_empty_text_but_never_null_or_absent_text() {
+        let read = TextRead::new(TextAnalyzer::default(), "NOT spam", &ValidSelect::All, 0).unwrap();
+        let mut row = Row {
+            id: vec![1], place: vec![1], units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            expires: None, columns: BTreeMap::new(),
+        };
+        assert!(!read.matches_row(&row, "body"));
+        row.columns.insert("body".into(), Value::Null);
+        assert!(!read.matches_row(&row, "body"));
+        row.columns.insert("body".into(), Value::Utf8(String::new()));
+        assert!(read.matches_row(&row, "body"));
+    }
 
     #[test]
     fn posting_suffix_reads_the_projection_counts_then_the_signed_expiry() {

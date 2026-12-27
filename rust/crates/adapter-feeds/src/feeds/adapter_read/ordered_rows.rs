@@ -7,9 +7,10 @@ use rtdb_index::{encoding::decode_ordered_entry, section::SignedEntry};
 use rtdb_typed_engine::{
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices},
     read::{PrimaryColumnarPlan, RowPage, SECTION_PAGE_WORK, empty_columnar_batch, primary_keyset},
-    seek::{OrderedPage, OrderedRun},
+    seek::ordered_footprint,
 };
 use rtdb_typed_model::{
+    operators::seek::{OrderedPage, OrderedRun},
     filter::{Filter, Keyset, OrderKey},
     index_projection::ordered_slices,
     planning::SelectionBasis,
@@ -499,7 +500,7 @@ impl<'a> Scan<'a, '_> {
         &self, answer: Answer<AdapterRow>, bounds: &[OrderedRun<'_>], end: Option<(&[u8], &[u8])>, erasure: RowEvidence,
     ) -> TypedAnswer {
         let footprint = ReadFootprint {
-            derived: Some(self.plan.footprint(self.planned.section_key.clone(), bounds, end)),
+            derived: Some(ordered_footprint(self.plan, self.planned.section_key.clone(), bounds, end)),
             ..(&self.read.query.predicate).into()
         };
         TypedAnswer {

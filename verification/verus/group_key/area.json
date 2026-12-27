@@ -2,10 +2,10 @@
   "summary": "The key of a group in the native typed profile. A key keeps its values and the bytes of the one form of each, and every map of groups is ordered by those bytes, whose order is lawful whatever the values are. Two keys of one query have the same bytes exactly where they are one group: null with null, a number at every scale, every NaN, the two zeros apart, and other values where nothing tells them apart. A distinct count takes two values for one by the same bytes. Premise, stated and left open: each map in a value was built by the order of its names. NOT proved: that the values which a key keeps are the given ones with one NaN (`Value::canonical`).",
   "caller_sources": [
     "rust/crates/typed-model/src/query.rs",
-    "rust/crates/typed-engine/src/query/aggregate.rs",
-    "rust/crates/typed-engine/src/query/equijoin.rs",
+    "rust/crates/typed-model/src/operators/query/aggregate.rs",
+    "rust/crates/typed-model/src/operators/query/equijoin.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-engine/src/maintained/relational.rs",
+    "rust/crates/typed-model/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/summary_witness.rs"
   ],
   "flags": [

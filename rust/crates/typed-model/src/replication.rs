@@ -1,3 +1,4 @@
+pub mod history;
 pub mod population;
 pub mod observation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

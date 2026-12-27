@@ -4,7 +4,7 @@
     "rust/crates/domain/src/table_versions.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/history.rs",
     "rust/crates/query/src/scan.rs",
-    "rust/crates/typed-engine/src/query/join_chain.rs",
+    "rust/crates/typed-model/src/operators/query/join_chain.rs",
     "rust/crates/cell/src/head_evidence.rs",
     "rust/crates/format/src/batch/selected.rs"
   ],

@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/workspace/meter.rs"]
+#[path = "../../../rust/crates/budget/src/workspace/meter.rs"]
 pub mod meter;
 
 /// The refusal `byte_sums.rs` answers. It names one reason, which this declaration and the crate's both have.
@@ -12,7 +12,7 @@ pub mod top_k {
     }
 }
 
-#[path = "../../../rust/crates/typed-engine/src/maintained/byte_sums.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/byte_sums.rs"]
 pub mod byte_sums;
 
 #[path = "../../../rust/crates/budget/src/memory/overdraft.rs"]

@@ -13,7 +13,7 @@
     "rust/crates/query/src/point_read/entity_history.rs",
     "rust/crates/typed-engine/src/judge/bounds.rs",
     "rust/crates/typed-model/src/planning/join_runs.rs",
-    "rust/crates/typed-engine/src/query/group_page.rs"
+    "rust/crates/typed-model/src/operators/query/group_page.rs"
   ],
   "flags": [
     "--edition",

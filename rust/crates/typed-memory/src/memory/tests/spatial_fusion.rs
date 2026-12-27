@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_typed_engine::maintained::{
+use rtdb_typed_model::operators::maintained::{
     FusedLegSpec, FusedLegSpecKind, MaintainedRankedState, RankedChangeEvent, RankedChangePage, RankedCommitGroup,
     RankedEntry, RankedProjection, RankedSeedSession, RankedSeedStep, RankedSnapshot, RankedStateSpec, RankedStateStep,
     SpatialLegSpec, TextLegSpec, VectorLegSpec,

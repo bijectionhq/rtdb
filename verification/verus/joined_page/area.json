@@ -1,22 +1,22 @@
 {
   "summary": "The page of a maintained ranked join is the first pairs of the join, in the order of the left rows and of their partners. It says exactly where the join has more, and it counts the left rows before its end that give no pair.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/maintained/fused_top_k.rs",
-    "rust/crates/typed-engine/src/maintained.rs"
+    "rust/crates/typed-model/src/operators/maintained/fused_top_k.rs",
+    "rust/crates/typed-model/src/operators/maintained.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::joined_page::a_join_grows_at_its_end": "rust/crates/typed-engine/src/maintained/joined_page.rs",
-    "proof::joined_page::one_more_left": "rust/crates/typed-engine/src/maintained/joined_page.rs",
-    "proof::joined_page::a_full_page": "rust/crates/typed-engine/src/maintained/joined_page.rs",
-    "proof::joined_page::page": "rust/crates/typed-engine/src/maintained/joined_page.rs",
-    "proof::joined_buckets::one_order": "rust/crates/typed-engine/src/maintained/joined_buckets.rs",
-    "proof::joined_buckets::a_walk_gives_the_partners": "rust/crates/typed-engine/src/maintained/joined_buckets.rs",
-    "proof::joined_buckets::has_partner": "rust/crates/typed-engine/src/maintained/joined_buckets.rs",
-    "proof::joined_buckets::first_partners": "rust/crates/typed-engine/src/maintained/joined_buckets.rs",
-    "proof::joined_buckets::bucket_page": "rust/crates/typed-engine/src/maintained/joined_buckets.rs",
+    "proof::joined_page::a_join_grows_at_its_end": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
+    "proof::joined_page::one_more_left": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
+    "proof::joined_page::a_full_page": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
+    "proof::joined_page::page": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
+    "proof::joined_buckets::one_order": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs",
+    "proof::joined_buckets::a_walk_gives_the_partners": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs",
+    "proof::joined_buckets::has_partner": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs",
+    "proof::joined_buckets::first_partners": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs",
+    "proof::joined_buckets::bucket_page": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs",
     "proof::laws::semi_and_anti_share_the_left_rows": "verification/verus/joined_page/laws.rs",
     "proof::laws::a_left_join_is_the_inner_and_the_anti_join": "verification/verus/joined_page/laws.rs",
     "proof::laws::a_left_join_omits_nothing": "verification/verus/joined_page/laws.rs",
@@ -26,31 +26,31 @@
   "controls": {
     "missing_bucket_matches": {
       "defect": "A left key with no bucket is treated as matched.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/maintained/joined_buckets.rs", "find": "        None => false,\n", "replace": "        None => true,\n"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/maintained/joined_buckets.rs", "function": "has_partner", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs", "find": "        None => false,\n", "replace": "        None => true,\n"}],
+      "expect": [{"file": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs", "function": "has_partner", "category": "postcondition not satisfied"}]
     },
     "full_bucket_has_more": {
       "defect": "An exact fit reports another partner.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/maintained/joined_buckets.rs", "find": "(found, bucket.len() > most)", "replace": "(found, bucket.len() >= most)"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/maintained/joined_buckets.rs", "function": "first_partners", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs", "find": "(found, bucket.len() > most)", "replace": "(found, bucket.len() >= most)"}],
+      "expect": [{"file": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs", "function": "first_partners", "category": "postcondition not satisfied"}]
     },
     "drop_a_deliverable_join": {
       "defect": "The bucket adapter discards even a positive page with every payload present.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/maintained/joined_buckets.rs", "find": "    out\n}", "replace": "    { let _ = out; None }\n}"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/maintained/joined_buckets.rs", "function": "bucket_page", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs", "find": "    out\n}", "replace": "    { let _ = out; None }\n}"}],
+      "expect": [{"file": "rust/crates/typed-model/src/operators/maintained/joined_buckets.rs", "function": "bucket_page", "category": "postcondition not satisfied"}]
     },
     "a_cut_page_looks_whole": {
       "defect": "A page that ends inside the partners of a left row says that nothing follows.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/joined_page.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
           "find": "            if more {\n                #[cfg(verus_keep_ghost)]",
           "replace": "            if false {\n                #[cfg(verus_keep_ghost)]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/joined_page.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
           "function": "page",
           "category": "assertion failed"
         }
@@ -60,14 +60,14 @@
       "defect": "A left row without a pair is not counted.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/joined_page.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
           "find": "            omitted += 1;\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/joined_page.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
           "function": "page",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -77,14 +77,14 @@
       "defect": "Give a pair for each partner whatever the mode.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/joined_page.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
           "find": "if matched && shows_right(mode) {",
           "replace": "if matched {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/maintained/joined_page.rs",
+          "file": "rust/crates/typed-model/src/operators/maintained/joined_page.rs",
           "function": "page",
           "category": "invariant not satisfied before loop"
         }

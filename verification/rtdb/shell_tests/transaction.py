@@ -4879,8 +4879,8 @@ class TransactionShellTests(ShellCase):
             ("a guard that no row matches judges the rows an index names as they stand",
              "walks::each(&mut rows, standing(view, table, keys)?.into_iter(),", "walks::each(&mut rows, points(view, table, keys)?.into_iter(),"),
             ("a moving total replays its rows as they stood at the cut of the witness",
-             "rows_since(view, table, &rtdb_typed_engine::seek::place_rows(place), at.basis.version())",
-             "rows_since(view, table, &rtdb_typed_engine::seek::place_rows(place), view.cut.basis.version())"),
+             "rows_since(view, table, &rtdb_typed_model::operators::seek::place_rows(place), at.basis.version())",
+             "rows_since(view, table, &rtdb_typed_model::operators::seek::place_rows(place), view.cut.basis.version())"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 

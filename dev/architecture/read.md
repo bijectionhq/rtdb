@@ -70,7 +70,7 @@ A [join order](../../rust/crates/typed-model/src/query/join_chain.rs) is reusabl
 The statement admits each typed id-ordered page and uses its remaining operator headroom as the page ceiling.
 A retained detail view carries its original places, erasure family, epoch and cut.
 The caller establishes predicate implication before choosing a filtered view as its source.
-[JoinTraversal](../../rust/crates/typed-engine/src/query/join_traversal.rs) holds the materialized partners and walks bounded base windows.
+[JoinTraversal](../../rust/crates/typed-model/src/operators/query/join_traversal.rs) holds the materialized partners and walks bounded base windows.
 Group requests consume terminal pairs directly without retaining the product.
 A bound scalar residual runs on each admitted terminal tuple before the statement retains it or pushes it into a group.
 Only true passes. An input prefix cannot precede a residual. Fallible operations preserve the checked tuple expression's evaluation order.
@@ -105,7 +105,7 @@ It checks the returned rows against its own projection and disclosure rules befo
 ## Admission of ranked answers
 
 A maintained watch receives an explicit `RankedChangeEvent::DependencyChanged` in the commit group where its interpretation changed.
-The caller selects the dependencies. The [ranked state](../../rust/crates/typed-engine/src/maintained/ranked_state.rs) requests a refill for this event independently of the physical name of a table.
+The caller selects the dependencies. The [ranked state](../../rust/crates/typed-model/src/operators/maintained/ranked_state.rs) requests a refill for this event independently of the physical name of a table.
 A schema edit of a watched table and an erasure retain their own invalidation rules.
 
 The [native answer rules](../../rust/crates/typed-model/src/query/answer_admission.rs) govern vector coverage, fused ranks and join continuation.
@@ -531,7 +531,7 @@ The adapter reads typed tables: at most 64 queries answered at one cut (none rea
 A query naming no place and no family selects every place and seeks its table whole as one key range.
 Every-place reads and change-feed selections require the current writer epoch or unrestricted Read over the database.
 Sealed reads and feeds authorize every-place selections using unrestricted Read.
-A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_typed_engine::seek::predicate_seeks`).
+A query whose filter's top-level conjunction requires `_units` to contain a unit seeks that unit's `units` index entries, at every place at once, and reads by key the rows they name at its places (`rtdb_typed_model::operators::seek::predicate_seeks`).
 A place is opaque bytes: a predicate selects by explicit places, by place family (the bytes up to the first zero byte), by an indexed place set, or every place.
 No predicate parses a place, so a caller that keeps labels in its places decides which places a reader may see and names them.
 For a declared ordered index, the planner chooses the longest leading equality or membership prefix, then intersects comparisons on the next column into a half-open derived-key range for each prefix and each selected place.
@@ -544,7 +544,7 @@ Equal costs prefer fewer entries then static preference.
 For example, 40 entries in one range beat two entries spread across 42 requested ranges.
 This heuristic can increase row fetches.
 The static seek opens under ordinary read admission, as a plan without alternatives would.
-Each alternative opens under a speculative allowance (`rtdb_typed_engine::optimizer::Speculation`) of `SPECULATIVE_RANGES` range slots and `SPECULATIVE_BYTES` cumulative bytes, capped on the read's admission before allocation.
+Each alternative opens under a speculative allowance (`rtdb_typed_model::operators::optimizer::Speculation`) of `SPECULATIVE_RANGES` range slots and `SPECULATIVE_BYTES` cumulative bytes, capped on the read's admission before allocation.
 A losing candidate, the replaced incumbent and a refused alternative release their range buffers and held sections before the winner executes, while their IO stays spent.
 A refusal by the cap or by the read's own admission ends costing and keeps the incumbent, so speculation never refuses a read the static seek answers or changes its answer.
 Peak admission while costing is still the incumbent plus one alternative.
@@ -1060,7 +1060,7 @@ A quiet advance carries coverage. Only a disclosed retirement strictly ahead of 
 A restore must cover the cursor or meet it at its cap, even when the marker is beyond the requested ceiling.
 For a consumer with an independent source commitment, `Frontier::plan` takes the writer, birth, head and floor from one held observation.
 The backend authenticates the retained predecessor there. Intersecting its disclosed dependencies with current closures takes precedence over both idle and budget replies.
-The passive `rtdb_typed_engine::changes::whole::WholeWindow` merges admitted per-interest walks for consumers that acknowledge only complete commits.
+The passive `rtdb_typed_model::changes::whole::WholeWindow` merges admitted per-interest walks for consumers that acknowledge only complete commits.
 It clips at the shortest covered prefix, limits the union by group count and retained native bytes, and keeps quiet coverage after a full page unless a later covered group was omitted.
 Projected equality and receipt identity govern overlap coalescing.
 The memory database drives that fold with `merged_changes` under one opening and one work allowance.
@@ -1880,19 +1880,19 @@ Every decision returns a `PlanChoice<T>` pairing the typed execution plan with a
 Callers can finish a validated `JoinOrderDecision::Static` before dispatch, with no statistics or read authority.
 Competing alternatives still require source admission, including reader scope for materialized counts.
 Only an explicitly snapshot-less read uses `plan_without_snapshot`, with committed table statistics unavailable.
-`rtdb_adapter_feeds::feeds::adapter_read::plan_join_order_at` runs the same `rtdb_typed_engine::planning::plan_join_order_from_source` over the durable statistics of one captured head.
+`rtdb_adapter_feeds::feeds::adapter_read::plan_join_order_at` runs the same `rtdb_typed_model::operators::planning::plan_join_order_from_source` over the durable statistics of one captured head.
 Disclosure and reader-scope checks precede historical cut staleness, active pre-compaction erasure masks fail closed on snapshot statistics, and untrusted `Materialized` counts require unrestricted authority and strict cardinality invariants.
 No RPC asks for a join order: planning belongs to the engine that runs the query, and a caller sees it only as the `PlanReceipt` in the work of its own read.
 A caller that waits for a staged index repeats a `Describe` query of `Read`, whose answer tells the coverage of each stage.
 
-`rtdb_typed_engine::planning::plan_join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
+`rtdb_typed_model::operators::planning::plan_join_strategy` compares search costs over the exact lengths and order of two admitted key vectors: direct comparison (`Nested`), binary search of an ordered right vector (`Seek`), one cursor while ordered left keys ascend (`Merge`), or sorting the right ordinals when the workspace fits (`Sorted`).
 These are planning units only, and emission costs up to left times right pairs for every strategy.
 No strategy enters a cursor, so every resumed window chooses again from its own inputs.
 
 ### Operator state
 
 Operators charge the state they hold to one `rtdb_typed_model::read::Admission` before they allocate it.
-A native read passes its own budget, and a caller that runs passive operators over rows it already admitted passes one `rtdb_typed_model::workspace::Workspace` or hierarchical `rtdb_typed_engine::workspace::Account` to every operator of the request.
+A native read passes its own budget, and a caller that runs passive operators over rows it already admitted passes one `rtdb_typed_model::workspace::Workspace` or hierarchical `rtdb_typed_model::workspace::Account` to every operator of the request.
 `Account` issues owned RAII `Hold` leases that release charged bytes exactly once on completion, refusal, retry or async cancellation, and `RetainedBudget` bounds standing state (retained continuation pages, maintained views) under `RetainedEntry` leases outside any single request future.
 `Admission::headroom` exposes remaining admitted headroom without consulting undisclosed rows so adaptive operators can size windows safely.
 `AggregateFold`, `AggregateMerger` and `JoinReduction` charge each new group's key, map entry, accumulators and finished answer, and each extremum and floating sum as it grows.
@@ -1930,8 +1930,8 @@ When driven directly outside `JoinTraversal`, `JoinReduction::matching` tests th
 An ungrouped join is the reduction by its output columns with one count, which is the bag of joined rows.
 `group_page::order_groups` pages either form, and every page folds the join again at the same cut.
 
-`rtdb_typed_engine::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
-`rtdb_typed_engine::planning::adaptive_right_window` sizes a right-side batch or run page from remaining disclosed headroom and observed disclosed row width in the request, always admitting at least one row so wide tables shrink windows instead of failing at a rigid 1,024-row batch while an individually oversized row still refuses `ResourceExhausted`.
+`rtdb_typed_model::operators::planning::probe_access` chooses how a caller reads the right runs of probes that a batched right window did not settle.
+`rtdb_typed_model::operators::planning::adaptive_right_window` sizes a right-side batch or run page from remaining disclosed headroom and observed disclosed row width in the request, always admitting at least one row so wide tables shrink windows instead of failing at a rigid 1,024-row batch while an individually oversized row still refuses `ResourceExhausted`.
 A batched window settles each probe strictly below its last key, so a hot key truncates it.
 An unsettled probe starts a new batched window over the unsettled probes from the least of them in key order, so windows advance in key order whatever the left order and each settles its least probe or proves it hot; a hot probe then reads its run; this happens unless a batch from that probe already settled nothing, which proves its run alone fills a window, or fewer than two probes or two pairs of room remain; then it reads the probe's own run pages.
 After `m` consecutive batches that each settled nothing, the next batch waits for `2^m - 1` runs.
@@ -1941,7 +1941,7 @@ It consults no statistic, so an absent or stale estimate cannot steer it and a s
 Every access returns a probe's run in right index order, so pairs, their order, positions, refusals and the probes the read set covers are unchanged.
 All keys may coincide, so preserve every right ordinal in its original left slot and apply the logical cursor in that order even after changing build direction.
 
-`rtdb_typed_engine::query::join_traversal::JoinTraversal` consolidates the passive bounded DFS traversal across both grouped aggregates (`JoinReduction`) and partitioned windows (`WindowConsumer` / `PartitionWindow`).
+`rtdb_typed_model::operators::query::join_traversal::JoinTraversal` consolidates the passive bounded DFS traversal across both grouped aggregates (`JoinReduction`) and partitioned windows (`WindowConsumer` / `PartitionWindow`).
 Each intermediate level holds at most one `SIDE_LIMIT`-bounded `Tuples` window under its own `HoldAdmission`, anchors mid-run splits to at most one page of replay, and drops batch holds before descending.
 The terminal relationship streams surviving `(left, right)` pairs directly into the `JoinConsumer` without materializing extended tuples, validating parent and emission order fail-closed on open and evaluating ON predicates before matching and the final staged predicate once after matching.
 
@@ -1961,8 +1961,8 @@ It is refused `InvalidRequest` beside a query, `record_answers`, `report_work` o
 
 An owner can clone passive `DeltaJoin` and `Groups` state to stage a fallible batch with other operators. This copies all retained state. Discarding the candidate also discards its pending changes and any hold. The owner swaps in the candidate only after every operator and output conversion succeeds. `Groups::published_group_checked` selects a published group by key under the same whole-answer hold as `live_groups_checked`.
 
-`rtdb_typed_engine::maintained::relational::MaintainedRelation` composes up to seven `DeltaJoin` steps over componentwise `JoinKey` (1 to 8 plain or computed `ScalarExpr` left keys, `Standard` or `NullSafe` equality, optional `require_present` outer-flattening guard), staged `TuplePredicate` (including 3-valued `TuplePredicate::Expr`) filters, computed `group_by` dimensions and exact `Groups` accumulators (counts, exact integer/floating `LinearSum`, exact signed 256-bit uniform-scale decimal sums with retractions, and relation-order extrema).
-`rtdb_typed_engine::maintained::relational::MaintainedTree` composes `MaintainedRelation` nodes with nested `IntermediateSpec::Query` (including `counted` Z-set multiplicity expansion and constant `extend` fields) and `IntermediateSpec::UnionAll` inputs across bounded depth and branch limits, propagating initial empty-global groups at construction and leaf Z-set batches bottom-up per commit.
+`rtdb_typed_model::operators::maintained::relational::MaintainedRelation` composes up to seven `DeltaJoin` steps over componentwise `JoinKey` (1 to 8 plain or computed `ScalarExpr` left keys, `Standard` or `NullSafe` equality, optional `require_present` outer-flattening guard), staged `TuplePredicate` (including 3-valued `TuplePredicate::Expr`) filters, computed `group_by` dimensions and exact `Groups` accumulators (counts, exact integer/floating `LinearSum`, exact signed 256-bit uniform-scale decimal sums with retractions, and relation-order extrema).
+`rtdb_typed_model::operators::maintained::relational::MaintainedTree` composes `MaintainedRelation` nodes with nested `IntermediateSpec::Query` (including `counted` Z-set multiplicity expansion and constant `extend` fields) and `IntermediateSpec::UnionAll` inputs across bounded depth and branch limits, propagating initial empty-global groups at construction and leaf Z-set batches bottom-up per commit.
 Both sides of every join step stay indexed by join key so reverse lookups from child relations and newly arriving keys match in logarithmic time without rescanning untouched relations.
 `DeltaJoin` tracks unkeyed (null-key) rows per side so invalid retractions refuse `InvalidMultiplicity` without emitting deltas, and `DeltaJoin::apply_batch` consolidates per-side deltas before applying left changes ahead of right changes so `ΔL ⋈ ΔR` fires exactly once.
 `MaintainedRelation::snapshot_groups` / `MaintainedTree::snapshot_groups` and `page` serve the live groups through `group_page::order_groups` so incremental output matches fresh snapshot folding at every cut.
@@ -1978,7 +1978,7 @@ In fusion every ceiling applies to every candidate of that physical table, even 
 The fused ordering prefix is descending score then ascending table, place and ID.
 Only snapshots need the additional valid-slice tie breaker.
 
-[`VectorLegSpec::from_query`, `TextLegSpec::from_query` and `SpatialLegSpec::from_query`](../../rust/crates/typed-engine/src/maintained/ranked_state.rs) consume committed first pages with the corresponding installed column and dimensions or analyzer.
+[`VectorLegSpec::from_query`, `TextLegSpec::from_query` and `SpatialLegSpec::from_query`](../../rust/crates/typed-model/src/operators/maintained/ranked_state.rs) consume committed first pages with the corresponding installed column and dimensions or analyzer.
 The enclosing specification supplies the visible projection, window, lookahead and any partner.
 The held-cut reader still checks the declaration, including spatial partition prefixes, and supplies eligible index and corpus metadata.
 An unspecified or approximate vector mode cannot seed an exact watch, except that an explicit recall of one requires exact execution.
@@ -1992,7 +1992,7 @@ The reader owns the observation footprint and passes only rows with origins and 
 The session never synthesizes a public cursor from retained rows.
 A client needing a continuation must get it from the admitted snapshot operation.
 
-[`RankedStateSpec::requirements`](../../rust/crates/typed-engine/src/maintained/ranked_state.rs) derives one change interest per physical table and separate ranked and partner payloads for indexed reads.
+[`RankedStateSpec::requirements`](../../rust/crates/typed-model/src/operators/maintained/ranked_state.rs) derives one change interest per physical table and separate ranked and partner payloads for indexed reads.
 The caller must admit the required scope before opening the feed or reading a page.
 Repeated roles must agree on places, families and valid time.
 Their filters combine by disjunction, and a text leg requires the whole admitted corpus before hit filtering.

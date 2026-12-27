@@ -8275,6 +8275,7 @@
    "Version=Pos"
   ],
   "serde.rename_all": [
+   "AccessClass=snake_case",
    "Admission=snake_case",
    "AdvertisedRole=snake_case",
    "AdvertisedStanding=snake_case",
@@ -8435,6 +8436,10 @@
    "VerticalReference=kind"
   ],
   "serde.variant": [
+   "AccessClass::approximate",
+   "AccessClass::indexed",
+   "AccessClass::none",
+   "AccessClass::scan",
    "AccessMode::ReadOnly",
    "AccessMode::ReadWrite",
    "Admission::destination_admitted",

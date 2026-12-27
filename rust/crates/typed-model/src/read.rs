@@ -32,6 +32,8 @@ pub mod arrow_answer;
 pub mod arrow_rows;
 pub mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod reader_reach;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod read_step;
 pub mod series;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

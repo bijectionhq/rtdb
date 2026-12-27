@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/typed-model/src/query/spatial/spatial_step.rs"]
 mod spatial_step;
-#[path = "../../../rust/crates/typed-engine/src/query/equijoin/equijoin_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/equijoin/equijoin_step.rs"]
 mod equijoin_step;
 #[path = "../../../rust/crates/typed-engine/src/judge/bounds/bounds_step.rs"]
 mod bounds_step;

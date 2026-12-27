@@ -102,7 +102,7 @@ impl MemoryDatabase {
     pub fn plan_join_order(
         &self,
         at: Option<u64>,
-        request: &rtdb_typed_engine::planning::JoinOrderPlanRequest,
+        request: &rtdb_typed_model::operators::planning::JoinOrderPlanRequest,
         scope: &ScopeFilter,
     ) -> Result<MemoryJoinOrder, read::ReadRefusal> {
         let report = read::ReadReport::default();
@@ -114,11 +114,11 @@ impl MemoryDatabase {
     fn plan_at(
         &self,
         at: Option<u64>,
-        request: &rtdb_typed_engine::planning::JoinOrderPlanRequest,
+        request: &rtdb_typed_model::operators::planning::JoinOrderPlanRequest,
         scope: &ScopeFilter,
-    ) -> Result<rtdb_typed_engine::planning::PlanChoice<Vec<usize>>> {
+    ) -> Result<rtdb_typed_model::operators::planning::PlanChoice<Vec<usize>>> {
         self.require_ordinary_history()?;
-        rtdb_typed_engine::planning::validate_join_order_request(request)?;
+        rtdb_typed_model::operators::planning::validate_join_order_request(request)?;
         let selected = match step::plan_basis(at) {
             step::Basis::Head => BasisSelector::Head,
             step::Basis::Exact(version) => BasisSelector::Exact(Version(version)),
@@ -146,8 +146,8 @@ impl MemoryDatabase {
         // Per-table governance (`table.visibility`) and `scope.for_table(...)` are enforced
         // inside `MemorySnapshotStats` on every lookup; ungoverned public tables remain
         // eligible for public and scoped readers while governed tables always withhold stats.
-        let choice = rtdb_typed_engine::planning::plan_join_order_from_source(&source, request, access)?;
-        let check = rtdb_typed_engine::planning::validate_join_order_choice(request, &choice);
+        let choice = rtdb_typed_model::operators::planning::plan_join_order_from_source(&source, request, access)?;
+        let check = rtdb_typed_model::operators::planning::validate_join_order_choice(request, &choice);
         step::validated(choice, check)
     }
 

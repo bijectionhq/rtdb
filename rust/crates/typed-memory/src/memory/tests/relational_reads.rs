@@ -1,7 +1,7 @@
 use super::{MemoryDatabase, Value, apply, complete, definition, put, table};
 use crate::memory::relations::{Equality, Plan, Scan, Source};
 use rtdb_typed_model::{filter::{Column, Compare, Filter}, query::{join_chain::TupleColumn, Measure, MeasureFragment}};
-use rtdb_typed_engine::workspace::Account;
+use rtdb_typed_model::workspace::Account;
 
 fn notes() -> MemoryDatabase {
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);

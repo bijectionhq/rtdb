@@ -4,7 +4,7 @@ extern crate self as rtdb_typed_model;
 
 #[path = "../../../rust/crates/typed-model/src/query/join_mode.rs"]
 pub mod join_mode;
-#[path = "../../../rust/crates/typed-engine/src/query/pair_page.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/pair_page.rs"]
 pub mod pair_page;
 
 mod laws;

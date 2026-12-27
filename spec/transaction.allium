@@ -2355,6 +2355,7 @@ invariant SeriesRemovalVisibleToPriorSubscribers {
 
 -- One interface answers for an embedded and for a hosted database, and dev/architecture/client.md states it.
 -- Client operators run on the caller's admitted inputs and grant no database access.
+-- Planning, ranking, joining and publication use the same passive steps in the client and the typed engine.
 -- Planning from declarations reads no snapshot statistics and reports no measured rows or bytes.
 -- Redaction removes the explanation text while preserving the access class and exactness.
 -- A guarded observation and its bounded history confer no release authority or custody of an external copy.

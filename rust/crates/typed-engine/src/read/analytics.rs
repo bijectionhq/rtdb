@@ -10,7 +10,7 @@ use arrow_array::{ArrayRef, BinaryArray, BooleanArray, Int64Array, RecordBatch, 
 use arrow_buffer::BooleanBuffer;
 
 use super::{evaluate_filter_mask, filter_supports_vectorized, Admission, KeyRange};
-use crate::workspace::{checked_mul_bytes, with_scratch};
+use rtdb_typed_model::workspace::{checked_mul_bytes, with_scratch};
 use rtdb_value::error::Result;
 
 #[path = "analytics_step.rs"]
@@ -171,7 +171,7 @@ fn residual_projects_only_observed_fields_and_matches_scalar_nulls() {
         filter::{Compare, Predicate, ValidSelect}, model::{ColumnDef, IndexDef, IndexKind, TableName},
         query::{Query, Shape}, seek::ordered_prefix,
     };
-    use crate::seek::aggregate_index;
+    use rtdb_typed_model::operators::seek::aggregate_index;
 
     let def = TableDef {
         table: TableName::new("app", "docs").unwrap(),

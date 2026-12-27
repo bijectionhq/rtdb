@@ -10,7 +10,7 @@ rtdb-log custody 12
 rtdb-log installation 74
 rtdb-tx custody 160
 rtdb-tx installation 17
-rtdb-typed-engine custody 14
+rtdb-typed-engine custody 4
 rtdb-typed-engine installation 1
 rtdb-typed-memory custody 49
 rtdb-typed-memory installation 57

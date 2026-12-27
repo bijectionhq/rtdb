@@ -3,7 +3,7 @@
 extern crate self as rtdb_value;
 extern crate self as rtdb_typed_model;
 
-#[path = "../../../rust/crates/typed-engine/src/maintained/ranked_answer/layout_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_answer/layout_step.rs"]
 mod layout_step;
 
 #[path = "../../../rust/crates/text/src/score/counts.rs"]
@@ -33,6 +33,11 @@ mod model {
 mod read {
     pub enum AdapterOrigin { Committed { database: Option<[u8; 16]>, position: u64 }, Staged }
 }
+mod operators {
+    pub mod maintained {
+        pub use crate::maintained::{fused_top_k, text_top_k, top_k};
+    }
+}
 mod maintained {
     pub mod top_k {
         pub struct ExactVectorCounter { pub examined: u64, pub beyond: u64, pub within: Option<crate::model::F64> }
@@ -53,7 +58,7 @@ mod maintained {
     }
 }
 
-#[path = "../../../rust/crates/typed-engine/src/maintained/ranked_answer/layout.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_answer/layout.rs"]
 mod layout;
 
 mod laws;

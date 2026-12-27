@@ -14,6 +14,7 @@ verus = ["rtdb-domain/verus", "rtdb-value/verus"]
 
 [dependencies]
 allocator-api2.workspace = true
+parking_lot.workspace = true
 rtdb-domain.workspace = true
 rtdb-value.workspace = true
 

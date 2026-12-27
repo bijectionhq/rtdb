@@ -3,9 +3,9 @@
 #![forbid(unsafe_code)]
 #![allow(unexpected_cfgs)]
 
-use super::reader_reach::ScopeReach;
+use rtdb_typed_model::read::reader_reach::ScopeReach;
 #[cfg(verus_keep_ghost)]
-use super::reader_reach::may_see;
+use rtdb_typed_model::read::reader_reach::may_see;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

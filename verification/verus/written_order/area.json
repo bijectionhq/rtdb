@@ -2,11 +2,11 @@
   "summary": "Which form of a number an answer shows where rows write it in several (5, 5.0, 5.00). One order puts an integer first and then a decimal by its places. MIN shows its first value, MAX its last, and a group shows for each column of its key what MIN shows. What a query folds in any order and what stands at the end of a live view's ordered map are one value in one form, so an answer depends on the rows alone. MIN and MAX refuse a vector, a point, a list, a struct and a geometry, which have no order, so the laws speak of every value that they take. NOT proved: that the live view's map (`maintained.rs` `Accumulator::Extreme`) holds the rows of now, and that its first and last entry are its ends. A test of `maintained/relational.rs` compares the two paths.",
   "caller_sources": [
     "rust/crates/typed-engine/src/query.rs",
-    "rust/crates/typed-engine/src/query/aggregate.rs",
-    "rust/crates/typed-engine/src/maintained/relational.rs",
-    "rust/crates/typed-engine/src/query/tuple_expr.rs",
-    "rust/crates/typed-engine/src/query/window.rs",
-    "rust/crates/typed-engine/src/query/group_page.rs"
+    "rust/crates/typed-model/src/operators/query/aggregate.rs",
+    "rust/crates/typed-model/src/operators/maintained/relational.rs",
+    "rust/crates/typed-model/src/operators/query/tuple_expr.rs",
+    "rust/crates/typed-model/src/operators/query/window.rs",
+    "rust/crates/typed-model/src/operators/query/group_page.rs"
   ],
   "flags": [
     "--cfg",

@@ -20,13 +20,13 @@ rust/crates/typed-engine/src/judge/bounds/charges.rs	*	named_keys::bounds_are_or
 rust/crates/typed-engine/src/judge/bounds/rows.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/typed-engine/src/judge/bounds/shifts.rs	*	named_keys::instants_are_ordered	At
 rust/crates/typed-engine/src/judge/sweep_page.rs	*	named_keys::the_judge_asks_with_lawful_keys	(&TableName, &[u8])
-rust/crates/typed-engine/src/maintained/bags.rs	*	shown_rows::shown_rows_are_ordered, written_value::written_values_are_ordered	Shown<()>; WrittenValue
-rust/crates/typed-engine/src/maintained/keyed_bags.rs	take	join_key::keys_are_ordered, shown_rows::shown_rows_are_ordered	JoinKey; Shown<()>
-rust/crates/typed-engine/src/maintained/ranked_key.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
-rust/crates/typed-engine/src/maintained/window.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
-rust/crates/typed-engine/src/maintained/window_maps.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
+rust/crates/typed-model/src/operators/maintained/bags.rs	*	shown_rows::shown_rows_are_ordered, written_value::written_values_are_ordered	Shown<()>; WrittenValue
+rust/crates/typed-model/src/operators/maintained/keyed_bags.rs	take	join_key::keys_are_ordered, shown_rows::shown_rows_are_ordered	JoinKey; Shown<()>
+rust/crates/typed-model/src/operators/maintained/ranked_key.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
+rust/crates/typed-model/src/operators/maintained/window.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
+rust/crates/typed-model/src/operators/maintained/window_maps.rs	*	ranked_window::service_ranks_are_ordered	FloatWord; RankWord; RankedRowKey
 rust/crates/typed-model/src/planning/join_runs.rs	*	join_key::keys_are_ordered	JoinKey
-rust/crates/typed-engine/src/query/join_frontier.rs	*	join_key::keys_are_ordered	JoinKey
+rust/crates/typed-model/src/operators/query/join_frontier.rs	*	join_key::keys_are_ordered	JoinKey
 rust/crates/typed-model/src/seen.rs	*	byte_keys::byte_strings_are_ordered	&[u8]
 rust/crates/typed-engine/src/submit/distinct.rs	*	named_keys::bounds_are_ordered	BoundKey
 rust/crates/value/src/keyed.rs	*	write_touch::iids_are_ordered, bound_account::numbers_are_orderly, keyed_index::database_numbers_are_ordered	Iid; u64; u128

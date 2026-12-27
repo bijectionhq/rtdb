@@ -1390,7 +1390,7 @@ fn a_reader_learns_that_a_row_left_his_label_by_a_put_that_an_erase_removed() {
 
 #[test]
 fn the_native_feed_catalog_names_retained_drops_and_excludes_private_ledgers() {
-    use rtdb_typed_engine::changes::assembly::{ASSEMBLY_ITEMS, Refused, Work};
+    use rtdb_typed_model::changes::assembly::{ASSEMBLY_ITEMS, Refused, Work};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     let scope = ScopeFilter::Unrestricted;
@@ -1850,7 +1850,7 @@ fn an_answer_is_recorded_over_a_place_whose_rows_do_not_fit_the_memory_of_the_re
     };
     let (cut, scope, erased) = (db.cut(), ScopeFilter::Unrestricted, BTreeSet::new());
     let source = source::MemorySections::new(&db, cut, &scope, &db.state, &db.state.carries, &erased);
-    let place = || vec![rtdb_typed_engine::seek::place_rows(b"one")];
+    let place = || vec![rtdb_typed_model::operators::seek::place_rows(b"one")];
     assert!(complete(source.rows(&data.def, place(), read::RowTime::Cut, &mut source::Budget::new(64 << 10))).unwrap_err().is_memory_exhausted());
 
     let recorded = complete(RecordedAnswer::record(
@@ -5038,7 +5038,7 @@ fn least_budget_of(admits: impl Fn(usize) -> bool) -> usize {
 #[test]
 fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     use rtdb_typed_model::filter::{Column, Compare, Filter};
-    use rtdb_typed_engine::optimizer::{Estimate, Reason};
+    use rtdb_typed_model::operators::optimizer::{Estimate, Reason};
     use rtdb_domain::scope::ScopeGrant;
 
     let text_column = |name: &str| ColumnDef { name: name.into(), ty: ColumnType::Utf8, nullable: true, backfill: None };
@@ -9916,7 +9916,7 @@ mod costed_join_plan_stats {
         algebra::{AccessPredicate, ValidTime as AlgebraValidTime},
         planning::{PhysicalStrategy, RejectedCandidate, RejectionReason, SelectionBasis}, query::equijoin::Mode,
     };
-    use rtdb_typed_engine::planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget};
+    use rtdb_typed_model::operators::planning::{IndexShape, JoinOrderPlanRequest, JoinOrderStepSpec, JoinOrderTarget};
 
     fn define_join_table(name: &str, valid_time: bool) -> TableDef {
         TableDef {

@@ -484,8 +484,9 @@ The source tip and its dependency set stay with that owner.
 
 ## What may depend on what
 
-`rtdb-client-api` belongs to the query engine band because its passive operators use `rtdb-typed-engine`.
-It also uses Arrow arrays, Foundation and `rtdb-typed-model`.
+`rtdb-client-api` belongs to Data models and wire contracts.
+It uses Arrow arrays, Foundation and the passive operators of `rtdb-typed-model`.
+The typed engine consumes those same operators and owns the reads that feed them.
 Consumers use this facade for the contracts of [internal crates](README.md#internal-crates).
 `rtdb-client` is a protocol client.
 It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, `rtdb-identity` for the authority that certifies the writers of a cell, and the Arrow crates for scans.

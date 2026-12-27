@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for operator properties, read times, recovery barriers, folded successor chains and the shared read cache.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/algebra.rs",
+    "rust/crates/typed-model/src/operators/algebra.rs",
     "rust/crates/fold-persisted/src/read/capture.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
     "rust/crates/erasure/src/passes/erasure/fold.rs",

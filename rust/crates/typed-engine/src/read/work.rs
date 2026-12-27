@@ -7,7 +7,7 @@ use std::{sync::Arc, time::{Duration, Instant}};
 use parking_lot::Mutex;
 use rtdb_value::error::Anomaly;
 
-use crate::optimizer::Choice;
+use rtdb_typed_model::operators::optimizer::Choice;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod work_step;
@@ -254,7 +254,7 @@ fn returned_rows(answer: &Answer<AdapterRow>) -> usize {
 mod tests {
     use rtdb_typed_model::read::ExactFallback;
     use super::{JoinWork, QueryWork};
-    use crate::optimizer::Choice;
+    use rtdb_typed_model::operators::optimizer::Choice;
 
     #[test]
     fn shared_scan_supersedes_an_estimated_empty_seek() {

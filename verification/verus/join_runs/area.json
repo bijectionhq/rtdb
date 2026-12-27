@@ -1,7 +1,7 @@
 {
   "summary": "The rows of an equality join by each of its four ways. A left row is joined with the right rows whose keys equal its own, in their order. A scan, a search by halves, a merge from any place and a sorted list of places give the same rows, so what the planner chooses decides no answer. A way that needs rows that ascend is taken only where they do, and the order that a sort gave is looked at before it is used. All pairs of a join are the pairs whose keys meet, each once, in the order of the left side. That the keys have a lawful order is a premise.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/planning.rs"
+    "rust/crates/typed-model/src/operators/planning.rs"
   ],
   "flags": [
     "--edition",

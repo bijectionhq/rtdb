@@ -18,11 +18,11 @@ TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
     'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
-    'Data models and wire contracts': 'pg-codec tx-contract typed-model wire',
+    'Data models and wire contracts': 'client-api pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity net outbound trust',
     'Storage and log': 'blob cow-tree dr-recovery keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
     'Index': 'catalog erase-ledger fold-core fold-persisted',
-    'Query engine': 'client-api eval lang plan query '
+    'Query engine': 'eval lang plan query '
                     'query-operators query-scan sql sql-indexes typed-engine xtql',
     'Write path': 'erasure file-rewrite gc maintenance restore-plan tx writer writer-index writer-retention dr-export flush-cut',
     'Database serving': 'database adapter-feeds typed-memory embedded',
@@ -49,8 +49,8 @@ TEST_ROOTS = {'acceptance', 'sim'}
 UPWARD_TEST_USES = {('rtdb-fold-persisted', 'rtdb-file-rewrite')}
 PLUGINS = {'sql-indexes'}
 # SQL and session take neither the typed engine nor its public client facade.
-TYPED_QUERY = {'client-api', 'typed-engine'}
-QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS - TYPED_QUERY
+TYPED_ENGINE = {'typed-engine'}
+QUERY_CORE = set(BANDS['Query engine'].split()) - {'sql', 'xtql'} - PLUGINS - TYPED_ENGINE
 PROTOCOL_CONTRACTS = {'adapter-api'}
 PROTOCOL_CLIENTS = {'client'}
 
@@ -95,7 +95,7 @@ USES = {
     'writer-retention': 'tx',
     'writer-index': 'tx',
     'cell-custody': 'pool-feed cell-membership cell-registers',
-    'client-api': 'typed-model typed-engine',  # Typed contracts and passive operators over admitted inputs.
+    'client-api': 'typed-model',  # Typed contracts and passive operators over admitted inputs.
     'cell-ingress': 'cell-records',
     'tx-contract': 'typed-model',  # A submission carries the typed request that it states.
     'catalog': 'fold-core',
@@ -161,6 +161,7 @@ USES = {crate: set(deps.split()) for crate, deps in USES.items()}
 # A crate that only these crates may depend on, under every dependency kind. It holds functions that make a value which its
 # consumer trusts, so an edge from any other crate would let that crate make one too.
 EXCLUSIVE = {
+    'client-api': {'client', 'embedded', 'ffi-core', 'sim'},
 }
 # A public module that only these crates may name, in tests either. It holds functions that make a value which its own crate
 # trusts and cannot check. Cargo sees no module, so the sources are read: the name of the module stands in no other crate.
@@ -331,7 +332,7 @@ LOGKEEPER_INTERFACE = {
 }
 LOGKEEPER_QUARANTINE = {
     name for name, band in MAP.items() if band in {'Index', 'Write path', 'Query engine', 'Write resolution', 'Database serving', 'Data plane', 'Protocols'}
-} | {'rtdb-auth', 'rtdb-cell-membership', 'rtdb-history', 'rtdb-pool-feed', 'rtdb-trust'}
+} | {'rtdb-auth', 'rtdb-cell-membership', 'rtdb-client-api', 'rtdb-history', 'rtdb-pool-feed', 'rtdb-trust'}
 QUARANTINE_REASON = 'Crates above the log reach Logkeeper through rtdb-log alone.'
 
 def points_upward(src, dst):
@@ -404,7 +405,7 @@ def permits(src_crate, dst_crate, kind):
             return target in LOWER_LAYERS[source]
         return target in PASSIVE
     if src == 'session':
-        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS | TYPED_QUERY
+        return target in PASSIVE or target == 'Query engine' and dst not in PLUGINS | TYPED_ENGINE
     if src == 'grpc-flight':
         return target in PASSIVE
     if src in PROTOCOL_SERVERS:

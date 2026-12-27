@@ -17,11 +17,10 @@ pub use rtdb_typed_model::changes::{
 
 /// Limits and refusals for assembling a page across sources.
 pub mod assembly {
-    pub use rtdb_typed_engine::changes::assembly::{ASSEMBLY_BYTES, ASSEMBLY_ITEMS, Refused};
-    pub use rtdb_typed_model::changes::assembly::{DeliveryPosition, ceiling, intersect_source};
+    pub use rtdb_typed_model::changes::assembly::{ASSEMBLY_BYTES, ASSEMBLY_ITEMS, DeliveryPosition, Refused, ceiling, intersect_source};
 }
 
 /// Combine overlapping selections within a whole commit.
 pub mod whole {
-    pub use rtdb_typed_engine::changes::whole::coalesce;
+    pub use rtdb_typed_model::changes::whole::coalesce;
 }

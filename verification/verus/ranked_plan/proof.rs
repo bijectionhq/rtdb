@@ -17,7 +17,7 @@ mod read {
     }
 }
 
-#[path = "../../../rust/crates/typed-engine/src/maintained/ranked_plan.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/ranked_plan.rs"]
 mod ranked_plan;
 
 fn main() {}

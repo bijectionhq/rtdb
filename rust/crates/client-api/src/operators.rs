@@ -4,13 +4,12 @@
 pub mod algebra;
 pub mod planning;
 
-pub use rtdb_typed_engine::query::{AggregateMerger, MergedAggregate};
+pub use rtdb_typed_model::operators::query::{AggregateMerger, MergedAggregate};
 
 /// Memory admission for one request and for retained state across requests.
 pub mod workspace {
-    pub use rtdb_budget::admission::Admission;
-    pub use rtdb_typed_engine::workspace::{Account, Hold, HoldAdmission, RetainedBudget, RetainedEntry};
     pub use rtdb_typed_model::workspace::{
+        Account, Admission, Hold, HoldAdmission, RetainedBudget, RetainedEntry,
         OPERATOR_STATE_BYTES, Workspace, checked_add_bytes, entry_bytes, field_bytes, fields_bytes,
     };
 }
@@ -18,8 +17,8 @@ pub mod workspace {
 /// Equality joins, grouped pages and bounded windows over admitted rows.
 pub mod join {
     pub use rtdb_typed_model::planning::{JoinAccess, JoinStrategy};
-    pub use rtdb_typed_engine::planning::{JOIN_SCRATCH_BYTES, RightWindow, RightWindowInputs, adaptive_right_window};
-    pub use rtdb_typed_engine::query::{
+    pub use rtdb_typed_model::operators::planning::{JOIN_SCRATCH_BYTES, RightWindow, RightWindowInputs, adaptive_right_window};
+    pub use rtdb_typed_model::operators::query::{
         equijoin::{
             Column, ComputedMeasure, Fold, JoinReduction, JoinedGroup, JoinedMeasure, MaterializedRight,
             Page, Pair, Receipt, Resume, SIDE_LIMIT, Side, composite_batch, composite_group, composite_run, page, probes,
@@ -30,7 +29,7 @@ pub mod join {
 
     /// A traversal asks its caller for each batch or run of partners.
     pub mod traversal {
-        pub use rtdb_typed_engine::query::join_traversal::{
+        pub use rtdb_typed_model::operators::query::join_traversal::{
             BatchReply, JoinTraversal, RunReply, StepPartner, StepProgress, TablePartner, TraversalAction,
             TraversalPlan, TraversalStepSpec, WindowConsumer,
         };
@@ -38,14 +37,14 @@ pub mod join {
 
     /// Positions and prefix commitments for resuming a page.
     pub mod resumable {
-        pub use rtdb_typed_engine::query::resumable::{
+        pub use rtdb_typed_model::operators::query::resumable::{
             OrderedGroups, PrefixChain, ResumeFallback, ResumeStrategy, RunSplitAnchor, equality,
         };
     }
 
     /// Ordered partitions for ranking and deduplication.
     pub mod window {
-        pub use rtdb_typed_engine::query::window::{
+        pub use rtdb_typed_model::operators::query::window::{
             PartitionWindow, WindowCursor, WindowEntry, WindowOp, WindowOrder, WindowSpec, WindowedRows,
         };
     }
@@ -54,7 +53,7 @@ pub mod join {
 /// Seed and maintain bounded rankings from admitted pages and changes.
 pub mod ranking {
     pub use rtdb_typed_model::maintained::{RankedIndexVersion, TextCorpusMode, TextQuery, TextStatistics};
-    pub use rtdb_typed_engine::maintained::{
+    pub use rtdb_typed_model::operators::maintained::{
         DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS, ExactVectorCounter,
         FusedLegSpec, FusedLegSpecKind, FusedTopEntry, JoinKeyColumn, JoinedPartnerSpec, MAX_MAINTAINED_TOP_K,
         MaintainedExactTextTopK, MaintainedRankedState, RankedAnswerFingerprint, RankedChangeEvent, RankedChangePage,

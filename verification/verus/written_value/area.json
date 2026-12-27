@@ -2,7 +2,7 @@
   "summary": "The values that a live view holds in its ordered maps: those of a MIN or MAX and of a group's key by the written order, and those of a distinct count by their bytes. The order is lawful, since no value of a type without an order gets in, and a distinct count holds one entry for the values that a group holds together. Premise, stated and left open as in group_key: each map in a counted value was built by the order of its names. NOT proved: what the accumulators of a view make of their bags.",
   "caller_sources": [
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-engine/src/maintained/relational.rs"
+    "rust/crates/typed-model/src/operators/maintained/relational.rs"
   ],
   "flags": [
     "--cfg",
@@ -18,12 +18,12 @@
     "laws"
   ],
   "required_functions": {
-    "proof::written_value::WrittenValue::of": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
-    "proof::written_value::WrittenValue::distinct": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
-    "proof::written_value::WrittenValue::as_value": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
-    "proof::written_value::WrittenValue::eq": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
-    "proof::written_value::WrittenValue::partial_cmp": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
-    "proof::written_value::WrittenValue::cmp": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::of": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::distinct": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::as_value": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::eq": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::partial_cmp": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
+    "proof::written_value::WrittenValue::cmp": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
     "proof::laws::a_kind_has_an_order_or_not": "verification/verus/written_value/laws.rs",
     "proof::laws::two_values": "verification/verus/written_value/laws.rs",
     "proof::laws::an_order_comes_first": "verification/verus/written_value/laws.rs",
@@ -37,14 +37,14 @@
       "defect": "A list or a struct gets into the map of an extremum.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "match in_order(&value) { Ok(()) => Ok(Self(value)), Err(refused) => Err(refused) }",
           "replace": "match in_order(&value) { Ok(()) => Ok(Self(value)), Err(_) => Ok(Self(Value::Null)) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "What is held is not the value that came.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "Ok(()) => Ok(Self(value)),",
           "replace": "Ok(()) => Ok(Self(Value::Null)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "A distinct count holds no bytes of its values.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "Some(Self(Value::Binary(bytes)))",
           "replace": "Some(Self(Value::Binary(Vec::new())))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "function": "distinct",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "The value that is shown is not the one that is held.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "pub fn as_value(&self) -> &Value { &self.0 }",
           "replace": "pub fn as_value(&self) -> &Value { &Value::Null }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "function": "as_value",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "A map holds its values from the last to the first, so MIN shows MAX.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "compare_written(&self.0, &other.0)",
           "replace": "compare_written(&other.0, &self.0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "function": "cmp",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "Two values are equal where one comes first.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "matches!(self.cmp(other), Ordering::Equal)",
           "replace": "matches!(self.cmp(other), Ordering::Less)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }
@@ -139,14 +139,14 @@
       "defect": "The partial order ties every two values.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "Some(self.cmp(other))",
           "replace": "Some(Ordering::Equal)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "function": "partial_cmp",
           "category": "postcondition not satisfied"
         }
@@ -156,7 +156,7 @@
       "defect": "Every value without an order comes before every other one.",
       "mutate": [
         {
-          "file": "rust/crates/typed-engine/src/query/tuple_expr/written_value.rs",
+          "file": "rust/crates/typed-model/src/operators/query/tuple_expr/written_value.rs",
           "find": "else { ordered(rank_of(a), rank_of(b)) }",
           "replace": "else { Ordering::Less }"
         }

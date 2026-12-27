@@ -10,7 +10,7 @@ mod due_kind;
 #[path = "../../../rust/crates/cell/src/maintenance/pacing.rs"]
 mod pacing;
 
-#[path = "../../../rust/crates/typed-engine/src/changes/assembly_page_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/changes/assembly_page_step.rs"]
 mod assembly_page_step;
 #[path = "../../../rust/crates/unit-store/src/allocation_step.rs"]
 mod allocation_step;

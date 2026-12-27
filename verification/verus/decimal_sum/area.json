@@ -1,7 +1,7 @@
 {
   "summary": "The sum of a maintained group's decimals of any scale. It tells the exact number at the finest scale that a row in it has, so what a group shows depends on its rows and not on the order in which they came, and a row that leaves leaves nothing behind. The bytes that a row can add are admitted before it is taken.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/maintained.rs",
+    "rust/crates/typed-model/src/operators/maintained.rs",
     "rust/crates/typed-model/src/query.rs"
   ],
   "flags": [

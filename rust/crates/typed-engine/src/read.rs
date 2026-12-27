@@ -5,7 +5,7 @@
 //! A query naming no place and no family selects every place, which admission grants the writer epoch alone: its
 //! table is sought whole, as one key range.
 //!
-//! A query whose filter requires a unit ([`index::sought_posting`]) seeks its `units` entries
+//! A query whose filter requires a unit ([`rtdb_typed_model::seek::sought_posting`]) seeks its `units` entries
 //! instead, at every place at once, then reads by point the rows they name at its places.
 //! A page of such rows ([`Shape::UnitRows`]) seeks the entries of its places alone.
 //! Otherwise a query whose filter pins the leading columns of a declared ordered index by equality or membership
@@ -37,7 +37,7 @@ use rtdb_typed_model::{
         SectionCursor, SectionPosition, Shape, TextServed,
     },
     read::{
-        invalid_predicate, page_bytes::{PageBytes, Room}, point_ids::point_ids, primary_order, read_step, series,
+        invalid_predicate, page_bytes::{PageBytes, Room}, primary_order, read_step, series,
         AccessPath, AdapterOrigin, AdapterRow, AnswerCharge, Described, DescribedStage, OwnerSectionSource,
         ReadSections, SectionPageCut, StageFailure, TypedAnswer,
     },
@@ -58,8 +58,9 @@ use sha2::{Digest, Sha256};
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey, SignedEntry, front::{RangeFront, Reading}}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace};
 use rtdb_text_epochs::epochs::{self, PartitionLimit, PublishedStatistics};
 use rtdb_index_witness::witness::{DerivedFootprint, MembershipRange, TotalTime};
-use crate::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
-use crate::planning::{
+use rtdb_typed_model::workspace;
+use rtdb_typed_model::operators::optimizer::{Choice, Cost, Estimate, Reason, Speculation, Withheld};
+use rtdb_typed_model::operators::planning::{
     plan_rank, plan_scan, scan_receipt_from_choice, RankKind, RankPlanInputs, RankStrategy, ScanPlanInputs,
     ShownReceipt,
 };
@@ -70,7 +71,7 @@ use crate::{
         leaf_place, leaf_walk::{self, LeafHead}, LeafOrder, RankQuery, RankedWindow, SpatialProbe, VectorCandidate,
         VectorCandidates, VectorRanking, VectorStatistics,
     },
-    seek::{self as index, ReadSeek}, text::{Document, TextRead}, total_basis::TotalBasis, workspace,
+    text::{Document, TextRead}, total_basis::TotalBasis,
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -101,8 +102,6 @@ mod page_room;
 pub mod arrow_answer;
 mod primary;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod reader_reach;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_w29_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_w30_step;
@@ -131,7 +130,8 @@ pub use expiry_rows::ExpiryWindow;
 use first_rows::{Offered, no_rows, offer};
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
-use reader_reach::{Opens, ScopeReach, opens, serves_in_order};
+use rtdb_typed_model::read::reader_reach::{Opens, opens};
+use rtdb_typed_model::operators::seek::{self as index, ReadSeek, ordered_rows_admitted, point_ids_for, scope_reach};
 
 /// The caller's managed writer scope, when the request names an epoch.
 pub struct ReadIndexScope {
@@ -160,25 +160,6 @@ pub fn point_keys(query: &Query, placed: bool) -> Option<Vec<(Vec<u8>, Vec<u8>)>
     Some(predicate.places.iter().flat_map(|place| {
         ids.iter().map(move |id| (place.clone(), (*id).clone()))
     }).collect())
-}
-
-fn point_ids_for(predicate: &Predicate, placed: bool, rows: bool) -> Option<Vec<&Vec<u8>>> {
-    if !read_step::admits_point_key_query(placed, predicate.closed_places().is_some(), rows) {
-        return None;
-    }
-    point_ids(match predicate.row_filter()? {
-        Filter::And(terms) => terms.as_slice(),
-        term => std::slice::from_ref(term),
-    })
-}
-
-/// Use exactly the point-key and place-window rules that execute a single-place row page.
-pub(crate) fn primary_is_restricted(predicate: &Predicate, placed: bool) -> bool {
-    let points = point_ids_for(predicate, placed, true).is_some();
-    let narrowed = if points { None } else {
-        predicate.places.first().map(|place| primary::place_range(predicate, place) != crate::seek::place_rows(place))
-    };
-    read_step::restricts_primary(points, narrowed)
 }
 
 /// A stage's coverage and a recorded failure from its pinned sections.
@@ -2344,21 +2325,6 @@ impl OrderedRowWork {
     }
 }
 
-/// A scope on the place label can read ordered sections over an exact, fully admitted place selection.
-pub fn ordered_rows_admitted(predicate: &rtdb_typed_model::filter::Predicate, visibility: Option<&str>, access: RowAccess<'_>) -> bool {
-    let places = predicate.closed_places();
-    let all_labelled = places.is_some_and(|places| places.iter().all(|place| !place.is_empty() && access.admits(Some(place))));
-    serves_in_order(scope_reach(access), visibility == Some(rtdb_typed_model::model::KEY_PREFIX), places.is_some(), all_labelled)
-}
-
-fn scope_reach(access: RowAccess<'_>) -> ScopeReach {
-    match access {
-        RowAccess::All => ScopeReach::Every,
-        RowAccess::Labels(_) => ScopeReach::Labelled,
-        RowAccess::Hidden => ScopeReach::Nothing,
-    }
-}
-
 /// How a ranked page reads the places it opens.
 ///
 /// A learned router, its calibration and its cell bounds, and a text corpus's statistics, derive from every row of their
@@ -3310,7 +3276,7 @@ enum OrderedEnd {
 impl OrderedScan<'_> {
     fn observed_rows(&self, end: Option<&Candidate<'_, ()>>) -> ReadFootprint {
         ReadFootprint {
-            derived: Some(self.plan.footprint(self.section.clone(), &self.bounds, end.map(|end| (end.suffix, end.place)))),
+            derived: Some(crate::seek::ordered_footprint(self.plan, self.section.clone(), &self.bounds, end.map(|end| (end.suffix, end.place)))),
             ..(&self.query.predicate).into()
         }
     }
@@ -3497,7 +3463,7 @@ struct VectorScan<'a> {
     mode: Nearness,
     ranges: Vec<KeyRange>,
     active: BTreeMap<Vec<u8>, CommittedRouter>,
-    rank_plan: crate::planning::PlanChoice<RankStrategy>,
+    rank_plan: rtdb_typed_model::operators::planning::PlanChoice<RankStrategy>,
 }
 
 async fn active_routers<S: RankedPageSource>(
@@ -3523,7 +3489,7 @@ async fn active_routers<S: RankedPageSource>(
 }
 
 fn flat_vector_plan(
-    name: &str, rank_plan: crate::planning::PlanChoice<RankStrategy>, work: Option<&mut QueryWork>,
+    name: &str, rank_plan: rtdb_typed_model::operators::planning::PlanChoice<RankStrategy>, work: Option<&mut QueryWork>,
 ) -> rtdb_typed_model::query::VectorRoute {
     let exact_fallback = match rank_plan.plan {
         RankStrategy::VectorExact { exact_fallback } => exact_fallback,
@@ -5075,7 +5041,7 @@ mod ranked_access_tests {
             let additions = admitted_staged_rows(&query.staged, Timestamp(5), RowAccess::Labels(&labels), Some("label"));
             let answer = row_answer_with_staged(
                 &query, &def, std::iter::once((&old, &origin)), additions, &AdapterOrigin::Staged, false,
-                &mut crate::workspace::Account::new(1 << 20),
+                &mut rtdb_typed_model::workspace::Account::new(1 << 20),
             ).unwrap();
             let Answer::Rows { rows, resume } = answer else { panic!() };
             assert!(resume.is_none());
@@ -5104,7 +5070,7 @@ mod ranked_access_tests {
             .collect();
 
         // Oversized first row refuses with READ_PAGE_BYTES and releases 100% of Admission bytes.
-        let mut budget = crate::workspace::Account::new(1 << 20);
+        let mut budget = rtdb_typed_model::workspace::Account::new(1 << 20);
         let err = row_page(
             rows.iter().map(|(r, o)| (r, o)),
             &[],
@@ -5126,7 +5092,7 @@ mod ranked_access_tests {
         for (ceiling, fits) in [(needed, true), (needed - 1, false)] {
             let page = row_page(
                 rows.iter().map(|(r, o)| (r, o)), &[], true, false, false, &Projection::All, 32, None,
-                &mut crate::workspace::Account::new(1 << 20), Some(ceiling),
+                &mut rtdb_typed_model::workspace::Account::new(1 << 20), Some(ceiling),
             );
             assert_eq!(page.is_ok(), fits, "the caller raises the ceiling once");
         }
@@ -5138,7 +5104,7 @@ mod ranked_access_tests {
         let mut recovered = Vec::new();
         let mut pages = 0usize;
         loop {
-            let mut page_budget = crate::workspace::Account::new(1 << 20);
+            let mut page_budget = rtdb_typed_model::workspace::Account::new(1 << 20);
             let answer = row_page(
                 rows.iter().map(|(r, o)| (r, o)),
                 &[],

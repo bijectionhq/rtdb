@@ -17,9 +17,9 @@ use rtdb_index::spatial::{LeafRange, clip};
 use rtdb_index_witness::clipped;
 use rtdb_value::index_key::successor;
 
-use crate::ordered_merge::observed::{OrderedRun, observed};
+use rtdb_typed_model::ordered_merge::observed::{OrderedRun, observed};
 #[cfg(all(verus_keep_ghost, typed_area))]
-use crate::ordered_merge::observed::{fixed, held, looked_for, position};
+use rtdb_typed_model::ordered_merge::observed::{fixed, held, looked_for, position};
 #[cfg(all(verus_keep_ghost, typed_area))]
 use rtdb_typed_model::ordered_merge::{page::entry, selection::Position};
 #[cfg(all(verus_keep_ghost, typed_area))]

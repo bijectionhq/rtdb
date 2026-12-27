@@ -6,7 +6,7 @@ mod model_step;
 mod bound_step;
 #[path = "../../../rust/crates/typed-model/src/fence/fence_step.rs"]
 mod fence_step;
-#[path = "../../../rust/crates/typed-model/src/workspace/workspace_step.rs"]
+#[path = "../../../rust/crates/budget/src/workspace/workspace_step.rs"]
 mod workspace_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/retention_step.rs"]
 mod retention_step;

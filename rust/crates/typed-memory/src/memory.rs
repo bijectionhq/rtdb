@@ -145,7 +145,7 @@ type CarryEvent = (SectionKey, Vec<u8>, [u8; 32]);
 /// mask in force when the statistics were inspected.
 #[derive(Debug)]
 pub struct MemoryJoinOrder {
-    pub choice: rtdb_typed_engine::planning::PlanChoice<Vec<usize>>,
+    pub choice: rtdb_typed_model::operators::planning::PlanChoice<Vec<usize>>,
 }
 
 /// Page materialization and observation policy for an embedded read.
@@ -245,8 +245,8 @@ impl FeedCatalog<'_> {
     /// definition predates retention. The commit judge's private bounds
     /// ledgers have no public row feed. Charge before copying each name.
     pub fn tables(
-        &self, work: &mut rtdb_typed_engine::changes::assembly::Work,
-    ) -> Result<BTreeSet<TableName>, rtdb_typed_engine::changes::assembly::Refused> {
+        &self, work: &mut rtdb_typed_model::changes::assembly::Work,
+    ) -> Result<BTreeSet<TableName>, rtdb_typed_model::changes::assembly::Refused> {
         let mut tables = BTreeSet::new();
         for table in self.state.tables.keys().chain(self.state.dropped.keys()) {
             if rtdb_typed_model::bound::is_bound_table(table) { continue; }
@@ -2613,7 +2613,7 @@ impl MemoryDatabase {
     ) -> BTreeSet<&'t Vec<u8>> {
         let Some(start) = ends_after else {
             return witness.footprint().summary_places().flat_map(|place| {
-                let (from, to) = rtdb_typed_engine::seek::place_rows(&place);
+                let (from, to) = rtdb_typed_model::operators::seek::place_rows(&place);
                 table.rows.range::<Vec<u8>, _>(from..to).map(|(key, _)| key)
             }).collect();
         };
@@ -3069,7 +3069,7 @@ impl Table {
         }
         let Some(places) = self.selected_places(predicate) else { return self.rows.values().for_each(visit) };
         for place in places {
-            let range = rtdb_typed_engine::seek::place_rows(place);
+            let range = rtdb_typed_model::operators::seek::place_rows(place);
             for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
                 visit(events);
             }

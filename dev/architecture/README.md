@@ -195,18 +195,24 @@ The others take Foundation only, plus `logkeeper-contract` for the frames that `
 
 ## 2. Data models and wire contracts
 
-**Crates.** `rtdb-pg-codec`, `rtdb-tx-contract`, `rtdb-typed-model`, `rtdb-wire`.
+**Crates.** `rtdb-client-api`, `rtdb-pg-codec`, `rtdb-tx-contract`, `rtdb-typed-model`, `rtdb-wire`.
 
 **Owns.** The passive contracts and codecs that several bands above speak, over the values of Foundation.
 `rtdb-history` owns what the control plane and the serving layer agree on about an attached database: whom its birth admits (`TenantAccess`, `AttachmentAccess`), the tenure it is of (`AttachmentGeneration`), which head or cut a read asks for (`ReadSelector`, `ReadConsistency`, `ReplicaRead`), what the database owes and how a report of it is ordered (`DueSet`, `ReportPosition`), and its refusal once the node lost it.
+`rtdb-client-api` owns the shared [database interface](client.md) and the loop that applies a schema over it.
+It exposes passive query operators and guarded publication contracts over inputs the caller already holds.
+It owns no runtime, clock, transport, storage port or copy custody.
+`rtdb-typed-model` owns the planner, optimizer and passive operators shared with the typed engine.
+`rtdb-budget` accounts for the workspace they hold.
 The consumer of Read and Changes owns external-copy custody and publication.
-No engine crate holds derived-copy custody: `rtdb-typed-model` keeps only the observation contract that a copy reads, and `rtdb-database` follows the physical log.
+No engine crate holds derived-copy custody: `rtdb-typed-model` keeps the observation and bounded history contracts that a copy reads, and `rtdb-database` follows the physical log.
 Its `frame` module owns the frame of an archived decision, which begins with `RTDBFRM1`, the `Stamp` of a position and its digest, and the checksum of RTDB's local files.
 It depends on Foundation and on the observation contract of `rtdb-typed-model`.
 The storage adapter implements its journal and closure ports without granting access to the rest of the database.
 `rtdb-typed-model` owns the passive typed model: tables, values and column types, predicates, queries and their answers, submissions with their guards and replies, change pages and their cursors, erasure requests and evidence, interests, bounds and the escrowed bound ledger (`bound::ledger`), series axes and frames.
 It also owns the pure decisions over those values that a client, a catalog, an index fold and the engine must make alike, with their proofs.
-It holds no execution: it takes no `async-trait`, no lock, no persistent map of its own and no Arrow kernel, and `tools/crate-graph/ideal.py` refuses it `rtdb-typed-engine`.
+It opens no storage and takes no `async-trait`, lock or Arrow kernel.
+`tools/crate-graph/ideal.py` forbids an edge from either the model or the client interface to `rtdb-typed-engine`.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values for pgwire; no crate of the query engine links it.
 Its `transit` module owns the passive Transit codec of the XTDB drivers, which only pgwire uses.
 Both read a period or a duration through `rtdb_value::temporal_text::iso_interval`, and each gives its refusal a kind of its own wire.
@@ -221,6 +227,7 @@ The table of codes, reasons and remedies is the module documentation of `rtdb-ad
 
 **Allowed dependencies.** Foundation, plus these named edges.
 
+- `rtdb-client-api -> rtdb-typed-model` for typed requests, replies and passive operators.
 - `rtdb-tx-contract -> rtdb-typed-model` for the typed request that a submission carries.
 
 No crate of Foundation takes one of these.
@@ -377,7 +384,7 @@ The control plane implements the port in `rtdb-cell`.
 
 ## 6. Query engine
 
-**Crates.** `rtdb-client-api`, `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-typed-engine`, `rtdb-xtql`.
+**Crates.** `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query`, `rtdb-query-operators`, `rtdb-query-scan`, `rtdb-sql`, `rtdb-sql-indexes`, `rtdb-typed-engine`, `rtdb-xtql`.
 
 **Owns.** `rtdb-sql` owns SQL binding into `rtdb-plan` contracts over `rtdb-sql-syntax`, and reads an operator's role membership script into its edits for `rtdb-host`.
 `rtdb-lang` owns the single definition of the RTDB query language below `rtdb-plan`: `FunctionCatalog`, closed callable identities, one module per callable family (`Body::{Compute, Effect}`), type promotion, `CastPlan`, `AggregateDef`, the step of EVERY and ANY (`junction`), scalar compute kernels, `Operand`, lifts, `EvalContext`, session environment, pg-catalog lookup, spatial helper contracts, and value-level scalar operations.
@@ -395,12 +402,9 @@ The control plane implements the port in `rtdb-cell`.
 Signed readers repair from retained history inside the capture and propagate admission or unrecoverable read anomalies.
 Bound SQL operands requiring exact evaluation keep their candidate IIDs in the signed sections.
 
-`rtdb-typed-engine` executes the typed model ([read.md](read.md)): the planner and the optimizer, the evaluation of a page over sections and rows, ranked and joined windows, the columnar execution of a series, maintained answers, the judge of a typed write, purge and erasure steps, and the shape of a change page.
+`rtdb-typed-engine` executes the typed model ([read.md](read.md)): the evaluation of a page over sections and rows, ranked and joined windows, the columnar execution of a series, maintained answers, the judge of a typed write, purge and erasure steps, and the shape of a change page.
 It reads storage through its own ports and knows no store.
 
-`rtdb-client-api` owns the shared [database interface](client.md) and the loop that applies a schema over it.
-It exposes passive query operators and guarded publication contracts over inputs the caller already holds.
-It owns no runtime, clock, transport, storage port or copy custody.
 
 **Forbidden knowledge.** The executor, its role crates and its side-index plug-ins operate on bound values and plans, with SQL syntax confined to binding and request resolution.
 Keep writer orchestration, lifecycle and provider implementations out of query execution.
@@ -422,8 +426,6 @@ Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan
 - `rtdb-query-operators` may use `rtdb-eval`, `rtdb-lang` and `rtdb-plan` to build physical operator templates over `rtdb-columnar`.
 - `rtdb-query` checks the maximum hold of unjudged plaintext against `rtdb-reclaim`.
 - `rtdb-typed-engine` uses Foundation and `rtdb-typed-model`.
-- `rtdb-client-api` takes only Foundation, `rtdb-typed-model` and `rtdb-typed-engine`.
-  Foundation supplies operator admission through `rtdb-budget` and staged index leases and coverage through `rtdb-index`.
   SQL and session take neither the facade nor the typed engine.
 - `rtdb-query` and the side-index plug-ins may use the execution crates to run plans or implement execution and scan ports.
 

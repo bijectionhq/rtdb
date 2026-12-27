@@ -31,7 +31,7 @@ pub mod leaf_range;
 pub mod selection;
 #[path = "../../../rust/crates/typed-model/src/ordered_merge/page.rs"]
 pub mod page;
-#[path = "../../../rust/crates/typed-engine/src/ordered_merge/observed.rs"]
+#[path = "../../../rust/crates/typed-model/src/ordered_merge/observed.rs"]
 pub mod observed;
 #[path = "../../../rust/crates/typed-engine/src/page_note.rs"]
 pub mod page_note;

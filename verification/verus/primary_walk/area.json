@@ -2,7 +2,7 @@
   "summary": "Completeness of a primary page: page bounds that enclose every key added to the page, disjoint key ranges walked in order, the keys a source may report, the settled frontier across unread persisted pages and live keys, the ordered list of the keys that wait, the steps of a seek and of the exact point route, the point range, the narrowing by id conditions, the staged rows of a page, the windows of a unit, how a page ends and what a continuation still owes. lex_native::compare is a trusted library specification.",
   "caller_sources": [
     "rust/crates/typed-engine/src/read/primary.rs",
-    "rust/crates/typed-engine/src/seek.rs",
+    "rust/crates/typed-model/src/operators/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/format/src/statistics.rs",

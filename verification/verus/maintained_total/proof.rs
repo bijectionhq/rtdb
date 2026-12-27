@@ -16,7 +16,7 @@ pub mod counts;
 #[path = "../../../rust/crates/value/src/exact_sum.rs"]
 pub mod exact_sum;
 
-#[path = "../../../rust/crates/typed-engine/src/maintained/publication.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/publication.rs"]
 pub mod publication;
 
 pub(crate) mod maintained {

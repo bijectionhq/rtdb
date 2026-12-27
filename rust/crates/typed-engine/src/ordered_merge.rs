@@ -7,14 +7,9 @@
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod candidate;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod observed;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod step_parts;
 mod steps;
 
-use rtdb_typed_model::ordered_merge::{page, selection::{self, Head}};
+use rtdb_typed_model::ordered_merge::{observed, page, selection::{self, Head}, step_parts};
 use rtdb_index::errors::CORRUPT_SECTION;
 use rtdb_value::error::{Anomaly, Result};
 

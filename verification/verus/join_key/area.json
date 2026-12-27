@@ -1,11 +1,11 @@
 {
   "summary": "The key by which an equality join of the typed profile finds the partners of a row. One function computes it for a fresh read and for a live join. Under standard equality a NULL component joins nothing wherever it stands, and a key without NULL whose component fails, or has no order, fails the join. Under exact equality every failure does. The order of keys is total, transitive and one with their equality, so the contracts of the four ways to join hold for the keys of a query without a premise.",
   "caller_sources": [
-    "rust/crates/typed-engine/src/query/equijoin.rs",
-    "rust/crates/typed-engine/src/query/join_chain.rs",
-    "rust/crates/typed-engine/src/maintained/relational.rs",
+    "rust/crates/typed-model/src/operators/query/equijoin.rs",
+    "rust/crates/typed-model/src/operators/query/join_chain.rs",
+    "rust/crates/typed-model/src/operators/maintained/relational.rs",
     "rust/crates/typed-model/src/query/tuple_expr.rs",
-    "rust/crates/typed-engine/src/maintained.rs"
+    "rust/crates/typed-model/src/operators/maintained.rs"
   ],
   "flags": [
     "--cfg",

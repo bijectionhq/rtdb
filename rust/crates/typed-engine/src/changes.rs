@@ -8,7 +8,5 @@ pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
 mod coverage;
 pub use coverage::{Coverage, Interval, Reach};
 pub mod events;
-pub mod whole;
-pub mod assembly;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod feed_hold_step;

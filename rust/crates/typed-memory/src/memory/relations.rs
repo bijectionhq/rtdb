@@ -10,11 +10,9 @@ use rtdb_typed_model::{
     errors::INVALID_PREDICATE, filter::{Column, Filter, Keyset, Predicate, ValidSelect},
     model::{KEY_PREFIX, Row, TableDef, TableName},
     query::{equijoin::{JoinedRow, KeyEquality, Mode}, join_chain::{self, TupleColumn}, tuple_expr::ScalarExpr, tuple_predicate::TuplePredicate, AggregateFold, Answer, GroupFragment, LiveRows, Measure, Projection, Query, Shape},
-    read::AdapterRow, workspace::checked_add_bytes,
-};
-use rtdb_typed_engine::{
-    query::{equijoin::{Fold, MaterializedRight, SIDE_LIMIT}, join_chain::Relationship, join_traversal::{JoinConsumer, JoinTraversal, StepPartner, TraversalAction, TraversalPlan, TraversalStepSpec}},
-    workspace::{checked_fields_bytes, checked_mul_bytes, Account, Hold, HoldAdmission},
+    read::AdapterRow,
+    operators::query::{equijoin::{Fold, MaterializedRight, SIDE_LIMIT}, join_chain::Relationship, join_traversal::{JoinConsumer, JoinTraversal, StepPartner, TraversalAction, TraversalPlan, TraversalStepSpec}},
+    workspace::{checked_add_bytes, checked_fields_bytes, checked_mul_bytes, Account, Hold, HoldAdmission},
 };
 use rtdb_budget::admission::Admission;
 use {rtdb_value::{coord::TimedCut, error::{Anomaly, Result}}, rtdb_domain::scope::{ScopeGrant, ScopeFilter}};
@@ -49,7 +47,7 @@ impl Plan {
     pub fn new(keys: Vec<Equality>) -> Result<Self> {
         let edges: Vec<_> =
             keys.iter().map(|key| Relationship { from: key.left.relation, mode: Mode::Inner, unique: false }).collect();
-        let order = if edges.is_empty() { Vec::new() } else { rtdb_typed_engine::query::join_chain::order(&edges)? };
+        let order = if edges.is_empty() { Vec::new() } else { rtdb_typed_model::operators::query::join_chain::order(&edges)? };
         Ok(Self { keys, order })
     }
 

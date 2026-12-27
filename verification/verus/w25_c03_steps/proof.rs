@@ -8,7 +8,7 @@ mod fold_step;
 mod decision;
 #[path = "../../../rust/crates/tx/src/text_erase_step.rs"]
 mod text_erase_step;
-#[path = "../../../rust/crates/typed-engine/src/query/group_page_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/group_page_step.rs"]
 mod group_page_step;
 #[path = "../../../rust/crates/cell/src/admin_step.rs"]
 mod admin_step;

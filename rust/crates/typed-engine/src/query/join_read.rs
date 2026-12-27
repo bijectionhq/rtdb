@@ -22,11 +22,11 @@ use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, future::Future, sync
 
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{
+use rtdb_typed_model::operators::query::{
     equijoin::{Fold, MaterializedRight, SIDE_LIMIT},
     join_traversal::{JoinConsumer, JoinTraversal, StepPartner, TraversalAction, TraversalPlan, TraversalStepSpec},
 };
-use crate::workspace::{checked_fields_bytes, Account, Hold};
+use rtdb_typed_model::workspace::{checked_fields_bytes, Account, Hold};
 use rtdb_budget::admission::Admission;
 
 /// Where an answer ends before its limit. One row can be larger, and then stands alone.

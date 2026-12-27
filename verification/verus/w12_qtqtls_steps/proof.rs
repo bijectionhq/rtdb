@@ -14,9 +14,9 @@ mod catalog_step;
 mod bind_step;
 #[path = "../../../rust/crates/query-operators/src/expression_execution_step.rs"]
 mod expression_execution_step;
-#[path = "../../../rust/crates/typed-engine/src/maintained/fused_top_k_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/maintained/fused_top_k_step.rs"]
 mod fused_top_k_step;
-#[path = "../../../rust/crates/typed-engine/src/query/window/window_step.rs"]
+#[path = "../../../rust/crates/typed-model/src/operators/query/window/window_step.rs"]
 mod window_step;
 
 mod laws;
