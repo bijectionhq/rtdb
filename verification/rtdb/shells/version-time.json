@@ -392,11 +392,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs",
-        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
       ],
       "require": {
-        "a rebuild ends the deadlines of the row whose version at the cut is erased": "(?s)if !ShownRow::of_masked\\(row\\.shown\\)\\.keeps_deadlines\\(\\) \\{ continue; \\}.*?if above\\(&event, cut\\.system_time, cut\\.basis\\.position\\(\\)\\)\\? \\{ return Ok\\(\\(\\)\\); \\}.*?newest_first\\(&mut events\\);\\s*let shown = visible::selected_event\\(&events, cut\\.system_time, None\\)\\.map\\(\\|event\\| event\\.header\\(\\)\\.op\\);"
+        "a rebuild weighs the cut and excludes ended or independently erased versions": "fn weighed\\(event: \\&StoredEvent, last: Cut\\) \\-> Result<crate::census::CensusEvent> \\{\\s*Ok\\(crate::census::CensusEvent \\{\\s*erase: matches!\\(event\\.operation, StoredOperation::Erase\\),\\s*put: matches!\\(event\\.operation, StoredOperation::Put\\(_\\)\\),\\s*after_cut: above\\(event, last\\.system_time, last\\.basis\\.position\\(\\)\\)\\?,\\s*written: rtdb_format::event::written_basis\\(event\\)\\.map\\(\\|basis\\| basis\\.position\\(\\)\\),\\s*\\}\\)\\s*\\}[\\s\\S]*?events\\.sort_unstable_by_key\\(\\|event\\| event\\.header\\(\\)\\.precedence\\(\\)\\);\\s*let Some\\(newest\\) = events\\.last\\(\\) else \\{ return Ok\\(HiddenRow::Uncounted\\) \\};\\s*let emptied = matches!\\(newest\\.operation, StoredOperation::Erase \\| StoredOperation::Redacted\\);\\s*Ok\\(match newest_image\\(emptied, self\\.slot\\(table, newest\\)\\.is_some\\(\\)\\) \\{\\s*NewestImage::Held => HiddenRow::Counted\\(events, charge\\),\\s*NewestImage::Ended => HiddenRow::Uncounted,\\s*NewestImage::Lost => HiddenRow::Lost,\\s*\\}\\)\\s*\\}[\\s\\S]*?let weighed = weighed\\(\\&event, counted\\.last\\)\\?;\\s*match returned\\(weighed, counted\\.generation, slot == Some\\(Slot::Erased\\), slot == Some\\(Slot::Tombstone\\)\\) \\{\\s*Returned::Out => return Ok\\(\\(\\)\\),\\s*Returned::Removal => event = StoredEvent \\{ operation: StoredOperation::DELETE, \\.\\.event \\},\\s*Returned::Whole => \\{\\}\\s*\\}"
       }
     },
     {

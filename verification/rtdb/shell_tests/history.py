@@ -1896,10 +1896,12 @@ class HistoryShellTests(ShellCase):
              "Err(left) => return vec![erase_position(meta, left.issuer, left.position)],", ("Err(_) => return Vec::new(),",)),
             ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
-            ("a rebuild ends the deadlines of the row whose version at the cut is erased",
-             "if !ShownRow::of_masked(row.shown).keeps_deadlines() { continue; }", ("",)),
-            ("a rebuild ends the deadlines of the row whose version at the cut is erased",
-             "if above(&event, cut.system_time, cut.basis.position())? { return Ok(()); }", ("",)),
+            ("a rebuild weighs the cut and excludes ended or independently erased versions",
+             "after_cut: above(event, last.system_time, last.basis.position())?,", ("after_cut: false,",)),
+            ("a rebuild weighs the cut and excludes ended or independently erased versions",
+             "newest_image(emptied, self.slot(table, newest).is_some())", ("newest_image(false, false)",)),
+            ("a rebuild weighs the cut and excludes ended or independently erased versions",
+             "slot == Some(Slot::Erased), slot == Some(Slot::Tombstone)", ("false, false",)),
         ):
             self.check_rejected_replacements("version-time", law, original, mutants)
 

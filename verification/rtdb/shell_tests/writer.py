@@ -3002,6 +3002,10 @@ class WriterShellTests(ShellCase):
         )
 
     def test_parent_and_shared_birth_images_have_no_staged_selection(self):
+        self.check_forbidden_replacements(
+            "fork-filter-opening", "a whole-table rebuild restores the retired filtered row path",
+            "pub async fn whole_rows_at_cut(", ("pub async fn filtered_fork_rows(",),
+        )
         self.check_rejected_replacements(
             "fork-filter-opening", "a fork writes its checked parent or shared catalog without a filter payload",
             "image: catalog,", ("image: stored::BirthImage::Parent,",),
