@@ -1906,7 +1906,7 @@ async fn answer_at<S: SectionSource>(
                             let mut erasure = AnswerErasure::default();
                             let mut work = OrderedRowWork::section();
                             let answer = ordered_answer(
-                                &ServingRanked(&*captured), PageBoundary::Captured(&page_cut), defined, query, plan, &places, access, &mut erasure, admission,
+                                &ServingRanked(&*captured), PageBoundary::Captured(&page_cut), defined, query, plan, &places, &mut erasure, admission,
                                 telemetry.as_deref_mut(), &mut work, max_page_bytes,
                             ).await?;
                             row_erasures[number] = Some(erasure.into());
@@ -3207,12 +3207,11 @@ impl PageBoundary<'_> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn replay_ordered<S: RankedPageSource>(
     source: &S, cut: Cut, defined: &Defined, query: &Query, spans_places: bool, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
-    access: RowAccess<'_>,
 ) -> Result<Answer<AdapterRow>> {
     let Shape::Rows { order, after, .. } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let plan = ordered_row_plan(&defined.def, query, order, after.as_ref())
         .ok_or_else(|| invalid_predicate("No ordered index covers the recorded page"))?;
-    let (answer, _) = ordered_answer(source, PageBoundary::Recorded { cut, spans_places }, defined, query, &plan, places, access,
+    let (answer, _) = ordered_answer(source, PageBoundary::Recorded { cut, spans_places }, defined, query, &plan, places,
         &mut AnswerErasure::default(), budget, None, &mut OrderedRowWork::section(), None).await?;
     Ok(answer)
 }
@@ -3220,117 +3219,220 @@ pub(crate) async fn replay_ordered<S: RankedPageSource>(
 #[allow(clippy::too_many_arguments)]
 async fn ordered_answer<S: RankedPageSource>(
     captured: &S, boundary: PageBoundary<'_>, defined: &Defined, query: &Query, plan: &index::OrderedPage,
-    places: &BTreeSet<Vec<u8>>, access: RowAccess<'_>, erasure: &mut AnswerErasure, budget: &mut S::Budget,
+    places: &BTreeSet<Vec<u8>>, erasure: &mut AnswerErasure, budget: &mut S::Budget,
     mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let Shape::Rows { project, order, limit, after } = &query.shape else { return Err(rtdb_typed_model::query::other_shape()) };
     let cut = boundary.cut();
     let spans_places = boundary.spans_places(query);
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(&plan.index)); }
-    let mut rows = Vec::new();
-    let mut page_bytes = max_page_bytes.map(PageBytes::new);
+    let bounds = ordered_bounds(plan, places, budget)?;
+    let table = defined.def.table.table_ref();
+    let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
+    let context = ordered_context(boundary, query, &section)?;
+    let scan = OrderedScan {
+        boundary, defined, query, plan, bounds, section, table, context, spans_places, project, order,
+        after: after.as_ref(), limit: effective_limit(*limit),
+        temporal: ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), cut.system_time.0)),
+    };
+    let mut output = OrderedOutput {
+        rows: Vec::new(), last: None, last_examined: None, page_bytes: max_page_bytes.map(PageBytes::new),
+    };
+    if scan.bounds.is_empty() { return scan.finish_ordered(output, OrderedEnd::Exhausted); }
+    let end = scan.walk_ordered(captured, &mut output, erasure, budget, work.as_deref_mut(), row_work).await?;
+    let answer = scan.finish_ordered(output, end)?;
+    if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
+    Ok(answer)
+}
+
+fn ordered_context(boundary: PageBoundary<'_>, query: &Query, section: &SectionKey) -> Result<Option<[u8; 32]>> {
+    let context = boundary.check_after(query, section)?;
+    if let Some(after) = &query.section_after && !matches!(&after.position, SectionPosition::Rows { .. }) {
+        return Err(invalid_predicate("The section cursor names an aggregate page"));
+    }
+    Ok(context)
+}
+
+fn ordered_bounds<'a>(
+    plan: &'a index::OrderedPage, places: &'a BTreeSet<Vec<u8>>, budget: &mut impl Admission,
+) -> Result<Vec<index::OrderedRun<'a>>> {
     let mut bounds = Vec::new();
     for bound in places.iter().flat_map(|place| plan.ranges(place)) {
         budget.charge(bound_step::range_bytes(bound.range.0.capacity(), bound.range.1.capacity(), std::mem::size_of::<index::OrderedRun<'_>>()))?;
         bounds.push(bound);
     }
-    let table = defined.def.table.table_ref();
-    let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
-    let context = boundary.check_after(query, &section)?;
-    if let Some(after) = &query.section_after && !matches!(&after.position, SectionPosition::Rows { .. }) {
-        return Err(invalid_predicate("The section cursor names an aggregate page"));
-    }
-    let observed = |end: Option<&Candidate<'_, ()>>| ReadFootprint {
-        derived: Some(plan.footprint(section.clone(), &bounds, end.map(|end| (end.suffix, end.place)))), ..(&query.predicate).into()
-    };
-    if bounds.is_empty() {
-        return Ok((Answer::Rows { rows, resume: None }, observed(None)));
-    }
-    let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let temporal = ordered_slices(&defined.def).then(|| (query.predicate.valid.section_window(), cut.system_time.0));
-    let limit = effective_limit(*limit);
-    let mut last = None;
-    let mut last_examined: Option<(Vec<u8>, Vec<u8>)> = None;
-    // Each front lies in one permitted place, so a page charges nothing of a place that the reader cannot see.
-    let mut steps = Steps::new(&bounds, plan.reverse, temporal.is_some(), read_w29_step::page_lookahead(limit));
-    while !steps.is_done() {
-        let fronts = captured.fronts(&section, &steps.ranges(), steps.reading(), budget).await?;
-        let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
-        let reads: Vec<_> = fronts.iter().map(|front| front.held.read()).collect();
-        let mut runs = Vec::with_capacity(answered.len());
-        for (index, bound) in &answered {
-            let read = reads.get(*index).ok_or_else(|| invalid_predicate("An ordered range has no front"))?;
-            runs.push((bound, ordered_keys(read, &bound.range, direction, temporal).map(|key| (key, ()))));
+    Ok(bounds)
+}
+
+struct OrderedScan<'a> {
+    boundary: PageBoundary<'a>,
+    defined: &'a Defined,
+    query: &'a Query,
+    plan: &'a index::OrderedPage,
+    bounds: Vec<index::OrderedRun<'a>>,
+    section: SectionKey,
+    table: TableRef,
+    context: Option<[u8; 32]>,
+    spans_places: bool,
+    project: &'a Projection,
+    order: &'a [rtdb_typed_model::filter::OrderKey],
+    after: Option<&'a Keyset>,
+    limit: usize,
+    temporal: Option<(rtdb_index::section::ValidSlice, i64)>,
+}
+
+struct OrderedOutput {
+    rows: Vec<AdapterRow>,
+    last: Option<Keyset>,
+    last_examined: Option<(Vec<u8>, Vec<u8>)>,
+    page_bytes: Option<PageBytes>,
+}
+
+enum OrderedEnd {
+    Exhausted,
+    Lookahead(ReadFootprint),
+    Work,
+}
+
+impl OrderedScan<'_> {
+    fn observed_rows(&self, end: Option<&Candidate<'_, ()>>) -> ReadFootprint {
+        ReadFootprint {
+            derived: Some(self.plan.footprint(self.section.clone(), &self.bounds, end.map(|end| (end.suffix, end.place)))),
+            ..(&self.query.predicate).into()
         }
-        let mut ordered = OrderedMerge::new(plan.reverse, runs)?;
+    }
+
+    async fn walk_ordered<S: RankedPageSource>(
+        &self, captured: &S, output: &mut OrderedOutput, erasure: &mut AnswerErasure, budget: &mut S::Budget,
+        mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork,
+    ) -> Result<OrderedEnd> {
+        let plan = self.plan;
+        let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
+        // Each front lies in a permitted place.
+        let mut steps = Steps::new(&self.bounds, plan.reverse, self.temporal.is_some(), read_w29_step::page_lookahead(self.limit));
+        while !steps.is_done() {
+            let fronts = captured.fronts(&self.section, &steps.ranges(), steps.reading(), budget).await?;
+            let answered = steps.answered(&fronts.iter().map(|front| front.stop.as_deref()).collect::<Vec<_>>())?;
+            let reads: Vec<_> = fronts.iter().map(|front| front.held.read()).collect();
+            let mut runs = Vec::with_capacity(answered.len());
+            for (index, bound) in &answered {
+                let read = reads.get(*index).ok_or_else(|| invalid_predicate("An ordered range has no front"))?;
+                runs.push((bound, ordered_keys(read, &bound.range, direction, self.temporal).map(|key| (key, ()))));
+            }
+            let mut ordered = OrderedMerge::new(plan.reverse, runs)?;
+            if let Some(end) = self.ordered_front(captured, &mut ordered, output, erasure, budget, work.as_deref_mut(), row_work).await? {
+                return Ok(end);
+            }
+        }
+        Ok(OrderedEnd::Exhausted)
+    }
+
+    async fn ordered_front<'a, S: RankedPageSource, I: Iterator<Item = (&'a [u8], ())>>(
+        &self, captured: &S, ordered: &mut OrderedMerge<'a, I, ()>, output: &mut OrderedOutput, erasure: &mut AnswerErasure,
+        budget: &mut S::Budget, mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork,
+    ) -> Result<Option<OrderedEnd>> {
         let mut examined_here: Option<Candidate<'_, ()>> = None;
         loop {
-            // Grouping drained every tie of the last examined key. One merge
-            // head witnesses pending work, even if its entire group is a hole.
+            // The merge drains every tie. A remaining head witnesses pending work, even for a hole.
             if ordered.stops_short(row_work.examined, row_work.limit) {
-                let (suffix, place) = examined_here.map(|last| (last.suffix.to_vec(), last.place.to_vec())).or(last_examined)
-                    .ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
-                // A continuation also observes that at least one candidate remains after the work cap.
-                let context = context.unwrap_or_else(|| boundary.context(query, &section));
-                let footprint = observed(None);
-                let resume = SectionCursor {
-                    cut: cut.basis, context,
-                    position: SectionPosition::Rows { suffix, place },
-                };
-                if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
-                return Ok((Answer::SectionRows { rows, resume }, footprint));
+                if let Some(last) = examined_here { output.note_examined(last); }
+                return Ok(Some(OrderedEnd::Work));
             }
-            let wanted = answer_step::batch_rows(limit, rows.len(), row_work.limit - row_work.examined);
-            let mut batch = Vec::with_capacity(wanted);
-            while page_policy::batch_has_room(batch.len(), wanted) && let Some(candidate) = ordered.next_candidate()? {
-                let key = rtdb_index::derive::entry_row(candidate.key(), plan.arity())
-                    .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
-                batch.push((candidate, key));
-            }
+            let wanted = answer_step::batch_rows(self.limit, output.rows.len(), row_work.limit - row_work.examined);
+            let batch = self.ordered_batch(ordered, wanted)?;
             if batch.is_empty() { break; }
             row_work.examined += batch.len();
-            let found = captured.rows(defined, batch.iter().map(|(_, key)| rtdb_typed_model::seek::row_point(key)).collect(), budget).await?;
-            require_point_groups(batch.iter().map(|(_, key)| key.as_slice()), &found)?;
+            let found = self.ordered_points(captured, &batch, budget).await?;
             for ((candidate, _), histories) in batch.into_iter().zip(found) {
-                {
-                    let mut versions = histories;
-                    if defined.def.valid_time() { order_slices(&mut versions, |(_, (row, _))| row.valid.from); }
-                    for (version, (row, origin)) in versions {
-                        // A retained key can name a row whose current ordered values have moved.
-                        if !candidate.keys().any(|key| plan.matches_entry(key, &row)) { continue; }
-                        if !query.predicate.valid.admits(&row.valid) { continue; }
-                        erasure.add_version(&table, version, &row.units, budget)?;
-                        if let Some(work) = &mut work { work.examined(1, true); }
-                        if plan.matches_candidate(&query.predicate, order, after.as_ref(), &row) {
-                            if bound_step::is_full(rows.len(), limit) {
-                                let footprint = observed(Some(&candidate));
-                                if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
-                                return Ok((Answer::Rows { rows, resume: last }, footprint));
-                            }
-                            let next_key = Keyset::of_page(order, &row, spans_places, defined.def.valid_time());
-                            if let Some(bytes) = &mut page_bytes {
-                                let beside = rtdb_typed_model::query::checked_keyset_bytes(&next_key)
-                                    .zip(rtdb_typed_model::query::checked_footprint_bytes(&ReadFootprint::from(&query.predicate)))
-                                    .and_then(|(cursor, footprint)| cursor.checked_add(footprint));
-                                if !page_takes(bytes, rtdb_typed_model::query::checked_projected_hit_bytes(&row, project), beside)? {
-                                    let footprint = observed(Some(&candidate));
-                                    if let Some(work) = &mut work { work.section(bound_step::read_entries(0, work.index_entries)); }
-                                    return Ok((Answer::Rows { rows, resume: last }, footprint));
-                                }
-                            }
-                            last = Some(next_key);
-                            rows.push((project.apply(row), origin));
-                        }
-                    }
+                if !self.ordered_history(output, &candidate, histories, erasure, work.as_deref_mut(), budget)? {
+                    return Ok(Some(OrderedEnd::Lookahead(self.observed_rows(Some(&candidate)))));
                 }
                 examined_here = Some(candidate);
             }
         }
-        if let Some(stop) = examined_here { last_examined = Some((stop.suffix.to_vec(), stop.place.to_vec())); }
+        if let Some(last) = examined_here { output.note_examined(last); }
+        Ok(None)
     }
-    let footprint = observed(None);
-    if let Some(work) = work { work.section(bound_step::read_entries(0, work.index_entries)); }
-    Ok((Answer::Rows { rows, resume: None }, footprint))
+
+    fn ordered_batch<'a, I: Iterator<Item = (&'a [u8], ())>>(
+        &self, ordered: &mut OrderedMerge<'a, I, ()>, wanted: usize,
+    ) -> Result<Vec<(Candidate<'a, ()>, Vec<u8>)>> {
+        let mut batch = Vec::with_capacity(wanted);
+        while page_policy::batch_has_room(batch.len(), wanted) && let Some(candidate) = ordered.next_candidate()? {
+            let key = rtdb_index::derive::entry_row(candidate.key(), self.plan.arity())
+                .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
+            batch.push((candidate, key));
+        }
+        Ok(batch)
+    }
+
+    async fn ordered_points<S: RankedPageSource>(
+        &self, captured: &S, batch: &[(Candidate<'_, ()>, Vec<u8>)], budget: &mut S::Budget,
+    ) -> Result<Vec<Vec<(VersionId, AdapterRow)>>> {
+        let found = captured.rows(self.defined, batch.iter().map(|(_, key)| rtdb_typed_model::seek::row_point(key)).collect(), budget).await?;
+        require_point_groups(batch.iter().map(|(_, key)| key.as_slice()), &found)?;
+        Ok(found)
+    }
+
+    fn ordered_history(
+        &self, output: &mut OrderedOutput, candidate: &Candidate<'_, ()>, mut versions: Vec<(VersionId, AdapterRow)>,
+        erasure: &mut AnswerErasure, mut work: Option<&mut QueryWork>, budget: &mut impl Admission,
+    ) -> Result<bool> {
+        let defined = self.defined;
+        if defined.def.valid_time() { order_slices(&mut versions, |(_, (row, _))| row.valid.from); }
+        for (version, (row, origin)) in versions {
+            // A retained key can name a row whose current ordered values have moved.
+            let matches = candidate.keys().any(|key| self.plan.matches_entry(key, &row));
+            if !bound_step::current_slice(matches, self.query.predicate.valid.admits(&row.valid)) { continue; }
+            erasure.add_version(&self.table, version, &row.units, budget)?;
+            if let Some(work) = &mut work { work.examined(1, true); }
+            if self.plan.matches_candidate(&self.query.predicate, self.order, self.after, &row)
+                && !self.push_ordered(output, row, origin)? { return Ok(false); }
+        }
+        Ok(true)
+    }
+
+    fn push_ordered(&self, output: &mut OrderedOutput, row: Row, origin: AdapterOrigin) -> Result<bool> {
+        if bound_step::is_full(output.rows.len(), self.limit) { return Ok(false); }
+        let next_key = Keyset::of_page(self.order, &row, self.spans_places, self.defined.def.valid_time());
+        if let Some(bytes) = &mut output.page_bytes {
+            let beside = rtdb_typed_model::query::checked_keyset_bytes(&next_key)
+                .zip(rtdb_typed_model::query::checked_footprint_bytes(&ReadFootprint::from(&self.query.predicate)))
+                .and_then(|(cursor, footprint)| cursor.checked_add(footprint));
+            if !page_takes(bytes, rtdb_typed_model::query::checked_projected_hit_bytes(&row, self.project), beside)? {
+                return Ok(false);
+            }
+        }
+        output.last = Some(next_key);
+        output.rows.push((self.project.apply(row), origin));
+        Ok(true)
+    }
+
+    fn finish_ordered(&self, output: OrderedOutput, end: OrderedEnd) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
+        let OrderedOutput { rows, last, last_examined, .. } = output;
+        match end {
+            OrderedEnd::Exhausted => Ok((Answer::Rows { rows, resume: None }, self.observed_rows(None))),
+            OrderedEnd::Lookahead(footprint) => Ok((Answer::Rows { rows, resume: last }, footprint)),
+            OrderedEnd::Work => {
+                let (suffix, place) = last_examined
+                    .ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
+                let context = self.context.unwrap_or_else(|| self.boundary.context(self.query, &self.section));
+                // A continuation also observes that at least one candidate remains after the work cap.
+                let footprint = self.observed_rows(None);
+                let resume = SectionCursor {
+                    cut: self.boundary.cut().basis, context,
+                    position: SectionPosition::Rows { suffix, place },
+                };
+                Ok((Answer::SectionRows { rows, resume }, footprint))
+            }
+        }
+    }
+}
+
+impl OrderedOutput {
+    fn note_examined(&mut self, last: Candidate<'_, ()>) {
+        self.last_examined = Some((last.suffix.to_vec(), last.place.to_vec()));
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

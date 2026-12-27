@@ -81,7 +81,7 @@
         "rust/crates/typed-model/src/read.rs", "rust/crates/typed-engine/src/read.rs"
       ],
       "require": {
-        "the general ordered page takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "^async fn ordered_answer<(?:(?!^\\})[\\s\\S])*?OrderedMerge::new\\(plan\\.reverse, runs\\)\\?;(?:(?!^\\})[\\s\\S])*?ordered\\.next_candidate\\(\\)\\?(?:(?!^\\})[\\s\\S])*?order_slices\\(&mut versions, \\|\\(_, \\(row, _\\)\\)\\| row\\.valid\\.from\\)"
+        "the general ordered page takes every candidate and slice order from the ordered merge (SHARD-v2 typed reads, R34)": "(?s)async fn ordered_answer<.*?scan\\.walk_ordered\\(captured,.*?async fn walk_ordered<.*?OrderedMerge::new\\(plan\\.reverse, runs\\)\\?;.*?self\\.ordered_front\\(captured, &mut ordered,.*?async fn ordered_front<.*?self\\.ordered_batch\\(ordered, wanted\\)\\?;.*?self\\.ordered_history\\(output, &candidate, histories,.*?fn ordered_batch<.*?ordered\\.next_candidate\\(\\)\\?.*?fn ordered_history\\(.*?if defined\\.def\\.valid_time\\(\\) \\{ order_slices\\(&mut versions, \\|\\(_, \\(row, _\\)\\)\\| row\\.valid\\.from\\); \\}"
       }
     },
     {

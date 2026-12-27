@@ -118,3 +118,17 @@ pub(super) fn read_entries(before: u64, after: u64) -> bool {
 pub(super) fn unit_exhausted(keys: usize, wanted: usize) -> bool {
     keys < wanted
 }
+
+/// Only a currently indexed slice in the requested valid interval contributes erasure evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> !indexed || !valid))]
+pub(super) fn current_slice(indexed: bool, valid: bool) -> bool {
+    indexed && valid
+}
+
+#[cfg(test)]
+#[test]
+fn stale_and_out_of_window_slices_are_both_excluded() {
+    assert!(!current_slice(false, true));
+    assert!(!current_slice(true, false));
+    assert!(current_slice(true, true));
+}

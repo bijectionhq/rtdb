@@ -132985,6 +132985,7 @@
         "rtdb_typed_engine::read::bound_step::add_mass": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::awaits_calibration": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::counts_whole_ranges": "rust/crates/typed-engine/src/read/bound_step.rs",
+        "rtdb_typed_engine::read::bound_step::current_slice": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::filters_versions": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::is_fragment": "rust/crates/typed-engine/src/read/bound_step.rs",
         "rtdb_typed_engine::read::bound_step::is_full": "rust/crates/typed-engine/src/read/bound_step.rs",
@@ -133520,6 +133521,13 @@
           "find": "if rows < 0 || rows > (u64::MAX - total) as i128",
           "replace": "if rows < 0 || rows >= (u64::MAX - total) as i128",
           "defect": "An exact fit is rejected as an overflowing aggregate."
+        },
+        "bound_step_current_slice": {
+          "function": "rtdb_typed_engine::read::bound_step::current_slice",
+          "file": "rust/crates/typed-engine/src/read/bound_step.rs",
+          "find": "    indexed && valid\n}",
+          "replace": "    indexed || valid\n}",
+          "defect": "A stale posting or a slice outside the selected interval contributes erasure evidence."
         },
         "changed_block_is_settled_without_a_mark": {
           "function": "rtdb_typed_engine::judge::bounds::moved::Moved::settle_block",

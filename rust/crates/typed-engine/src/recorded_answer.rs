@@ -589,7 +589,7 @@ impl RecordedAnswer {
         &self, source: &S, cut: TimedCut, defined: &Defined, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
     ) -> Result<bool> {
         let answer = match self.query.shape {
-            Shape::Rows { .. } => replay_ordered(source, cut, defined, &self.query, self.spans_places, places, budget, access).await?,
+            Shape::Rows { .. } => replay_ordered(source, cut, defined, &self.query, self.spans_places, places, budget).await?,
             _ => replay_ranked(source, cut, defined, &self.query, places, budget, access).await?,
         };
         self.agrees_signed_answer(&answer)

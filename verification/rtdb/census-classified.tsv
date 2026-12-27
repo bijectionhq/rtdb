@@ -35932,6 +35932,7 @@ rust/crates/typed-engine/src/read.rs	execute_vector	shell	Dispatches the chosen 
 rust/crates/typed-engine/src/read.rs	expand_queries	shell	Checks fusion cursors and projections and expands component requests alongside their slot markers.
 rust/crates/typed-engine/src/read.rs	expiry_order	shell	Checks lifetime index eligibility with may_order_expiry before obtaining the admitted expiry range.
 rust/crates/typed-engine/src/read.rs	finish_aggregate	shell	Uses is_fragment to assemble the resumed page or final summary with the selected contributor digest.
+rust/crates/typed-engine/src/read.rs	finish_ordered	shell	Encodes exhaustion, the first excluded row or a work-limited section cursor with the corresponding observed range.
 rust/crates/typed-engine/src/read.rs	first_fact	shell	checks a cursor against proved bounds
 rust/crates/typed-engine/src/read.rs	flat_vector_plan	shell	Copies the chosen fallback into work and the exact vector route.
 rust/crates/typed-engine/src/read.rs	flat_vector_scores	shell	Loads the selected sections, resolves permitted versions and forwards retained sources to the vector scorer.
@@ -35973,6 +35974,8 @@ rust/crates/typed-engine/src/read.rs	nearest_left_page	shell	takes the ranked pa
 rust/crates/typed-engine/src/read.rs	nearest_resume	shell	builds the cursor of a nearest join
 rust/crates/typed-engine/src/read.rs	nearest_right_page	shell	projects the ranked answer and maps is_whole_list and AnswerCharge refusals to the page byte error
 rust/crates/typed-engine/src/read.rs	new	shell	thin collection traversal shell over bounded entries
+rust/crates/typed-engine/src/read.rs	note_examined	shell	Copies the last complete tie position across front lifetimes.
+rust/crates/typed-engine/src/read.rs	observed_rows	shell	Projects the observed suffix and place into the ordered plan footprint.
 rust/crates/typed-engine/src/read.rs	open_alternative	shell	opens a window under the speculative allowance, which decides
 rust/crates/typed-engine/src/read.rs	open_candidate	shell	delegates direct vs speculative opening to read_step::opens_candidate_directly
 rust/crates/typed-engine/src/read.rs	open_next	shell	read_w30_step::turn decides; opens the window
@@ -35980,6 +35983,13 @@ rust/crates/typed-engine/src/read.rs	open_prefixes	shell	Projects the requested 
 rust/crates/typed-engine/src/read.rs	opens_found_places	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-engine/src/read.rs	opens_whole_section	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	ordered	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-engine/src/read.rs	ordered_answer	shell	Binds admitted runs to the page boundary and reports the completed ordered read.
+rust/crates/typed-engine/src/read.rs	ordered_batch	shell	Collects whole merge candidates under batch_has_room and decodes each row key.
+rust/crates/typed-engine/src/read.rs	ordered_bounds	shell	Charges each permitted ordered run with range_bytes before retaining it.
+rust/crates/typed-engine/src/read.rs	ordered_context	shell	Checks the cursor context and projects only a row position for the ordered reader.
+rust/crates/typed-engine/src/read.rs	ordered_front	shell	Drains tied candidates in batches sized by batch_rows and records the last position on stops_short or front exhaustion.
+rust/crates/typed-engine/src/read.rs	ordered_history	shell	Orders slices, records evidence under current_slice and projects only rows admitted by matches_candidate.
+rust/crates/typed-engine/src/read.rs	ordered_points	shell	Requests point histories in batch order and validates each slot before handing them to the scorer.
 rust/crates/typed-engine/src/read.rs	ordered_row_plan	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-engine/src/read.rs	ordered_rows_admitted	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-engine/src/read.rs	ordered_seeks	shell	thin variant projection or dispatch shell over typed enum variants
@@ -35996,6 +36006,7 @@ rust/crates/typed-engine/src/read.rs	probe_cells	shell	Checks each router bound 
 rust/crates/typed-engine/src/read.rs	probe_routers	shell	Loads generation sections and merges probes in bound order with required_cells and cell_is_required accounting.
 rust/crates/typed-engine/src/read.rs	project_nearest_left	shell	projects each row of the left page
 rust/crates/typed-engine/src/read.rs	push	shell	charges a complete key through page_takes and appends projected slices in valid-start order
+rust/crates/typed-engine/src/read.rs	push_ordered	shell	Applies is_full and page_takes to the projected row and its continuation before buffering it.
 rust/crates/typed-engine/src/read.rs	range	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	range_footprint	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	rank_nominated	shell	ranks each nominated version that is still owed
@@ -36099,6 +36110,7 @@ rust/crates/typed-engine/src/read.rs	vector_rank	shell	thin variant projection o
 rust/crates/typed-engine/src/read.rs	vector_routing	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/typed-engine/src/read.rs	visibility_column	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-engine/src/read.rs	visible_rank_slice	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-engine/src/read.rs	walk_ordered	shell	Requests ordered fronts from Steps and constructs an OrderedMerge over the returned windows.
 rust/crates/typed-engine/src/read/analytics.rs	arrow_scratch_bytes	shell	accumulates checked bitmap, alignment and column charges
 rust/crates/typed-engine/src/read/analytics.rs	column_bytes	shell	routes each Arrow type to fixed width, bitmap or offset and payload charges
 rust/crates/typed-engine/src/read/analytics.rs	mask	shell	routes scalar evaluation or builds the Arrow batch inside the scratch reservation
