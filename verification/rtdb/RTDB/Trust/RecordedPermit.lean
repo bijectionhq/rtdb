@@ -37,34 +37,14 @@ def issuer (web host userInfo query fragment : Bool) : Prop :=
 def inRealm (valid : Bool) (home : Option Bool) : Prop :=
   valid = true ∧ home ≠ some false
 
-inductive Origin where
-  | configured (key valid : Bool)
-  | chain (valid : Bool)
-  | named (blank nul : Bool)
+def supported (version : Nat) (unidentified : Bool) : Prop :=
+  version = 1 ∧ unidentified = false
 
-def supported (version : Nat) (unidentified : Bool) (origin : Origin) : Prop :=
-  version = 1 ∧ unidentified = false ∧
-    match origin with
-    | .configured key valid => valid = true ∧ key = false
-    | .chain valid => valid = true
-    | .named blank nul => subject blank nul
-
-/-- A chain for a key of this cell cannot supply a missing authority coordinate. -/
-theorem a_chain_needs_both_coordinates (sourceNil incarnationNil : Bool) (version : Nat) (missing here : Bool) :
-    (coordinates sourceNil incarnationNil ∧ supported version missing (.chain true) ∧ inRealm true (some here)) ↔
+/-- An actor of this cell cannot supply a missing authority coordinate or a missing identifier. -/
+theorem an_actor_needs_every_coordinate (sourceNil incarnationNil : Bool) (version : Nat) (missing here : Bool) :
+    (coordinates sourceNil incarnationNil ∧ supported version missing ∧ inRealm true (some here)) ↔
     sourceNil = false ∧ incarnationNil = false ∧ version = 1 ∧ missing = false ∧ here = true := by
   cases here <;> simp [coordinates, supported, inRealm, and_assoc]
-
-theorem a_key_requires_a_chain_in_its_own_cell (version : Nat) (missing configured here : Bool) :
-    (supported version missing (if configured then .configured true true else .chain true) ∧
-      inRealm true (some here)) ↔
-    version = 1 ∧ missing = false ∧ configured = false ∧ here = true := by
-  cases configured <;> cases here <;> simp [supported, inRealm]
-
-theorem a_named_account_requires_a_subject (version : Nat) (missing blank nul : Bool)
-    (recorded : supported version missing (.named blank nul)) :
-    blank = false ∧ nul = false :=
-  recorded.2.2
 
 theorem an_issued_identity_has_a_host_and_no_user_info (web host userInfo query fragment blank nul : Bool)
     (origin : issuer web host userInfo query fragment) (name : subject blank nul) :

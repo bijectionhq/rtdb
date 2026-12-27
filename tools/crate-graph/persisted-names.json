@@ -2567,7 +2567,6 @@
    "WireReserved#4=bytes=\"vec\",optional"
   ],
   "proto.enum": [
-   "rtdb.admission.v1.Proof",
    "rtdb.cell.v1.ForkListing.State",
    "rtdb.cell.v1.ForkPurpose",
    "rtdb.cell.v1.LifecycleMode",
@@ -2746,10 +2745,6 @@
    "rtdb.admin.v1.Suspension.scope=1",
    "rtdb.admin.v1.TakeOver.lost_database_id=1",
    "rtdb.admin.v1.TakeOver.replacement_database_id=2",
-   "rtdb.admission.v1.Actor.capability_key=3",
-   "rtdb.admission.v1.Actor.local=1",
-   "rtdb.admission.v1.Actor.oidc=2",
-   "rtdb.admission.v1.Actor.proof=4",
    "rtdb.admission.v1.Authority.chain_member_digest=2",
    "rtdb.admission.v1.Authority.configured_grant_id=1",
    "rtdb.admission.v1.Authority.development_rule_id=3",
@@ -2774,11 +2769,6 @@
    "rtdb.admission.v1.HoldDecision.no_installation=3",
    "rtdb.admission.v1.HoldDecision.none_stands=1",
    "rtdb.admission.v1.HoldDecision.released=2",
-   "rtdb.admission.v1.Local.incarnation=3",
-   "rtdb.admission.v1.Local.realm=1",
-   "rtdb.admission.v1.Local.subject=2",
-   "rtdb.admission.v1.Oidc.issuer=1",
-   "rtdb.admission.v1.Oidc.subject=2",
    "rtdb.admission.v1.PermitProvenance.actor=2",
    "rtdb.admission.v1.PermitProvenance.authority=3",
    "rtdb.admission.v1.PermitProvenance.position=4",
@@ -4092,7 +4082,7 @@
    "rtdb.data.v1.Measure.max=4",
    "rtdb.data.v1.Measure.min=3",
    "rtdb.data.v1.Measure.sum=2",
-   "rtdb.data.v1.MemberReadDelegation.admission=7",
+   "rtdb.data.v1.MemberReadDelegation.account=7",
    "rtdb.data.v1.MemberReadDelegation.grant_chain=2",
    "rtdb.data.v1.MemberReadDelegation.member=4",
    "rtdb.data.v1.MemberReadDelegation.not_after=5",
@@ -7802,7 +7792,6 @@
    "rtdb.admin.v1.SuspendDatabaseRequest",
    "rtdb.admin.v1.Suspension",
    "rtdb.admin.v1.TakeOver",
-   "rtdb.admission.v1.Actor",
    "rtdb.admission.v1.Authority",
    "rtdb.admission.v1.AuthorityPosition",
    "rtdb.admission.v1.CapabilityKey",
@@ -7812,8 +7801,6 @@
    "rtdb.admission.v1.HoldDecision.NoInstallation",
    "rtdb.admission.v1.HoldDecision.NoneStands",
    "rtdb.admission.v1.HoldDecision.Released",
-   "rtdb.admission.v1.Local",
-   "rtdb.admission.v1.Oidc",
    "rtdb.admission.v1.PermitProvenance",
    "rtdb.admission.v1.WriteAdmission",
    "rtdb.cell.v1.AdmittedKey",
@@ -9206,9 +9193,6 @@
    "rtdb.v1.Rtdb"
   ],
   "proto.value": [
-   "rtdb.admission.v1.Proof.PROOF_NAMED=2",
-   "rtdb.admission.v1.Proof.PROOF_PROVED=1",
-   "rtdb.admission.v1.Proof.PROOF_UNSPECIFIED=0",
    "rtdb.cell.v1.ForkListing.State.STATE_BIRTH_UNDER_WAY=1",
    "rtdb.cell.v1.ForkListing.State.STATE_ENDED=3",
    "rtdb.cell.v1.ForkListing.State.STATE_LIVING=2",
@@ -20024,6 +20008,28 @@
     "serde.variant KeyHomeKind::LocalFiles"
    ],
    "reason": "Not migrated: a purge receipt states a logical erasure assurance instead of the medium of a key home. Field 21 and the name key_home are reserved in PurgeReceipt, and the seal binds the new field under its own tag."
+  },
+  {
+   "names": [
+    "proto.enum rtdb.admission.v1.Proof",
+    "proto.field rtdb.admission.v1.Actor.capability_key=3",
+    "proto.field rtdb.admission.v1.Actor.local=1",
+    "proto.field rtdb.admission.v1.Actor.oidc=2",
+    "proto.field rtdb.admission.v1.Actor.proof=4",
+    "proto.field rtdb.admission.v1.Local.incarnation=3",
+    "proto.field rtdb.admission.v1.Local.realm=1",
+    "proto.field rtdb.admission.v1.Local.subject=2",
+    "proto.field rtdb.admission.v1.Oidc.issuer=1",
+    "proto.field rtdb.admission.v1.Oidc.subject=2",
+    "proto.field rtdb.data.v1.MemberReadDelegation.admission=7",
+    "proto.message rtdb.admission.v1.Actor",
+    "proto.message rtdb.admission.v1.Local",
+    "proto.message rtdb.admission.v1.Oidc",
+    "proto.value rtdb.admission.v1.Proof.PROOF_NAMED=2",
+    "proto.value rtdb.admission.v1.Proof.PROOF_PROVED=1",
+    "proto.value rtdb.admission.v1.Proof.PROOF_UNSPECIFIED=0"
+   ],
+   "reason": "A record names its actor by the opaque rtdb.admission.v1.CapabilityKey, and no longer describes local or OIDC accounts. Stored write admissions change; deployments reset."
   }
  ]
 }

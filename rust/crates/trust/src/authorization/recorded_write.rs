@@ -8,10 +8,10 @@ use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
 use rtdb_domain::{
     names::{CellName, PoolName},
     principal_revocation::PrincipalRevocations,
-    tenant::TenantSelector,
+    tenant::ActorKey,
 };
 
-use crate::{actor::{self, Purpose}, receipt_namespace::ExactBirth};
+use crate::{actor, receipt_namespace::ExactBirth};
 
 use super::{Authorized, decision};
 
@@ -34,7 +34,7 @@ pub struct RecordedUse {
 /// node's unrecorded view never does.
 pub trait RecordedWriteCoverage {
     /// Whether the recorded policy grants `actor` Write on the write's database covering the event's `labels`.
-    fn covers_write(&self, actor: &TenantSelector, labels: &[Vec<u8>]) -> bool;
+    fn covers_write(&self, actor: &ActorKey, labels: &[Vec<u8>]) -> bool;
 }
 
 /// One authority observation, taken once for every recorded write that a caller decides together.
@@ -71,10 +71,9 @@ pub fn authorize_recorded_write(
     let (realm_matches, exact_event) = exact_birth_and_realm(&requested, &event_birth, event, provenance);
     let admitted = provenance.position();
     let same_authority = same_authority_cut(current, admitted, tombstones, &requested);
-    let actor = origin_actor(provenance.origin());
-    let actor_revoked = tombstones.get(&actor::digest(Purpose::TerminalRevocation, &actor)).is_some();
+    let actor_revoked = tombstones.get(&actor::terminal_revocation(provenance.origin().actor())).is_some();
     let grant_revoked = tombstones.get(&actor::authority_revocation(&requested.cell, provenance.origin())).is_some();
-    let grant_withdrawn = origin_withdrawn(provenance.origin(), observation, actor, labels)?;
+    let grant_withdrawn = origin_withdrawn(provenance.origin(), observation, labels)?;
     match decision::recorded_write_decision(exact_event, realm_matches, same_authority, admitted.version(), current.version(),
         actor_revoked, grant_revoked, grant_withdrawn)
     {
@@ -108,22 +107,12 @@ fn same_authority_cut(
     same_authority
 }
 
-fn origin_actor(origin: &PermitOrigin) -> TenantSelector {
-    match origin {
-        PermitOrigin::Configured { actor, .. } | PermitOrigin::Capability { actor, .. } => actor.clone(),
-        PermitOrigin::Development { realm, name, incarnation, .. } =>
-            TenantSelector::Local { realm: realm.clone(), subject: name.clone(), incarnation: *incarnation },
-    }
-}
-
-fn origin_withdrawn(
-    origin: &PermitOrigin, observation: &AuthorityObservation<'_>, actor: TenantSelector, labels: &[Vec<u8>],
-) -> Result<bool> {
+fn origin_withdrawn(origin: &PermitOrigin, observation: &AuthorityObservation<'_>, labels: &[Vec<u8>]) -> Result<bool> {
     Ok(match origin {
         PermitOrigin::Capability { .. } => false,
-        PermitOrigin::Configured { .. } | PermitOrigin::Development { .. } => {
+        PermitOrigin::Configured { actor, .. } | PermitOrigin::Development { actor, .. } => {
             let policy = observation.policy.ok_or_else(super::invalid_grant)?;
-            !policy.covers_write(&actor, labels)
+            !policy.covers_write(actor, labels)
         }
     })
 }
@@ -143,7 +132,7 @@ mod tests {
     struct Coverage(bool);
 
     impl RecordedWriteCoverage for Coverage {
-        fn covers_write(&self, _: &TenantSelector, _: &[Vec<u8>]) -> bool { self.0 }
+        fn covers_write(&self, _: &ActorKey, _: &[Vec<u8>]) -> bool { self.0 }
     }
 
     fn class(result: Result<RecordedAuthority>) -> &'static str {
@@ -162,9 +151,9 @@ mod tests {
     fn a_recorded_write_rechecks_the_exact_event_and_each_terminal_tombstone() {
         let cell = CellName::try_from("home".to_owned()).unwrap();
         let pool = PoolName::try_from("pool".to_owned()).unwrap();
-        let actor = |issuer: &str| TenantSelector::Oidc { issuer: issuer.to_owned(), subject: "service".to_owned() };
+        let actor = |byte| ActorKey { cell: cell.clone(), digest: [byte; 32] };
         let position = |version| AuthorityPosition::from_coordinates(2, [1; 32], [2; 16], version).unwrap();
-        let exact_actor = actor("https://issuer.example/team/");
+        let exact_actor = actor(1);
         let provenance = PermitProvenance::recorded(&cell, 1, position(7),
             PermitOrigin::Configured { actor: exact_actor.clone(), grant: [3; 32] }).unwrap();
         let event = EventPosition { transaction: TxId(19), ordinal: 3 };
@@ -178,9 +167,9 @@ mod tests {
                 event, &provenance, &[], &AuthorityObservation { current, revocations: snapshot, policy: Some(&covered) })
         };
         let mut snapshot = PrincipalRevocations::empty(cell.to_string());
-        let foreign = actor("https://issuer.example/team");
+        let foreign = actor(2);
         let revoke = |digest| TerminalPrincipalRevocation::new(cell.to_string(), digest, "00000000-0000-0000-0000-000000000073".parse().unwrap()).unwrap();
-        snapshot.observe(revoke(actor::digest(Purpose::TerminalRevocation, &foreign))).unwrap();
+        snapshot.observe(revoke(actor::terminal_revocation(&foreign))).unwrap();
         let Ok(RecordedAuthority::Admitted(authorized)) = authorize(target.clone(), position(7), &snapshot) else {
             panic!("the exact event under the admitting authority is admitted");
         };
@@ -193,13 +182,13 @@ mod tests {
         assert_eq!(class(authorize(changed_event, position(7), &snapshot)), "anomalous");
         assert_eq!(class(authorize(target.clone(), position(6), &snapshot)), "lagging");
         let foreign = PermitProvenance::from_recorded_structure(1, position(7), PermitOrigin::Configured {
-            actor: TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "service".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) },
+            actor: ActorKey { cell: CellName::try_from("other".to_owned()).unwrap(), digest: [1; 32] },
             grant: [3; 32],
         }).unwrap();
         assert_eq!(class(authorize_recorded_write(target.clone(), ExactBirth { cell: &cell, pool: &pool, database: [4; 16], key: &[5] },
             event, &foreign, &[], &AuthorityObservation { current: position(7), revocations: &snapshot, policy: Some(&covered) })), "anomalous");
 
-        for digest in [actor::digest(Purpose::TerminalRevocation, &exact_actor), actor::authority_revocation(&cell, provenance.origin())] {
+        for digest in [actor::terminal_revocation(&exact_actor), actor::authority_revocation(&cell, provenance.origin())] {
             let mut observed = snapshot.clone();
             observed.observe(revoke(digest)).unwrap();
             assert_eq!(class(authorize(target.clone(), position(8), &observed)), "revoked");
@@ -221,9 +210,9 @@ mod tests {
         };
         let snapshot = PrincipalRevocations::empty(cell.to_string());
         let development = PermitProvenance::recorded(&cell, 1, position(3),
-            PermitOrigin::Development { realm: cell.clone(), name: "dev".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), rule: [9; 32] }).unwrap();
+            PermitOrigin::Development { actor: ActorKey { cell: cell.clone(), digest: [1; 32] }, rule: [9; 32] }).unwrap();
         let capability = PermitProvenance::recorded(&cell, 1, position(3), PermitOrigin::Capability {
-            actor: TenantSelector::Local { realm: cell.clone(), subject: "svc".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, member: [9; 32],
+            actor: ActorKey { cell: cell.clone(), digest: [1; 32] }, member: [9; 32],
         }).unwrap();
         let decide = |recorded: &PermitProvenance, policy: Option<&dyn RecordedWriteCoverage>| class(authorize_recorded_write(
             target.clone(), ExactBirth { cell: &cell, pool: &pool, database: [4; 16], key: &[5] }, event, recorded, &[],

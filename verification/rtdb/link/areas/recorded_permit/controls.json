@@ -14,17 +14,10 @@
     "theorem": "link_audience_stands"
   },
   {
-    "name": "a_configured_key_needs_no_chain",
-    "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-    "find": "RecordedActor::Configured { key, valid } => valid && !key,",
-    "replace": "RecordedActor::Configured { key, valid } => valid,",
-    "theorem": "link_recordable_spec"
-  },
-  {
     "name": "a_permit_needs_no_identifier",
     "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-    "find": "version == 1 && !unidentified && match actor",
-    "replace": "version == 1 && match actor",
+    "find": "version == 1 && !unidentified",
+    "replace": "version == 1",
     "theorem": "link_recordable_spec"
   },
   {

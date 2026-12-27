@@ -11432,7 +11432,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use crate::writer::firing_gate::{SourceClass, test_support::Answering};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
-    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+    use rtdb_domain::{names::CellName, tenant::ActorKey};
     use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
@@ -11492,7 +11492,7 @@ async fn a_gated_non_keyed_firing_is_refused_recorded_over_a_refused_source_and_
     let realm = CellName::try_from("cell".to_owned()).unwrap();
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
-        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] },
+        PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
     ).unwrap();
     let admitted = |submit: adapter::Submit| GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionScope::unrestricted())
         .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance.clone())).unwrap();
@@ -11545,7 +11545,7 @@ async fn non_keyed_firing(erase_source: bool) {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use crate::writer::firing_gate::{SourceClass, test_support::Answering};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
-    use rtdb_domain::{names::CellName, tenant::TenantSelector};
+    use rtdb_domain::{names::CellName, tenant::ActorKey};
     use rtdb_history::row_deadline::{WAKEUP_PURPOSE, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
@@ -11588,7 +11588,7 @@ async fn non_keyed_firing(erase_source: bool) {
     let realm = CellName::try_from("cell".to_owned()).unwrap();
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
-        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "handler".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] },
+        PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
     ).unwrap();
     let admitted = |submit: adapter::Submit| GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionScope::unrestricted())
         .with_fence_actor(Some(FENCE_ACTOR)).with_permit_provenance(Some(provenance.clone())).unwrap();
@@ -11707,12 +11707,12 @@ impl FollowedPlace {
 
     /// Orders `submit` under its own recorded admission and a fresh key.
     async fn order(&mut self, mut submit: adapter::Submit) -> Result<Receipt> {
-        use rtdb_domain::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::{AccountIncarnation, TenantSelector}};
+        use rtdb_domain::{admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::ActorKey};
 
         self.commits += 1;
         submit.retry_key = rtdb_value::retry_identity::RetryIdentity::perpetual(self.commits.to_be_bytes()).unwrap();
         let realm = CellName::try_from("cell".to_owned())?;
-        let actor = TenantSelector::Local { realm: realm.clone(), subject: "handler".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
+        let actor = ActorKey { cell: realm.clone(), digest: [9; 32] };
         let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
             AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?, PermitOrigin::Configured { actor, grant: [3; 32] })?;
         let request = GuardedWrite::adapter_admitted(PRINCIPAL, submit, DecisionScope::unrestricted())

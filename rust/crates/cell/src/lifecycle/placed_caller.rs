@@ -14,7 +14,7 @@ use rtdb_cell_records::{
 use rtdb_domain::{admission::PermitOrigin, names::{CellName, PoolName}, tenant::{TenantMember, TenantSelector, TenantSelectors}};
 use rtdb_store::register::NodeId;
 use rtdb_trust::{
-    access::AccessVerb, actor::{self, Purpose}, capability::{Chain, PoolCeiling, RootRegisterRead}, trust_roots::{AdmittedCapability, CapabilityProofClock, TrustRootFreshness},
+    access::AccessVerb, actor, capability::{Chain, PoolCeiling, RootRegisterRead}, trust_roots::{AdmittedCapability, CapabilityProofClock, TrustRootFreshness},
 };
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -74,10 +74,8 @@ impl LifecycleDesk {
         &self, grant: &AdmittedCapability, actor: &TenantSelector, member: [u8; 32], wall: &dyn WallClock,
     ) -> Result<()> {
         let realm = CellName::try_from(self.cell().as_str().to_owned())?;
-        let [actor, authority] = [
-            actor::digest(Purpose::TerminalRevocation, actor),
-            actor::authority_revocation(&realm, &PermitOrigin::Capability { actor: actor.clone(), member }),
-        ];
+        let origin = PermitOrigin::Capability { actor: actor.actor_key(&realm).ok_or_else(not_admitted)?, member };
+        let [actor, authority] = [actor::terminal_revocation(origin.actor()), actor::authority_revocation(&realm, &origin)];
         self.records().claim_with_terminal_revocations(self.cell(), |revoked| {
             if step::revoked(revoked.get(&actor).is_some(), revoked.get(&authority).is_some()) { return Err(not_admitted()); }
             grant.check(wall.now())

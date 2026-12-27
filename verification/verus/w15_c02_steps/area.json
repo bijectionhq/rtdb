@@ -92,21 +92,12 @@
       }],
       "expect": [{"file": "rust/crates/domain/src/tenant/tenant_step.rs", "function": "position_stands", "category": "postcondition not satisfied"}]
     },
-    "configured_grant_takes_an_assigned_key": {
-      "defect": "A key-only actor can be recorded without capability evidence.",
-      "mutate": [{
-        "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-        "find": "RecordedActor::Configured { key, valid } => !key && valid,",
-        "replace": "RecordedActor::Configured { key, valid } => valid,"
-      }],
-      "expect": [{"file": "rust/crates/domain/src/tenant/tenant_step.rs", "function": "recordable", "category": "postcondition not satisfied"}]
-    },
     "authority_evidence_loses_identifier": {
       "defect": "The caller records version one even when the grant, member or rule has no identifier.",
       "mutate": [{
         "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-        "find": "version != PROVENANCE_VERSION || is_nil(identifier)",
-        "replace": "version != PROVENANCE_VERSION"
+        "find": "version == PROVENANCE_VERSION && !is_nil(identifier)",
+        "replace": "version == PROVENANCE_VERSION"
       }],
       "expect": [{"file": "rust/crates/domain/src/tenant/tenant_step.rs", "function": "recordable", "category": "postcondition not satisfied"}]
     },

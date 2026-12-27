@@ -91,7 +91,13 @@ The holder of a delegated key signs new leaves until the earliest delegation of 
 A receipt namespace is an opaque `rtdb_trust::receipt_namespace::OwnerId`, and neither Trust nor the ledger knows which account, subject or key it stands for.
 `rtdb_principal::receipt_owner` encodes the configured identity or the verified capability into that id and keeps it stable for retained receipts.
 A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_owner::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
-`TenantSelector::Local`, `TenantMember::Local` and `PermitOrigin::Development` carry that incarnation too, so tenant audiences, fence lineages, permit provenance and Control birth-binding owners name the person and never the name.
+`TenantSelector::Local` and `TenantMember::Local` carry that incarnation too, so tenant audiences, fence lineages, permit provenance and Control birth-binding owners name the person and never the name.
+A record names its actor by one opaque `rtdb_domain::tenant::ActorKey` in place of the selector: the digest of the assigned key for a holder, and for a local or OIDC account SHA-256 over `rtdb.authz/account-key/v1`, one zero byte and the whole identity (`TenantSelector::actor_key`).
+`rtdb.admission.v1` therefore has one identity, `CapabilityKey`, and no message of an account system.
+`PermitOrigin` still tells a proved account under a configured grant, an actor under a chain and an account that was only named under a development rule, because each of them has its own authority; it cannot tell whether a recorded key is a holder's or an account's.
+The delegation of a family member read carries an account's opaque key, or nothing if the caller is the holder of the chain that the delegation carries. The receiver takes that key from the chain, so no peer can name another one.
+A tenant audience admits an opaque key that an account in it derives (`TenantSelectors::admits`).
+`RecordedConfiguredPolicy` finds the account of a recorded write by deriving the key of each account that the configuration lists.
 Every decoder requires it and none falls back to the name; a local name without an incarnation is no tenant member and no stable actor.
 `AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids, and refuses a grant to a name the configuration does not list. A node outside a cell refuses it when it decodes its configuration.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
@@ -404,7 +410,7 @@ It records one digest for good, and each check compares its own kind of digest:
 | Digest | Made by | What is refused |
 |---|---|---|
 | Submit principal ID | `rtdb_principal::receipt_owner::owner_id` | Typed submissions that write or claim a fence |
-| Actor | `actor::digest(TerminalRevocation)` | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the wakeups for events that it wrote |
+| Actor | `actor::terminal_revocation` over the actor's opaque key, which is the one that its records carry | New keys and key lookups of that actor for native and SQL writes, its lifecycle orders, copy exports, and the wakeups for events that it wrote |
 | Credential or grant | `actor::authority_revocation` | Lifecycle orders and copy exports under it, and the wakeups for events written under it |
 | Operator | `OperatorActor::revocation_principal` | Every call of that operator |
 

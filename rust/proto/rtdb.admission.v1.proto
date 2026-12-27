@@ -2,36 +2,13 @@ syntax = "proto3";
 
 package rtdb.admission.v1;
 
-enum Proof {
-  PROOF_UNSPECIFIED = 0;
-  PROOF_PROVED = 1;
-  PROOF_NAMED = 2;
-}
-
-message Local {
-  string realm = 1;
-  string subject = 2;
-  // The 16-byte incarnation of the account, so a reassigned name is another actor. Required.
-  bytes incarnation = 3;
-}
-
-message Oidc {
-  string issuer = 1;
-  string subject = 2;
-}
-
+// Who acted, opaquely. The holder of an assigned key is that key's digest. An account of the cell's configuration or of its
+// identity provider is the digest of its whole identity, so a record says neither which account system stands behind an actor
+// nor its issuer or name. Whoever knows an account derives the same digest.
 message CapabilityKey {
   string cell = 1;
+  // 32 bytes.
   bytes key_digest = 2;
-}
-
-message Actor {
-  oneof identity {
-    Local local = 1;
-    Oidc oidc = 2;
-    CapabilityKey capability_key = 3;
-  }
-  Proof proof = 4;
 }
 
 // A client-owned tag. Version 1 accepts 0 to 1024 opaque bytes.
@@ -40,6 +17,8 @@ message ClientAdmissionTag {
   bytes payload = 2;
 }
 
+// A configured grant and a chain member admit only an actor that proved its identity. A development rule admits one that was
+// only named.
 message Authority {
   oneof kind {
     bytes configured_grant_id = 1;
@@ -59,7 +38,7 @@ message AuthorityPosition {
 // Issued by RTDB from the permit that admitted the committed event.
 message PermitProvenance {
   uint32 version = 1;
-  Actor actor = 2;
+  CapabilityKey actor = 2;
   Authority authority = 3;
   AuthorityPosition position = 4;
 }

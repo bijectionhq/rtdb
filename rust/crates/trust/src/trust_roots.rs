@@ -735,7 +735,7 @@ mod tests {
         let write = capability.authorize_database("pool", [4; 16], &[8], &rtdb_domain::tenant::ExplicitCeilings::NONE, RightSet::only(Right::Write), now).unwrap();
         let (scope, provenance) = write.into_write_admission(actor.clone()).unwrap();
         assert_eq!(provenance.position(), stream.position(1).unwrap());
-        assert_eq!(provenance.origin(), &PermitOrigin::Capability { actor, member: capability.chain_digest() });
+        assert_eq!(provenance.origin(), &PermitOrigin::Capability { actor: actor.actor_key(&cell()).unwrap(), member: capability.chain_digest() });
         assert_eq!(scope.read_scope(), &ScopeFilter::PublicOnly);
         assert_eq!(scope.bound_authority(), BoundAuthority::Write);
         assert!(scope.admits_write_label(b"writable"));
@@ -1142,7 +1142,7 @@ mod tests {
         let permit = whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).unwrap();
         let provenance = permit.record_copy_export().unwrap();
         assert_eq!(provenance.position(), stream.position(1).unwrap());
-        assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: actor.clone(), member: whole.chain_digest() });
+        assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: actor.actor_key(&cell()).unwrap(), member: whole.chain_digest() });
         let outside_epoch = closed.admit(&chain_of(LabelCoverage::All, rights, access), [8; 32], now).unwrap();
         assert!(outside_epoch.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).unwrap().record_copy_export().is_err());
         assert!(whole.authorize_copy_export("other", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, actor.clone(), now).is_err());
@@ -1151,7 +1151,7 @@ mod tests {
         let proved = key(whole.tenant_member_key().unwrap());
         let provenance = whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, proved.clone(), now).unwrap()
             .record_copy_export().unwrap();
-        assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: proved, member: whole.chain_digest() });
+        assert_eq!(provenance.origin(), &rtdb_domain::admission::PermitOrigin::Capability { actor: proved.actor_key(&cell()).unwrap(), member: whole.chain_digest() });
         assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, key([99; 32]), now).is_err());
         let wrong_realm = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "preparer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
         assert!(whole.authorize_copy_export("pool", source, &[9], &rtdb_domain::tenant::ExplicitCeilings::NONE, wrong_realm, now).is_err());

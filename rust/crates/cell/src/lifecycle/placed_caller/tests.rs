@@ -142,7 +142,8 @@ async fn a_revoked_caller_orders_nothing() {
     let name = DatabaseName::parse("orders").unwrap();
     let create = PlacedOrder::Create { database: DATABASE, feed_key: &[], name: &name };
     let live = fixture.proof(HOLDER, Coverage::Cell, Access::RECOVER, 60_000_000);
-    let digest = actor::digest(Purpose::TerminalRevocation, &fixture.actor(HOLDER));
+    let realm = CellName::try_from(fixture.desk.cell().as_str().to_owned()).unwrap();
+    let digest = actor::terminal_revocation(&fixture.actor(HOLDER).actor_key(&realm).unwrap());
     fixture.desk.records().revoke_principal(fixture.desk.cell(), digest).await.unwrap();
     assert!(fixture.judge(create, &order, &audience, &live).await.is_err());
 }

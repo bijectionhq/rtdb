@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bijection_effects::{Monotonic, Tick, WallClock, WallTime};
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_trust::{
-    actor::{self, Purpose},
+    actor,
     capability::{Chain, PoolCeiling, PoolRoots, RootRegisterRead},
     copy_publication::CopyPublication,
     trust_roots::{CapabilityProofClock, TrustRootFreshness},
@@ -159,7 +159,7 @@ impl LifecycleDesk {
         if *provenance.position().source() != GrantRootRegisters::stream(cell)? || *provenance.position().incarnation() != incarnation.into_bytes() {
             return Err(not_admitted());
         }
-        let revocations = [actor::digest(Purpose::TerminalRevocation, &proof.actor), actor::authority_revocation(&realm, provenance.origin())];
+        let revocations = [actor::terminal_revocation(provenance.origin().actor()), actor::authority_revocation(&realm, provenance.origin())];
 
         records.claim_with_terminal_revocations(cell, |snapshot| {
             let within = copy_export_step::before_expiry(wall.now().as_micros(), expiry.as_micros())

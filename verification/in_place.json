@@ -32953,8 +32953,8 @@
         "unknown_provenance_version": {
           "function": "rtdb_domain::tenant::tenant_step::recordable",
           "file": "rust/crates/domain/src/tenant/tenant_step.rs",
-          "find": "version != PROVENANCE_VERSION || is_nil(identifier)",
-          "replace": "is_nil(identifier)"
+          "find": "version == PROVENANCE_VERSION && !is_nil(identifier)",
+          "replace": "!is_nil(identifier)"
         },
         "w15_c01_names_is_digit": {
           "function": "rtdb_domain::names::names_step::is_digit",
@@ -136202,7 +136202,6 @@
     },
     "rust/crates/wire": {
       "required": {
-        "rtdb_wire::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::authority_form": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::cell_delivery": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::delivery_limit": "rust/crates/wire/src/admission_rule.rs",
@@ -136210,14 +136209,11 @@
         "rtdb_wire::admission_rule::has_record": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::identifier_bytes": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::identifies": "rust/crates/wire/src/admission_rule.rs",
-        "rtdb_wire::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::permits_footprint": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::permits_record": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::position_form": "rust/crates/wire/src/admission_rule.rs",
-        "rtdb_wire::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_authority": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
-        "rtdb_wire::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::error_codec::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
@@ -136289,23 +136285,11 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
-        "admission_rule_accepts_named_as_proved": {
-          "function": "rtdb_wire::admission_rule::is_proved_wire",
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "    wire_proof == PROOF_PROVED",
-          "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
-        },
-        "authority_admits_nonlocal_development": {
-          "function": "rtdb_wire::admission_rule::authority_admits",
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,\n    }\n}",
-          "replace": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED,\n    }\n}"
-        },
-        "authority_development_proved": {
+        "authority_development_as_grant": {
           "function": "rtdb_wire::admission_rule::authority_form",
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "AuthorityArm::DevelopmentRule => ActorProof::Named,",
-          "replace": "AuthorityArm::DevelopmentRule => ActorProof::Proved,"
+          "find": "    AuthorityForm { arm, identifier: identifier.as_slice() }",
+          "replace": "    let _ = arm;\n    AuthorityForm { arm: AuthorityArm::ConfiguredGrant, identifier: identifier.as_slice() }"
         },
         "authority_epoch_sent_as_version": {
           "function": "rtdb_wire::admission_rule::position_form",
@@ -136313,11 +136297,11 @@
           "find": "incarnation: incarnation.as_slice(), version: Some(version)",
           "replace": "incarnation: incarnation.as_slice(), version: Some(epoch)"
         },
-        "authority_nonlocal_named": {
+        "authority_read_as_grant": {
           "function": "rtdb_wire::admission_rule::read_authority",
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "if !authority_admits(form.arm, form.proof, is_local) {",
-          "replace": "if !authority_admits(form.arm, form.proof, true) {"
+          "find": "Some((form.arm, exact_bytes(form.identifier)?))",
+          "replace": "Some((AuthorityArm::ConfiguredGrant, exact_bytes(form.identifier)?))"
         },
         "child_route_checks_wrong_descriptor": {
           "function": "rtdb_wire::fields_rule::field_route",

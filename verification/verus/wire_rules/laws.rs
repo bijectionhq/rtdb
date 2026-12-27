@@ -1,7 +1,7 @@
 //! Laws for the pure wire rules of `rtdb-wire`: field memory estimation, schema traversal bounds,
-//! admission proof-level requirements, fixed-width byte extraction, and sole pool-target header cardinality.
+//! authority evidence, fixed-width byte extraction, and sole pool-target header cardinality.
 
-use crate::admission_rule::{authority_admits, is_proved_wire, proof_wire_number, ActorProof, AuthorityArm, PROOF_NAMED, PROOF_PROVED};
+use crate::admission_rule::AuthorityArm;
 use crate::admission_rule::{cell_delivery, delivery_limit, row_delivery, Delivery, DeliveryLimit, LimitClass, Malformed};
 use crate::admission_rule::{FootprintEvidence, permits_footprint, permits_record};
 use crate::admission_rule::{PositionForm, position_form, read_position};
@@ -40,37 +40,22 @@ fn route_reencodes<const N: usize>(wire: &[u8], bound: &[u8; N]) {
     }
 }
 
-/// Both inverses concern the shipped codec. Unknown numbers cannot be normalized.
-fn proof_round_trip(level: ActorProof, number: i32) {
-    let encoded = proof_wire_number(level);
-    let restored = crate::admission_rule::read_proof(encoded);
-    assert(restored == Some(level));
-    match crate::admission_rule::read_proof(number) {
-        Some(decoded) => {
-            let canonical = proof_wire_number(decoded);
-            assert(canonical == number);
-        },
-        None => assert(number != PROOF_PROVED && number != PROOF_NAMED),
-    }
-}
-
 /// M59. The written evidence can only be opened with the same authority and identifier.
-fn authority_round_trip(arm: AuthorityArm, identifier: &[u8; 32], local: bool) {
+fn authority_round_trip(arm: AuthorityArm, identifier: &[u8; 32]) {
     let form = authority_form(arm, identifier);
-    let restored = read_authority(form, local);
-    assert(restored is Some <==> !(arm is DevelopmentRule) || local);
+    let restored = read_authority(form);
+    assert(restored is Some);
     if let Some((kind, bytes)) = restored {
         assert(kind == arm && bytes@ == identifier@);
     }
 }
 
-/// M59. A decoded proof cannot be normalized into a different level when reissued.
-fn authority_reencodes(form: AuthorityForm<'_>, local: bool) {
-    if let Some((arm, identifier)) = read_authority(form, local) {
+/// M59. A decoded authority cannot be normalized into another arm when reissued.
+fn authority_reencodes(form: AuthorityForm<'_>) {
+    if let Some((arm, identifier)) = read_authority(form) {
         let encoded = authority_form(arm, &identifier);
-        assert(encoded.arm == form.arm && encoded.proof == form.proof);
+        assert(encoded.arm == form.arm);
         assert(encoded.identifier@ == form.identifier@);
-        assert(arm is DevelopmentRule ==> local);
     }
 }
 
@@ -101,42 +86,17 @@ fn position_reencodes(form: PositionForm<'_>) {
 
 /// M59. Reopening the pair preserves both independent 32-byte identities.
 /// The authority cannot borrow the stream source even when their widths coincide.
-fn permit_frames_preserve_distinct_identities(auth: AuthorityForm<'_>, position: PositionForm<'_>, local: bool) {
+fn permit_frames_preserve_distinct_identities(auth: AuthorityForm<'_>, position: PositionForm<'_>) {
     if let Some(fields) = read_position(position) {
-        if let Some((arm, identifier)) = read_authority(auth, local) {
+        if let Some((arm, identifier)) = read_authority(auth) {
             let grant = authority_form(arm, &identifier);
             let stream = position_form(fields.epoch, &fields.source, &fields.incarnation, fields.version);
             assert((grant.identifier@ == stream.source@) <==> auth.identifier@ == position.source@);
             assert(grant.identifier@ + stream.source@ == auth.identifier@ + position.source@);
             assert(stream.version == position.version);
-            assert(grant.proof == auth.proof && grant.arm == auth.arm);
+            assert(grant.arm == auth.arm);
         }
     }
-}
-
-/// Unspecified proof (0) is refused for every authority arm.
-pub proof fn unspecified_proof_is_always_refused(arm: AuthorityArm, is_local: bool)
-    ensures !crate::admission_rule::authority_admits_spec(arm, 0, is_local),
-{
-}
-
-/// Configured and capability origins always require `PROOF_PROVED`, and development rules require `PROOF_NAMED` + local identity.
-fn admission_proof_separation(is_local: bool)
-{
-    let proved = proof_wire_number(ActorProof::Proved);
-    let named = proof_wire_number(ActorProof::Named);
-    let cfg_proved = authority_admits(AuthorityArm::ConfiguredGrant, proved, is_local);
-    let cfg_named = authority_admits(AuthorityArm::ConfiguredGrant, named, is_local);
-    let chain_proved = authority_admits(AuthorityArm::ChainMember, proved, is_local);
-    let chain_named = authority_admits(AuthorityArm::ChainMember, named, is_local);
-    let dev_local = authority_admits(AuthorityArm::DevelopmentRule, named, true);
-    let dev_remote = authority_admits(AuthorityArm::DevelopmentRule, named, false);
-    let dev_proved = authority_admits(AuthorityArm::DevelopmentRule, proved, true);
-    let p1 = is_proved_wire(PROOF_PROVED);
-    let p2 = is_proved_wire(PROOF_NAMED);
-    let p0 = is_proved_wire(0);
-    assert(cfg_proved && !cfg_named && chain_proved && !chain_named && dev_local && !dev_remote && !dev_proved);
-    assert(p1 && !p2 && !p0);
 }
 
 /// Every valid boundary reconstructs the original bytes and fixes the next field's offset.

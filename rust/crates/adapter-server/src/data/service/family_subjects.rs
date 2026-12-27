@@ -53,7 +53,7 @@ mod family_subjects_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod member_step;
 use family_subjects_step::{self as step, Failure, RootNamed, Told};
-use member_step::{ActorKey, ClientClaim, Seat, Stands, Work, admits_client, admits_delegate, position_fits, reads_at, stands, work};
+use member_step::{ClientClaim, DelegateActor, Seat, Stands, Work, admits_client, admits_delegate, position_fits, reads_at, stands, work};
 use rtdb_typed::erase::binding::SubjectGrant;
 use rtdb_typed::erase::member_reply::{Next, Reply, completes, routed, rows_left};
 use cursor::{Cursor, MAX_MEMBERS, Progress};
@@ -224,17 +224,29 @@ impl MemberAuthority<'_> {
     fn tenant_member(&self) -> Option<TenantMember<'_>> {
         match self {
             Self::Client { member, .. } => *member,
-            Self::Delegated { capability, delegation } => delegation.actor().member_in(capability.cell()),
+            Self::Delegated { capability, delegation } => delegation.account().map_or_else(
+                || capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey { cell: capability.cell(), key_digest }),
+                |account| Some(account.member()),
+            ),
         }
     }
 }
 
-fn delegating_actor(admitted: &Admitted, capability: &AdmittedCapability) -> rtdb_value::error::Result<rtdb_wire::admission::v1::Actor> {
+/// The opaque key of the account that this node authenticated, for a delegation. None is the holder of the chain itself: the
+/// receiver knows that key from the chain.
+fn delegating_account(
+    admitted: &Admitted, capability: &AdmittedCapability,
+) -> rtdb_value::error::Result<Option<rtdb_wire::admission::v1::CapabilityKey>> {
     if admitted.origin().proof.key() != Some(capability.subject_key()) {
         return Err(ProtectedRowUnreadable.into());
     }
-    let member = admitted.principal().tenant_member().ok_or(ProtectedRowUnreadable)?;
-    rtdb_wire::admission::proved_actor(capability.cell(), member)
+    let actor = admitted.principal().stable_actor(capability.cell()).ok_or(ProtectedRowUnreadable)?;
+    match actor {
+        TenantSelector::CapabilityKey { key_digest, .. } if capability.tenant_member_key() == Some(key_digest) => Ok(None),
+        TenantSelector::CapabilityKey { .. } => Err(ProtectedRowUnreadable.into()),
+        TenantSelector::Local { .. } | TenantSelector::Oidc { .. } =>
+            Ok(Some((&actor.actor_key(capability.cell()).ok_or(ProtectedRowUnreadable)?).into())),
+    }
 }
 
 /// How the root that a routed query names stands against `root`, the one of its route.
@@ -438,7 +450,7 @@ impl FamilySubjects {
             .get(rtdb_auth::CAPABILITY_CHAIN_HEADER)
             .ok_or_else(protected)?
             .as_encoded_bytes();
-        let admission = delegating_actor(&admitted, capability).map_err(member_error)?;
+        let account = delegating_account(&admitted, capability).map_err(member_error)?;
         let not_after = self.wall
             .now()
             .saturating_add(time_left(self.monotonic.as_ref(), deadline))
@@ -508,7 +520,7 @@ impl FamilySubjects {
             }
             let signer = capability.pool_signer().ok_or_else(incomplete)?;
             let mut delegation = proto::MemberReadDelegation {
-                admission: Some(admission.clone()),
+                account: account.clone(),
                 grant_chain: Bytes::copy_from_slice(grant),
                 request_digest: Bytes::copy_from_slice(&request_digest),
                 member: Bytes::copy_from_slice(&member.0),
@@ -653,10 +665,10 @@ impl FamilySubjects {
         // The current pool signature covers the full grant chain and the actor whose connection proved this leaf.
         let key = chain.unverified_leaf().map_err(member_error)?.subject_key;
         let capability = roots.admit(&chain, key, now).map_err(member_error)?;
-        let actor = match delegation.actor() {
-            TenantSelector::CapabilityKey { key_digest, .. } if capability.tenant_member_key() == Some(*key_digest) => ActorKey::OfChain,
-            TenantSelector::CapabilityKey { .. } => ActorKey::Another,
-            _ => ActorKey::Unnamed,
+        let actor = match (delegation.account(), capability.tenant_member_key()) {
+            (Some(_), _) => DelegateActor::Account,
+            (None, Some(_)) => DelegateActor::OfChain,
+            (None, None) => DelegateActor::Nobody,
         };
         if !admits_delegate(capability.pool().as_str() == pool, capability.rights().contains(needed), actor) {
             return Err(protected());

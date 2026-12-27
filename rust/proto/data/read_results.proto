@@ -18,8 +18,9 @@ message MemberReadDelegation {
   bytes member = 4;
   sint64 not_after = 5;
   bytes signature = 6;
-  // The issuer-qualified proved actor, bound by the pool signature.
-  rtdb.admission.v1.Actor admission = 7;
+  // The opaque key of the account that the issuer authenticated, bound by the pool signature. Absent if the caller is the
+  // holder of `grant_chain`: the receiver takes that key from the chain.
+  optional rtdb.admission.v1.CapabilityKey account = 7;
 }
 
 // A client-authenticated member exchange through the same cell's ingress.

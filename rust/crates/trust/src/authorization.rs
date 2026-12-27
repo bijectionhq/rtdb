@@ -172,6 +172,7 @@ impl Authorized<DatabaseTarget> {
         ) {
             return Err(invalid_grant());
         }
+        let actor = actor.actor_key(&target.cell).ok_or_else(invalid_grant)?;
         let provenance = PermitProvenance::recorded(&target.cell, PermitProvenance::VERSION, position,
             PermitOrigin::Capability { actor, member: target.chain_digest })?;
         Ok((target.visibility, provenance))
@@ -204,6 +205,7 @@ impl Authorized<CopyExportTarget> {
         let CopyExportTarget { database, actor } = self.target;
         let position = database.position.ok_or_else(invalid_grant)?;
         if position.version() != database.positions.cell { return Err(invalid_grant()); }
+        let actor = actor.actor_key(&database.cell).ok_or_else(invalid_grant)?;
         PermitProvenance::recorded(&database.cell, PermitProvenance::VERSION, position,
             PermitOrigin::Capability { actor, member: database.chain_digest })
     }

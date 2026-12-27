@@ -185,6 +185,7 @@ rust/crates/adapter-api/src/evidence/fork_discard.rs	from	shell	Copies child, pa
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_pool	shell	Projects the directory reply, passing database identity, full query equality, fallback generation and pool width to route.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	reservation_route	shell	Forwards parent, child and feed from the exact route query to the directory request.
 rust/crates/adapter-api/src/evidence/fork_discard.rs	verify	shell	Checks the wire coordinates and both digests before delegating the unborn receipt to verify_unborn.
+rust/crates/adapter-api/src/evidence/member_read.rs	account	shell	open_account decides for the named key
 rust/crates/adapter-api/src/evidence/member_read.rs	decode_cbor	shell	reads the scope and exact digest and checks the end of input
 rust/crates/adapter-api/src/evidence/member_read.rs	descendant_probe_digest	shell	hashes the domain and probe without the delegation
 rust/crates/adapter-api/src/evidence/member_read.rs	digest	shell	hashes the delegation after clearing the signature
@@ -193,8 +194,8 @@ rust/crates/adapter-api/src/evidence/member_read.rs	invalid	shell	names the prot
 rust/crates/adapter-api/src/evidence/member_read.rs	message_digest	shell	hashes the encoded protobuf message
 rust/crates/adapter-api/src/evidence/member_read.rs	request_digest	shell	uses the protobuf message digest for a read request
 rust/crates/adapter-api/src/evidence/member_read.rs	require_live	shell	maps the skew-aware pool lifetime check to a delegation refusal
-rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the proved actor before signing the scope and digest
-rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the actor
+rust/crates/adapter-api/src/evidence/member_read.rs	seal	shell	opens the named account before signing the scope and digest
+rust/crates/adapter-api/src/evidence/member_read.rs	verify	shell	verifies the pool signature and delegated binding before opening the account
 rust/crates/adapter-api/src/evidence/mod.rs	cbor	shell	hands a fresh CBOR writer to the caller once and returns the complete byte buffer
 rust/crates/adapter-api/src/evidence/purge.rs	archived_digest	shell	passes the receipt without its retirement to content_digest; open callees: content_digest (this file)
 rust/crates/adapter-api/src/evidence/purge.rs	decode_cbor	shell	reads borrowed fields after is_seal and owns the names only after read_seal accepts the final digest and exhaustion
@@ -1814,7 +1815,7 @@ rust/crates/adapter-server/src/data/service/family_subjects.rs	check	shell	asks 
 rust/crates/adapter-server/src/data/service/family_subjects.rs	check_member_reply	shell	Projects the decoded ceiling, resumes_member position and all hit_address and selected_unit outcomes into routed with the original grants
 rust/crates/adapter-server/src/data/service/family_subjects.rs	client_member_authority	shell	gathers the claim of the client; root_agrees and admits_client decide
 rust/crates/adapter-server/src/data/service/family_subjects.rs	cutoff	shell	gives the cutoff that the page already has
-rust/crates/adapter-server/src/data/service/family_subjects.rs	delegating_actor	shell	copies the actor after the proved key is the one of the capability
+rust/crates/adapter-server/src/data/service/family_subjects.rs	delegating_account	shell	names the account after the proved key is the one of the capability, and refuses a holder that is not the one of the chain
 rust/crates/adapter-server/src/data/service/family_subjects.rs	failure	shell	gives the class of an error
 rust/crates/adapter-server/src/data/service/family_subjects.rs	handoff	shell	hands the page to the stream under the earlier cutoff
 rust/crates/adapter-server/src/data/service/family_subjects.rs	incomplete	shell	puts one fixed error together
@@ -2531,6 +2532,7 @@ rust/crates/auth/src/lib.rs	known_users	shell	thin auth orchestration shell dele
 rust/crates/auth/src/lib.rs	let_account_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	let_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	lets_in	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
+rust/crates/auth/src/lib.rs	listed_account	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	local_incarnation	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	local_incarnation_id	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
 rust/crates/auth/src/lib.rs	login_rules	shell	thin auth orchestration shell delegating decisions to verified auth_step, login_step and policy_step
@@ -4582,6 +4584,7 @@ rust/crates/cell-records/src/records/principal_receipt_births.rs	receipt_births	
 rust/crates/cell-records/src/records/principal_receipt_births.rs	reclaim_expired_receipt_births_owned	shell	checks the authority, acquires the policy, claims the sweep and runs one page
 rust/crates/cell-records/src/records/principal_receipt_births.rs	require_authority	shell	refuses where authority_matches says no
 rust/crates/cell-records/src/records/principal_receipt_births.rs	rest_after	shell	sleeps where births_step::tries_again says that another attempt follows
+rust/crates/cell-records/src/records/principal_receipt_births.rs	revocation	shell	derives the actor's key and its revocation digest; refuses one of another Cell
 rust/crates/cell-records/src/records/principal_receipt_births.rs	row	shell	puts the owner, the key and the birth in one row
 rust/crates/cell-records/src/records/principal_receipt_births.rs	settled	shell	gives the row that landed, or says that nobody knows
 rust/crates/cell-records/src/records/principal_receipt_births.rs	stands_under	shell	compares the register name of a row
@@ -10229,14 +10232,15 @@ rust/crates/derivation/src/population.rs	shorten	shell	shortened decides the end
 rust/crates/derivation/src/population.rs	source	shell	gives back the cause that a failure carries
 rust/crates/derivation/src/population.rs	step	shell	reads one capture and has one arm for each continuation
 rust/crates/derivation/src/population.rs	text	shell	names each failure
+rust/crates/domain/src/admission.rs	actor	shell	Reads the key that every arm carries.
 rust/crates/domain/src/admission.rs	clock	shell	Reads the nonzero epoch and version into the verified clock pair.
 rust/crates/domain/src/admission.rs	epoch	shell	authz-write-admission-evidence checks the stored nonzero epoch through the clock pair and its first projection.
 rust/crates/domain/src/admission.rs	eq	shell	Compares both stream identifiers and the clock through admission_step.
 rust/crates/domain/src/admission.rs	from_coordinates	shell	NonZeroU64 and position_stands check the epoch and identifiers. Retains the exact version and both identifiers.
-rust/crates/domain/src/admission.rs	from_recorded_structure	shell	Projects each permit arm to its identifier and actor facts. TenantSelector::valid and recordable decide acceptance.
+rust/crates/domain/src/admission.rs	from_recorded_structure	shell	Projects each permit arm to its identifier. recordable decides acceptance.
 rust/crates/domain/src/admission.rs	invalid_provenance	shell	authz-write-admission-evidence checks construction of the single typed Incorrect(Invalid) anomaly without branching.
 rust/crates/domain/src/admission.rs	recorded	shell	Propagates structural and realm checks in order.
-rust/crates/domain/src/admission.rs	require_realm	shell	Checks actor membership or development realm equality and maps a mismatch to invalid provenance.
+rust/crates/domain/src/admission.rs	require_realm	shell	Compares the Cell of the actor's key with the realm and maps a mismatch to invalid provenance.
 rust/crates/domain/src/admission.rs	version	shell	Projects the version of the recorded clock.
 rust/crates/domain/src/cell.rs	checked	shell	builds the range and reports a typed refusal when the widened end does not exceed the start
 rust/crates/domain/src/cell.rs	checked_end	shell	checks the coordinate limit before canonical encodes the exclusive bound
@@ -10288,7 +10292,8 @@ rust/crates/domain/src/rendezvous.rs	score	shell	domain-rendezvous checks all si
 rust/crates/domain/src/revision.rs	contains	shell	operator-names checks exact BTreeSet membership with the caller's full input
 rust/crates/domain/src/revision.rs	new	shell	operator-names checks deduplication and the bounded prefix of is_full_commit results passed to revision_set_admits
 rust/crates/domain/src/revision.rs	try_from	shell	operator-names checks conversion only translates failed set admission to the decoding error
-rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, and the audience is asked for it
+rust/crates/domain/src/tenant.rs	actor_key	shell	member_in decides; hashes the bytes of put_identity for an account
+rust/crates/domain/src/tenant.rs	admits	shell	from_member names the selector, and the audience is asked for it or for an account whose actor_key it is
 rust/crates/domain/src/tenant.rs	cell	shell	gives the Cell that the selector names
 rust/crates/domain/src/tenant.rs	contains_audience	shell	asks the set whether it holds the other one
 rust/crates/domain/src/tenant.rs	covers	shell	covers_rights decides for the ceiling of the same identity
@@ -32260,6 +32265,7 @@ rust/crates/trust/src/actor.rs	authority_revocation	shell	projects PermitOrigin 
 rust/crates/trust/src/actor.rs	configured_grant	shell	projects LabelCoverage and delegates to verified actor::layout::of_grant
 rust/crates/trust/src/actor.rs	digest	shell	selects domain prefix and delegates to verified actor::layout::of_actor
 rust/crates/trust/src/actor.rs	lifecycle_principal	shell	hashes stable member and actor digest with Sha256 and formats hex
+rust/crates/trust/src/actor.rs	terminal_revocation	shell	names the domain and delegates to verified actor::layout::of_actor
 rust/crates/trust/src/admin.rs	activate_signer	shell	checks verified root_change::activation and signer_custody_matches around custody stage/open
 rust/crates/trust/src/admin.rs	apply	shell	checks verified root_change::follows and publishes conditional RootSet transition
 rust/crates/trust/src/admin.rs	genesis	shell	checks verified root_change::genesis_needed and publishes initial assignment root with race settlement
@@ -32281,7 +32287,6 @@ rust/crates/trust/src/authorization.rs	record_copy_export	shell	verifies recorde
 rust/crates/trust/src/authorization.rs	window	shell	computes ThroughSuspend ReleaseWindow from HeldSince monotonic sample
 rust/crates/trust/src/authorization/recorded_write.rs	authorize_recorded_write	shell	gathers event/authority/tombstone facts and delegates to verified decision::recorded_write_decision
 rust/crates/trust/src/authorization/recorded_write.rs	exact_birth_and_realm	shell	checks realm and exact birth coordinates plus verified decision::valid_recorded_use
-rust/crates/trust/src/authorization/recorded_write.rs	origin_actor	shell	extracts TenantSelector from PermitOrigin variant
 rust/crates/trust/src/authorization/recorded_write.rs	origin_withdrawn	shell	checks RecordedWriteCoverage for Configured/Development origins
 rust/crates/trust/src/authorization/recorded_write.rs	same_authority_cut	shell	compares epoch, source, incarnation, and tombstone cell against requested event
 rust/crates/trust/src/capability.rs	admits	shell	delegates admission to verified narrowing::covers and chain_step helpers
@@ -40883,18 +40888,15 @@ rust/crates/wire/data.rs	stated_footprints	shell	exhaustively projects protobuf 
 rust/crates/wire/data.rs	told	shell	passes the three protobuf fields to told::cut::said
 rust/crates/wire/limit.rs	admitted_bound	shell	projects the protobuf class and feed position into delivery_limit, told, row_delivery and cell_delivery and forwards their complete coordinates
 rust/crates/wire/message_sizes.rs	*	out-of-scope	build helper used by wire/build.rs and through adapter_bindings.rs by adapter-api/build.rs
-rust/crates/wire/src/admission.rs	decode_actor_identity	shell	decodes prost v1::Actor identity fields using admission_rule::exact_bytes and CellName::try_from
 rust/crates/wire/src/admission.rs	decode_write_admission	shell	checks the prost re-encoding with canonical::is_encoding before open_admission_body
-rust/crates/wire/src/admission.rs	encode_actor	shell	packs TenantSelector and the supplied proof number into prost v1::Actor
 rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
 rust/crates/wire/src/admission.rs	from	shell	copies tag, authority_form and position_form fields into generated Prost admission messages
 rust/crates/wire/src/admission.rs	invalid	shell	constructs constant ProtectedRowUnreadable Anomaly
 rust/crates/wire/src/admission.rs	invalid_write_admission	shell	constructs constant Invalid Anomaly
+rust/crates/wire/src/admission.rs	open_account	shell	reads the key with read_actor and compares its Cell with the receiving one
 rust/crates/wire/src/admission.rs	open_admission_body	shell	unpacks Prost v1::WriteAdmission and passes read_position and read_authority results to the domain constructor
-rust/crates/wire/src/admission.rs	open_development_origin	shell	unpacks the local identity after read_authority admits a development rule
-rust/crates/wire/src/admission.rs	open_proved_actor	shell	requires Proved from read_proof and checks member_in(realm) on the decoded identity
 rust/crates/wire/src/admission.rs	open_write_admission	shell	calls open_admission_body and require_realm(realm)
-rust/crates/wire/src/admission.rs	proved_actor	shell	calls TenantSelector::from_member and encode_actor
+rust/crates/wire/src/admission.rs	read_actor	shell	CellName::try_from and admission_rule::exact_bytes decide
 rust/crates/wire/src/admission.rs	try_from	shell	passes both wire fields through from_versioned to the guarded_write tag check
 rust/crates/wire/src/error_codec.rs	attach_diagnostics	shell	attaches optional prost diagnostic fields after rejected_root, admits_calibration_bound and native_duration check their inputs
 rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	unpacks prost Error using verified table::decoded_kind, table::marks_prior_use_unknown, and native_remedy

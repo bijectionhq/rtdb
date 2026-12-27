@@ -157,7 +157,7 @@ impl DescendantBindingReader for MemberProbe {
         let capability = principal.capability().ok_or(ProtectedRowUnreadable)?;
         capability.check(self.service.wall.now())?;
         let signer = capability.pool_signer().ok_or_else(|| anomaly(incomplete()))?;
-        let admission = delegating_actor(&self.admitted, capability)?;
+        let account = delegating_account(&self.admitted, capability)?;
         let mut request = proto::DescendantBindingProbeRequest {
             delegation: None,
             parent_request_digest: Bytes::copy_from_slice(&self.request_digest),
@@ -165,7 +165,7 @@ impl DescendantBindingReader for MemberProbe {
             routed: None,
         };
         let mut delegation = proto::MemberReadDelegation {
-            admission: Some(admission),
+            account,
             grant_chain: self.grant_chain.clone(),
             request_digest: Bytes::copy_from_slice(&member_read::descendant_probe_digest(&request)),
             member: Bytes::copy_from_slice(&descendant.0),

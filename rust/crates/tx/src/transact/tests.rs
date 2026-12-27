@@ -210,7 +210,7 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     use rtdb_value::{admission::{ClientAdmissionTag}, schema::{Framed, Schema}};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
     use rtdb_domain::{
-        names::CellName, tenant::TenantSelector,
+        names::CellName, tenant::ActorKey,
     };
 
     let store = rtdb_unit_store::memory::writer();
@@ -229,7 +229,7 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     let realm = CellName::try_from("cell".to_owned())?;
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
-        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] },
+        PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
     )?;
     let encoded = |client_tag| EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
         provenance: provenance.clone(), client_tag,
@@ -3142,7 +3142,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     use rtdb_value::{admission::{ClientAdmissionTag}, schema::Schema};
     use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance, WriteAdmission};
     use rtdb_domain::{
-        names::CellName, tenant::TenantSelector,
+        names::CellName, tenant::ActorKey,
     };
 
     let mut seats = BoundedSeats::new().await?;
@@ -3153,7 +3153,7 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     let realm = CellName::try_from("cell".to_owned())?;
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
-        PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] },
+        PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
     )?;
     let admission = EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
         provenance: provenance.clone(), client_tag: Some(tag.clone()),

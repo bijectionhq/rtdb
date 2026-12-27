@@ -234,22 +234,22 @@ pub(super) fn admits_client(claim: ClientClaim) -> bool {
         && (claim.through_peer || claim.home_admitted) && claim.one_root
 }
 
-/// The key that the actor of a delegation is named by, against the key of the chain that it carries.
+/// Whom a delegation reads for. The pool signature vouches for an account. Without one it is the holder of the chain.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ActorKey {
-    /// The actor is an account, and no key.
-    Unnamed,
+pub(super) enum DelegateActor {
+    Account,
     OfChain,
-    Another,
+    /// The delegation names no account, and its chain has no holder.
+    Nobody,
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (of_pool && holds_right && !(key is Another))))]
-pub(super) fn admits_delegate(of_pool: bool, holds_right: bool, key: ActorKey) -> bool {
-    of_pool && holds_right && match key {
-        ActorKey::Unnamed | ActorKey::OfChain => true,
-        ActorKey::Another => false,
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (of_pool && holds_right && !(actor is Nobody))))]
+pub(super) fn admits_delegate(of_pool: bool, holds_right: bool, actor: DelegateActor) -> bool {
+    of_pool && holds_right && match actor {
+        DelegateActor::Account | DelegateActor::OfChain => true,
+        DelegateActor::Nobody => false,
     }
 }
 

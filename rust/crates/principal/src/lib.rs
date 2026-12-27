@@ -785,8 +785,8 @@ impl Principal {
         require_unrestricted_read(&self.authorize_scoped(database, right)?)
     }
 
-    /// The provenance a configured write Permit on `database` records: the proved account (a named development
-    /// account as its development origin) and the stable id of the configured entry deciding `database`, at the
+    /// The provenance a configured write Permit on `database` records: the opaque key of the proved account (a named
+    /// development account under its development origin) and the stable id of the configured entry deciding `database`, at the
     /// grant-root position where the cell recorded the node's configured policy. A drifted node is refused typed. A
     /// node outside any cell has no grant-root stream and records none; a capability authority records its own.
     pub fn configured_provenance(&self, database: &str) -> Result<Option<rtdb_domain::admission::PermitProvenance>> {
@@ -801,16 +801,19 @@ impl Principal {
             AccountProof::Proved | AccountProof::EmbeddedOwner => {
                 let actor = self.stable_actor(&cell.realm).ok_or_else(authentication_required)?;
                 let grant = policy.grant_id_on(&actor, database);
+                let actor = actor.actor_key(&cell.realm).ok_or_else(authentication_required)?;
                 PermitOrigin::Configured { actor, grant }
             }
             AccountProof::Named => {
                 let AccountIdentity::Local { name, incarnation: Some(incarnation) } = account else {
                     return Err(authentication_required());
                 };
-                let (name, incarnation) = (name.as_str().to_owned(), *incarnation);
-                let named = rtdb_domain::tenant::TenantSelector::Local { realm: cell.realm.clone(), subject: name.clone(), incarnation };
+                let named = rtdb_domain::tenant::TenantSelector::Local {
+                    realm: cell.realm.clone(), subject: name.as_str().to_owned(), incarnation: *incarnation,
+                };
                 let rule = policy.grant_id_on(&named, database);
-                PermitOrigin::Development { realm: cell.realm.clone(), name, incarnation, rule }
+                let actor = named.actor_key(&cell.realm).ok_or_else(authentication_required)?;
+                PermitOrigin::Development { actor, rule }
             }
         };
         PermitProvenance::recorded(&cell.realm, PermitProvenance::VERSION, position, origin).map(Some)

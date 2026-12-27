@@ -1,5 +1,5 @@
 {
-  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), admission proof-arm matching, authority position round trips and fixed-width byte extraction (admission_rule), and sole pool-target header cardinality (pool_rule).",
+  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), authority arms, authority position round trips and fixed-width byte extraction (admission_rule), and sole pool-target header cardinality (pool_rule).",
   "caller_sources": [
     "rust/crates/wire/src/fields.rs",
     "rust/crates/wire/src/admission.rs",
@@ -32,9 +32,6 @@
     "proof::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::charge_bytes": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::count_step": "rust/crates/wire/src/fields_rule.rs",
-    "proof::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
-    "proof::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
-    "proof::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::authority_form": "rust/crates/wire/src/admission_rule.rs",
     "proof::admission_rule::read_authority": "rust/crates/wire/src/admission_rule.rs",
     "proof::laws::authority_round_trip": "verification/verus/wire_rules/laws.rs",
@@ -50,16 +47,12 @@
     "proof::pool_rule::read_selector": "rust/crates/wire/src/pool_rule.rs",
     "proof::laws::selector_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::laws::selector_reencodes": "verification/verus/wire_rules/laws.rs",
-    "proof::laws::unspecified_proof_is_always_refused": "verification/verus/wire_rules/laws.rs",
-    "proof::laws::admission_proof_separation": "verification/verus/wire_rules/laws.rs",
     "proof::laws::depth_zero_refuses_and_positive_decreases": "verification/verus/wire_rules/laws.rs",
     "proof::laws::charges_are_monotone": "verification/verus/wire_rules/laws.rs",
     "proof::laws::count_step_detects_limit": "verification/verus/wire_rules/laws.rs",
     "proof::laws::counted_siblings": "verification/verus/wire_rules/laws.rs",
     "proof::laws::message_type_distinguishes_map": "verification/verus/wire_rules/laws.rs",
     "proof::laws::sole_header_requires_exactly_one": "verification/verus/wire_rules/laws.rs",
-    "proof::admission_rule::read_proof": "rust/crates/wire/src/admission_rule.rs",
-    "proof::laws::proof_round_trip": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::field_route": "rust/crates/wire/src/fields_rule.rs",
     "proof::laws::child_route_preserves_index": "verification/verus/wire_rules/laws.rs",
     "proof::fields_rule::frame_fits": "rust/crates/wire/src/fields_rule.rs",
@@ -116,13 +109,13 @@
       "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"let grant = authority_form(arm, &identifier);","replace":"let grant = authority_form(arm, &fields.source);"}],
       "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"permit_frames_preserve_distinct_identities","category":"assertion failed"}]
     },
-    "development_rule_written_as_proved": {
-      "defect": "The writer upgrades the proof level of a named local account.",
+    "development_rule_written_as_a_grant": {
+      "defect": "The writer records a named account under a configured grant.",
       "mutate": [
         {
           "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "AuthorityArm::DevelopmentRule => ActorProof::Named,",
-          "replace": "AuthorityArm::DevelopmentRule => ActorProof::Proved,"
+          "find": "    AuthorityForm { arm, identifier: identifier.as_slice() }",
+          "replace": "    let _ = arm;\n    AuthorityForm { arm: AuthorityArm::ConfiguredGrant, identifier: identifier.as_slice() }"
         }
       ],
       "expect": [
@@ -459,79 +452,6 @@
       "mutate": [{"file":"verification/verus/wire_rules/laws.rs","find":"let (second, right) = count_step(first, most);","replace":"let (second, right) = count_step(prior, most);"}],
       "expect": [{"file":"verification/verus/wire_rules/laws.rs","function":"counted_siblings","category":"assertion failed"}]
     },
-    "proof_wire_number_swaps_proved_and_named": {
-      "defect": "`proof_wire_number` encodes `Named` as `Proved`.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "        ActorProof::Proved => PROOF_PROVED,\n        ActorProof::Named => PROOF_NAMED,\n    }\n}\n\n/// Whether `wire_proof`",
-          "replace": "        ActorProof::Proved => PROOF_PROVED,\n        ActorProof::Named => PROOF_PROVED,\n    }\n}\n\n/// Whether `wire_proof`"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "function": "proof_wire_number",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "is_proved_wire_accepts_named": {
-      "defect": "`is_proved_wire` accepts `PROOF_NAMED` as a proved actor.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "    wire_proof == PROOF_PROVED",
-          "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "function": "is_proved_wire",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "authority_admits_nonlocal_development": {
-      "defect": "`authority_admits` allows a non-local actor for a development rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,\n    }\n}",
-          "replace": "pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {\n    match arm {\n        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,\n        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "function": "authority_admits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "authority_admits_contract_is_dropped": {
-      "defect": "`authority_admits` stops promising equality with `authority_admits_spec`.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "ensures out == authority_admits_spec(arm, wire_proof as int, is_local)",
-          "replace": "ensures wire_proof == 0 ==> !out"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/wire_rules/laws.rs",
-          "function": "admission_proof_separation",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "function": "read_authority",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "exact_bytes_skips_last_byte": {
       "defect": "`exact_bytes` fails to copy the final byte of the slice.",
       "mutate": [
@@ -614,40 +534,6 @@
         {
           "file": "verification/verus/wire_rules/laws.rs",
           "function": "sole_header_requires_exactly_one",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "named_decodes_as_proved": {
-      "defect": "The decoder upgrades a named actor.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "        Some(ActorProof::Named)\n    } else {",
-          "replace": "        Some(ActorProof::Proved)\n    } else {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "function": "read_proof",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "decoder_forgets_named_contract": {
-      "defect": "The decoder leaves the named arm unconstrained.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/admission_rule.rs",
-          "find": "out == if wire_proof == PROOF_PROVED",
-          "replace": "wire_proof != PROOF_NAMED ==> out == if wire_proof == PROOF_PROVED"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/wire_rules/laws.rs",
-          "function": "proof_round_trip",
           "category": "assertion failed"
         }
       ]

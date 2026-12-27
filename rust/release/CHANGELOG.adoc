@@ -139,6 +139,16 @@ A key named twice is refused. An open audience, which was always refused, can no
 `ResolveFenceActorRequest.key` is a `CapabilityKey`.
 A local or OIDC account can no longer be admitted through these calls. The genesis databases of a configuration and the operator's `admin create` still take one, for a host that logs its own users in.
 
+=== A record names its actor by one opaque key
+
+`rtdb.admission.v1` no longer describes accounts: `Local`, `Oidc`, `Actor` and `Proof` are gone, and `PermitProvenance.actor` is a `CapabilityKey`.
+For the holder of an assigned key it is that key's digest, as before.
+For an account it is the SHA-256 of `rtdb.authz/account-key/v1`, a zero byte and the account's whole identity in the encoding of the tenant audience.
+Whether the account proved itself is told by the authority beside it: only `development_rule_id` admits one that was merely named.
+The digest that revokes an actor for good is made from this key, so an actor revoked by an earlier build has to be revoked again.
+`MemberReadDelegation`, which only nodes of one pool exchange, carries `account` in place of `admission`.
+Databases and Control records of an earlier build are not read: reset them.
+
 === A census counts what is there, and no longer over time
 
 `LogicalCensus` answers the live keys and the logical bytes of each group at a cut, and nothing else.

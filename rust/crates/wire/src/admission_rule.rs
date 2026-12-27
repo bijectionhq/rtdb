@@ -1,19 +1,12 @@
 //! Verified admission wire rules for [`crate::admission`].
 //!
-//! Decides proof-variant requirements for proved vs development-rule origins and exact fixed-width byte extraction.
+//! Decides which authority arm and identifier a record carries, and exact fixed-width byte extraction.
 //! Mounted by Verus area `wire_rules`.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// Wire discriminant of `rtdb.admission.v1.Proof::Proved`.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const PROOF_PROVED: i32 = 1;
-/// Wire discriminant of `rtdb.admission.v1.Proof::Named`.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const PROOF_NAMED: i32 = 2;
 
 /// Which authority arm a recorded admission carries.
 #[derive(Clone, Copy)]
@@ -26,37 +19,12 @@ pub enum AuthorityArm {
     DevelopmentRule,
 }
 
-/// Which wire proof level an actor carries.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum ActorProof {
-    Proved,
-    Named,
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn proof_wire_spec(actor_proof: ActorProof) -> i32 {
-    match actor_proof {
-        ActorProof::Proved => PROOF_PROVED,
-        ActorProof::Named => PROOF_NAMED,
-    }
-}
-
-// lean-link: wire_permit = RTDB.Trust.WirePermit.proofFits
-pub open spec fn authority_admits_spec(arm: AuthorityArm, wire_proof: int, is_local: bool) -> bool {
-    match arm {
-        AuthorityArm::ConfiguredGrant => wire_proof == 1,
-        AuthorityArm::ChainMember => wire_proof == 1,
-        AuthorityArm::DevelopmentRule => wire_proof == 2 && is_local,
-    }
-}
-
 // lean-link: wire_permit = RTDB.Trust.WirePermit.authorityFrame
-pub open spec fn read_authority_spec(arm: AuthorityArm, number: int, is_local: bool, width: nat) -> bool {
-    authority_admits_spec(arm, number, is_local) && width == 32
+pub open spec fn read_authority_spec(width: nat) -> bool {
+    width == 32
 }
 
 // lean-link: wire_permit = RTDB.Trust.WirePermit.positionFrame
@@ -64,46 +32,6 @@ pub open spec fn read_position_spec(source: nat, incarnation: nat, version: Opti
     version is Some && source == 32 && incarnation == 16
 }
 
-}
-
-/// Wire discriminant for `actor_proof`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == proof_wire_spec(actor_proof)))]
-pub fn proof_wire_number(actor_proof: ActorProof) -> i32 {
-    match actor_proof {
-        ActorProof::Proved => PROOF_PROVED,
-        ActorProof::Named => PROOF_NAMED,
-    }
-}
-
-/// Whether `wire_proof` is the proved actor arm (`PROOF_PROVED`).
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> wire_proof == PROOF_PROVED))]
-pub fn is_proved_wire(wire_proof: i32) -> bool {
-    wire_proof == PROOF_PROVED
-}
-
-/// Unspecified and unrecognized numbers carry no proof.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if wire_proof == PROOF_PROVED { Some(ActorProof::Proved) }
-        else if wire_proof == PROOF_NAMED { Some(ActorProof::Named) }
-        else { None },
-))]
-pub fn read_proof(wire_proof: i32) -> Option<ActorProof> {
-    if is_proved_wire(wire_proof) {
-        Some(ActorProof::Proved)
-    } else if wire_proof == PROOF_NAMED {
-        Some(ActorProof::Named)
-    } else {
-        None
-    }
-}
-
-/// Whether `wire_proof` and `is_local` satisfy the admission requirements of `arm`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == authority_admits_spec(arm, wire_proof as int, is_local)))]
-pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {
-    match arm {
-        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,
-        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,
-    }
 }
 
 /// The wire image retains every byte, including leading and trailing zeros.
@@ -157,36 +85,28 @@ pub fn exact_bytes<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
     Some(arr)
 }
 
-/// The actor proof and the authority oneof travel in separate protobuf messages.
+/// The arm says how the actor was admitted: a configured grant and a chain only ever admit a proved one, and a development
+/// rule one that was only named.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct AuthorityForm<'a> {
     pub arm: AuthorityArm,
-    pub proof: i32,
     pub identifier: &'a [u8],
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.arm == arm,
     out.identifier@ == identifier@,
-    out.proof == if arm is DevelopmentRule { PROOF_NAMED } else { PROOF_PROVED },
 ))]
 pub(crate) fn authority_form(arm: AuthorityArm, identifier: &[u8; 32]) -> AuthorityForm<'_> {
-    let level = match arm {
-        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => ActorProof::Proved,
-        AuthorityArm::DevelopmentRule => ActorProof::Named,
-    };
-    AuthorityForm { arm, proof: proof_wire_number(level), identifier: identifier.as_slice() }
+    AuthorityForm { arm, identifier: identifier.as_slice() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> read_authority_spec(form.arm, form.proof as int, is_local, form.identifier@.len()),
+    out is Some <==> read_authority_spec(form.identifier@.len()),
     out matches Some(pair) ==> pair.0 == form.arm && pair.1@ == form.identifier@,
 ))]
-pub(crate) fn read_authority(form: AuthorityForm<'_>, is_local: bool) -> Option<(AuthorityArm, [u8; 32])> {
-    if !authority_admits(form.arm, form.proof, is_local) {
-        return None;
-    }
+pub(crate) fn read_authority(form: AuthorityForm<'_>) -> Option<(AuthorityArm, [u8; 32])> {
     Some((form.arm, exact_bytes(form.identifier)?))
 }
 

@@ -39,7 +39,7 @@
         "rust/crates/trust/src/actor.rs"
       ],
       "require": {
-        "actor digest purposes have distinct domain prefixes": "(?s)const RECEIPT_OWNER: &\\[u8\\] = b\"rtdb\\.auth/receipt-key-owner/v1\\\\0\";\\s*const RECEIPT_CANDIDATE: &\\[u8\\] = b\"rtdb\\.authz/receipt-actor/v1\\\\0\";\\s*const TERMINAL_ACTOR: &\\[u8\\] = b\"rtdb\\.authz/terminal-actor/v1\\\\0\";\\s*const FENCE_ACTOR: &\\[u8\\] = b\"rtdb\\.fence/actor/v1\\\\0\";.*?Purpose::ReceiptOwner => RECEIPT_OWNER,\\s*Purpose::ReceiptCandidate => RECEIPT_CANDIDATE,\\s*Purpose::TerminalRevocation => TERMINAL_ACTOR,\\s*Purpose::FenceActor => FENCE_ACTOR,\\s*\\};\\s*layout::of_actor\\(domain, &actor\\.identity\\(\\)\\)"
+        "actor digest purposes have distinct domain prefixes": "(?s)const RECEIPT_OWNER: &\\[u8\\] = b\"rtdb\\.auth/receipt-key-owner/v1\\\\0\";\\s*const RECEIPT_CANDIDATE: &\\[u8\\] = b\"rtdb\\.authz/receipt-actor/v1\\\\0\";\\s*const TERMINAL_ACTOR: &\\[u8\\] = b\"rtdb\\.authz/terminal-actor/v1\\\\0\";\\s*const FENCE_ACTOR: &\\[u8\\] = b\"rtdb\\.fence/actor/v1\\\\0\";.*?Purpose::ReceiptOwner => RECEIPT_OWNER,\\s*Purpose::ReceiptCandidate => RECEIPT_CANDIDATE,\\s*Purpose::FenceActor => FENCE_ACTOR,\\s*\\};\\s*layout::of_actor\\(domain, &actor\\.identity\\(\\)\\).*?layout::of_actor\\(TERMINAL_ACTOR, &actor\\.identity\\(\\)\\)"
       }
     }
   ]

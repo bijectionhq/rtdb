@@ -24,7 +24,7 @@ use rtdb_store::{removable_family, register::{
     Attempts, Exchanged, Identified, PreparedDelete, RemovableRegister, Ruling, SendOutcome,
     UpdateOutcome, WriteId, WriteSettlement, unsettled,
 }};
-use rtdb_trust::actor::{Purpose, digest};
+use rtdb_trust::actor::{Purpose, digest, terminal_revocation};
 use rtdb_value::{
     error::{Anomaly, Result},
     hash::Digest as ActorDigest,
@@ -135,6 +135,12 @@ impl ReceiptBirthOwner {
         birth_key(cell, &digest(Purpose::ReceiptOwner, &self.actor), &self.issued_key)
     }
 
+    /// Where Control records that this owner's actor is revoked for good.
+    fn revocation(&self, cell: &Cell) -> Result<ActorDigest> {
+        let realm = CellName::try_from(cell.as_str().to_owned())?;
+        Ok(terminal_revocation(&self.actor.actor_key(&realm).ok_or_else(not_admitted)?))
+    }
+
     fn row(&self, birth: ReceiptBirth) -> ReceiptBirthRow {
         ReceiptBirthRow { owner: digest(Purpose::ReceiptOwner, &self.actor), issued_key: self.issued_key.clone(), birth }
     }
@@ -145,7 +151,7 @@ impl ReceiptBirthOwner {
         if lapsed(horizon, floor) {
             return Err(rtdb_tx::ledger::expired_key(horizon).with_prior_use_unknown());
         }
-        let actor = digest(Purpose::TerminalRevocation, &self.actor);
+        let actor = self.revocation(cell).map_err(Anomaly::with_prior_use_unknown)?;
         control.claim_with_terminal_revocations(cell, |snapshot| {
             if snapshot.get(&actor).is_some() { return Err(not_admitted()); }
             prepared
@@ -807,7 +813,7 @@ impl ControlRecords {
                 return Err(not_admitted());
             }
 
-            let actor = digest(Purpose::TerminalRevocation, &owner.actor);
+            let actor = owner.revocation(cell)?;
             let row = owner.row(birth);
             let created = self.order_with_terminal_revocations(cell, |snapshot| {
                 if snapshot.get(&actor).is_some() { return Err(not_admitted()); }
@@ -1067,7 +1073,7 @@ mod tests {
         let absent = owner("ada", 2);
         assert_eq!(records.receipt_birth(&cell, &absent).await.unwrap(), None);
 
-        records.revoke_principal(&cell, digest(Purpose::TerminalRevocation, &holder.actor)).await.unwrap();
+        records.revoke_principal(&cell, holder.revocation(&cell).unwrap()).await.unwrap();
         let withheld = holder.claim(&records, &cell, Ok(prepared)).await.unwrap_err();
         let withheld_miss = absent.claim(&records, &cell, Ok(None::<ReceiptBirth>)).await.unwrap_err();
         for error in [withheld, withheld_miss] {

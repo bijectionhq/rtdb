@@ -1049,8 +1049,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-          "find": "    of_pool && holds_right && match key {",
-          "replace": "    of_pool && match key {"
+          "find": "    of_pool && holds_right && match actor {",
+          "replace": "    of_pool && match actor {"
         }
       ],
       "expect": [
@@ -1061,13 +1061,13 @@
         }
       ]
     },
-    "a_delegate_borrows_a_key": {
-      "defect": "A delegation names the actor of another key than its chain.",
+    "a_delegate_reads_for_nobody": {
+      "defect": "A delegation that names no account reads under a chain without a holder.",
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
-          "find": "        ActorKey::Another => false,",
-          "replace": "        ActorKey::Another => true,"
+          "find": "        DelegateActor::Nobody => false,",
+          "replace": "        DelegateActor::Nobody => true,"
         }
       ],
       "expect": [

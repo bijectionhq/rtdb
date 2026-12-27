@@ -7891,13 +7891,11 @@ async fn two_writers_with_different_seals_of_one_restore_publish_the_evidence_ke
 /// `request` as a Permit whose authority stood at `version` admitted it, under one client tag.
 fn admitted(request: GuardedWrite, version: u64) -> GuardedWrite {
     use rtdb_domain::{
-        admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::{AccountIncarnation, TenantSelector},
+        admission::{AuthorityPosition, PermitOrigin, PermitProvenance}, names::CellName, tenant::ActorKey,
     };
 
     let realm = CellName::try_from("cell".to_owned()).unwrap();
-    let actor = TenantSelector::Local {
-        realm: realm.clone(), subject: "writer".into(), incarnation: AccountIncarnation::from_bytes([1; 16]),
-    };
+    let actor = ActorKey { cell: realm.clone(), digest: [9; 32] };
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], version).unwrap(), PermitOrigin::Configured { actor, grant: [3; 32] },
     ).unwrap();

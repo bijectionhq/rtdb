@@ -15,13 +15,15 @@ mod renaming;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tenant_step;
 
-use layout::Identity;
+use layout::{Identity, put_identity};
 use renaming::{Kind as SelectorKind, Names, Renaming, rename};
 use tenant_step as step;
-pub(crate) use tenant_step::{PROVENANCE_VERSION, RecordedActor, position_stands, recordable};
+pub(crate) use tenant_step::{PROVENANCE_VERSION, position_stands, recordable};
 
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
+    framing::Framing,
+    hashing::Hashing,
     ordered_hex::hex_bytes,
     uri::UriParts,
 };
@@ -72,7 +74,40 @@ pub enum TenantMember<'a> {
     CapabilityKey { cell: &'a CellName, key_digest: [u8; 32] },
 }
 
+/// The domain under which an account's whole identity becomes its opaque key.
+const ACCOUNT_KEY: &[u8] = b"rtdb.authz/account-key/v1\0";
+
+/// Who acted, as a record or a relay tells it: a Cell and one digest. The holder of an assigned key is that key. An account is
+/// the digest of its whole identity, its realm or issuer and its incarnation included, so a record tells no account system,
+/// name or issuer, and a name given to another person is another actor. Whoever holds the identity finds its records by
+/// deriving the same key ([`TenantSelector::actor_key`]). Nobody reads the identity back out of it.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ActorKey {
+    pub cell: CellName,
+    pub digest: [u8; 32],
+}
+
+impl ActorKey {
+    pub fn identity(&self) -> Identity<'_> { Identity::Key { cell: self.cell.as_str().as_bytes(), digest: &self.digest } }
+
+    /// The member that this key names. [`TenantSelectors::admits`] finds an account by it too.
+    pub fn member(&self) -> TenantMember<'_> { TenantMember::CapabilityKey { cell: &self.cell, key_digest: self.digest } }
+}
+
 impl TenantSelector {
+    /// The opaque key of this actor in `realm`. None for a selector that names nobody there.
+    pub fn actor_key(&self, realm: &CellName) -> Option<ActorKey> {
+        let digest = match self.member_in(realm)? {
+            TenantMember::CapabilityKey { key_digest, .. } => key_digest,
+            TenantMember::Local { .. } | TenantMember::Oidc { .. } => {
+                let mut account = Framing::new(ACCOUNT_KEY);
+                put_identity(&mut account, &self.identity());
+                Hashing::new(account.into_bytes().as_slice()).finish()
+            }
+        };
+        Some(ActorKey { cell: realm.clone(), digest })
+    }
+
     /// This identity by the bytes of its names, for a hash.
     pub fn identity(&self) -> Identity<'_> {
         match self {
@@ -211,8 +246,15 @@ impl TenantSelectors {
         Self::deserialize(deserializer).map(Some)
     }
 
+    /// Whether the audience names `member`. A key also stands for the account that it is the opaque key of: a pool member
+    /// that reads for an account is told no more of it. No holder proves a key that is an account's digest.
     pub fn admits(&self, realm: &CellName, member: TenantMember<'_>) -> bool {
-        TenantSelector::from_member(realm, member).is_some_and(|selector| self.0.contains(&selector))
+        let Some(selector) = TenantSelector::from_member(realm, member) else { return false };
+        self.0.contains(&selector) || match selector {
+            TenantSelector::CapabilityKey { key_digest, .. } =>
+                self.0.iter().filter_map(|named| named.actor_key(realm)).any(|key| key.digest == key_digest),
+            TenantSelector::Local { .. } | TenantSelector::Oidc { .. } => false,
+        }
     }
 
     pub fn contains_audience(&self, audience: &Self) -> bool {
@@ -462,6 +504,35 @@ mod tests {
         assert!(!audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: second }));
         assert!(!audience.admits(&realm, TenantMember::Local { subject: "alice", incarnation: AccountIncarnation::ROOT }));
         assert!(!audience.contains_audience(&TenantSelectors::for_local(realm, "alice", second, None).unwrap()));
+    }
+
+    #[test]
+    fn an_opaque_key_stands_for_one_exact_account_in_its_own_cell() {
+        let (home, other) = (cell("home"), cell("other"));
+        let local = |realm: &CellName, subject: &str, byte| TenantSelector::Local {
+            realm: realm.clone(), subject: subject.into(), incarnation: AccountIncarnation::from_bytes([byte; 16]),
+        };
+        let oidc = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "alice".into() };
+        let holder = TenantSelector::CapabilityKey { cell: home.clone(), key_digest: [7; 32] };
+        let alice = local(&home, "alice", 1);
+        let others = [
+            local(&home, "alice", 2), local(&home, "bob", 1), oidc("https://issuer.example"), oidc("https://issuer.example/"), holder.clone(),
+        ];
+
+        assert_eq!(holder.actor_key(&home).unwrap(), ActorKey { cell: home.clone(), digest: [7; 32] }, "a holder is its key");
+        assert_eq!(alice.actor_key(&other), None);
+        assert_eq!(local(&home, " ", 1).actor_key(&home), None);
+        let key = alice.actor_key(&home).unwrap();
+        let distinct: BTreeSet<_> = others.iter().chain([&alice]).map(|actor| actor.actor_key(&home).unwrap()).collect();
+        assert_eq!(distinct.len(), others.len() + 1);
+
+        let audience = TenantSelectors::provision(alice, None).unwrap();
+        assert!(audience.admits(&home, key.member()));
+        let elsewhere = ActorKey { cell: other.clone(), digest: key.digest };
+        assert!(!audience.admits(&home, elsewhere.member()) && !audience.admits(&other, elsewhere.member()));
+        for actor in others {
+            assert!(!audience.admits(&home, actor.actor_key(&home).unwrap().member()));
+        }
     }
 
     #[test]

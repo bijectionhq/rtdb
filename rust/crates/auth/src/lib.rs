@@ -318,6 +318,25 @@ impl AuthConfig {
         Ok(hash_policy_ids(&ids))
     }
 
+    /// The account of `realm` that this configuration knows and whose opaque key is `actor`. A record names an account by
+    /// that key alone, so the configuration derives the key of each account that it lists.
+    fn listed_account(
+        &self, realm: &rtdb_domain::names::CellName, actor: &rtdb_domain::tenant::ActorKey,
+    ) -> Option<rtdb_domain::tenant::TenantSelector> {
+        use rtdb_domain::tenant::TenantSelector;
+
+        let local = |subject: &str, incarnation| TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned(), incarnation };
+        let listed: Box<dyn Iterator<Item = TenantSelector> + '_> = match self {
+            Self::Disabled => Box::new(std::iter::empty()),
+            Self::SingleRootUser { .. } | Self::InsecureLocalRoot => Box::new(std::iter::once(local(ROOT_USERNAME, AccountIncarnation::ROOT))),
+            Self::UserList { users, .. } => Box::new(users.iter().map(move |(name, account)| local(name, account.incarnation))),
+            Self::OpenIdConnect(config) => Box::new(config.grants.keys().map(|subject| TenantSelector::Oidc {
+                issuer: config.issuer_url.clone(), subject: subject.clone(),
+            })),
+        };
+        listed.into_iter().find(|account| account.actor_key(realm).as_ref() == Some(actor))
+    }
+
     /// The configured access policy of `actor` in `realm`, if this configuration names that account: for a local account,
     /// the same name at the same incarnation, so a name given to another person leaves nothing its predecessor recorded
     /// covered by the new grants.
@@ -396,8 +415,9 @@ impl RecordedConfiguredPolicy {
 }
 
 impl rtdb_trust::authorization::RecordedWriteCoverage for RecordedConfiguredPolicy {
-    fn covers_write(&self, actor: &rtdb_domain::tenant::TenantSelector, labels: &[Vec<u8>]) -> bool {
-        let Ok(Some(policy)) = self.config.account_policy(&self.realm, actor) else { return false };
+    fn covers_write(&self, actor: &rtdb_domain::tenant::ActorKey, labels: &[Vec<u8>]) -> bool {
+        let Some(account) = self.config.listed_account(&self.realm, actor) else { return false };
+        let Ok(Some(policy)) = self.config.account_policy(&self.realm, &account) else { return false };
         let grant = policy.grant_on(&self.database);
         let (all, each) = match &grant.labels {
             LabelCoverage::All => (true, true),
@@ -1023,7 +1043,8 @@ mod tests {
             })].into())].into(),
         };
         let write = RightSet::only(Right::Write);
-        let alice = TenantSelector::Local { realm: realm.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
+        let alice = TenantSelector::Local { realm: realm.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }
+            .actor_key(&realm).unwrap();
         let decide = |config: AuthConfig, labels: &[Vec<u8>]| {
             let digest = config.policy_digest(&realm).unwrap();
             RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &digest).unwrap()
@@ -1035,7 +1056,9 @@ mod tests {
         let scoped = LabelCoverage::Only(ScopeGrant { read: Default::default(), write: [b"eu".to_vec()].into() });
         assert!(decide(with(write, scoped.clone()), &[b"eu".to_vec()]));
         assert!(!decide(with(write, scoped), &[b"us".to_vec()]), "a narrowed write scope withdraws an uncovered label");
-        let other = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
+        let elsewhere = CellName::try_from("other".to_owned()).unwrap();
+        let other = TenantSelector::Local { realm: elsewhere.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) }
+            .actor_key(&elsewhere).unwrap();
         let config = with(write, LabelCoverage::All);
         let digest = config.policy_digest(&realm).unwrap();
         let policy = RecordedConfiguredPolicy::verified(Arc::new(config.clone()), realm.clone(), "orders".into(), &digest).unwrap();
@@ -1046,6 +1069,13 @@ mod tests {
         let digest = reassigned.policy_digest(&realm).unwrap();
         let policy = RecordedConfiguredPolicy::verified(Arc::new(reassigned), realm.clone(), "orders".into(), &digest).unwrap();
         assert!(!policy.covers_write(&alice, &[]), "the same grant to a reassigned name covers nothing its predecessor recorded");
+        let root = |realm: &CellName| TenantSelector::Local {
+            realm: realm.clone(), subject: ROOT_USERNAME.to_owned(), incarnation: AccountIncarnation::ROOT,
+        }.actor_key(realm).unwrap();
+        let digest = AuthConfig::InsecureLocalRoot.policy_digest(&realm).unwrap();
+        let policy = RecordedConfiguredPolicy::verified(Arc::new(AuthConfig::InsecureLocalRoot), realm.clone(), "orders".into(), &digest).unwrap();
+        assert!(policy.covers_write(&root(&realm), &[]));
+        assert!(!policy.covers_write(&alice, &[]) && !policy.covers_write(&root(&elsewhere), &[]));
         let drift = RecordedConfiguredPolicy::verified(Arc::new(config), realm.clone(), "orders".into(), &[9; 32]).err().unwrap();
         assert_eq!(drift.kind, rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift));
     }
@@ -1099,12 +1129,13 @@ mod tests {
         let provenance = alice.configured_provenance("orders").unwrap().unwrap();
         let actor = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "alice".into(), incarnation: AccountIncarnation::from_bytes([1; 16]) };
         assert_eq!(provenance.origin(), &PermitOrigin::Configured {
-            grant: rtdb_trust::actor::configured_grant(&actor, "orders", rights, &LabelCoverage::All, false), actor,
+            grant: rtdb_trust::actor::configured_grant(&actor, "orders", rights, &LabelCoverage::All, false),
+            actor: actor.actor_key(&realm).unwrap(),
         });
         assert_eq!(provenance.position(), AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3).unwrap());
         let named = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
         assert!(matches!(named.configured_provenance("orders").unwrap().unwrap().origin(),
-            PermitOrigin::Development { name, incarnation, .. } if name == "alice" && *incarnation == AccountIncarnation::from_bytes([1; 16])), "a named account records a development origin");
+            PermitOrigin::Development { actor: recorded, .. } if *recorded == actor.actor_key(&realm).unwrap()), "a named account records a development origin");
 
         *recorded.0.lock().unwrap() = [9; 32];
         let drift = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::ConfigurationDrift);

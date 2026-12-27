@@ -3,7 +3,7 @@
 use rtdb_value::{hash::Digest as ActorDigest};
 
 use rtdb_domain::admission::{PermitOrigin};
-use rtdb_domain::{names::CellName, tenant::TenantSelector};
+use rtdb_domain::{names::CellName, tenant::{ActorKey, TenantSelector}};
 use sha2::{Digest, Sha256};
 
 use crate::{capability::LabelCoverage, rights::RightSet};
@@ -31,7 +31,6 @@ const _: () = {
 pub enum Purpose {
     ReceiptOwner,
     ReceiptCandidate,
-    TerminalRevocation,
     /// The actor half of every fence lineage namespace.
     FenceActor,
 }
@@ -42,11 +41,14 @@ pub fn digest(purpose: Purpose, actor: &TenantSelector) -> ActorDigest {
     let domain = match purpose {
         Purpose::ReceiptOwner => RECEIPT_OWNER,
         Purpose::ReceiptCandidate => RECEIPT_CANDIDATE,
-        Purpose::TerminalRevocation => TERMINAL_ACTOR,
         Purpose::FenceActor => FENCE_ACTOR,
     };
     layout::of_actor(domain, &actor.identity())
 }
+
+/// The terminal Control key of an actor, by the opaque key under which a record names it. Every check of a live caller derives
+/// that key too, so one row revokes the actor and everything that it wrote.
+pub fn terminal_revocation(actor: &ActorKey) -> ActorDigest { layout::of_actor(TERMINAL_ACTOR, &actor.identity()) }
 
 /// The stable identity of one configured grant entry for a proved account.
 /// It commits the account, the configured database key (a name or `*`) and the entry's exact contents, so an edit
@@ -110,7 +112,10 @@ mod tests {
         let ann: Vec<u8> = [&[0][..], &count(2), b"c1", &count(3), b"ann", &[7; 16]].concat();
         let oidc = TenantSelector::Oidc { issuer: "https://i".into(), subject: "bob".into() };
         let key = TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: [3; 32] };
-        assert_eq!(digest(Purpose::TerminalRevocation, &local), hashed(&[b"rtdb.authz/terminal-actor/v1\0", &ann]));
+        let opaque = hashed(&[b"rtdb.authz/account-key/v1\0", &ann]);
+        assert_eq!(local.actor_key(&realm).unwrap().digest, opaque);
+        assert_eq!(terminal_revocation(&local.actor_key(&realm).unwrap()),
+            hashed(&[b"rtdb.authz/terminal-actor/v1\0", &[2], &count(2), b"c1", &opaque]));
         assert_eq!(digest(Purpose::ReceiptOwner, &oidc),
             hashed(&[b"rtdb.auth/receipt-key-owner/v1\0", &[1], &count(9), b"https://i", &count(3), b"bob"]));
         assert_eq!(digest(Purpose::FenceActor, &key), hashed(&[b"rtdb.fence/actor/v1\0", &[2], &count(2), b"c1", &[3; 32]]));
@@ -124,7 +129,7 @@ mod tests {
         assert_eq!(configured_grant(&local, "*", rights, &LabelCoverage::All, false), hashed(&[
             b"rtdb.authz/configured-grant/v1\0", &ann, &count(1), b"*", &rights.bits().to_be_bytes(), &[0], &[0],
         ]));
-        assert_eq!(authority_revocation(&realm, &PermitOrigin::Capability { actor: key, member: [9; 32] }),
+        assert_eq!(authority_revocation(&realm, &PermitOrigin::Capability { actor: key.actor_key(&realm).unwrap(), member: [9; 32] }),
             hashed(&[b"rtdb.authz/terminal-authority/v1\0", &[1], &count(2), b"c1", &[9; 32]]));
     }
 
@@ -150,7 +155,7 @@ mod tests {
             configured_grant(&local, "orders", read, &scoped(b"a"), false),
             configured_grant(&local, "orders", read, &scoped(b"b"), false),
             configured_grant(&local, "orders", read, &LabelCoverage::All, true),
-            digest(Purpose::TerminalRevocation, &local),
+            digest(Purpose::ReceiptOwner, &local),
         ];
         let distinct: std::collections::BTreeSet<_> = others.iter().chain([&base]).collect();
         assert_eq!(distinct.len(), others.len() + 1);
@@ -167,10 +172,14 @@ mod tests {
         let oidc = |issuer: &str| TenantSelector::Oidc { issuer: issuer.to_owned(), subject: "service".to_owned() };
         let key = |cell: &CellName| TenantSelector::CapabilityKey { cell: cell.clone(), key_digest: [17; 32] };
         let actors = [local(&east), holder(&east, 2), local(&west), oidc("https://issuer.example/"), oidc("https://issuer.example"), key(&east), key(&west)];
-        let addresses: std::collections::BTreeSet<_> = actors.iter().map(|actor| digest(Purpose::TerminalRevocation, actor)).collect();
+        let revoked = |actor: &TenantSelector| {
+            let named = [&east, &west].into_iter().find_map(|cell| actor.actor_key(cell)).unwrap();
+            terminal_revocation(&named)
+        };
+        let addresses: std::collections::BTreeSet<_> = actors.iter().map(revoked).collect();
         assert_eq!(addresses.len(), actors.len());
         for actor in &actors {
-            let terminal = digest(Purpose::TerminalRevocation, actor);
+            let terminal = revoked(actor);
             let owner = digest(Purpose::ReceiptOwner, actor);
             let candidate = digest(Purpose::ReceiptCandidate, actor);
             assert_ne!(terminal, owner);

@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::member_step::{admits_client, admits_delegate, cursor_fits, reads_at, stands, work, ActorKey, ClientClaim, Seat};
+use crate::member_step::{admits_client, admits_delegate, cursor_fits, reads_at, stands, work, ClientClaim, DelegateActor, Seat};
 use crate::member_reply::{answers, completes, page_budget, routed, rows_left, Reply};
 use crate::member_step::{probe_basis, probe_results, probe_shape, read_live_point, read_probe_point, release_probe, write_probe_point};
 
@@ -336,11 +336,11 @@ pub(crate) fn an_unknown_caller_needs_a_delegation(routed: bool) {
 }
 
 /// Neither authority reads a member without the right.
-pub(crate) fn no_member_is_read_without_the_right(claim: ClientClaim, of_pool: bool, key: ActorKey)
+pub(crate) fn no_member_is_read_without_the_right(claim: ClientClaim, of_pool: bool, actor: DelegateActor)
     requires !claim.holds_right,
 {
     let client = admits_client(claim);
-    let delegate = admits_delegate(of_pool, false, key);
+    let delegate = admits_delegate(of_pool, false, actor);
     assert(!client && !delegate);
 }
 

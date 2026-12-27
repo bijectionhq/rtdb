@@ -11,32 +11,32 @@
     {
       "paths": ["rust/proto/data/read_results.proto"],
       "require": {
-        "the signed member actor replaces the retired unqualified principal field": "(?s)message MemberReadDelegation \\{\\s*reserved 1;\\s*reserved \"principal\";[^}]*rtdb\\.admission\\.v1\\.Actor admission = 7;"
+        "the signed delegation tells an account by its opaque key alone": "(?s)message MemberReadDelegation \\{\\s*reserved 1;\\s*reserved \"principal\";[^}]*optional rtdb\\.admission\\.v1\\.CapabilityKey account = 7;"
       }
     },
     {
       "paths": ["rust/crates/wire/src/admission.rs"],
       "require": {
-        "delegated actor decoding requires the proved arm and checks the realm": "(?s)fn open_proved_actor\\(.*?if !matches!\\(read_proof\\(wire\\.proof\\), Some\\(ActorProof::Proved\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let actor = decode_actor_identity\\(wire\\)\\?;\\s*actor\\.member_in\\(realm\\)\\.ok_or_else\\(invalid\\)\\?;"
+        "a delegated account is an exact key of the receiving cell": "read_actor\\(wire\\)\\.filter\\(\\|actor\\| actor\\.cell == \\*realm\\)\\.ok_or_else\\(invalid\\)"
       }
     },
     {
       "paths": ["rust/crates/adapter-api/src/evidence/member_read.rs"],
       "require": {
-        "member admission commits actor and grant under new signature and probe domains": "(?s)const DOMAIN: SigningDomain = SigningDomain::MemberRead;.*?Sha256::digest\\(unsigned\\.encode_to_vec\\(\\)\\).*?new_with_prefix\\(b\"rtdb\\.data\\.v1/descendant-binding-probe/v2\\\\0\"\\).*?pub fn verify\\(.*?\\|\\| !super::pool_step::delegated\\(\\s*statement\\.digest == digest\\(delegation\\),.*?open_proved_actor\\(delegation\\.admission\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?, &realm\\)"
+        "member admission commits actor and grant under new signature and probe domains": "(?s)const DOMAIN: SigningDomain = SigningDomain::MemberRead;.*?Sha256::digest\\(unsigned\\.encode_to_vec\\(\\)\\).*?new_with_prefix\\(b\"rtdb\\.data\\.v1/descendant-binding-probe/v2\\\\0\"\\).*?pub fn verify\\(.*?\\|\\| !super::pool_step::delegated\\(\\s*statement\\.digest == digest\\(delegation\\),.*?account: account\\(delegation, &realm\\)\\?"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/data/service/family_subjects.rs"],
       "require": {
-        "the issuing node copies only the authenticated actor after checking the proved leaf key": "(?s)fn delegating_actor\\(.*?if admitted\\.origin\\(\\)\\.proof\\.key\\(\\) != Some\\(capability\\.subject_key\\(\\)\\).*?admitted\\.principal\\(\\)\\.tenant_member\\(\\)\\.ok_or\\(ProtectedRowUnreadable\\)\\?;\\s*rtdb_wire::admission::proved_actor\\(capability\\.cell\\(\\), member\\)",
-        "the receiver verifies the pool proof before binding the holder and stable member key": "(?s)async fn member_authority.*?let delegation = member_read::verify\\(.*?let key = chain\\.unverified_leaf\\(\\)\\.map_err\\(member_error\\)\\?\\.subject_key;\\s*let capability = roots\\.admit\\(&chain, key, now\\)\\.map_err\\(member_error\\)\\?;.*?match delegation\\.actor\\(\\) \\{\\s*TenantSelector::CapabilityKey \\{ key_digest, \\.\\. \\} if capability\\.tenant_member_key\\(\\) == Some\\(\\*key_digest\\) => ActorKey::OfChain,\\s*TenantSelector::CapabilityKey \\{ \\.\\. \\} => ActorKey::Another,.*?if !admits_delegate\\(capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.rights\\(\\)\\.contains\\(needed\\), actor\\)"
+        "the issuing node tells only the authenticated actor after checking the proved leaf key": "(?s)fn delegating_account\\(.*?if admitted\\.origin\\(\\)\\.proof\\.key\\(\\) != Some\\(capability\\.subject_key\\(\\)\\).*?let actor = admitted\\.principal\\(\\)\\.stable_actor\\(capability\\.cell\\(\\)\\)\\.ok_or\\(ProtectedRowUnreadable\\)\\?;\\s*match actor \\{\\s*TenantSelector::CapabilityKey \\{ key_digest, \\.\\. \\} if capability\\.tenant_member_key\\(\\) == Some\\(key_digest\\) => Ok\\(None\\),\\s*TenantSelector::CapabilityKey \\{ \\.\\. \\} => Err\\(ProtectedRowUnreadable\\.into\\(\\)\\),",
+        "the receiver verifies the pool proof before it takes the holder from the chain": "(?s)async fn member_authority.*?let delegation = member_read::verify\\(.*?let key = chain\\.unverified_leaf\\(\\)\\.map_err\\(member_error\\)\\?\\.subject_key;\\s*let capability = roots\\.admit\\(&chain, key, now\\)\\.map_err\\(member_error\\)\\?;.*?match \\(delegation\\.account\\(\\), capability\\.tenant_member_key\\(\\)\\) \\{\\s*\\(Some\\(_\\), _\\) => DelegateActor::Account,\\s*\\(None, Some\\(_\\)\\) => DelegateActor::OfChain,\\s*\\(None, None\\) => DelegateActor::Nobody,.*?if !admits_delegate\\(capability\\.pool\\(\\)\\.as_str\\(\\) == pool, capability\\.rights\\(\\)\\.contains\\(needed\\), actor\\)"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"],
       "require": {
-        "descendant probes sign the same admitted actor as family pages": "(?s)fn probe\\(.*?let admission = delegating_actor\\(&self\\.admitted, capability\\)\\?;.*?admission: Some\\(admission\\),.*?member_read::seal\\(&mut delegation, capability\\.cell\\(\\)\\.as_str\\(\\), capability\\.pool\\(\\)\\.as_str\\(\\), &signer\\)"
+        "descendant probes sign the same admitted actor as family pages": "(?s)fn probe\\(.*?let account = delegating_account\\(&self\\.admitted, capability\\)\\?;.*?MemberReadDelegation \\{\\s*account,.*?member_read::seal\\(&mut delegation, capability\\.cell\\(\\)\\.as_str\\(\\), capability\\.pool\\(\\)\\.as_str\\(\\), &signer\\)"
       }
     }
   ]

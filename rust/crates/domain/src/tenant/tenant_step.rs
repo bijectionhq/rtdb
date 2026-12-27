@@ -13,15 +13,6 @@ pub enum Right {
     Export,
 }
 
-/// The facts carried by each origin of a recorded write permit.
-#[derive(Clone, Copy)]
-// lean-link: recorded_permit
-pub enum RecordedActor {
-    Configured { key: bool, valid: bool },
-    Capability { valid: bool },
-    Development { blank: bool, has_nul: bool },
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec)]
 pub(crate) const PROVENANCE_VERSION: u32 = 1;
 
@@ -52,12 +43,8 @@ pub open spec fn position_stands_spec(source_nil: bool, incarnation_nil: bool) -
 }
 
 // lean-link: recorded_permit = RTDB.Trust.RecordedPermit.supported
-pub open spec fn recordable_spec(version: u32, unidentified: bool, actor: RecordedActor) -> bool {
-    version == 1 && !unidentified && match actor {
-        RecordedActor::Configured { key, valid } => valid && !key,
-        RecordedActor::Capability { valid } => valid,
-        RecordedActor::Development { blank, has_nul } => !(blank || has_nul),
-    }
+pub open spec fn recordable_spec(version: u32, unidentified: bool) -> bool {
+    version == 1 && !unidentified
 }
 
 }
@@ -161,15 +148,10 @@ pub(crate) fn position_stands(source: &[u8; 32], incarnation: &[u8; 16]) -> bool
 /// Structural evidence only. Opening it for use still requires the actor's realm.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == recordable_spec(version,
-        (forall|i: int| 0 <= i < identifier@.len() ==> #[trigger] identifier@[i] == 0), actor),
+        (forall|i: int| 0 <= i < identifier@.len() ==> #[trigger] identifier@[i] == 0)),
 ))]
-pub(crate) fn recordable(version: u32, identifier: &[u8; 32], actor: RecordedActor) -> bool {
-    if version != PROVENANCE_VERSION || is_nil(identifier) { return false; }
-    match actor {
-        RecordedActor::Configured { key, valid } => !key && valid,
-        RecordedActor::Capability { valid } => valid,
-        RecordedActor::Development { blank, has_nul } => subject_stands(blank, has_nul),
-    }
+pub(crate) fn recordable(version: u32, identifier: &[u8; 32]) -> bool {
+    version == PROVENANCE_VERSION && !is_nil(identifier)
 }
 
 /// Whether an issuer is a plain web origin or path. User information, a query and a fragment could name one issuer twice.

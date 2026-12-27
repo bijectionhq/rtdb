@@ -2568,7 +2568,7 @@ pub(super) mod tests {
     #[tokio::test]
     async fn an_exact_retry_and_tx_status_disclose_the_admission_committed_at_the_receipts_position() {
         use rtdb_domain::admission::{AuthorityPosition, PermitOrigin, PermitProvenance};
-        use rtdb_domain::{names::CellName, tenant::TenantSelector};
+        use rtdb_domain::{names::CellName, tenant::ActorKey};
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
@@ -2576,7 +2576,7 @@ pub(super) mod tests {
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
             AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12).unwrap(),
-            PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }, grant: [3; 32] },
+            PermitOrigin::Configured { actor: ActorKey { cell: realm.clone(), digest: [9; 32] }, grant: [3; 32] },
         ).unwrap();
         let tag = rtdb_value::admission::ClientAdmissionTag::from_versioned(1, &[7, 0, 7]).unwrap();
         let request = put(4, 4, "admitted").with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance)).unwrap();

@@ -153,15 +153,13 @@ mod tests {
 
     #[test]
     fn a_permit_stands_only_under_the_roots_that_are_observed_at_its_decision() {
-        use rtdb_domain::tenant::{AccountIncarnation, TenantSelector};
+        use rtdb_domain::tenant::ActorKey;
         use rtdb_trust::capability::{RootSet, RootStream};
 
         let realm = CellName::try_from("cell".to_owned()).unwrap();
         let roots = |set| PoolRoots::new(realm.clone(), PoolName::try_from("pool".to_owned()).unwrap(), set, None);
         let stream = RootStream::new([1; 32], [2; 16]).unwrap();
-        let actor = TenantSelector::Local {
-            realm: realm.clone(), subject: "alice".to_owned(), incarnation: AccountIncarnation::new([5; 16]).unwrap(),
-        };
+        let actor = ActorKey { cell: realm.clone(), digest: [5; 32] };
         let capability = PermitOrigin::Capability { actor: actor.clone(), member: [3; 32] };
         let configured = PermitOrigin::Configured { actor, grant: [3; 32] };
 
