@@ -181,6 +181,55 @@ pub(super) struct Ends {
     pub(super) last: Option<u64>,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if position == 0 { None } else { Some(position) },
+))]
+pub(super) fn floor_version(position: u64) -> Option<u64> {
+    if position > 0 { Some(position) } else { None }
+}
+
+/// The floor version identifies a frame, but retirement compares physical log positions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> at < floor_lsn,
+    out matches Some(end) ==> end == floor_lsn,
+))]
+pub(super) fn retired_at(at: u64, floor_lsn: u64) -> Option<u64> {
+    if at < floor_lsn { Some(floor_lsn) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if first == Some(boundary) { genesis } else { None },
+))]
+pub(super) fn opening_at<T>(first: Option<u64>, boundary: u64, genesis: Option<T>) -> Option<T> {
+    match first {
+        Some(at) if at == boundary => genesis,
+        _ => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match held { Some((frame, true)) => Some(frame), _ => None },
+))]
+pub(super) fn named_frame<T>(held: Option<(T, bool)>) -> Option<T> {
+    match held {
+        Some((frame, named)) => if named { Some(frame) } else { None },
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match held {
+        Some((seal, previous, last)) => if previous < last { Some(seal) } else { None },
+        None => None,
+    },
+))]
+pub(super) fn batch_candidate<T>(held: Option<(T, u64, u64)>) -> Option<T> {
+    match held {
+        Some((seal, previous, last)) if nonempty(previous, last) => Some(seal),
+        _ => None,
+    }
+}
+
 /// The ends of a page that goes on behind `at` and stops at `through`. After a seal the caller holds, that seal's own position is
 /// asked. In a segment that the caller knows by its genesis alone it is the first frame, which also has to open that segment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

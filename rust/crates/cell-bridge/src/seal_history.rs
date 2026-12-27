@@ -67,8 +67,11 @@ impl SealHistory {
     pub fn store(&self) -> &UnitStore { &self.store }
 
     pub(crate) async fn kept_frame(&self, log: &DatabaseLog, at: Lsn) -> rtdb_value::error::Result<Option<SealedFrame>> {
-        Ok(archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.now().replication()).await?
-            .filter(|frame| names(&frame.witness.genesis.log_ref, &log.db)))
+        let held = archived_frame(self.store.as_ref(), &self.domain, log.database(), at, log.verifier.now().replication()).await?;
+        Ok(page_step::named_frame(held.map(|frame| {
+            let named = names(&frame.witness.genesis.log_ref, &log.db);
+            (frame, named)
+        })))
     }
 
     pub fn archive(&self, log: &DatabaseLog) -> Archive<'_> {
@@ -309,33 +312,40 @@ impl SealHistory {
     async fn check_head(&self, log: &DatabaseLog, start: &HistoryStart, at: Lsn, through: Lsn) -> Result<(), HistoryError> {
         let observed = log.observe_head().await.map_err(log_error)?;
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
-        if floor.position > 0 {
+        if let Some(version) = page_step::floor_version(floor.position) {
             let boundary = crate::floor_evidence::exact_floor_frame(
-                &rtdb_writer::runtime::VerifiedFloorFrames, log, &observed, Some(self), Version(floor.position),
+                &rtdb_writer::runtime::VerifiedFloorFrames, log, &observed, Some(self), Version(version),
             ).await?;
-            let floor_lsn = boundary.position();
-            if at < floor_lsn { return Err(HistoryError::Retired(floor_lsn.0)); }
+            if let Some(end) = page_step::retired_at(at.0, boundary.position().0) {
+                return Err(HistoryError::Retired(end));
+            }
         }
         if observed.last_restore(&log.db)?.is_none() {
             return Ok(());
         }
+        self.check_restore_boundaries(log, &observed, start, at, through).await
+    }
+
+    async fn check_restore_boundaries(
+        &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation,
+        start: &HistoryStart, at: Lsn, through: Lsn,
+    ) -> Result<(), HistoryError> {
         let genesis = match *start {
             HistoryStart::Genesis { segment, chain, .. } => Some((segment, chain)),
             HistoryStart::After(_) => None,
         };
         let asked = ends(genesis.is_some(), at.0, through.0);
-        let first = asked.first.map(Lsn);
-        for boundary in first.into_iter().chain(asked.last.map(Lsn)) {
-            let frame = match live_frame(log, &observed, boundary).await? {
+        for boundary in asked.first.into_iter().chain(asked.last).map(Lsn) {
+            let frame = match live_frame(log, observed, boundary).await? {
                 Some(frame) => frame,
                 None => self.kept_frame(log, boundary).await?.ok_or(HistoryError::Unsealable)?,
             };
             if !page_step::archived_frame(frame.position()?.0, boundary.0, names(&frame.witness.genesis.log_ref, &log.db)) {
                 return Err(HistoryError::Discontinuous);
             }
-            if first == Some(boundary) && let Some((segment, chain)) = genesis {
+            if let Some((segment, chain)) = page_step::opening_at(asked.first, boundary.0, genesis) {
                 let opened = &frame.witness.genesis;
-                if opened.base != boundary || opened.id() != segment || chain_base(segment) != chain {
+                if !page_step::opens_at(opened.base.0, boundary.0, opened.id() == segment, chain_base(segment) == chain) {
                     return Err(HistoryError::Discontinuous);
                 }
             }
@@ -349,8 +359,8 @@ impl SealHistory {
 }
 
 fn batch(witness: &WriterSeal) -> Result<&BatchSeal, HistoryError> {
-    let seal = witness.seal.as_ref().filter(|seal| page_step::nonempty(seal.previous_last.0, seal.last.0))
-        .ok_or(HistoryError::Discontinuous)?;
+    let held = witness.seal.as_ref().map(|seal| (seal, seal.previous_last.0, seal.last.0));
+    let seal = page_step::batch_candidate(held).ok_or(HistoryError::Discontinuous)?;
     VerifiedSeal::verify(&witness.genesis, seal).map_err(|_| HistoryError::Discontinuous)?;
     Ok(seal)
 }

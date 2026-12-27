@@ -21,21 +21,39 @@ pub trait StandingAdmission {
 
 impl StandingAdmission for Standing {
     fn writer_admission(&self) -> WriterAdmission {
-        let retired_through = self.retired_through();
-        match self.closing() {
-            Some((identity, cut)) => WriterAdmission::Suspended {
-                scope: ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch },
-                fence: Some(cut.fence()),
-                retired_through,
-            },
-            None => WriterAdmission::Serving { retired_through },
-        }
+        let closing = self.closing().map(|(identity, cut)| {
+            let scope = ScopeRef { database_id: Db(identity.database_id), writer_epoch: identity.writer_epoch };
+            (scope, cut.fence())
+        });
+        step::admission(self.retired_through(), closing)
     }
 
     fn require_reader_scope(&self, db: &DbRef, current_epoch: WriterEpoch, writer_epoch: u64) -> Result<()> {
         self.require_unquarantined(Db(db.db))?;
         self.require_not_resuming()?;
         self.writer_admission().require_scope(db, current_epoch.0, writer_epoch)
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step {
+    use rtdb_log::ScopeRef;
+    use rtdb_value::coord::SuspensionFence;
+    use rtdb_writer::WriterAdmission;
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match closing {
+            Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },
+            None => WriterAdmission::Serving { retired_through },
+        },
+    ))]
+    pub(super) fn admission(retired_through: u64, closing: Option<(ScopeRef, SuspensionFence)>) -> WriterAdmission {
+        match closing {
+            Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },
+            None => WriterAdmission::Serving { retired_through },
+        }
     }
 }
 

@@ -135,7 +135,7 @@
         "rust/crates/cell-bridge/src/standing_admission.rs"
       ],
       "require": {
-        "the head supplies the suspension scope and original fence for narrowed admission": "match self\\.closing\\(\\) \\{\\s*Some\\(\\(identity, cut\\)\\) => WriterAdmission::Suspended \\{\\s*scope: ScopeRef \\{ database_id: Db\\(identity\\.database_id\\), writer_epoch: identity\\.writer_epoch \\},\\s*fence: Some\\(cut\\.fence\\(\\)\\)"
+        "the head supplies the suspension scope and original fence for narrowed admission": "let closing = self\\.closing\\(\\)\\.map\\(\\|\\(identity, cut\\)\\| \\{\\s*let scope = ScopeRef \\{ database_id: Db\\(identity\\.database_id\\), writer_epoch: identity\\.writer_epoch \\};\\s*\\(scope, cut\\.fence\\(\\)\\)\\s*\\}\\);\\s*step::admission\\(self\\.retired_through\\(\\), closing\\)"
       }
     },
     {

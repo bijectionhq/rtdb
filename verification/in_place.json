@@ -20228,16 +20228,20 @@
         "rtdb_cell_bridge::seal_history::page_step::advance": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::anchor": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::archived_frame": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+        "rtdb_cell_bridge::seal_history::page_step::batch_candidate": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::begin": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::ends": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+        "rtdb_cell_bridge::seal_history::page_step::floor_version": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::follows": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::fork_birth": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::genesis_limit": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::head_restore": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::held_anchor": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::live_batch": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+        "rtdb_cell_bridge::seal_history::page_step::named_frame": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::next_position": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::nonempty": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+        "rtdb_cell_bridge::seal_history::page_step::opening_at": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::opens": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::opens_at": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::probe": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
@@ -20246,12 +20250,15 @@
         "rtdb_cell_bridge::seal_history::page_step::remaining": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::restore_source": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::retained_batch": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+        "rtdb_cell_bridge::seal_history::page_step::retired_at": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::same_history": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::starts_at": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::page_step::usable_genesis": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
         "rtdb_cell_bridge::seal_history::restore_walk::RestoreWalk::from": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
         "rtdb_cell_bridge::seal_history::restore_walk::RestoreWalk::next": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
-        "rtdb_cell_bridge::seal_history::restore_walk::RestoreWalk::take": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs"
+        "rtdb_cell_bridge::seal_history::restore_walk::RestoreWalk::take": "rust/crates/cell-bridge/src/seal_history/restore_walk.rs",
+        "rtdb_cell_bridge::standing_admission::step::admission": "rust/crates/cell-bridge/src/standing_admission.rs",
+        "rtdb_cell_bridge::writer_ports::step::charging": "rust/crates/cell-bridge/src/writer_ports.rs"
       },
       "controls": {
         "a_marker_that_no_restore_wrote_is_taken": {
@@ -20259,6 +20266,48 @@
           "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
           "find": "(Some(asked), Some(newest)) => if asked < floor || asked <= newest { Begin::At(asked) } else { Begin::Unknown },",
           "replace": "(Some(asked), Some(_)) => Begin::At(asked),"
+        },
+        "bridge_accepts_empty_candidate": {
+          "function": "rtdb_cell_bridge::seal_history::page_step::batch_candidate",
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "Some((seal, previous, last)) if nonempty(previous, last) => Some(seal),",
+          "replace": "Some((seal, previous, last)) if previous <= last => Some(seal),"
+        },
+        "bridge_checks_later_opening": {
+          "function": "rtdb_cell_bridge::seal_history::page_step::opening_at",
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "Some(at) if at == boundary => genesis,",
+          "replace": "Some(at) if at <= boundary => genesis,"
+        },
+        "bridge_loses_suspension_fence": {
+          "function": "rtdb_cell_bridge::standing_admission::step::admission",
+          "file": "rust/crates/cell-bridge/src/standing_admission.rs",
+          "find": "            Some((scope, fence)) => WriterAdmission::Suspended { scope, fence: Some(fence), retired_through },\n            None => WriterAdmission::Serving { retired_through },\n        }\n",
+          "replace": "            Some((scope, _)) => WriterAdmission::Suspended { scope, fence: None, retired_through },\n            None => WriterAdmission::Serving { retired_through },\n        }\n"
+        },
+        "bridge_reads_zero_floor": {
+          "function": "rtdb_cell_bridge::seal_history::page_step::floor_version",
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "if position > 0 { Some(position) } else { None }",
+          "replace": "Some(position)"
+        },
+        "bridge_retires_floor_itself": {
+          "function": "rtdb_cell_bridge::seal_history::page_step::retired_at",
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "if at < floor_lsn { Some(floor_lsn) }",
+          "replace": "if at <= floor_lsn { Some(floor_lsn) }"
+        },
+        "bridge_swaps_lease_limits": {
+          "function": "rtdb_cell_bridge::writer_ports::step::charging",
+          "file": "rust/crates/cell-bridge/src/writer_ports.rs",
+          "find": "ChargingLimits { attempt_lease_micros, stock: StockLimit { count, lease_micros } }",
+          "replace": "ChargingLimits { attempt_lease_micros: lease_micros, stock: StockLimit { count, lease_micros: attempt_lease_micros } }"
+        },
+        "bridge_takes_foreign_frame": {
+          "function": "rtdb_cell_bridge::seal_history::page_step::named_frame",
+          "file": "rust/crates/cell-bridge/src/seal_history/page_step.rs",
+          "find": "Some((frame, named)) => if named { Some(frame) } else { None },",
+          "replace": "Some((frame, _)) => Some(frame),"
         },
         "history_accepts_conflicting_batch": {
           "function": "rtdb_cell_bridge::seal_history::page_step::live_batch",
