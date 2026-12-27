@@ -1,0 +1,175 @@
+{
+  "summary": "Simulation fault probabilities, calm and rough settings, disk translation, activity deltas, trace append, observation and first divergence.",
+  "caller_sources": [
+    "rust/crates/sim/src/database.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::faults::PerMille::new": "rust/crates/sim/src/faults.rs",
+    "proof::faults::PerMille::get": "rust/crates/sim/src/faults.rs",
+    "proof::faults::DiskFaults::on_disk": "rust/crates/sim/src/faults.rs",
+    "proof::faults::FaultProfile::calm": "rust/crates/sim/src/faults.rs",
+    "proof::faults::FaultProfile::rough": "rust/crates/sim/src/faults.rs",
+    "proof::trace::DiskActivity::since": "rust/crates/sim/src/trace.rs",
+    "proof::trace::EffectTrace::push": "rust/crates/sim/src/trace.rs",
+    "proof::trace::EffectTrace::effects": "rust/crates/sim/src/trace.rs",
+    "proof::trace::EffectTrace::divergence": "rust/crates/sim/src/trace.rs"
+  },
+  "controls": {
+    "sim_new": {
+      "defect": "Rejects certainty.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "find": "if thousandths <= 1000",
+          "replace": "if thousandths < 1000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_get": {
+      "defect": "Erases the low bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "find": "get(self) -> u32 { self.0 }",
+          "replace": "get(self) -> u32 { self.0 & !1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_on_disk": {
+      "defect": "Uses read failures for failed syncs.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "find": "fail_before_sync_ppm: self.failed_sync.0",
+          "replace": "fail_before_sync_ppm: self.failed_read.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "function": "on_disk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_calm": {
+      "defect": "Drops every request.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "find": "lost_request: PerMille::NEVER",
+          "replace": "lost_request: PerMille::ALWAYS"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "function": "calm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_rough": {
+      "defect": "Swaps the crash reorder rate for the tear rate.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "find": "crash_reorders: PerMille(350)",
+          "replace": "crash_reorders: PerMille(450)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/faults.rs",
+          "function": "rough",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_since": {
+      "defect": "Subtracts earlier writes from reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "sub(earlier.reads)",
+          "replace": "sub(earlier.writes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "since",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_push": {
+      "defect": "Discards earlier effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "self.0.push(effect);",
+          "replace": "self.0.clear(); self.0.push(effect);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_effects": {
+      "defect": "Hides all recorded effects.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "{ &self.0 }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "effects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sim_divergence": {
+      "defect": "Accepts a strict prefix as an equal trace.",
+      "mutate": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "find": "if self.0.len() != other.0.len() { return Some(common); }",
+          "replace": "if self.0.len() != other.0.len() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sim/src/trace.rs",
+          "function": "divergence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
