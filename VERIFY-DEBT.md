@@ -939,6 +939,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - refactor(runtime): inject deadline clocks and worker execution (unverified) — Run `dev/check-static.sh` and `for crate in blob cell-registers pgwire cell-membership cell-due session grpc fork-staging log read-tiers store query-operators writer auth local-log host; do cargo test --locked -p rtdb-$crate; done`. Exercise paused deadlines, offload cancellation and shutdown, and compare serial and parallel morsel order under DST.
 
+- tidy(storage): track inspection and key destruction cutovers (unverified) — Run `dev/check-static.sh`, `cargo test --locked -p rtdb-adapter-api` and `cargo test --locked -p rtdb-erasure`. Verify fresh stores expose only the current read, retention and erase certificate surfaces.
+
 - tidy(storage): reconcile persisted names after wire cutovers (unverified) — Run `dev/check-static.sh` and `cargo test --locked -p rtdb-cell-registers` at qualification and verify fresh deployment round trips for each reset wire family.
 
 - refactor(value): separate behavioral kinds from public refusal codes (unverified)
