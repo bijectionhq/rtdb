@@ -420,7 +420,7 @@ mod grant_tests {
 
     #[tokio::test]
     async fn local_erase_is_an_explicit_revisioned_right() {
-        let hash = PasswordHash::bcrypt("fixture").unwrap();
+        let hash = PasswordHash::bcrypt("fixture", rtdb_effects::system::entropy().as_ref()).unwrap();
         let policy = |extra: &str| -> Yaml {
             serde_yaml::from_str(&format!(r#"!UserList
 users: {{kernel: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt '{}'}}}}

@@ -38,7 +38,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 pub use oidc::{DeviceAuthorization, OidcConfig, OidcTransport};
-pub use password::PasswordHash;
+pub use password::{PasswordCost, PasswordHash};
 pub use rtdb_domain::tenant::AccountIncarnation;
 pub use rtdb_trust::principal::{
     AccessPolicy, AccountIdentity, CellPolicy, ChainBearer, ConfiguredFootprint, ConfiguredRead, Holdings, Identity, Method, OidcSub, PolicyGrant,
@@ -361,7 +361,7 @@ impl Authenticator {
         monotonic: Arc<dyn Monotonic>,
         oidc: Option<OidcTransport>,
     ) -> Result<Arc<Self>> {
-        Self::open_with(config, memory, monotonic, oidc, None).await
+        Self::open_with(config, memory, monotonic, rtdb_effects::system::entropy().as_ref(), oidc, None).await
     }
 
     /// The authenticator of a node serving `realm`: each configured decision holds only while the node's configured
@@ -371,18 +371,20 @@ impl Authenticator {
         config: AuthConfig,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
+        entropy: &dyn logkeeper_effects::Entropy,
         oidc: Option<OidcTransport>,
         realm: rtdb_domain::names::CellName,
         roots: Arc<dyn TrustRootLookup>,
     ) -> Result<Arc<Self>> {
         let digest = config.policy_digest(&realm)?;
-        Self::open_with(config, memory, monotonic, oidc, Some(Arc::new(CellPolicy::new(realm, digest, roots)))).await
+        Self::open_with(config, memory, monotonic, entropy, oidc, Some(Arc::new(CellPolicy::new(realm, digest, roots)))).await
     }
 
     async fn open_with(
         config: AuthConfig,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
+        entropy: &dyn logkeeper_effects::Entropy,
         oidc: Option<OidcTransport>,
         cell: Option<Arc<CellPolicy>>,
     ) -> Result<Arc<Self>> {
@@ -391,7 +393,7 @@ impl Authenticator {
             AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
             AuthConfig::InsecureLocalRoot => Authentication::InsecureLocalRoot,
             AuthConfig::UserList { users, rules, grants } => {
-                let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password), monotonic)?;
+                let passwords = password::PasswordAdmission::new(users.values().map(|account| &account.password), monotonic, entropy)?;
                 Authentication::UserList { users, rules, grants, passwords }
             }
             AuthConfig::OpenIdConnect(config) => {
@@ -905,7 +907,7 @@ mod tests {
             AuthConfig::SingleRootUser { password: Secret::new("one") }.policy_digest(&realm).unwrap(),
             "secrets do not enter the digest");
         let alice = |password: &str, incarnation: u8| -> BTreeMap<String, LocalAccount> {
-            [("alice".to_owned(), LocalAccount::new(PasswordHash::bcrypt(password).unwrap(), AccountIncarnation::new([incarnation; 16]).unwrap()))].into()
+            [("alice".to_owned(), LocalAccount::new(PasswordHash::bcrypt(password, rtdb_effects::system::entropy().as_ref()).unwrap(), AccountIncarnation::new([incarnation; 16]).unwrap()))].into()
         };
         let first = list(grants(RightSet::only(Right::Read)), alice("one", 1), Vec::new()).policy_digest(&realm).unwrap();
         assert_eq!(first, list(grants(RightSet::only(Right::Read)), alice("two", 1), Vec::new()).policy_digest(&realm).unwrap(),
@@ -946,7 +948,7 @@ mod tests {
         };
         let recorded = Arc::new(RecordedPolicy(Mutex::new(config.policy_digest(&realm).unwrap())));
         let auth = Authenticator::open_in_cell(
-            config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None, realm, recorded.clone(),
+            config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), rtdb_effects::system::entropy().as_ref(), None, realm, recorded.clone(),
         ).await.unwrap();
         let alice = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
         assert!(alice.configured_footprint("allowed").unwrap().into_answer_release().windows().is_empty());
@@ -968,7 +970,7 @@ mod tests {
         };
         let recorded = Arc::new(RecordedPolicy(Mutex::new(config.policy_digest(&realm).unwrap())));
         let auth = Authenticator::open_in_cell(
-            config.clone(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None, realm.clone(), recorded.clone(),
+            config.clone(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), rtdb_effects::system::entropy().as_ref(), None, realm.clone(), recorded.clone(),
         ).await.unwrap();
         let account = || ProvedAccount {
             identity: AccountIdentity::Local { name: UserName::new("alice").unwrap(), incarnation: Some(AccountIncarnation::new([1; 16]).unwrap()) },
@@ -1068,7 +1070,7 @@ mod tests {
     }
 
     async fn verified_incarnation(user: &str, incarnation: u8, password: &str, grants: BTreeMap<String, PolicyGrant>) -> Arc<Principal> {
-        let account = LocalAccount::new(PasswordHash::bcrypt(password).unwrap(), AccountIncarnation::new([incarnation; 16]).unwrap());
+        let account = LocalAccount::new(PasswordHash::bcrypt(password, rtdb_effects::system::entropy().as_ref()).unwrap(), AccountIncarnation::new([incarnation; 16]).unwrap());
         let auth = Authenticator::open(AuthConfig::UserList {
             users: [(user.to_owned(), account)].into(),
             rules: vec![MethodRule::any(Method::Password)],
@@ -1412,7 +1414,7 @@ mod tests {
             &CellName::try_from("cell".to_owned()).unwrap(), &PoolName::try_from("pool".to_owned()).unwrap(),
             [4; 16], vec![1], [7; 32], Timestamp(10),
         ).unwrap().encode_cbor();
-        let account = LocalAccount::new(PasswordHash::bcrypt("fixture").unwrap(), AccountIncarnation::new([1; 16]).unwrap());
+        let account = LocalAccount::new(PasswordHash::bcrypt("fixture", rtdb_effects::system::entropy().as_ref()).unwrap(), AccountIncarnation::new([1; 16]).unwrap());
         let auth = Authenticator::open(AuthConfig::UserList {
             users: [("alice".to_owned(), account)].into(),
             rules: vec![MethodRule::any(Method::Password)],

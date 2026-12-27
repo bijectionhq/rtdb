@@ -293,7 +293,7 @@ impl ServerDriver {
         // cell; only a test opens a node outside one, which has no grant-root stream.
         let opened = match &config.cell_trust {
             Some(trust) => Authenticator::open_in_cell(
-                config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc, trust.realm.clone(), trust.roots.clone(),
+                config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), effects.entropy().as_ref(), oidc, trust.realm.clone(), trust.roots.clone(),
             ).await,
             #[cfg(any(test, feature = "test-support"))]
             None => Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await,

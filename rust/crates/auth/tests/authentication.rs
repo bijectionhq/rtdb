@@ -110,24 +110,24 @@ async fn insecure_local_root_matches_only_loopback_peers() {
 #[test]
 fn stored_hashes_round_trip_reject_malformed_and_keep_the_algorithm_tag() {
     let memory = MemoryBudget::new(128 << 20);
-    for hash in [PasswordHash::argon2id("hunter2", &memory).unwrap(), PasswordHash::bcrypt("hunter2").unwrap()] {
+    for hash in [PasswordHash::argon2id("hunter2", &memory, rtdb_effects::system::entropy().as_ref(), rtdb_auth::PasswordCost::Production).unwrap(), PasswordHash::bcrypt("hunter2", rtdb_effects::system::entropy().as_ref()).unwrap()] {
         assert!(hash.verify("hunter2", &memory).unwrap());
         assert!(!hash.verify("wrong", &memory).unwrap());
         assert!(!format!("{hash:?}").contains(hash.encoded()));
     }
     assert!(!PasswordHash::Argon2id("not-a-real-hash".into()).verify("hunter2", &memory).unwrap());
     assert!(!PasswordHash::BCrypt("not-a-real-hash".into()).verify("hunter2", &memory).unwrap());
-    let bcrypt = PasswordHash::bcrypt("hunter2").unwrap();
+    let bcrypt = PasswordHash::bcrypt("hunter2", rtdb_effects::system::entropy().as_ref()).unwrap();
     assert!(!PasswordHash::Argon2id(bcrypt.encoded().into()).verify("hunter2", &memory).unwrap());
-    let first = PasswordHash::argon2id("hunter2", &memory).unwrap();
-    let second = PasswordHash::argon2id("hunter2", &memory).unwrap();
+    let first = PasswordHash::argon2id("hunter2", &memory, rtdb_effects::system::entropy().as_ref(), rtdb_auth::PasswordCost::Production).unwrap();
+    let second = PasswordHash::argon2id("hunter2", &memory, rtdb_effects::system::entropy().as_ref(), rtdb_auth::PasswordCost::Production).unwrap();
     assert_ne!(first.encoded(), second.encoded());
     assert_eq!(memory.used_bytes(), 0);
 }
 
 #[tokio::test]
 async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
-    let hash = PasswordHash::argon2id("secret", &MemoryBudget::new(64 << 20)).unwrap();
+    let hash = PasswordHash::argon2id("secret", &MemoryBudget::new(64 << 20), rtdb_effects::system::entropy().as_ref(), rtdb_auth::PasswordCost::Production).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let config = AuthConfig::UserList { users: BTreeMap::from([("alice".into(), LocalAccount::new(hash, AccountIncarnation::new([1; 16]).unwrap()))]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() };
     let auth = Authenticator::open(config, Arc::clone(&memory), rtdb_effects::system::monotonic(), None).await.unwrap();
@@ -140,7 +140,7 @@ async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
 
 #[tokio::test]
 async fn configured_users_require_proof_and_reject_unsupported_oauth() {
-    let auth = open(AuthConfig::UserList { users: BTreeMap::from([("alice".into(), LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), AccountIncarnation::new([1; 16]).unwrap()))]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() }).await;
+    let auth = open(AuthConfig::UserList { users: BTreeMap::from([("alice".into(), LocalAccount::new(PasswordHash::bcrypt("secret", rtdb_effects::system::entropy().as_ref()).unwrap(), AccountIncarnation::new([1; 16]).unwrap()))]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() }).await;
     assert_eq!(auth.known_users(), vec!["alice"]);
     let alice = auth.verify_password("alice", "secret").await.unwrap();
     assert_eq!(alice.user_id(), Some("alice"));

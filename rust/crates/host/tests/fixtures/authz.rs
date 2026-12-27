@@ -73,7 +73,7 @@ async fn admit(user: &str, auth: &Authenticator) -> Arc<Principal> {
 
 pub fn catalog_authentication() -> AuthConfig {
     AuthConfig::UserList {
-        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(CATALOG_PASSWORD).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
+        users: [("rtdb".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(CATALOG_PASSWORD, rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
         grants: [("rtdb".into(), [("rtdb".into(), PolicyGrant::rights(CATALOG_WRITER))].into())].into(),
     }

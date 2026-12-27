@@ -196,7 +196,7 @@ impl Running {
             Some(password) => {
                 let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
                 AuthConfig::UserList {
-                    users: [(rtdb_auth::ROOT_USERNAME.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(password).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
+                    users: [(rtdb_auth::ROOT_USERNAME.into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt(password, rtdb_effects::system::entropy().as_ref()).unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
                     rules: vec![MethodRule::any(Method::Password)],
                     grants: [(rtdb_auth::ROOT_USERNAME.into(), [("*".into(), PolicyGrant::rights(rights).with_control().unwrap())].into())].into(),
                 }
@@ -212,7 +212,7 @@ impl Running {
         let monotonic = setup.effects.as_ref().map_or_else(rtdb_effects::system::monotonic, |effects| Arc::clone(effects.monotonic()));
         let auth = match setup.grpc.as_ref().and_then(|grpc| grpc.configured_realm.as_ref().map(|realm| (grpc, realm))) {
             Some((grpc, realm)) => Authenticator::open_in_cell(
-                auth_config, memory, monotonic, None, realm.clone(),
+                auth_config, memory, monotonic, rtdb_effects::system::entropy().as_ref(), None, realm.clone(),
                 grpc.trust_roots.clone().expect("a configured realm has recorded policy roots"),
             ).await,
             None => {

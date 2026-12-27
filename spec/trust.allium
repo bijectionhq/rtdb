@@ -1175,3 +1175,6 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 
 -- Relay certificate admission requires a continuous suspend count from before request send through judgment.
 -- A later boot reading cannot reconstruct a missing start and wall time never replaces it.
+
+-- Password salts and verifier cache keys come from the supplied entropy port.
+-- Production Argon2id uses 65536 KiB and three iterations, with reduced cost reserved for explicit simulation fixtures.

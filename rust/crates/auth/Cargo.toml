@@ -15,7 +15,6 @@ test-support = ["rtdb-trust/test-support"]
 verus = ["logkeeper-effects/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-trust/verus", "rtdb-value/verus"]
 
 [dependencies]
-rtdb-buggify.workspace = true
 logkeeper-effects.workspace = true
 rtdb-domain.workspace = true
 bytes.workspace = true
@@ -30,7 +29,6 @@ rtdb-value.workspace = true
 argon2 = "=0.5.3"
 async-trait.workspace = true
 bcrypt = "=0.19.3"
-rand_core = { version = "0.6.4", features = ["getrandom"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

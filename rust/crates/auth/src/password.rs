@@ -6,10 +6,9 @@ use std::{
 
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version, password_hash::{PasswordHash as PhcHash, SaltString}};
 use logkeeper_effects::Monotonic;
-use rand_core::{OsRng, RngCore};
+use logkeeper_effects::Entropy;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_effects::{HeldSince, entropy::fill_random_bytes};
-use rtdb_buggify::determinism::is_deterministic_thread;
+use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,6 +26,14 @@ impl std::fmt::Debug for PasswordHash {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self { Self::Argon2id(_) => "Argon2id([REDACTED])", Self::BCrypt(_) => "BCrypt([REDACTED])" })
     }
+}
+
+/// A reduced cost is available only in fixture builds.
+#[derive(Clone, Copy)]
+pub enum PasswordCost {
+    Production,
+    #[cfg(any(test, feature = "test-support"))]
+    Simulation,
 }
 
 impl PasswordHash {
@@ -54,28 +61,24 @@ impl PasswordHash {
 
     /// Derives an Argon2id v19 PHC hash with a 16-byte salt.
     /// Only deterministic simulations use the smaller work factor and a seeded salt.
-    pub fn argon2id(password: &str, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let simulation = is_deterministic_thread();
+    pub fn argon2id(password: &str, memory: &Arc<MemoryBudget>, entropy: &dyn Entropy, cost: PasswordCost) -> Result<Self> {
+        let simulation = match cost {
+            PasswordCost::Production => false,
+            #[cfg(any(test, feature = "test-support"))]
+            PasswordCost::Simulation => true,
+        };
         let (memory_kib, iterations) = password_step::work_factor(simulation);
         let params = Params::new(memory_kib, iterations, 1, Some(32)).map_err(hash_error)?;
         let _reservation = memory.reserve(hash_memory(&params)?)?;
-        let salt = if simulation {
-            SaltString::encode_b64(&simulation_salt()).map_err(hash_error)?
-        } else {
-            SaltString::generate(&mut OsRng)
-        };
+        let salt = SaltString::encode_b64(&salt(entropy)?).map_err(hash_error)?;
         let hash = Argon2::new(Algorithm::Argon2id, Version::V0x13, params).hash_password(password.as_bytes(), &salt).map_err(hash_error)?;
         Ok(Self::Argon2id(hash.to_string()))
     }
 
     /// Derives a bcrypt hash at cost 12 with a random salt; bcrypt truncates input after 72 UTF-8 bytes.
-    pub fn bcrypt(password: &str) -> Result<Self> {
-        let hash = if is_deterministic_thread() {
-            bcrypt::hash_with_salt(password.as_bytes(), 12, simulation_salt()).map(|parts| parts.to_string())
-        } else {
-            bcrypt::hash(password.as_bytes(), 12)
-        };
-        hash.map(Self::BCrypt).map_err(hash_error)
+    pub fn bcrypt(password: &str, entropy: &dyn Entropy) -> Result<Self> {
+        bcrypt::hash_with_salt(password.as_bytes(), 12, salt(entropy)?)
+            .map(|parts| Self::BCrypt(parts.to_string())).map_err(hash_error)
     }
 }
 
@@ -84,10 +87,10 @@ fn hash_memory(params: &Params) -> Result<usize> {
         .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Password memory cost exceeds addressable memory"))
 }
 
-fn simulation_salt() -> [u8; 16] {
+fn salt(entropy: &dyn Entropy) -> Result<[u8; 16]> {
     let mut salt = [0; 16];
-    fill_random_bytes(&mut salt);
-    salt
+    entropy.fill_bytes(&mut salt).map_err(|_| rtdb_value::errors::entropy_failed())?;
+    Ok(salt)
 }
 
 fn argon2id_hash(encoded: &str) -> Option<PhcHash<'_>> {
@@ -181,8 +184,8 @@ pub(crate) struct PasswordAdmission {
 }
 
 impl PasswordAdmission {
-    pub(crate) fn new<'a>(hashes: impl IntoIterator<Item = &'a PasswordHash>, monotonic: Arc<dyn Monotonic>) -> Result<Self> {
-        Self::with_cache(hashes, DEFAULT_CACHE_CAPACITY, DEFAULT_CACHE_TTL, monotonic)
+    pub(crate) fn new<'a>(hashes: impl IntoIterator<Item = &'a PasswordHash>, monotonic: Arc<dyn Monotonic>, entropy: &dyn Entropy) -> Result<Self> {
+        Self::with_cache(hashes, DEFAULT_CACHE_CAPACITY, DEFAULT_CACHE_TTL, monotonic, entropy)
     }
 
     fn with_cache<'a>(
@@ -190,17 +193,14 @@ impl PasswordAdmission {
         capacity: usize,
         ttl: Duration,
         monotonic: Arc<dyn Monotonic>,
+        entropy: &dyn Entropy,
     ) -> Result<Self> {
         let turns = password_step::turns_of(std::thread::available_parallelism().ok().map(std::num::NonZeroUsize::get));
         let costliest = hashes.into_iter().try_fold(0, |costliest: usize, hash| Ok::<_, Anomaly>(password_step::costlier(costliest, hash.verification_bytes()?)))?;
         let limit = password_step::room_for(costliest, turns)
             .ok_or_else(|| Anomaly::from_code(crate::errors::PASSWORD_MEMORY, "Concurrent password verification memory exceeds addressable memory"))?;
         let mut cache_key = Zeroizing::new([0u8; 32]);
-        if is_deterministic_thread() {
-            fill_random_bytes(&mut *cache_key);
-        } else {
-            OsRng.fill_bytes(&mut *cache_key);
-        }
+        entropy.fill_bytes(&mut *cache_key).map_err(|_| rtdb_value::errors::entropy_failed())?;
         Ok(Self {
             #[cfg(test)]
             kdf_calls: Default::default(),
@@ -270,9 +270,8 @@ mod tests {
 
     #[test]
     fn production_argon2id_uses_64_mib_three_passes_and_one_lane() {
-        assert!(!is_deterministic_thread());
         let memory = MemoryBudget::new(64 << 20);
-        let hash = PasswordHash::argon2id("pw", &memory).unwrap();
+        let hash = PasswordHash::argon2id("pw", &memory, rtdb_effects::system::entropy().as_ref(), PasswordCost::Production).unwrap();
         assert!(hash.encoded().starts_with("$argon2id$v=19$m=65536,t=3,p=1$"));
         let parsed = argon2id_hash(hash.encoded()).unwrap();
         assert_eq!(parsed.hash.unwrap().as_bytes().len(), 32);
@@ -285,22 +284,23 @@ mod tests {
         use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
 
         let draw = || {
-            DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap().block_on(async {
+            let runtime = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap();
+            let effects = runtime.effects();
+            runtime.block_on(async {
                 let memory = MemoryBudget::new(64 << 10);
-                let argon = PasswordHash::argon2id("pw", &memory).unwrap();
+                let argon = PasswordHash::argon2id("pw", &memory, effects.entropy().as_ref(), PasswordCost::Simulation).unwrap();
                 assert!(argon.encoded().starts_with("$argon2id$v=19$m=64,t=1,p=1$"));
                 assert_eq!(argon.verification_bytes().unwrap(), 64 << 10);
                 assert!(argon.verify("pw", &memory).unwrap());
                 assert!(!argon.verify("wrong", &memory).unwrap());
-                let bcrypt = PasswordHash::bcrypt("pw").unwrap();
-                let first = PasswordAdmission::new([&argon], monotonic()).unwrap();
-                let second = PasswordAdmission::new([&argon], monotonic()).unwrap();
+                let bcrypt = PasswordHash::bcrypt("pw", effects.entropy().as_ref()).unwrap();
+                let first = PasswordAdmission::new([&argon], monotonic(), effects.entropy().as_ref()).unwrap();
+                let second = PasswordAdmission::new([&argon], monotonic(), effects.entropy().as_ref()).unwrap();
                 assert_ne!(*first.cache_key, *second.cache_key);
                 (argon.encoded().to_owned(), bcrypt.encoded().to_owned(), *first.cache_key)
             })
         };
         assert_eq!(draw(), draw());
-        assert!(!is_deterministic_thread());
     }
 
     fn fast_bcrypt(password: &str) -> PasswordHash {
@@ -309,9 +309,9 @@ mod tests {
 
     #[tokio::test]
     async fn verification_draws_on_its_own_budget_sized_for_the_costliest_configured_hash() {
-        let argon2id = PasswordHash::argon2id("hunter2", &MemoryBudget::new(64 << 20)).unwrap();
-        let bcrypt = PasswordHash::bcrypt("hunter2").unwrap();
-        let verifier = PasswordAdmission::new([&argon2id, &bcrypt, &PasswordHash::Argon2id("not-a-real-hash".into())], monotonic()).unwrap();
+        let argon2id = PasswordHash::argon2id("hunter2", &MemoryBudget::new(64 << 20), rtdb_effects::system::entropy().as_ref(), PasswordCost::Production).unwrap();
+        let bcrypt = PasswordHash::bcrypt("hunter2", rtdb_effects::system::entropy().as_ref()).unwrap();
+        let verifier = PasswordAdmission::new([&argon2id, &bcrypt, &PasswordHash::Argon2id("not-a-real-hash".into())], monotonic(), rtdb_effects::system::entropy().as_ref()).unwrap();
         let turns = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         assert_eq!(verifier.memory.limit_bytes(), turns * (64 << 20));
         assert!(verifier.verify(&argon2id, "hunter2").await.unwrap());
@@ -323,14 +323,14 @@ mod tests {
 
     #[test]
     fn a_verifier_without_argon2_hashes_holds_no_memory() {
-        let verifier = PasswordAdmission::new([&PasswordHash::BCrypt("$2b$12$unused".into())], monotonic()).unwrap();
+        let verifier = PasswordAdmission::new([&PasswordHash::BCrypt("$2b$12$unused".into())], monotonic(), rtdb_effects::system::entropy().as_ref()).unwrap();
         assert_eq!(verifier.memory.limit_bytes(), 0);
     }
 
     #[tokio::test]
     async fn verified_password_hits_cache_without_semaphore_or_kdf() {
-        let hash = PasswordHash::bcrypt("hunter2").unwrap();
-        let verifier = PasswordAdmission::new([&hash], monotonic()).unwrap();
+        let hash = PasswordHash::bcrypt("hunter2", rtdb_effects::system::entropy().as_ref()).unwrap();
+        let verifier = PasswordAdmission::new([&hash], monotonic(), rtdb_effects::system::entropy().as_ref()).unwrap();
 
         let uncached_start = Instant::now();
         assert!(verifier.verify(&hash, "hunter2").await.unwrap());
@@ -357,7 +357,7 @@ mod tests {
     #[tokio::test]
     async fn wrong_password_never_caches_and_returns_false() {
         let hash = fast_bcrypt("hunter2");
-        let verifier = PasswordAdmission::new([&hash], monotonic()).unwrap();
+        let verifier = PasswordAdmission::new([&hash], monotonic(), rtdb_effects::system::entropy().as_ref()).unwrap();
 
         assert!(!verifier.verify(&hash, "wrong").await.unwrap());
         assert!(!verifier.cache_hit(&verifier.cache_digest(&hash, "wrong")));
@@ -375,7 +375,7 @@ mod tests {
         let second = fast_bcrypt("same-secret");
         assert_ne!(first.encoded(), second.encoded());
 
-        let verifier = PasswordAdmission::new([&first, &second], monotonic()).unwrap();
+        let verifier = PasswordAdmission::new([&first, &second], monotonic(), rtdb_effects::system::entropy().as_ref()).unwrap();
         assert!(verifier.verify(&first, "same-secret").await.unwrap());
         assert!(verifier.cache_hit(&verifier.cache_digest(&first, "same-secret")));
         assert!(!verifier.cache_hit(&verifier.cache_digest(&second, "same-secret")));
@@ -393,7 +393,7 @@ mod tests {
         let h1 = fast_bcrypt("pw1");
         let h2 = fast_bcrypt("pw2");
         let h3 = fast_bcrypt("pw3");
-        let verifier = PasswordAdmission::with_cache([&h1, &h2, &h3], 2, Duration::from_secs(60), monotonic()).unwrap();
+        let verifier = PasswordAdmission::with_cache([&h1, &h2, &h3], 2, Duration::from_secs(60), monotonic(), rtdb_effects::system::entropy().as_ref()).unwrap();
 
         assert!(verifier.verify(&h1, "pw1").await.unwrap());
         assert!(verifier.verify(&h2, "pw2").await.unwrap());
@@ -407,7 +407,7 @@ mod tests {
         assert!(!verifier.cache_hit(&verifier.cache_digest(&h2, "pw2")));
 
         // Verify TTL expiration evicts stale entries.
-        let expiring = PasswordAdmission::with_cache([&h1], 4, Duration::from_millis(20), monotonic()).unwrap();
+        let expiring = PasswordAdmission::with_cache([&h1], 4, Duration::from_millis(20), monotonic(), rtdb_effects::system::entropy().as_ref()).unwrap();
         assert!(expiring.verify(&h1, "pw1").await.unwrap());
         assert!(expiring.cache_hit(&expiring.cache_digest(&h1, "pw1")));
         tokio::time::sleep(Duration::from_millis(35)).await;
