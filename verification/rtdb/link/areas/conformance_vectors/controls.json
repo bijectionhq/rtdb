@@ -19,5 +19,12 @@
     "find": "116u8, 0u8, 104u8",
     "replace": "116u8, 1u8, 104u8",
     "theorem": "link_home_spec"
+  },
+  {
+    "name": "full_with_room",
+    "file": "rust/crates/conformance/src/vectors/builders.rs",
+    "find": "    room == 0",
+    "replace": "    room <= 1",
+    "theorem": "link_bound_full_spec"
   }
 ]

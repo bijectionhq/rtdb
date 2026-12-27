@@ -9947,6 +9947,62 @@ rust/crates/columnar/src/values_funded.rs	require_uris	shell	parses each URI wit
 rust/crates/columnar/src/values_funded.rs	take	shell	reads the packed array of a list and checks its decimals
 rust/crates/columnar/src/values_funded.rs	time_overflow	shell	names the overflow error
 rust/crates/columnar/src/values_funded.rs	viewed	shell	maps each list view to its tag for values_funded_w29_step
+rust/crates/conformance/src/vectors.rs	activation	shell	Supplies a staged text index, its read checks and the coverage wait.
+rust/crates/conformance/src/vectors.rs	add	shell	Copies the requested counter update into the fixed id and bounds fixture.
+rust/crates/conformance/src/vectors.rs	answer_guard	shell	Wires the recorded count, intervening batch and guarded write.
+rust/crates/conformance/src/vectors.rs	atomic_add	shell	Supplies counter mutations and their expected deltas, refusals and rows.
+rust/crates/conformance/src/vectors.rs	batch	shell	Packages operations with the retry ordinal and its fixture time.
+rust/crates/conformance/src/vectors.rs	bound_exact_after_reclaim	shell	Supplies the credit and debit sequence with the full bit from bound_full.
+rust/crates/conformance/src/vectors.rs	bound_prefixes	shell	Builds two prefix examples using bound_full and debit_contributors for their disclosure.
+rust/crates/conformance/src/vectors.rs	bounded_request	shell	Packages schema and write batches with the supplied body and time and fixed retry ids.
+rust/crates/conformance/src/vectors.rs	cells	shell	Collects the supplied named values into one expected row.
+rust/crates/conformance/src/vectors.rs	change_transition	shell	Supplies explicit before and after images and copies the before count into the transition.
+rust/crates/conformance/src/vectors.rs	closed_delete	shell	Supplies the closed unit, absent reads and refusal examples.
+rust/crates/conformance/src/vectors.rs	complete_summary_witnesses	shell	Supplies count and group witnesses with fixed redemption steps.
+rust/crates/conformance/src/vectors.rs	count_contributor_redemption	shell	Supplies the recorded query, projection, cut and expected page.
+rust/crates/conformance/src/vectors.rs	def	shell	Puts the supplied name on the single body column schema.
+rust/crates/conformance/src/vectors.rs	delete_before_image	shell	Pairs a selected delete with its fixed prior row.
+rust/crates/conformance/src/vectors.rs	describe	shell	Uses the typed Describe conversion for the supplied table.
+rust/crates/conformance/src/vectors.rs	dropped_and_defined_again	shell	Wires a drop and redefinition in one batch to the expected empty table.
+rust/crates/conformance/src/vectors.rs	erased_delete	shell	Pairs an erased delete with its expected change key.
+rust/crates/conformance/src/vectors.rs	erased_put	shell	Pairs an erased put with the expected image-free change.
+rust/crates/conformance/src/vectors.rs	evolution	shell	Lists schema pairs and their literal expected outcomes, then appends evolution_history.
+rust/crates/conformance/src/vectors.rs	evolution_checks	shell	Copies each supplied schema pair and its independently supplied answer into a check.
+rust/crates/conformance/src/vectors.rs	evolution_history	shell	Wires pre-add and post-add versions to fixed expected cells and marks.
+rust/crates/conformance/src/vectors.rs	forked_closed_delete	shell	Wires fork reads to the parent close and inherited delete.
+rust/crates/conformance/src/vectors.rs	held_interests	shell	Wires held and indexed interests to the same fixed membership edits and range marks.
+rust/crates/conformance/src/vectors.rs	indexed_destinations	shell	Assembles registry edits, witnesses and checks at named cuts.
+rust/crates/conformance/src/vectors.rs	indexed_sealed_changes	shell	Wires registry edits and terminal seal to the expected prefix and reopened window.
+rust/crates/conformance/src/vectors.rs	instant_series	shell	Supplies ordered sample edits and a fixed expected series.
+rust/crates/conformance/src/vectors.rs	invalid_operands	shell	Lists ill-typed filters without evaluating them.
+rust/crates/conformance/src/vectors.rs	literal_destinations	shell	Supplies a literal union and residual with fixed expected rows.
+rust/crates/conformance/src/vectors.rs	named_places	shell	Pairs each fixed invalid selector with a read and a guarded write and lists valid boundary examples.
+rust/crates/conformance/src/vectors.rs	opaque_scope_keys	shell	Supplies binary unit keys to put and erase steps.
+rust/crates/conformance/src/vectors.rs	operand_kinds	shell	Pairs the invalid filter list and the admitted examples with their supplied count and guard answers.
+rust/crates/conformance/src/vectors.rs	origin	shell	Copies the supplied longitude sign byte into a fixed WKB point.
+rust/crates/conformance/src/vectors.rs	place_closure	shell	Wires two places to the row, aggregate and change fixtures.
+rust/crates/conformance/src/vectors.rs	placement_declarations	shell	Supplies placement changes across table drops with their expected refusal sites.
+rust/crates/conformance/src/vectors.rs	position_kinds	shell	Assembles ordered cursor examples with literal outcomes.
+rust/crates/conformance/src/vectors.rs	primary_and_speculative_rows	shell	Lists committed and speculative row reads with their expected images.
+rust/crates/conformance/src/vectors.rs	primary_rows_empty_window_and_system_from	shell	Supplies fixed primary page bounds and expected system columns.
+rust/crates/conformance/src/vectors.rs	purge_family_mask	shell	Supplies retained parent and fork reads and fixed surviving cells.
+rust/crates/conformance/src/vectors.rs	put	shell	Attaches the table unit to the supplied row and wraps it in Put.
+rust/crates/conformance/src/vectors.rs	ranked_place_closure	shell	Attaches vector and spatial indexes to the text fixture and wires ranked_setup to ranked_queries.
+rust/crates/conformance/src/vectors.rs	ranked_queries	shell	Supplies four rank shapes and the same expected home row.
+rust/crates/conformance/src/vectors.rs	ranked_setup	shell	Puts two fixed embeddings and points at separate places.
+rust/crates/conformance/src/vectors.rs	refusals	shell	Combines invalid schema and counter batches with retry_and_history.
+rust/crates/conformance/src/vectors.rs	retention	shell	Lists fork birth, floor and generation reads at saved marks.
+rust/crates/conformance/src/vectors.rs	retraction	shell	Pairs interval edits and retractions with the expected version reads.
+rust/crates/conformance/src/vectors.rs	retry_and_history	shell	Lists the retry conflict, erase, future basis, invalid witness and late request with literal answers.
+rust/crates/conformance/src/vectors.rs	row	shell	Copies the place, id and body into the template with no time bounds or units.
+rust/crates/conformance/src/vectors.rs	summary_contributor_witnesses	shell	Pairs equal-valued contributor swaps with expected guard conflicts.
+rust/crates/conformance/src/vectors.rs	table_unit	shell	Copies the UTF-8 bytes of the table name.
+rust/crates/conformance/src/vectors.rs	time	shell	Wraps fixture_micros at the sample epoch and requires a representable timestamp.
+rust/crates/conformance/src/vectors.rs	total_frames	shell	Supplies fixed moving, expiring and folded examples and gets each valid selector from frame_selector.
+rust/crates/conformance/src/vectors.rs	uniqueness	shell	Lists unique holder edits and their expected outcomes.
+rust/crates/conformance/src/vectors.rs	vectors	shell	Concatenates the fixed scenario roster at the supplied epoch.
+rust/crates/conformance/src/vectors.rs	visibility_declarations	shell	Wires labelled and unlabelled rows to fixed declaration, drop and edit steps.
+rust/crates/conformance/src/vectors.rs	visibility_table	shell	Supplies the nullable label and counter columns for a visibility declaration.
 rust/crates/cow-tree/src/cow_page.rs	allocation	shell	converts between stored and physical allocation addresses
 rust/crates/cow-tree/src/cow_page.rs	at	shell	assembles or validates a page reference using the reference limits
 rust/crates/cow-tree/src/cow_page.rs	binary	shell	appends slices to the Arrow binary builder

@@ -13,7 +13,7 @@ verification/verus/conformance_vectors/proof.rs	Operation	carrier	crate	The buil
 verification/verus/conformance_vectors/proof.rs	ReadAnswer	carrier	crate	Only the total answer is constructed. Other answers are opaque.
 verification/verus/conformance_vectors/proof.rs	Stage	carrier	crate	The description carries the supplied optional stage without inspecting it.
 verification/verus/conformance_vectors/proof.rs	filter::Predicate	carrier	crate	Table names and filters are opaque. Both sets use the actual ordered byte vectors.
-verification/verus/conformance_vectors/proof.rs	filter::ValidSelect	carrier	crate	Only All is selected. Other time selectors are distinct opaque values.
+verification/verus/conformance_vectors/proof.rs	filter::ValidSelect	carrier	crate	All and At carry the frame selection. Other time selectors are distinct opaque values.
 verification/verus/conformance_vectors/proof.rs	model::ColumnType	carrier	crate	The type passes through without inspection.
 verification/verus/conformance_vectors/proof.rs	model::IndexKind	model	crate	Text and Total retain their options. The default text analyzer selects Simple and bounds are opaque.
 verification/verus/conformance_vectors/proof.rs	model::TableDef	model	crate	The table and remaining schema fields are opaque tokens. Derived Clone retains them and the index list.

@@ -35,6 +35,11 @@ pub open spec fn home_spec() -> Seq<u8> {
     seq![116u8, 101u8, 110u8, 97u8, 110u8, 116u8, 0u8, 104u8, 101u8, 114u8, 101u8]
 }
 
+// lean-link: conformance_vectors = RTDB.Serve.ConformanceVectors.boundFull
+pub open spec fn bound_full_spec(room: u64) -> bool {
+    room == 0
+}
+
 pub open spec fn body_index(index: IndexDef) -> bool {
     index.name@ == "by_body"@ && match index.kind {
         IndexKind::Text { column, analyzer, filter_fields } =>
@@ -302,4 +307,39 @@ fn copy_bytes(bytes: &[u8]) -> Vec<u8> {
     let mut copy = Vec::with_capacity(bytes.len());
     copy.extend_from_slice(bytes);
     copy
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.is_some() <==> (i64::MIN <= seconds * 1_000_000 <= i64::MAX
+            && i64::MIN <= epoch + seconds * 1_000_000 <= i64::MAX),
+        out matches Some(time) ==> time == epoch + seconds * 1_000_000,
+))]
+pub(super) fn fixture_micros(epoch: i64, seconds: i64) -> Option<i64> {
+    match seconds.checked_mul(1_000_000) {
+        Some(delta) => epoch.checked_add(delta),
+        None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if moving { ValidSelect::At(live_at) } else { ValidSelect::All },
+))]
+pub(super) fn frame_selector(moving: bool, live_at: i64) -> ValidSelect {
+    if moving { ValidSelect::At(live_at) } else { ValidSelect::All }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == bound_full_spec(headroom),
+))]
+pub(super) fn bound_full(headroom: u64) -> bool {
+    headroom == 0
+}
+
+/// The second mutation crosses the bound. Only a positive first debit contributes with it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == if first > 0 { seq![0u32, 1u32] } else { seq![1u32] },
+))]
+pub(super) fn debit_contributors(first: i64) -> Vec<u32> {
+    if first > 0 { vec![0, 1] } else { vec![1] }
 }

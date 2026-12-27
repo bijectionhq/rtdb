@@ -91,9 +91,9 @@ impl Fixture {
             let denied = self.batch(2, vec![insert(1, first), insert(2, debit), insert(2, fitting)]);
             let expected = || Expected::Refused(Refusal::CapacityExceeded(Box::new(Capacity {
                 disclosure: Some(CapacityDisclosure {
-                    table: def.table.clone(), index: "exposure".into(), scope: vec![], full: maximum == 0,
+                    table: def.table.clone(), index: "exposure".into(), scope: vec![], full: bound_full(maximum),
                     exact_bound: true, contributors: BoundContributors {
-                        mutations: if first > 0 { [0, 1].into() } else { [1].into() },
+                        mutations: debit_contributors(first).into_iter().collect(),
 
                     },
                     first_crossing: Some(BoundCrossing { mutation_index: 1, headroom: maximum }),
@@ -210,7 +210,7 @@ impl Fixture {
         };
         let denied = |headroom| Expected::Refused(Refusal::CapacityExceeded(Box::new(Capacity {
             disclosure: Some(CapacityDisclosure {
-                table: def.table.clone(), index: "total".into(), scope: vec![], full: headroom == 0,
+                table: def.table.clone(), index: "total".into(), scope: vec![], full: bound_full(headroom),
                 exact_bound: true,
                 contributors: BoundContributors { mutations: [0].into() },
                 first_crossing: Some(BoundCrossing { mutation_index: 0, headroom }),
@@ -236,7 +236,7 @@ impl Fixture {
     }
 
     fn time(&self, seconds: i64) -> Timestamp {
-        Timestamp(self.epoch.0 + seconds * 1_000_000)
+        Timestamp(fixture_micros(self.epoch.0, seconds).expect("fixture time fits in microseconds"))
     }
 
     pub(crate) fn def(&self, name: &str) -> TableDef {
@@ -300,47 +300,17 @@ impl Fixture {
         indexed.indexes.push(text_index());
         let other_table = self.def("other_evolution");
 
-        let cases = [
+        let mut truth_table = Self::evolution_checks(&[
             ("unchanged", &base, &base, Some(&base)),
             ("relax nullability", &base, &nullable, Some(&nullable)),
-            (
-                "add nullable",
-                &base,
-                &added_nullable,
-                Some(&added_nullable),
-            ),
-            (
-                "add backfilled",
-                &added_nullable,
-                &backfilled,
-                Some(&backfilled),
-            ),
-            (
-                "repeat backfill",
-                &backfilled,
-                &backfilled,
-                Some(&backfilled),
-            ),
-            (
-                "omit retained backfill",
-                &backfilled,
-                &omitted_backfill,
-                Some(&backfilled),
-            ),
+            ("add nullable", &base, &added_nullable, Some(&added_nullable)),
+            ("add backfilled", &added_nullable, &backfilled, Some(&backfilled)),
+            ("repeat backfill", &backfilled, &backfilled, Some(&backfilled)),
+            ("omit retained backfill", &backfilled, &omitted_backfill, Some(&backfilled)),
             ("change backfill", &backfilled, &changed_backfill, None),
             ("set an old column's backfill", &base, &first_backfill, None),
-            (
-                "add required with null backfill",
-                &added_nullable,
-                &required_add,
-                None,
-            ),
-            (
-                "add required without backfill",
-                &added_nullable,
-                &omitted_backfill,
-                None,
-            ),
+            ("add required with null backfill", &added_nullable, &required_add, None),
+            ("add required without backfill", &added_nullable, &omitted_backfill, None),
             ("tighten nullability", &nullable, &base, None),
             ("drop column", &base, &removed, None),
             ("rename column", &base, &renamed, None),
@@ -354,9 +324,13 @@ impl Fixture {
             ("add index", &base, &indexed, Some(&indexed)),
             ("remove index", &indexed, &base, Some(&base)),
             ("rename table", &base, &other_table, None),
-        ];
-        let mut truth_table = cases
-            .into_iter()
+        ]);
+        truth_table.push(self.evolution_history(base, backfilled));
+        truth_table
+    }
+
+    fn evolution_checks(cases: &[(&'static str, &TableDef, &TableDef, Option<&TableDef>)]) -> Vec<Vector> {
+        cases.iter().copied()
             .map(|(name, current, proposed, result)| Vector {
                 name,
                 features: &[],
@@ -369,8 +343,10 @@ impl Fixture {
                     expected: Expected::Evolution(result.cloned()),
                 }],
             })
-            .collect::<Vec<_>>();
+            .collect()
+    }
 
+    fn evolution_history(&self, base: TableDef, backfilled: TableDef) -> Vector {
         let base = TableDef {
             table: self.def("evolution_history").table,
             valid_mode: true.into(),
@@ -414,7 +390,7 @@ impl Fixture {
                 ("optional", Value::Int64(8)),
             ],
         );
-        let history = Vector {
+        Vector {
             name: "C1 pre-add and post-add versions use Defined.added",
             features: &[DESCRIBE],
             setup: vec![self.batch(1, vec![define(&base)])],
@@ -439,9 +415,7 @@ impl Fixture {
                     },
                 ),
             ],
-        };
-        truth_table.push(history);
-        truth_table
+        }
     }
 
     fn activation(&self) -> Vector {
@@ -709,11 +683,11 @@ impl Fixture {
         let mut def = self.def("change_transition");
         def.columns.push(column("title", ColumnType::Utf8, true, None));
         let write = |place: &[u8], body| Mutation::Put { table: def.table.clone(), row: row(place, 1, body) };
-        let read = |after, through, prior, put| {
-            let image = || Row {
-                id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
-                expires: None, columns: [("title".into(), Value::Null), ("body".into(), Value::Utf8("lamp".into()))].into(),
-            };
+        let image = || Row {
+            id: vec![1], place: HERE.to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            expires: None, columns: [("title".into(), Value::Null), ("body".into(), Value::Utf8("lamp".into()))].into(),
+        };
+        let read = |after, through, before: Vec<Row>, action| {
             Check {
                 operation: Operation::Changes {
                     after, through,
@@ -726,9 +700,8 @@ impl Fixture {
                     },
                 },
                 expected: Expected::ChangeImages(vec![Change {
-                    matched: Some(u32::from(prior)), place: HERE.to_vec(), id: vec![1],
-                    before: if prior { vec![image()] } else { Vec::new() },
-                    action: if put { ChangeAction::Put(image()) } else { ChangeAction::Delete },
+                    matched: Some(u32::try_from(before.len()).expect("one prior image at most")), place: HERE.to_vec(), id: vec![1],
+                    before, action,
                 }]),
             }
         };
@@ -742,10 +715,10 @@ impl Fixture {
                 applied(self.batch(3, vec![write(HERE, "chair")]), "exit"),
                 applied(self.batch(4, vec![write(HERE, "lamp")]), "entry"),
                 applied(self.batch(5, vec![write(HERE, "lamp")]), "overwrite"),
-                read("defined", "insert", false, true),
-                read("insert", "exit", true, false),
-                read("exit", "entry", false, true),
-                read("entry", "overwrite", true, true),
+                read("defined", "insert", vec![], ChangeAction::Put(image())),
+                read("insert", "exit", vec![image()], ChangeAction::Delete),
+                read("exit", "entry", vec![], ChangeAction::Put(image())),
+                read("entry", "overwrite", vec![image()], ChangeAction::Put(image())),
             ],
         }
     }
@@ -949,6 +922,16 @@ impl Fixture {
                 },
             },
         ]);
+        let setup = self.ranked_setup(&def);
+        Vector {
+            name: "C4 vector, fused and spatial answers stay within their selected place",
+            features: &["typed.fuse-source-projection", "typed.vector-closed-distance", "typed.vector-route"],
+            setup: vec![setup],
+            operation: Self::ranked_queries(&def),
+        }
+    }
+
+    fn ranked_setup(&self, def: &TableDef) -> Batch {
         let make_row = |place, label, vector, lon| {
             let mut row = row(place, 1, label);
             row.columns
@@ -960,98 +943,94 @@ impl Fixture {
                     lat: F64(0.0),
                 }),
             );
-            put(&def, row)
+            put(def, row)
         };
+        self.batch(1, vec![
+            define(def),
+            make_row(HERE, "fox here", vec![F32(0.0), F32(1.0)], 1.0),
+            make_row(THERE, "fox there", vec![F32(1.0), F32(0.0)], 0.0),
+        ])
+    }
+
+    fn ranked_queries(def: &TableDef) -> Vec<Check> {
         let project = Projection::Columns(["body".into()].into());
         let vector = vec![F32(1.0), F32(0.0)];
         let expected = || cells(HERE, 1, [("body", Value::Utf8("fox here".into()))]);
-        Vector {
-            name: "C4 vector, fused and spatial answers stay within their selected place",
-            features: &["typed.fuse-source-projection", "typed.vector-closed-distance", "typed.vector-route"],
-            setup: vec![self.batch(
-                1,
-                vec![
-                    define(&def),
-                    make_row(HERE, "fox here", vec![F32(0.0), F32(1.0)], 1.0),
-                    make_row(THERE, "fox there", vector.clone(), 0.0),
-                ],
-            )],
-            operation: vec![
-                read(
-                    None,
-                    shape(
-                        &def,
-                        Shape::Vector {
-                            index: "by_embedding".into(),
-                            vector: vector.clone(),
-                            near: None,
-                            project: project.clone(),
-                            limit: 32,
-                            after: None, within: None,
-                        },
-                    ),
-                    expected(),
+        vec![
+            read(
+                None,
+                shape(
+                    def,
+                    Shape::Vector {
+                        index: "by_embedding".into(),
+                        vector: vector.clone(),
+                        near: None,
+                        project: project.clone(),
+                        limit: 32,
+                        after: None, within: None,
+                    },
                 ),
-                read(
-                    None,
-                    shape(
-                        &def,
-                        Shape::Vector {
-                            index: "by_embedding".into(),
-                            vector: vec![F32(0.0), F32(1.0)],
-                            near: Some(Nearness::Exact),
-                            project: project.clone(),
-                            limit: 32,
-                            after: None,
-                            within: Some(F64(-0.0)),
-                        },
-                    ),
-                    expected(),
+                expected(),
+            ),
+            read(
+                None,
+                shape(
+                    def,
+                    Shape::Vector {
+                        index: "by_embedding".into(),
+                        vector: vec![F32(0.0), F32(1.0)],
+                        near: Some(Nearness::Exact),
+                        project: project.clone(),
+                        limit: 32,
+                        after: None,
+                        within: Some(F64(-0.0)),
+                    },
                 ),
-                read(
-                    None,
-                    shape(
-                        &def,
-                        Shape::Spatial {
-                            index: "by_point".into(),
-                            area: SpatialArea::Knn {
-                                lon: F64(0.0),
-                                lat: F64(0.0),
+                expected(),
+            ),
+            read(
+                None,
+                shape(
+                    def,
+                    Shape::Spatial {
+                        index: "by_point".into(),
+                        area: SpatialArea::Knn {
+                            lon: F64(0.0),
+                            lat: F64(0.0),
+                        },
+                        project: project.clone(),
+                        limit: 32,
+                        after: None,
+                    },
+                ),
+                expected(),
+            ),
+            read(
+                None,
+                shape(
+                    def,
+                    Shape::Fuse {
+                        components: vec![
+                            FuseComponent {
+                                project: project.clone(),
+                                predicate: predicate(def, HERE),
+                                rank: FuseRank::Text { index: "by_body".into(), query: "fox".into() },
+                                weight: F64(1.0), staged: Default::default(),
                             },
-                            project: project.clone(),
-                            limit: 32,
-                            after: None,
-                        },
-                    ),
-                    expected(),
+                            FuseComponent {
+                                project: project.clone(),
+                                predicate: predicate(def, HERE),
+                                rank: FuseRank::Vector { index: "by_embedding".into(), vector, near: None, within: None },
+                                weight: F64(1.0), staged: Default::default(),
+                            },
+                        ],
+                        limit: 32,
+                        after: None,
+                    },
                 ),
-                read(
-                    None,
-                    shape(
-                        &def,
-                        Shape::Fuse {
-                            components: vec![
-                                FuseComponent {
-                                    project: project.clone(),
-                                    predicate: predicate(&def, HERE),
-                                    rank: FuseRank::Text { index: "by_body".into(), query: "fox".into() },
-                                    weight: F64(1.0), staged: Default::default(),
-                                },
-                                FuseComponent {
-                                    project: project.clone(),
-                                    predicate: predicate(&def, HERE),
-                                    rank: FuseRank::Vector { index: "by_embedding".into(), vector, near: None, within: None },
-                                    weight: F64(1.0), staged: Default::default(),
-                                },
-                            ],
-                            limit: 32,
-                            after: None,
-                        },
-                    ),
-                    expected(),
-                ),
-            ],
-        }
+                expected(),
+            ),
+        ]
     }
 
     fn atomic_add(&self) -> Vector {
@@ -1249,89 +1228,54 @@ impl Fixture {
     }
 
     fn total_frames(&self) -> Vec<Vector> {
-        let make = |name, table, on_expire, moving: bool| {
-            let mut def = self.def(table);
-            def.indexes.push(total_index(on_expire));
-            def.valid_mode = (moving).into();
-            def.expires = !moving;
-            let boundary = self.time(120);
-            let mut row = row(HERE, 1, "event");
-            if moving {
-                row.valid_from = Some(Instant::At(self.time(0).0));
-                row.valid_to = Some(Instant::At(boundary.0));
-            } else {
-                row.expires = Some(Instant::At(boundary.0));
-            }
+        let boundary = self.time(120);
+        let mut expiring = row(HERE, 1, "event");
+        expiring.expires = Some(Instant::At(boundary.0));
+        let mut moving = row(HERE, 1, "event");
+        moving.valid_from = Some(Instant::At(self.time(0).0));
+        moving.valid_to = Some(Instant::At(boundary.0));
+        let mut live = self.def("total_live");
+        live.expires = true;
+        live.indexes.push(total_index(OnExpire::Drop));
+        let mut period = self.def("total_moving");
+        period.valid_mode = true.into();
+        period.indexes.push(total_index(OnExpire::Drop));
+        let mut fold = self.def("total_fold");
+        fold.expires = true;
+        fold.indexes.push(total_index(OnExpire::Fold));
+        let make = |name, features: &'static [&'static str], def: &TableDef, event, moving, retained| {
             let frame = |live_at| {
-                let mut query = total(
-                    &def,
-                    Some(TotalFrame {
-                        live_at,
-                        moving_valid_time: moving,
-                    }),
-                );
-                if moving {
-                    query.predicate.valid = ValidSelect::At(live_at.0);
-                }
+                let mut query = total(def, Some(TotalFrame { live_at, moving_valid_time: moving }));
+                query.predicate.valid = frame_selector(moving, live_at.0);
                 query
             };
-            let mut operation = vec![
-                applied(self.batch(2, vec![put(&def, row)]), "fixed_cut"),
-                read(
-                    Some("fixed_cut"),
-                    frame(Timestamp(boundary.0 - 1)),
-                    count(1),
-                ),
-                read(
-                    Some("fixed_cut"),
-                    frame(boundary),
-                    count(u64::from(on_expire == OnExpire::Fold)),
-                ),
-                read(
-                    Some("fixed_cut"),
-                    frame(Timestamp(boundary.0 + 1)),
-                    count(u64::from(on_expire == OnExpire::Fold)),
-                ),
-            ];
-            if moving {
-                let mut missing_instant = frame(Timestamp(boundary.0 - 1));
-                missing_instant.predicate.valid = ValidSelect::All;
-                operation.push(read(
-                    Some("fixed_cut"),
-                    missing_instant,
-                    Expected::Read(ReadAnswer::InvalidQuery),
-                ));
-            }
             Vector {
-                name,
-                features: if on_expire == OnExpire::Fold {
-                    &[FRAME, "typed.on-expire-fold"]
-                } else {
-                    &[FRAME]
-                },
-                setup: vec![self.batch(1, vec![define(&def)])],
-                operation,
+                name, features,
+                setup: vec![self.batch(1, vec![define(def)])],
+                operation: vec![
+                    applied(self.batch(2, vec![put(def, event)]), "fixed_cut"),
+                    read(Some("fixed_cut"), frame(Timestamp(boundary.0 - 1)), count(1)),
+                    read(Some("fixed_cut"), frame(boundary), count(retained)),
+                    read(Some("fixed_cut"), frame(Timestamp(boundary.0 + 1)), count(retained)),
+                ],
             }
         };
+        let mut crossing = make(
+            "C5 moving valid time crosses the exclusive end at a fixed system cut",
+            &[FRAME], &period, moving, true, 0,
+        );
+        let missing_instant = total(&period, Some(TotalFrame {
+            live_at: Timestamp(boundary.0 - 1), moving_valid_time: true,
+        }));
+        crossing.operation.push(read(
+            Some("fixed_cut"), missing_instant, Expected::Read(ReadAnswer::InvalidQuery),
+        ));
         vec![
-            make(
-                "C5 live_at excludes expiry at a fixed system cut",
-                "total_live",
-                OnExpire::Drop,
-                false,
-            ),
-            make(
-                "C5 moving valid time crosses the exclusive end at a fixed system cut",
-                "total_moving",
-                OnExpire::Drop,
-                true,
-            ),
-            make(
-                "C5 fold preserves the total beyond expiry",
-                "total_fold",
-                OnExpire::Fold,
-                false,
-            ),
+            make("C5 live_at excludes expiry at a fixed system cut",
+                &[FRAME], &live, expiring.clone(), false, 0),
+            crossing,
+            make("C5 fold preserves the total beyond expiry",
+                &[FRAME, "typed.on-expire-fold"], &fold, expiring, false, 1),
         ]
     }
 
@@ -1346,151 +1290,92 @@ impl Fixture {
         let mut expired = row(HERE, 1, "");
         expired.columns = [("n".into(), Term::Value(Value::Int64(1)))].into();
         expired.expires = Some(Instant::CommitTime { plus_micros: 0 });
+        let mut operation = vec![
+            submit(self.batch(2, vec![Mutation::Delete {
+                table: missing.table.clone(), place: HERE.to_vec(), id: vec![1], units: Default::default(),
+            }]), Expected::Refused(Refusal::UnknownTable { table: missing.table })),
+            submit(self.batch(3, vec![define(&changed)]),
+                Expected::Refused(Refusal::IncompatibleDefinition { mutation: 0, table: def.table.clone() })),
+            submit(self.batch(4, vec![Mutation::AtomicAdd(add(&def, HERE, "body", 1))]),
+                Expected::Refused(Refusal::CounterType { mutation: 0 })),
+            submit(self.batch(5, vec![Mutation::AtomicAdd(add(&counter, HERE, "n", 11))]),
+                Expected::Refused(Refusal::CounterBound { mutation: 0 })),
+            submit(self.batch(6, vec![put(&counter, expired)]), Expected::Refused(Refusal::Expired { mutation: 0 })),
+        ];
+        operation.extend(self.retry_and_history(&def));
+        vec![Vector {
+            name: "C6 engine refusals preserve the cause, ordinal and table",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def), define(&counter), put(&def, row(HERE, 1, "before"))])],
+            operation,
+        }]
+    }
+
+    fn retry_and_history(&self, def: &TableDef) -> Vec<Check> {
         let mut future_guard = self.batch(10, vec![]);
         future_guard.guards.push(Guard::Unchanged {
-            predicate: predicate(&def, HERE),
+            predicate: predicate(def, HERE),
             since: u64::MAX,
         });
         let mut invalid_witness = self.batch(11, vec![]);
         invalid_witness.guards.push(Guard::Answer {
             sealed: vec![0; 32], recipe: vec![0; 32],
         });
-        let mut late = self.batch(12, vec![put(&def, row(HERE, 2, "late"))]);
+        let mut late = self.batch(12, vec![put(def, row(HERE, 2, "late"))]);
         late.within = Some(HistoryWindow::Before(self.time(-60)));
 
-        vec![Vector {
-            name: "C6 engine refusals preserve the cause, ordinal and table",
-            features: &[],
-            setup: vec![self.batch(
-                1,
-                vec![
-                    define(&def),
-                    define(&counter),
-                    put(&def, row(HERE, 1, "before")),
-                ],
-            )],
-            operation: vec![
-                submit(
-                    self.batch(
-                        2,
-                        vec![Mutation::Delete {
-                            table: missing.table.clone(),
-                            place: HERE.to_vec(),
-                            id: vec![1], units: Default::default(),
-                        }],
-                    ),
-                    Expected::Refused(Refusal::UnknownTable {
-                        table: missing.table.clone(),
-                    }),
+        vec![
+            applied(
+                self.batch(8, vec![put(def, row(HERE, 1, "changed"))]),
+                "changed",
+            ),
+            submit(
+                self.batch(8, vec![put(def, row(HERE, 1, "different"))]),
+                Expected::Refused(Refusal::KeyConflict),
+            ),
+            applied(
+                self.batch(
+                    9,
+                    vec![Mutation::Erase(EraseUnits {
+                        units: [table_unit(&def.table.name)].into(),
+                        permit: [1; 32],
+                        requested_at: None,
+                    })],
                 ),
-                submit(
-                    self.batch(3, vec![define(&changed)]),
-                    Expected::Refused(Refusal::IncompatibleDefinition {
-                        mutation: 0,
-                        table: def.table.clone(),
-                    }),
-                ),
-                submit(
-                    self.batch(
-                        4,
-                        vec![Mutation::AtomicAdd(add(&def, HERE, "body", 1))],
-                    ),
-                    Expected::Refused(Refusal::CounterType { mutation: 0 }),
-                ),
-                submit(
-                    self.batch(
-                        5,
-                        vec![Mutation::AtomicAdd(add(
-                            &counter,
-                            HERE,
-                            "n",
-                            11,
-                        ))],
-                    ),
-                    Expected::Refused(Refusal::CounterBound { mutation: 0 }),
-                ),
-                submit(
-                    self.batch(6, vec![put(&counter, expired)]),
-                    Expected::Refused(Refusal::Expired { mutation: 0 }),
-                ),
-                applied(
-                    self.batch(8, vec![put(&def, row(HERE, 1, "changed"))]),
-                    "changed",
-                ),
-                submit(
-                    self.batch(8, vec![put(&def, row(HERE, 1, "different"))]),
-                    Expected::Refused(Refusal::KeyConflict),
-                ),
-                applied(
-                    self.batch(
-                        9,
-                        vec![Mutation::Erase(EraseUnits {
-                            units: [table_unit(&def.table.name)].into(),
-                            permit: [1; 32],
-                            requested_at: None,
-                        })],
-                    ),
-                    "erased",
-                ),
-                submit(
-                    future_guard,
-                    Expected::FutureBasis {
-                        guard: 0,
-                        at_least: "erased",
-                    },
-                ),
-                submit(
-                    invalid_witness,
-                    Expected::Refused(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }),
-                ),
-                submit(
-                    late,
-                    Expected::Refused(Refusal::OutsideWindow(WindowSide::Late)),
-                ),
-                submit(
-                    self.batch(13, vec![put(&def, row(HERE, 1, "erased"))]),
-                    Expected::Refused(Refusal::Erased {
-                        mutation: 0,
-                        unit: table_unit(&def.table.name),
-                    }),
-                ),
-            ],
-        }]
+                "erased",
+            ),
+            submit(
+                future_guard,
+                Expected::FutureBasis {
+                    guard: 0,
+                    at_least: "erased",
+                },
+            ),
+            submit(
+                invalid_witness,
+                Expected::Refused(Refusal::InvalidReadWitness { guard: 0, answer_floor: None }),
+            ),
+            submit(
+                late,
+                Expected::Refused(Refusal::OutsideWindow(WindowSide::Late)),
+            ),
+            submit(
+                self.batch(13, vec![put(def, row(HERE, 1, "erased"))]),
+                Expected::Refused(Refusal::Erased {
+                    mutation: 0,
+                    unit: table_unit(&def.table.name),
+                }),
+            ),
+        ]
     }
 
-    fn operand_kinds(&self) -> Vector {
-        let mut def = self.def("operand_kinds");
-        def.columns.extend([
-            column("n", ColumnType::Int64, true, None),
-            column("tags", ColumnType::List(Box::new(ColumnType::Utf8)), true, None),
-            column("vec", ColumnType::Vector { dims: 2 }, true, None),
-            column("shape", ColumnType::Geometry, true, None),
-        ]);
+    fn invalid_operands() -> Vec<Filter> {
         let field = |name: &str| Column::Field(name.into());
-        // A point at (0, 0) in little-endian WKB, and the same point with a longitude of -0.
-        let origin = |sign: u8| Value::Geometry([&[1, 1, 0, 0, 0][..], &[0, 0, 0, 0, 0, 0, 0, sign], &[0; 8]].concat());
-        let vector = |length| Value::Vector(vec![F32(1.0); length]);
-        let written = |id: u8| {
-            let mut row = row(HERE, id, "kept");
-            row.columns.insert("n".into(), Term::Value(Value::Int64(i64::from(id))));
-            row.columns.insert("tags".into(), Term::Value(Value::List(vec![Value::Utf8("a".into())])));
-            row.columns.insert("vec".into(), Term::Value(vector(2)));
-            row.columns.insert("shape".into(), Term::Value(origin(0)));
-            put(&def, row)
-        };
-        let selected = |filter: Filter| Query {
-            predicate: Predicate { filter: Some(filter), ..predicate(&def, HERE) },
-            ..shape(&def, Shape::Count)
-        };
-        let guarded = |retry, ops, filter: Filter| Batch {
-            guards: vec![Guard::Absent { predicate: selected(filter).predicate }],
-            ..self.batch(retry, ops)
-        };
-        let compare = |column: Column, op, value| Filter::Compare { column, op, value };
-        let exact = |unscaled| Value::Decimal { scale: 1, unscaled };
-        let half = || Value::Float64(rtdb_typed_model::model::F64(0.5));
-        let bytes = |id: u8| Value::Binary(vec![id]);
+        let compare = |column, op, value| Filter::Compare { column, op, value };
+        let half = || Value::Float64(F64(0.5));
+        let bytes = |id| Value::Binary(vec![id]);
         let tags = || Value::List(vec![Value::Utf8("a".into())]);
+        let vector = |length| Value::Vector(vec![F32(1.0); length]);
         let mut refused: Vec<Filter> = [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge]
             .into_iter().map(|op| compare(field("n"), op, half())).collect();
         refused.extend([
@@ -1511,8 +1396,48 @@ impl Fixture {
             compare(field("vec"), Compare::Eq, vector(3)),
             compare(field("vec"), Compare::Ne, vector(1)),
             Filter::In { column: field("vec"), values: vec![vector(2), vector(3)] },
-            compare(field("shape"), Compare::Eq, origin(0x80)),
+            compare(field("shape"), Compare::Eq, Self::origin(0x80)),
         ]);
+        refused
+    }
+
+    // A point at (0, 0) in little-endian WKB, with a choice of sign for the longitude.
+    fn origin(sign: u8) -> Value {
+        Value::Geometry([&[1, 1, 0, 0, 0][..], &[0, 0, 0, 0, 0, 0, 0, sign], &[0; 8]].concat())
+    }
+
+    fn operand_kinds(&self) -> Vector {
+        let mut def = self.def("operand_kinds");
+        def.columns.extend([
+            column("n", ColumnType::Int64, true, None),
+            column("tags", ColumnType::List(Box::new(ColumnType::Utf8)), true, None),
+            column("vec", ColumnType::Vector { dims: 2 }, true, None),
+            column("shape", ColumnType::Geometry, true, None),
+        ]);
+        let field = |name: &str| Column::Field(name.into());
+        let vector = |length| Value::Vector(vec![F32(1.0); length]);
+        let written = |id: u8| {
+            let mut row = row(HERE, id, "kept");
+            row.columns.insert("n".into(), Term::Value(Value::Int64(i64::from(id))));
+            row.columns.insert("tags".into(), Term::Value(Value::List(vec![Value::Utf8("a".into())])));
+            row.columns.insert("vec".into(), Term::Value(vector(2)));
+            row.columns.insert("shape".into(), Term::Value(Self::origin(0)));
+            put(&def, row)
+        };
+        let selected = |filter: Filter| Query {
+            predicate: Predicate { filter: Some(filter), ..predicate(&def, HERE) },
+            ..shape(&def, Shape::Count)
+        };
+        let guarded = |retry, ops, filter: Filter| Batch {
+            guards: vec![Guard::Absent { predicate: selected(filter).predicate }],
+            ..self.batch(retry, ops)
+        };
+        let compare = |column: Column, op, value| Filter::Compare { column, op, value };
+        let exact = |unscaled| Value::Decimal { scale: 1, unscaled };
+        let half = || Value::Float64(rtdb_typed_model::model::F64(0.5));
+        let bytes = |id: u8| Value::Binary(vec![id]);
+        let tags = || Value::List(vec![Value::Utf8("a".into())]);
+        let refused = Self::invalid_operands();
         let admitted = [
             (Filter::Prefix { column: Column::Id, prefix: bytes(1) }, 1),
             (Filter::Prefix { column: field("body"), prefix: Value::Utf8("ke".into()) }, 2),
@@ -1524,7 +1449,7 @@ impl Fixture {
             (compare(field("tags"), Compare::Eq, tags()), 2),
             (compare(field("tags"), Compare::Ne, tags()), 0),
             (compare(field("vec"), Compare::Eq, vector(2)), 2),
-            (compare(field("shape"), Compare::Eq, origin(0)), 2),
+            (compare(field("shape"), Compare::Eq, Self::origin(0)), 2),
         ];
         let mut operation: Vec<Check> = refused.into_iter()
             .map(|filter| read(Some("written"), selected(filter), Expected::Read(ReadAnswer::InvalidQuery))).collect();
@@ -1643,17 +1568,19 @@ impl Fixture {
         }
     }
 
+    fn visibility_table(&self, name: &str) -> TableDef {
+        let mut def = self.def(name);
+        def.columns[0].nullable = true;
+        def.columns.extend([
+            column("label", ColumnType::Binary, true, None),
+            column("n", ColumnType::Int64, true, None),
+        ]);
+        def
+    }
+
     fn visibility_declarations(&self) -> Vector {
-        let table = |name| {
-            let mut def = self.def(name);
-            def.columns[0].nullable = true;
-            def.columns.extend([
-                column("label", ColumnType::Binary, true, None),
-                column("n", ColumnType::Int64, true, None),
-            ]);
-            def
-        };
-        let (def, open) = (table("visibility"), table("visibility_open"));
+        let def = self.visibility_table("visibility");
+        let open = self.visibility_table("visibility_open");
         let governed = |def: &TableDef, column: &str| Mutation::DefineGoverned {
             def: def.clone(),
             visibility: ScopeTagColumn { column: column.into() },
@@ -1661,9 +1588,7 @@ impl Fixture {
         let written = |id, label: Option<Value>| {
             let mut row = row(HERE, id, "kept");
             row.columns.insert("n".into(), Term::Value(Value::Int64(1)));
-            if let Some(label) = label {
-                row.columns.insert("label".into(), Term::Value(label));
-            }
+            row.columns.extend(label.map(|value| ("label".to_owned(), Term::Value(value))));
             put(&def, row)
         };
         let team = || Value::Binary(b"team".to_vec());

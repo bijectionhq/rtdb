@@ -22,7 +22,11 @@
     "proof::builders::submit": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::applied": "rust/crates/conformance/src/vectors/builders.rs",
     "proof::builders::count": "rust/crates/conformance/src/vectors/builders.rs",
-    "proof::builders::copy_bytes": "rust/crates/conformance/src/vectors/builders.rs"
+    "proof::builders::copy_bytes": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::fixture_micros": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::frame_selector": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::bound_full": "rust/crates/conformance/src/vectors/builders.rs",
+    "proof::builders::debit_contributors": "rust/crates/conformance/src/vectors/builders.rs"
   },
   "controls": {
     "vector_column": {
@@ -344,6 +348,74 @@
         {
           "file": "rust/crates/conformance/src/vectors/builders.rs",
           "function": "text_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_fixture_micros": {
+      "defect": "Moves the fixture clock in the opposite direction.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "epoch.checked_add(delta)",
+          "replace": "epoch.checked_sub(delta)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "fixture_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_frame_selector": {
+      "defect": "Selects an instant for a fixed frame and omits it for a moving one.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "    if moving { ValidSelect::At(live_at) }",
+          "replace": "    if !moving { ValidSelect::At(live_at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "frame_selector",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_bound_full": {
+      "defect": "Reports a full bound with one unit remaining.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "    headroom == 0",
+          "replace": "    headroom <= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "bound_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "conformance_vectors_debit_contributors": {
+      "defect": "Attributes a crossing to a zero debit.",
+      "mutate": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "find": "if first > 0 { vec![0, 1] }",
+          "replace": "if first >= 0 { vec![0, 1] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/conformance/src/vectors/builders.rs",
+          "function": "debit_contributors",
           "category": "postcondition not satisfied"
         }
       ]

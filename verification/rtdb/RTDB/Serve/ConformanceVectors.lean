@@ -3,6 +3,11 @@ namespace RTDB.Serve.ConformanceVectors
 /-- Folded contributions survive erasure in the total fixture. -/
 def keepsErased (fold : Bool) : Bool := fold
 
+def boundFull (room : Nat) : Bool := decide (room = 0)
+
+theorem headroom_available (room : Nat) : boundFull room = false ↔ 0 < room := by
+  simp [boundFull, Nat.pos_iff_ne_zero]
+
 def pageLimit : Nat := 32
 
 /-- The fixture exercises an embedded zero between the tenant and its local key. -/
