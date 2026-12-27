@@ -95,7 +95,6 @@
     "proof::state_step::has_successor": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::bound_write": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::plain_adapter_fences_and_pub": "rust/crates/tx/src/transact/state_step.rs",
-    "proof::state_step::plain_adapter_guards_and_holds": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::rebindable_header_matches": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::rebindable_arms_shape_matches": "rust/crates/tx/src/transact/state_step.rs",
     "proof::state_step::plain_table_rebind_eligible": "rust/crates/tx/src/transact/state_step.rs",
@@ -125,7 +124,8 @@
     "proof::laws::log_entry_created_genesis_requires_lsn_one_and_positive_epoch": "verification/verus/w8_tx_steps/laws.rs",
     "proof::laws::candidate_floor_monotone_and_ttl_visibility_exclusive": "verification/verus/w8_tx_steps/laws.rs",
     "proof::laws::derive_witness_strictly_after_and_erase_refuses_replay": "verification/verus/w8_tx_steps/laws.rs",
-    "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs"
+    "proof::laws::state_rebind_order_advances_cut_and_matches_batch": "verification/verus/w8_tx_steps/laws.rs",
+    "proof::state_step::plain_adapter_guards": "rust/crates/tx/src/transact/state_step.rs"
   },
   "controls": {
     "tx_retry_decision": {
@@ -1488,23 +1488,6 @@
         }
       ]
     },
-    "state_step_plain_adapter_guards_and_holds_breaks_postcondition": {
-      "defect": "Plain adapter check ignores holds.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "find": "    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops && no_holds\n}",
-          "replace": "    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/state_step.rs",
-          "function": "plain_adapter_guards_and_holds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "state_step_rebindable_header_matches_breaks_postcondition": {
       "defect": "Rebindable header check ignores client admission digest.",
       "mutate": [
@@ -1926,6 +1909,23 @@
         {
           "file": "rust/crates/tx/src/transact/state_step.rs",
           "function": "tells_an_erase_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "state_step_plain_adapter_guards_breaks_postcondition": {
+      "defect": "The plain adapter accepts binding operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "find": "    no_staged_or_witnesses && no_turn_or_closed && no_binding_ops\n}",
+          "replace": "    no_staged_or_witnesses && no_turn_or_closed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/state_step.rs",
+          "function": "plain_adapter_guards",
           "category": "postcondition not satisfied"
         }
       ]

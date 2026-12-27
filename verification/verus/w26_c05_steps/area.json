@@ -26,7 +26,6 @@
     "proof::bind_step::reader_of": "rust/crates/pg-codec/src/bind_step.rs",
     "proof::bind_step::stamp_of": "rust/crates/pg-codec/src/bind_step.rs",
     "proof::bind_step::column_day": "rust/crates/pg-codec/src/bind_step.rs",
-    "proof::bind_step::unless_lost": "rust/crates/pg-codec/src/bind_step.rs",
     "proof::cells_step::is_depended_on": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
     "proof::cells_step::naming_of": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
     "proof::cells_step::qualified": "rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs",
@@ -280,23 +279,6 @@
         {
           "file": "rust/crates/pg-codec/src/bind_step.rs",
           "function": "column_day",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c05_bind_unless_lost": {
-      "defect": "Binds a number that its text lost.",
-      "mutate": [
-        {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
-          "find": "    if lost { None } else { Some(number) }\n",
-          "replace": "    if lost { Some(number) } else { Some(number) }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pg-codec/src/bind_step.rs",
-          "function": "unless_lost",
           "category": "postcondition not satisfied"
         }
       ]

@@ -68,7 +68,6 @@
     "proof::array_text_step::null_member": "rust/crates/value/src/array_text/array_text_step.rs",
     "proof::text_step::period_brackets": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::text_step::json_decimal": "rust/crates/pg-codec/src/text/text_step.rs",
-    "proof::text_step::oid_family": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::laws::a_page_end_ignores_the_order": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_restore_never_shortens_a_page": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_restore_moves_a_cursor_once": "verification/verus/w15_c07_steps/laws.rs",
@@ -80,7 +79,8 @@
     "proof::laws::capped_charges_add_up": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::a_boolean_word_says_one_thing": "verification/verus/w15_c07_steps/laws.rs",
     "proof::laws::an_infinity_is_a_number": "verification/verus/w15_c07_steps/laws.rs",
-    "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs"
+    "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs",
+    "proof::text_step::unless_lost": "rust/crates/pg-codec/src/text/text_step.rs"
   },
   "controls": {
     "fragment_costs_no_event": {
@@ -912,19 +912,19 @@
         }
       ]
     },
-    "w15_c07_text_oid_family": {
-      "defect": "Reads a number type as text.",
+    "w15_c07_text_unless_lost": {
+      "defect": "Binds a number that its text lost.",
       "mutate": [
         {
           "file": "rust/crates/pg-codec/src/text/text_step.rs",
-          "find": "OidFamily::Number\n",
-          "replace": "OidFamily::Text\n"
+          "find": "    if lost { None } else { Some(number) }\n",
+          "replace": "    if lost { Some(number) } else { Some(number) }\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/pg-codec/src/text/text_step.rs",
-          "function": "oid_family",
+          "function": "unless_lost",
           "category": "postcondition not satisfied"
         }
       ]

@@ -837,7 +837,7 @@ The table says what is registered. A run record says what passed.
 | [`ask_step`](../verus/ask_step/area.json) | 6 | 5 | `rust/crates/cell/src/peer/ask_step.rs` |
 | [`asked_history`](../verus/asked_history/area.json) | 5 | 3 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/asked.rs` |
 | [`asked_pass`](../verus/asked_pass/area.json) | 7 | 7 | `rust/crates/cell/src/agent/pass_step.rs` |
-| [`attach_turns`](../verus/attach_turns/area.json) | 1 | 0 | `rust/crates/effects/src/actor/contract.rs` |
+| [`attach_turns`](../verus/attach_turns/area.json) | 1 | 1 | `rust/crates/effects/src/actor/contract.rs` |
 | [`attachment_access`](../verus/attachment_access/area.json) | 14 | 12 | `rust/crates/database/src/serving/role.rs`, `rust/crates/history/src/attachment/access.rs`, `rust/crates/history/src/attachment/tenant_access.rs` |
 | [`attempt_run`](../verus/attempt_run/area.json) | 5 | 12 | `rust/crates/restore-plan/src/attempt_run.rs` |
 | [`audience_renaming`](../verus/audience_renaming/area.json) | 2 | 3 | `rust/crates/domain/src/tenant/renaming.rs` |
@@ -2128,7 +2128,7 @@ The table says what is registered. A run record says what passed.
 | [`w26_c02_steps`](../verus/w26_c02_steps/area.json) | 38 | 32 | `rust/crates/fold-persisted/src/head/rewritten_step.rs`, `rust/crates/maintenance/src/compact/merge_step.rs`, `rust/crates/query-operators/src/cross_step.rs`, `rust/crates/query/src/definition_step.rs` |
 | [`w26_c03_steps`](../verus/w26_c03_steps/area.json) | 28 | 19 | `rust/crates/fold-persisted/src/history/compared_step.rs`, `rust/crates/pool-feed/src/position_step.rs`, `rust/crates/query/src/point_read/access_path_step.rs`, `rust/crates/unit-store/src/recovery_point_step.rs` |
 | [`w26_c04_steps`](../verus/w26_c04_steps/area.json) | 9 | 6 | `rust/crates/query/src/point_read/gather_step.rs`, `rust/crates/unit-store/src/damaged_step.rs` |
-| [`w26_c05_steps`](../verus/w26_c05_steps/area.json) | 23 | 19 | `rust/crates/flight-sql/src/auth_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs`, `rust/crates/pg-codec/src/bind_step.rs` |
+| [`w26_c05_steps`](../verus/w26_c05_steps/area.json) | 22 | 18 | `rust/crates/flight-sql/src/auth_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/cells_step.rs`, `rust/crates/pg-codec/src/bind_step.rs` |
 | [`w26_c06_steps`](../verus/w26_c06_steps/area.json) | 42 | 30 | `rust/crates/eval/src/selection_step.rs`, `rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs`, `rust/crates/pg-codec/src/binary_step.rs`, `rust/crates/session/src/inputs/input_step.rs`, `rust/crates/telemetry/src/metric_export/otlp/ledger_step.rs`, `rust/crates/typed-model/src/submit/ordinal_step.rs` |
 | [`w26_c07_steps`](../verus/w26_c07_steps/area.json) | 11 | 7 | `rust/crates/eval/src/run/column/scalars_step.rs`, `rust/crates/fold-persisted/src/sections/rows_step.rs`, `rust/crates/session/src/snapshot_token/named.rs`, `rust/crates/typed-model/src/submit/edit_time.rs` |
 | [`w26_c08_steps`](../verus/w26_c08_steps/area.json) | 49 | 40 | `rust/crates/format/src/batch/columns_step.rs`, `rust/crates/maintenance/src/driver_step.rs`, `rust/crates/session/src/sql_preparation_step.rs`, `rust/crates/text/src/score/score_step.rs`, `rust/crates/text/src/score/tally_step.rs`, `rust/crates/typed-model/src/submit/decision/leaf_step.rs` |
