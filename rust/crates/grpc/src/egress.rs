@@ -100,27 +100,37 @@ struct EgressBody {
     ended: bool,
 }
 
+/// Release an unread answer without blocking a poll or dropping the body under its lock.
+fn release_unread(answer: &Mutex<Answer>, egress: &StreamEgress, clock: &dyn Monotonic) -> bool {
+    use egress_step::Unread;
+
+    let mut held = match answer.try_lock() {
+        Ok(held) => held,
+        Err(TryLockError::WouldBlock) => return false,
+        Err(TryLockError::Poisoned(poisoned)) => without_body(poisoned),
+    };
+    let elapsed = held.unpulled.map(|since| since.elapsed(clock).as_nanos());
+    match egress_step::unread(elapsed, UNPULLED.as_nanos()) {
+        Unread::Polling => return false,
+        Unread::CheckEgress if !egress.has_lapsed() => return false,
+        Unread::CheckEgress | Unread::Release => {}
+    }
+    egress.close();
+    let unread = held.body.take();
+    drop(held);
+    drop(unread);
+    true
+}
+
 /// Drops `answer` once its client has stopped reading, and ends `connection` if the stream outlives it.
 async fn drop_unread(
     answer: Arc<Mutex<Answer>>, egress: Arc<StreamEgress>, connection: AnswerConnection, clock: Arc<dyn Monotonic>,
 ) {
     loop {
         clock.sleep(WATCHED_EVERY).await;
-        // A body that is being polled has a client that reads.
-        let mut held = match answer.try_lock() {
-            Ok(held) => held,
-            Err(TryLockError::WouldBlock) => continue,
-            Err(TryLockError::Poisoned(poisoned)) => without_body(poisoned),
-        };
-        let Some(since) = held.unpulled else { continue };
-        if since.elapsed(&clock) < UNPULLED && !egress.has_lapsed() {
-            continue;
+        if release_unread(&answer, &egress, clock.as_ref()) {
+            break;
         }
-        egress.close();
-        let unread = held.body.take();
-        drop(held);
-        drop(unread);
-        break;
     }
     clock.sleep(UNSENT).await;
     connection.0.cancel();

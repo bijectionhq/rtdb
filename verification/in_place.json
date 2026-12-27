@@ -61601,6 +61601,7 @@
         "rtdb_grpc::deadline::deadline_step::stated": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::deadline::deadline_step::stream_ended": "rust/crates/grpc/src/deadline_step.rs",
         "rtdb_grpc::egress::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
+        "rtdb_grpc::egress::egress_step::unread": "rust/crates/grpc/src/egress_step.rs",
         "rtdb_grpc::login::login_step::accept_bearer": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::chain_fits": "rust/crates/grpc/src/login_step.rs",
         "rtdb_grpc::login::login_step::chain_only": "rust/crates/grpc/src/login_step.rs",
@@ -61673,6 +61674,12 @@
           "file": "rust/crates/grpc/src/admission_step.rs",
           "find": "    available != 0",
           "replace": "    available > 1"
+        },
+        "grpc_unpulled_limit_is_exclusive": {
+          "function": "rtdb_grpc::egress::egress_step::unread",
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "find": "Some(ns) if ns < limit => Unread::CheckEgress,",
+          "replace": "Some(ns) if ns <= limit => Unread::CheckEgress,"
         },
         "w19_c19_status_page_context": {
           "function": "rtdb_grpc::status::status_step::page_context",

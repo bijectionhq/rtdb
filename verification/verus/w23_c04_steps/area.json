@@ -16,6 +16,7 @@
   ],
   "required_functions": {
     "proof::held_keys_step::same_texts": "rust/crates/adapter-server/src/protocol/interests/held_keys_step.rs",
+    "proof::egress_step::unread": "rust/crates/grpc/src/egress_step.rs",
     "proof::egress_step::ends_in_order": "rust/crates/grpc/src/egress_step.rs",
     "proof::observed_step::with_tag": "rust/crates/telemetry/src/metrics/observed_step.rs",
     "proof::observed_step::with_series": "rust/crates/telemetry/src/metrics/observed_step.rs",
@@ -52,6 +53,23 @@
     "proof::laws::a_long_is_read_as_written": "verification/verus/w23_c04_steps/laws.rs"
   },
   "controls": {
+    "grpc_unpulled_limit_is_exclusive": {
+      "defect": "Waits another watch interval when an answer reaches its idle limit with a live grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "find": "Some(ns) if ns < limit => Unread::CheckEgress,",
+          "replace": "Some(ns) if ns <= limit => Unread::CheckEgress,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/egress_step.rs",
+          "function": "unread",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w23_c04_held_same_texts": {
       "defect": "Takes two headings of different widths for one.",
       "mutate": [
