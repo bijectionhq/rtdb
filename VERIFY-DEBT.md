@@ -896,6 +896,8 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- refactor(store): separate register schema from storage (unverified) — Run `cargo test --locked -p rtdb-register-schema`, `cargo test --locked -p rtdb-store register`, `cargo test --locked -p rtdb-cell-records`, `cargo check --locked -p rtdb-iam -p rtdb-cell -p rtdb-identity -p rtdb-row-deadlines -p rtdb-erase-ledger -p rtdb-log --tests` and `python3 verification/rtdb/check_verus_bindings.py`. Check family separation for addresses from listings and tags.
+
 - refactor(ports): move claim reads, relay evidence and issuer contracts to their owners (unverified) — Run `cargo test --locked -p rtdb-domain claim`, `cargo test --locked -p rtdb-domain relay`, `cargo test --locked -p rtdb-effects certificate`, `cargo test --locked -p rtdb-s3 registers`, `cargo check --locked -p rtdb-identity-issuer -p rtdb-deploy -p rtdb-database -p rtdb-trust -p rtdb-session -p rtdb-resolve` and `python3 verification/rtdb/check_verus_bindings.py`. Refresh moved-file census rows and verify moved proof areas.
 
 - fix(purity): enforce deterministic decisions below roots by default (unverified) — Run `cargo test --locked -p rtdb-typed-memory points`, `cargo test --locked -p rtdb-unit-store cache`, `cargo test --locked -p rtdb-read-tiers cache`, `cargo test --locked -p rtdb-adapter-api typed` and `cargo test --locked -p rtdb-aws-dr witness`.

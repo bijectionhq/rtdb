@@ -101171,30 +101171,7 @@
         "rtdb_store::register::exchange::Ruling::cloned": "rust/crates/store/src/register/exchange.rs",
         "rtdb_store::register::exchange::Ruling::map": "rust/crates/store/src/register/exchange.rs",
         "rtdb_store::register::exchange::judge": "rust/crates/store/src/register/exchange.rs",
-        "rtdb_store::register::family::GrantClass::as_str": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::GrantClass::scope_kind": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::Owner::__from_macro_segment": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::Owner::as_str": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::RegisterFamily::family": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::RegisterFamily::format": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::RegisterFamily::grant_class": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::RegisterFamily::new": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::RegisterFamily::owner": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::RegisterFamily::scope_kind": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::RegisterFamily::write_discipline": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::family::ScopeKind::as_str": "rust/crates/store/src/register/family.rs",
-        "rtdb_store::register::key_step::continuation_advances": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::fits": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::has_at": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::has_proper_prefix": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::has_trailing_slash": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::is_plain": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::is_reserved_rtdb_root": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::same_bytes": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::key_step::scope_end": "rust/crates/store/src/register/key_step.rs",
-        "rtdb_store::register::numbered_edit::numbering": "rust/crates/store/src/register/numbered_edit.rs",
-        "rtdb_store::register::write_discipline::WriteDiscipline::allows_delete": "rust/crates/store/src/register/write_discipline.rs",
-        "rtdb_store::register::write_discipline::WriteDiscipline::allows_replace": "rust/crates/store/src/register/write_discipline.rs"
+        "rtdb_store::register::numbered_edit::numbering": "rust/crates/store/src/register/numbered_edit.rs"
       },
       "controls": {
         "answer_lost_doubt_told_as_refused": {
@@ -101209,29 +101186,11 @@
           "find": "Landing::Unknown => After::Unsettled,",
           "replace": "Landing::Unknown => After::Contended,"
         },
-        "family_control_key_scoped_to_pool": {
-          "function": "rtdb_store::register::family::GrantClass::scope_kind",
-          "file": "rust/crates/store/src/register/family.rs",
-          "find": "Self::CellControlOnly => ScopeKind::Cell,",
-          "replace": "Self::CellControlOnly => ScopeKind::Pool,"
-        },
-        "key_step_stalled_cursor_accepted": {
-          "function": "rtdb_store::register::key_step::continuation_advances",
-          "file": "rust/crates/store/src/register/key_step.rs",
-          "find": "Some(prev) => !same_bytes(prev, next),",
-          "replace": "Some(_) => true,"
-        },
         "numbered_edit_replaces_later_number": {
           "function": "rtdb_store::register::numbered_edit::numbering",
           "file": "rust/crates/store/src/register/numbered_edit.rs",
           "find": "} else if at == seen && seen < u64::MAX {",
           "replace": "} else if at >= seen && seen < u64::MAX {"
-        },
-        "write_discipline_create_only_deletable": {
-          "function": "rtdb_store::register::write_discipline::WriteDiscipline::allows_delete",
-          "file": "rust/crates/store/src/register/write_discipline.rs",
-          "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)",
-          "replace": "matches!(self, Self::CreateOnly | Self::CreateThenDelete | Self::CasThenDelete)"
         }
       }
     },
@@ -147120,6 +147079,53 @@
           "find": "    named == served\n}\n\n/// Whether an end",
           "replace": "    true\n}\n\n/// Whether an end",
           "defect": "Takes the end of another segment for that of the served one."
+        }
+      }
+    },
+    "rust/crates/register-schema": {
+      "required": {
+        "rtdb_store::register::family::GrantClass::as_str": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::GrantClass::scope_kind": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::Owner::__from_macro_segment": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::Owner::as_str": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::RegisterFamily::family": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::RegisterFamily::format": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::RegisterFamily::grant_class": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::RegisterFamily::new": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::RegisterFamily::owner": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::RegisterFamily::scope_kind": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::RegisterFamily::write_discipline": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::family::ScopeKind::as_str": "rust/crates/register-schema/src/register/family.rs",
+        "rtdb_store::register::key_step::continuation_advances": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::fits": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::has_at": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::has_proper_prefix": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::has_trailing_slash": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::is_plain": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::is_reserved_rtdb_root": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::same_bytes": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::key_step::scope_end": "rust/crates/register-schema/src/register/key_step.rs",
+        "rtdb_store::register::write_discipline::WriteDiscipline::allows_delete": "rust/crates/register-schema/src/register/write_discipline.rs",
+        "rtdb_store::register::write_discipline::WriteDiscipline::allows_replace": "rust/crates/register-schema/src/register/write_discipline.rs"
+      },
+      "controls": {
+        "family_control_key_scoped_to_pool": {
+          "function": "rtdb_store::register::family::GrantClass::scope_kind",
+          "file": "rust/crates/register-schema/src/register/family.rs",
+          "find": "Self::CellControlOnly => ScopeKind::Cell,",
+          "replace": "Self::CellControlOnly => ScopeKind::Pool,"
+        },
+        "key_step_stalled_cursor_accepted": {
+          "function": "rtdb_store::register::key_step::continuation_advances",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
+          "find": "Some(prev) => !same_bytes(prev, next),",
+          "replace": "Some(_) => true,"
+        },
+        "write_discipline_create_only_deletable": {
+          "function": "rtdb_store::register::write_discipline::WriteDiscipline::allows_delete",
+          "file": "rust/crates/register-schema/src/register/write_discipline.rs",
+          "find": "matches!(self, Self::CreateThenDelete | Self::CasThenDelete)",
+          "replace": "matches!(self, Self::CreateOnly | Self::CreateThenDelete | Self::CasThenDelete)"
         }
       }
     }

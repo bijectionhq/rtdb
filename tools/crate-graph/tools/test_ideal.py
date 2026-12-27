@@ -440,6 +440,7 @@ class Architecture(unittest.TestCase):
             ('rtdb-cell-records', 'rtdb-typed-model'),
             ('rtdb-cell-records', 'rtdb-unit-store'),
             ('rtdb-cell-records', 'rtdb-writer'),
+            ('rtdb-cell-records', 'tokio'),
             ('rtdb-cell-records', 'rustls'),
             ('rtdb-embedded', 'hyper'),
             ('rtdb-embedded', 'rtdb-client'),

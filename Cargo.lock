@@ -3953,6 +3953,7 @@ dependencies = [
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-recovery-proof",
+ "rtdb-register-schema",
  "rtdb-row-deadlines",
  "rtdb-seal-history",
  "rtdb-served",
@@ -4022,6 +4023,7 @@ dependencies = [
  "rtdb-history",
  "rtdb-keys",
  "rtdb-log",
+ "rtdb-register-schema",
  "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-typed-model",
@@ -4039,7 +4041,7 @@ dependencies = [
 name = "rtdb-cell-evidence"
 version = "0.1.0"
 dependencies = [
- "rtdb-store",
+ "rtdb-register-schema",
  "rtdb-value",
  "serde",
  "uuid",
@@ -4081,7 +4083,7 @@ name = "rtdb-cell-records"
 version = "0.1.0"
 dependencies = [
  "rtdb-cell-evidence",
- "rtdb-store",
+ "rtdb-register-schema",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -4116,6 +4118,7 @@ dependencies = [
  "rtdb-identity",
  "rtdb-log",
  "rtdb-recovery-proof",
+ "rtdb-register-schema",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-value",
@@ -4635,6 +4638,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-reclaim",
+ "rtdb-register-schema",
  "rtdb-store",
  "rtdb-typed-model",
  "rtdb-unit-store",
@@ -4914,6 +4918,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-buggify",
  "rtdb-effects",
+ "rtdb-register-schema",
  "rtdb-store",
  "rtdb-value",
  "serde",
@@ -5267,6 +5272,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-identity",
  "rtdb-keys",
+ "rtdb-register-schema",
  "rtdb-store",
  "rtdb-value",
  "serde_json",
@@ -5288,6 +5294,7 @@ dependencies = [
  "rtdb-domain",
  "rtdb-effects",
  "rtdb-net",
+ "rtdb-register-schema",
  "rtdb-store",
  "rtdb-value",
  "rustls",
@@ -5544,6 +5551,7 @@ dependencies = [
  "rtdb-frame-evidence",
  "rtdb-history",
  "rtdb-reclaim",
+ "rtdb-register-schema",
  "rtdb-scratch",
  "rtdb-served",
  "rtdb-store",
@@ -6037,6 +6045,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-register-schema"
+version = "0.1.0"
+dependencies = [
+ "rtdb-value",
+]
+
+[[package]]
 name = "rtdb-resolve"
 version = "0.1.0"
 dependencies = [
@@ -6095,6 +6110,7 @@ dependencies = [
  "rtdb-history",
  "rtdb-keys",
  "rtdb-log",
+ "rtdb-register-schema",
  "rtdb-store",
  "rtdb-typed-model",
  "rtdb-value",
@@ -6370,6 +6386,7 @@ dependencies = [
  "rtdb-blob",
  "rtdb-buggify",
  "rtdb-effects",
+ "rtdb-register-schema",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -6710,6 +6727,7 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-recovery-proof",
+ "rtdb-register-schema",
  "rtdb-scratch",
  "rtdb-seal",
  "rtdb-store",

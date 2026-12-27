@@ -32,10 +32,10 @@ async fn create_and_compare_and_swap_follow_the_observed_tag() {
 
 #[tokio::test]
 async fn typed_register_mutations_require_the_declared_discipline_and_family() {
-    use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+    use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
 
     let store = RegisterStore::in_memory();
-    let owner = rtdb_store::register_owner!();
+    let owner = rtdb_register_schema::register_owner!();
     for (name, policy, can_replace) in [
         ("create", WriteDiscipline::CreateOnly, false),
         ("create-delete", WriteDiscipline::CreateThenDelete, false),
@@ -300,8 +300,9 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 
 #[tokio::test]
 async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_content_tagged_store() {
+    use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
     use rtdb_store::{
-        register::{GrantClass, IdentifiedRead, RegisterFamily, RemovableRegister, WriteDiscipline},
+        register::{IdentifiedRead, RemovableRegister},
         value_envelope::encode_value,
     };
 
@@ -309,7 +310,7 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
     const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
-        rtdb_store::register_owner!(),
+        rtdb_register_schema::register_owner!(),
         "aba-test",
         1,
     );
@@ -372,11 +373,12 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
 
 #[tokio::test]
 async fn cancelled_register_sends_keep_doubt_across_replacement_and_refusal() {
-    use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, GrantClass, RegisterFamily, RemovableRegister, SendOutcome, WriteDiscipline};
+    use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
+    use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, RemovableRegister, SendOutcome};
 
     let (faulty, store) = ContentTaggedStore::open();
     const FAMILY: RegisterFamily = RegisterFamily::new(
-        GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "cancel", 1,
+        GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_register_schema::register_owner!(), "cancel", 1,
     );
     let reg: RemovableRegister<u64> = store.removable(rtdb_store::removable_family!(FAMILY));
     let key = reg.key("pool", &["row"]).unwrap();
@@ -407,15 +409,14 @@ async fn cancelled_register_sends_keep_doubt_across_replacement_and_refusal() {
 
 #[tokio::test]
 async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_honors_in_doubt() {
-    use rtdb_store::register::{
-        GrantClass, Register, RegisterFamily, SendOutcome, WriteDiscipline, WriteSettlement,
-    };
+    use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
+    use rtdb_store::register::{Register, SendOutcome, WriteSettlement};
 
     let (faulty, store) = ContentTaggedStore::open();
     let cas_family = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
-        rtdb_store::register_owner!(),
+        rtdb_register_schema::register_owner!(),
         "prepared-cas",
         1,
     );
@@ -478,7 +479,7 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
     let create_only_family = RegisterFamily::new(
         GrantClass::PoolCreateOnly,
         WriteDiscipline::CreateOnly,
-        rtdb_store::register_owner!(),
+        rtdb_register_schema::register_owner!(),
         "prepared-create-only",
         1,
     );
@@ -515,16 +516,14 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
 
 #[tokio::test]
 async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed_or_pending() {
-    use rtdb_store::register::{
-        DeleteSendOutcome, DeleteSettlement, GrantClass, RegisterFamily, RemovableRegister, SendOutcome,
-        WriteDiscipline, WriteSettlement,
-    };
+    use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
+    use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, RemovableRegister, SendOutcome, WriteSettlement};
 
     let (faulty, store) = ContentTaggedStore::open();
     const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
-        rtdb_store::register_owner!(),
+        rtdb_register_schema::register_owner!(),
         "c15-03-pairs",
         1,
     );
@@ -615,15 +614,14 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
 
 #[tokio::test]
 async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchange_settles_write_id() {
-    use rtdb_store::register::{
-        Attempts, GrantClass, RegisterFamily, RemovableRegister, Ruling, SendOutcome, UpdateOutcome, WriteDiscipline,
-    };
+    use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
+    use rtdb_store::register::{Attempts, RemovableRegister, Ruling, SendOutcome, UpdateOutcome};
 
     let (faulty, store) = ContentTaggedStore::open();
     const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
-        rtdb_store::register_owner!(),
+        rtdb_register_schema::register_owner!(),
         "interrupted-settle",
         1,
     );
@@ -687,7 +685,8 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_exchan
 
 #[tokio::test]
 async fn an_exchange_judges_each_reading_once_and_tells_a_lost_answer_as_unsettled() {
-    use rtdb_store::register::{Attempts, Exchanged, RecordPlace, Ruling, WriteDiscipline, encode_envelope, unsettled};
+    use rtdb_register_schema::register::WriteDiscipline;
+    use rtdb_store::register::{Attempts, Exchanged, RecordPlace, Ruling, encode_envelope, unsettled};
 
     let (faulty, store) = ContentTaggedStore::open();
     let place = RecordPlace { key: "exchanged", format: 1, discipline: WriteDiscipline::CasThenDelete };
@@ -740,12 +739,13 @@ async fn an_exchange_judges_each_reading_once_and_tells_a_lost_answer_as_unsettl
 }
 
 /// A record of 1 whose next replacement waits before it lands and before it answers.
-async fn slow_record() -> (rtdb_store::register::Register<u64>, rtdb_store::register::RegisterKey) {
-    use rtdb_store::register::{GrantClass, Register, RegisterFamily, WriteDiscipline};
+async fn slow_record() -> (rtdb_store::register::Register<u64>, rtdb_register_schema::register::RegisterKey) {
+    use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
+    use rtdb_store::register::Register;
 
     let (faulty, store) = ContentTaggedStore::open();
     let reg: Register<u64> = store.family(RegisterFamily::new(
-        GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "dropped", 1,
+        GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_register_schema::register_owner!(), "dropped", 1,
     ));
     let key = reg.key("pool", &["row"]).unwrap();
     reg.create(&key, &1).await.unwrap().applied().unwrap();
@@ -777,7 +777,7 @@ async fn a_send_dropped_anywhere_keeps_the_doubt_of_a_write_that_may_have_landed
     assert_eq!((awaits, landed_unheard), (2, 1));
 }
 
-async fn add_one(reg: &rtdb_store::register::Register<u64>, key: &rtdb_store::register::RegisterKey) -> rtdb_value::error::Result<()> {
+async fn add_one(reg: &rtdb_store::register::Register<u64>, key: &rtdb_register_schema::register::RegisterKey) -> rtdb_value::error::Result<()> {
     use rtdb_store::register::{Attempts, Ruling};
 
     let ended = reg.exchange(key, Attempts::UpTo(3), |held| held.map_or(Ruling::Keep, |held| Ruling::Write(held + 1))).await?;

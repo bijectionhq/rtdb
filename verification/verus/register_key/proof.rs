@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/store/src/register/key_step.rs"]
+#[path = "../../../rust/crates/register-schema/src/register/key_step.rs"]
 mod key_step;
 
 mod laws;

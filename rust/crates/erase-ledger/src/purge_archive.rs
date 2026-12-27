@@ -2,10 +2,10 @@
 
 use crate::erase_ledger::Entry;
 
-use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(), "erase-receipt", 1,
+    GrantClass::DomainMutable, WriteDiscipline::Cas, rtdb_register_schema::register_owner!(), "erase-receipt", 1,
 );
 
 use rtdb_store::register::{Attempts, Exchanged, Expected, RegisterStore, unsettled};

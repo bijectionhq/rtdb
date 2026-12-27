@@ -4,7 +4,7 @@
 pub mod destruction_family;
 
 use destruction_family::keeper_destruction_family;
-use rtdb_store::register::{Cell, RegisterKey};
+use rtdb_register_schema::register::RegisterKey;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -21,7 +21,7 @@ pub struct DestroyedKeeperStore {
 pub const MAX_DESTROYED_STORE_STATEMENT: usize = 1024;
 
 impl DestroyedKeeperStore {
-    pub fn key(cell: &Cell, keeper: Uuid, store: Uuid) -> rtdb_value::error::Result<RegisterKey> {
-        keeper_destruction_family().key(cell.as_str(), &[&keeper.simple().to_string(), &store.simple().to_string()])
+    pub fn key(cell: &str, keeper: Uuid, store: Uuid) -> rtdb_value::error::Result<RegisterKey> {
+        keeper_destruction_family().key(cell, &[&keeper.simple().to_string(), &store.simple().to_string()])
     }
 }

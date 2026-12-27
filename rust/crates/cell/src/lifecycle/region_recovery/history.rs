@@ -26,7 +26,8 @@ use rtdb_recovery_proof::{
     cell::DeclaredLossBirth, replaced::{CertifiedControl, DestroyedRegion, ReplacedRegions, SignedDestroyedRegion},
 };
 use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
-use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterKey, RegisterStore};
+use rtdb_register_schema::register::RegisterKey;
+use rtdb_store::register::{CasOutcome, Cell, Db, Register, RegisterStore};
 use rtdb_domain::stale_work::StaleWorkBound;
 use rtdb_value::{
     error::{Anomaly, ConflictKind, Kind, Result},

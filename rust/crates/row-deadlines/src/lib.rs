@@ -43,7 +43,8 @@ use rtdb_log::{head_snapshot::{HeadRevision, HeadSnapshots}};
 use rtdb_typed_model::submit::interest::{DeclaredInterest, InterestRegistry, Rearm};
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slot, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
-use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, RemovableFamily, RemovableKey, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
+use rtdb_store::register::{Db, RegisterStore, RemovableFamily, RemovableKey};
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
@@ -330,7 +331,7 @@ fn table_rows(table: &TableRef) -> Range<Vec<u8>> {
 /// The pages and roots of every database's index, each sealed by the secret of its database, and that secret, wrapped. Any
 /// node of the cell writes them, because a database's head can be in any of its pools.
 const INDEX_PAGES: RegisterFamily = RegisterFamily::new(
-    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(), "row-deadline-index", 2,
+    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_register_schema::register_owner!(), "row-deadline-index", 2,
 );
 
 const REMOVABLE: RemovableFamily = rtdb_store::removable_family!(INDEX_PAGES);

@@ -28,9 +28,11 @@ use rtdb_value::{error::{Anomaly, Result}, ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use rtdb_store::{removable_family, register::{RemovableKey, RemovableTag}};
+use rtdb_store::removable_family;
+use rtdb_store::register::{RemovableKey, RemovableTag}};
 use rtdb_store::register::{CasOutcome, Db, Expected, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tag, Tagged};
-use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
+use rtdb_register_schema::register::check_component;
+use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_attachment::timer::{EventTimer, TimerId};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

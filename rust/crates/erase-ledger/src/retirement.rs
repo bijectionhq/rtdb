@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use rtdb_blob::{Dated, key::ObjectKey};
-use rtdb_store::register::{CasOutcome, Expected, GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_store::register::{CasOutcome, Expected};
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_domain::lapse::WitnessedLower;
 use rtdb_reclaim::decide_retired_erase;
@@ -31,10 +32,10 @@ pub use record::Retirement;
 pub(crate) use record::{entries, through};
 
 const RECORD: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_store::register_owner!(), "erase-retirement", 1,
+    GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_register_schema::register_owner!(), "erase-retirement", 1,
 );
 const HEAD: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(), "erase-retirement-head", 1,
+    GrantClass::DomainMutable, WriteDiscipline::Cas, rtdb_register_schema::register_owner!(), "erase-retirement-head", 1,
 );
 
 /// A checked next journal entry, bound to its own issuer and previous retirement commitment.

@@ -7,10 +7,10 @@
 use std::collections::BTreeSet;
 
 
-use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_store::register_owner!(), "erase-unproven", 1,
+    GrantClass::DomainMutable, WriteDiscipline::CreateOnly, rtdb_register_schema::register_owner!(), "erase-unproven", 1,
 );
 
 use rtdb_store::register::{RegisterStore, unsettled};

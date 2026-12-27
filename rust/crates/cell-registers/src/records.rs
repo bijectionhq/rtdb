@@ -22,11 +22,8 @@ use futures::{StreamExt, TryStreamExt, stream::{self, FuturesUnordered}};
 pub use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::removable_family;
 use rtdb_store::register::Millis;
-use rtdb_store::register::{
-    Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Identified, PreparedDelete, PreparedWrite,
-    Register, RegisterKey, RegisterPrefix, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome,
-    WriteSettlement,
-};
+use rtdb_register_schema::register::{RegisterKey, RegisterPrefix};
+use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Identified, PreparedDelete, PreparedWrite, Register, RegisterStore, RemovableRegister, Ruling, SendOutcome, Tagged, UpdateOutcome, WriteSettlement};
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace};
 use rtdb_store::register::{CasOutcome, Expected, RegisterRead, Tag};
 use rtdb_value::coord::Version;
@@ -168,7 +165,7 @@ pub use rtdb_log::ScopeRef;
 
 
 /// Byte limit for one register-derived field in a cell directory continuation.
-pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY_BYTES;
+pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_register_schema::register::MAX_REGISTER_KEY_BYTES;
 
 /// Most member-record reads in flight at once while listing a pool's members.
 pub const MEMBER_READS: usize = 32;
@@ -1972,7 +1969,7 @@ impl ControlRecords {
 
 fn prepare_named_record(db: Db, record: &NamedRecord) -> Result<NamedRecord> {
     if let Some(name) = &record.name {
-        rtdb_store::register::check_component(name)?;
+        rtdb_register_schema::register::check_component(name)?;
     }
     let mut record = record.clone();
     if records_step::needs_default_feed_key(record.feed_key.len()) {

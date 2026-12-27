@@ -1,5 +1,5 @@
 use rtdb_cell_records::records::{ControlFamily, CreateOnlyScope};
-use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterNamespace, ScopeKind, WriteDiscipline};
 use serde_json::{Value, json};
 
 use super::{
@@ -1005,7 +1005,7 @@ fn the_receipt_sweep_is_nondeletable_and_control_only() {
 
 #[test]
 fn every_cell_control_only_family_inherits_declaration_driven_denials_including_future_registers() {
-    use rtdb_store::register::RegisterFamily;
+    use rtdb_register_schema::register::RegisterFamily;
 
     let bucket = section(None, "bucket");
     let mut covered = 0usize;

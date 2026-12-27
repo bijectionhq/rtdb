@@ -8,7 +8,7 @@
 //!   exactly that reading,
 //! - [`RegisterFamily`] declarations whose constructors are the sole key builders, emitting
 //!   `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment,
-//! - key-bounds checks and macro-built [`Owner`] segments so cross-owner collisions cannot be
+//! - key-bounds checks and macro-built [`rtdb_register_schema::register::Owner`] segments so cross-owner collisions cannot be
 //!   written.
 //!
 //! Control-plane and application register families are declared by their owners.
@@ -17,6 +17,9 @@ use std::{collections::BTreeSet, fmt, time::Duration};
 use std::{marker::PhantomData, num::NonZeroU64};
 
 use bytes::Bytes;
+use rtdb_register_schema::register::{RegisterFamily, RegisterKey, RegisterPrefix, WriteDiscipline, check_key_bounds, key_step, valid_component};
+#[cfg(test)]
+use rtdb_register_schema::register::{GrantClass, MAX_REGISTER_KEY_BYTES};
 use logkeeper_law::{settle_tagged_mutation, settled_tagged_write};
 /// The send-doubt latch and settlement verdicts every identified register mutation shares, whatever store carries it.
 pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
@@ -30,19 +33,12 @@ use rtdb_blob::{
 };
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod family;
-pub use family::{GrantClass, Owner, RegisterFamily, ScopeKind};
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exchange;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod key_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod numbered_edit;
 mod tag;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod write_discipline;
 pub use answer_step::DeleteProof;
 use answer_step::{
     Answer, DeleteDone, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told,
@@ -52,10 +48,7 @@ use answer_step::{
 pub(crate) use answer_step::format_matches;
 pub use exchange::{Attempts, Ruling};
 use exchange::{After, Judged, Landing, Proposal, Rounds, judge};
-pub use key_step::MAX_REGISTER_KEY_BYTES;
 pub use tag::{Expected, Tag};
-pub use write_discipline::WriteDiscipline;
-
 /// Default upper bound on CAS retry attempts before returning [`UpdateOutcome::Contended`].
 pub const DEFAULT_CAS_BUDGET: usize = 16;
 
@@ -89,15 +82,15 @@ macro_rules! scope_component {
 }
 
 scope_component!(
-    /// A pool: the unit of compute isolation and the scope of every [`ScopeKind::Pool`] register key.
+    /// A pool: the unit of compute isolation and the scope of every [`rtdb_register_schema::register::ScopeKind::Pool`] register key.
     Pool
 );
 scope_component!(
-    /// A cell: the scope of every [`ScopeKind::Cell`] register key.
+    /// A cell: the scope of every [`rtdb_register_schema::register::ScopeKind::Cell`] register key.
     Cell
 );
 scope_component!(
-    /// A storage domain: the unit of object and key isolation, and the scope of every [`ScopeKind::Domain`] key.
+    /// A storage domain: the unit of object and key isolation, and the scope of every [`rtdb_register_schema::register::ScopeKind::Domain`] key.
     Domain
 );
 scope_component!(
@@ -114,147 +107,10 @@ impl fmt::Display for Db {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
 }
 
-impl fmt::Display for Owner {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.segment)
-    }
-}
-
-/// Declares the crate name as the durable owner segment for a register family.
-#[macro_export]
-macro_rules! register_owner {
-    () => {
-        $crate::register::Owner::__from_macro_segment(env!("CARGO_PKG_NAME"))
-    };
-}
-
-impl fmt::Display for ScopeKind {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl fmt::Display for GrantClass {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl RegisterFamily {
-    /// Builds one validated register key under this family:
-    /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>[/<suffix>...]`.
-    pub fn key(self, scope: &str, suffix: &[&str]) -> Result<RegisterKey> {
-        let mut built = self.base(scope)?;
-        for segment in suffix {
-            check_component(segment)?;
-            built.push('/');
-            built.push_str(segment);
-        }
-        check_key_bounds(&built)?;
-        Ok(RegisterKey(built, self))
-    }
-
-    /// Builds a validated listing prefix ending in `/`:
-    /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/[<suffix>/...]`.
-    pub fn prefix(self, scope: &str, suffix: &[&str]) -> Result<RegisterPrefix> {
-        let mut built = self.base(scope)?;
-        for segment in suffix {
-            check_component(segment)?;
-            built.push('/');
-            built.push_str(segment);
-        }
-        built.push('/');
-        check_key_bounds(&built)?;
-        Ok(RegisterPrefix(built, self))
-    }
-
-    /// Whether `key` stands under this family, in some scope.
-    fn names(self, key: &str) -> bool {
-        let (before_scope, after_scope) = RegisterNamespace::Family(self).path_parts();
-        key_step::scope_end(key.as_bytes(), before_scope.as_bytes(), after_scope.as_bytes())
-            .and_then(|end| key.get(before_scope.len()..end)).is_some_and(valid_component)
-    }
-
-    fn base(self, scope: &str) -> Result<String> {
-        check_component(scope)?;
-        check_component(self.owner.as_str())?;
-        check_component(self.family)?;
-        let (before_scope, after_scope) = RegisterNamespace::Family(self).path_parts();
-        let base = format!("{before_scope}{scope}{after_scope}");
-        check_key_bounds(&base)?;
-        Ok(base)
-    }
-}
-
-/// The physical, unqualified register namespace before choosing a scope name.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RegisterNamespace {
-    Scope(ScopeKind),
-    Class(GrantClass),
-    Family(RegisterFamily),
-}
-
-impl RegisterNamespace {
-    pub const ROOT: &'static str = "rtdb";
-
-    pub const fn scope_kind(self) -> ScopeKind {
-        match self {
-            Self::Scope(kind) => kind,
-            Self::Class(class) => class.scope_kind(),
-            Self::Family(family) => family.scope_kind(),
-        }
-    }
-
-    /// Literal text before and after the validated scope name, excluding the provider mount.
-    pub fn path_parts(self) -> (String, String) {
-        let head = format!("{}/{}/", Self::ROOT, self.scope_kind());
-        let tail = match self {
-            Self::Scope(_) => String::new(),
-            Self::Class(class) => format!("/{class}"),
-            Self::Family(family) => format!("/{}/{}/{}", family.grant_class(), family.owner(), family.family()),
-        };
-        (head, tail)
-    }
-}
-
-/// One validated key produced by [`RegisterFamily::key`].
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RegisterKey(String, RegisterFamily);
-
-impl RegisterKey {
-    pub fn as_str(&self) -> &str { &self.0 }
-    pub fn into_string(self) -> String { self.0 }
-}
-
-impl AsRef<str> for RegisterKey {
-    fn as_ref(&self) -> &str { self.as_str() }
-}
-
-impl fmt::Display for RegisterKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
-}
-
 /// How long a storage request can still land after the process that sent it gave up or lost its authority. The store runs
 /// each request in a task of its own, so giving up does not stop it. Google Cloud Storage and Azure end one after 120 s
 /// (`REQUEST_TIMEOUT`).
 pub const REQUEST_IN_FLIGHT: Duration = Duration::from_secs(180);
-
-/// One validated listing prefix produced by [`RegisterFamily::prefix`].
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RegisterPrefix(String, RegisterFamily);
-
-impl RegisterPrefix {
-    pub fn as_str(&self) -> &str { &self.0 }
-    pub fn into_string(self) -> String { self.0 }
-}
-
-impl AsRef<str> for RegisterPrefix {
-    fn as_ref(&self) -> &str { self.as_str() }
-}
-
-impl fmt::Display for RegisterPrefix {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) }
-}
 
 /// Non-nil 128-bit identity of one logical register mutation.
 ///
@@ -410,7 +266,7 @@ impl<T> fmt::Debug for PreparedWrite<T> {
 
 impl<T> PreparedWrite<T> {
     pub fn key(&self) -> &RegisterKey { &self.key }
-    pub fn family(&self) -> RegisterFamily { self.key.1 }
+    pub fn family(&self) -> RegisterFamily { self.key.family() }
     pub fn precondition(&self) -> &WritePrecondition { &self.precondition }
     pub const fn write_id(&self) -> WriteId { self.write }
     pub fn bytes(&self) -> &Bytes { &self.bytes }
@@ -425,7 +281,7 @@ impl<T> PreparedWrite<T> {
     /// [`WriteSettlement::Applied`].
     pub fn settle_observed(&self, observed: Option<Identified<T>>) -> WriteSettlement<T> {
         let identity = observed.as_ref().map(|current| (&current.tag, current.write));
-        let settlement = settle_identified(self.key.1.write_discipline(), &self.precondition, self.write, identity);
+        let settlement = settle_identified(self.key.family().write_discipline(), &self.precondition, self.write, identity);
         match proved(verdict(settlement), observed) {
             Standing::Applied(current) => WriteSettlement::Applied(current),
             Standing::NotApplied(observed) => WriteSettlement::NotApplied(observed),
@@ -534,7 +390,7 @@ pub struct PreparedDelete {
 
 impl PreparedDelete {
     pub fn key(&self) -> &RegisterKey { &self.key }
-    pub fn family(&self) -> RegisterFamily { self.key.1 }
+    pub fn family(&self) -> RegisterFamily { self.key.family() }
     pub fn target_tag(&self) -> &Tag { &self.target_tag }
     pub const fn target_write(&self) -> WriteId { self.target_write }
     pub const fn in_doubt(&self) -> bool { self.sends.in_doubt() }
@@ -859,24 +715,6 @@ pub fn decode_envelope_with_id<T: DeserializeOwned>(expected: u32, bytes: &[u8])
 /// missing or nil [`WriteId`].
 pub fn decode_envelope<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Result<T> {
     decode_envelope_with_id(expected, bytes).map(|(value, _)| value)
-}
-
-/// Checks one path component for register key safety.
-pub fn check_component(component: &str) -> Result<()> {
-    if valid_component(component) {
-        Ok(())
-    } else {
-        Err(invalid_key(component))
-    }
-}
-
-fn valid_component(component: &str) -> bool {
-    ObjectKey::valid_component(component)
-        && key_step::is_plain(component.as_bytes())
-}
-
-fn check_key_bounds(key: &str) -> Result<()> {
-    if key_step::fits(key.len()) { Ok(()) } else { Err(invalid_key(key)) }
 }
 
 fn invalid_key(key: &str) -> Anomaly {
@@ -1251,7 +1089,7 @@ impl<T> Register<T> {
     /// The key of `tag`, which must be one of this family's. A tag names its key and no family.
     fn key_of(&self, tag: &Tag) -> Result<RegisterKey> {
         self.check_named(tag.key())?;
-        Ok(RegisterKey(tag.key().to_owned(), self.family))
+        RegisterKey::parse(self.family, tag.key())
     }
 
     fn check_named(&self, key: &str) -> Result<()> {
@@ -1259,20 +1097,20 @@ impl<T> Register<T> {
     }
 
     fn place<'a>(&self, key: &'a RegisterKey) -> RecordPlace<'a> {
-        RecordPlace { key: key.as_str(), format: self.family.format, discipline: self.family.write_discipline }
+        RecordPlace { key: key.as_str(), format: self.family.format(), discipline: self.family.write_discipline() }
     }
 
     fn require_replace(&self) -> Result<()> {
-        check_replace(self.family.write_discipline)
+        check_replace(self.family.write_discipline())
     }
 
     pub async fn list_all(&self, prefix: &RegisterPrefix) -> Result<Vec<String>> {
-        self.check_family(prefix.1)?;
+        self.check_family(prefix.family())?;
         self.store.list_all(prefix.as_str()).await
     }
 
     pub async fn list_page(&self, prefix: &RegisterPrefix, after: Option<&str>, limit: usize) -> Result<Page<String>> {
-        self.check_family(prefix.1)?;
+        self.check_family(prefix.family())?;
         self.store.list(prefix.as_str(), after, limit).await
     }
 
@@ -1280,13 +1118,15 @@ impl<T> Register<T> {
     pub async fn list_children(
         &self, prefix: &RegisterPrefix, request: ChildRequest,
     ) -> Result<ChildPage<RegisterKey>> {
-        self.check_family(prefix.1)?;
+        self.check_family(prefix.family())?;
         let directory = register_object_key(prefix.as_str().trim_end_matches('/'))?;
         let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.store.space
             .list_children(&directory, request, &self.store.context.current()).await.map_err(read_error)?;
         let keys = keys.into_iter().filter_map(|key| {
-            if key.as_str().strip_prefix(prefix.as_str()).is_some_and(valid_component) {
-                Some(RegisterKey(key.to_string(), self.family))
+            if key.as_str().strip_prefix(prefix.as_str()).is_some_and(valid_component)
+                && let Ok(address) = RegisterKey::parse(self.family, key.as_str())
+            {
+                Some(address)
             } else {
                 unreadable += 1;
                 None
@@ -1299,15 +1139,15 @@ impl<T> Register<T> {
     pub async fn scan_page(
         &self, prefix: &RegisterPrefix, continuation: Option<&ListContinuation>, limit: usize,
     ) -> Result<(Vec<RegisterKey>, Option<ListContinuation>)> {
-        self.check_family(prefix.1)?;
+        self.check_family(prefix.family())?;
         let (entries, next) = self.store.scan_page(prefix.as_str(), continuation, limit).await?;
-        Ok((entries.into_iter().map(|tag| RegisterKey(tag.key().to_owned(), self.family)).collect(), next))
+        Ok((entries.into_iter().map(|tag| RegisterKey::parse(self.family, tag.key())).collect::<Result<_>>()?, next))
     }
 }
 
 impl<T: DeserializeOwned> Register<T> {
     pub async fn read_identified(&self, key: &RegisterKey) -> Result<Option<Identified<T>>> {
-        self.check_family(key.1)?;
+        self.check_family(key.family())?;
         self.store.read_record(self.place(key)).await
     }
 
@@ -1326,7 +1166,7 @@ impl<T: DeserializeOwned> Register<T> {
             RegisterRead::Missing => Ok(IdentifiedRead::Missing),
             RegisterRead::Unchanged => Ok(IdentifiedRead::Unchanged),
             RegisterRead::Changed(Tagged { value: bytes, tag }) => {
-                let (value, write) = decode_envelope_with_id(self.family.format, &bytes)?;
+                let (value, write) = decode_envelope_with_id(self.family.format(), &bytes)?;
                 Ok(IdentifiedRead::Changed(Identified { value, tag, write }))
             }
         }
@@ -1346,7 +1186,7 @@ impl<T: DeserializeOwned> Register<T> {
     /// If `prepared.in_doubt()` is true and the read-back itself fails, the failure is converted
     /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
     pub async fn settle(&self, prepared: &PreparedWrite<T>) -> Result<WriteSettlement<T>> {
-        self.check_family(prepared.key.1)?;
+        self.check_family(prepared.key.family())?;
         if rtdb_buggify::buggify!("store::delay_write_settlement") {
             rtdb_effects::yield_now().await;
         }
@@ -1364,7 +1204,7 @@ impl RemovableFamily {
     /// Internal constructor used only by [`removable_family!`](crate::removable_family), which calls it while compiling.
     #[doc(hidden)]
     pub const fn __from_macro_family(family: RegisterFamily) -> Self {
-        assert!(family.write_discipline.allows_delete(), "The declaration of this register family has no deletion");
+        assert!(family.write_discipline().allows_delete(), "The declaration of this register family has no deletion");
         Self(family)
     }
 
@@ -1429,17 +1269,17 @@ impl RemovableRoot {
 /// does not compile here.
 ///
 /// ```
-/// use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+/// use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
 /// const KEPT: RegisterFamily = RegisterFamily::new(
-///     GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "slot", 1,
+///     GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_register_schema::register_owner!(), "slot", 1,
 /// );
 /// let _ = rtdb_store::removable_family!(KEPT);
 /// ```
 ///
 /// ```compile_fail,E0080
-/// use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+/// use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
 /// const KEPT: RegisterFamily = RegisterFamily::new(
-///     GrantClass::PoolMutable, WriteDiscipline::Cas, rtdb_store::register_owner!(), "slot", 1,
+///     GrantClass::PoolMutable, WriteDiscipline::Cas, rtdb_register_schema::register_owner!(), "slot", 1,
 /// );
 /// let _ = rtdb_store::removable_family!(KEPT);
 /// ```
@@ -1467,7 +1307,7 @@ impl<T> RemovableRegister<T> {
     pub fn new(store: RegisterStore, family: RemovableFamily) -> Self { Self(Register::new(store, family.0)) }
 
     pub async fn delete(&self, key: &RegisterKey) -> Result<()> {
-        self.check_family(key.1)?;
+        self.check_family(key.family())?;
         self.store.remove(key.as_str()).await
     }
 
@@ -1495,7 +1335,7 @@ impl<T> RemovableRegister<T> {
     /// deleted the object and a peer may have recreated it; call [`Self::settle_delete`] to
     /// classify by read-back.
     pub async fn send_delete(&self, prepared: &mut PreparedDelete) -> Result<DeleteSendOutcome> {
-        self.check_family(prepared.key.1)?;
+        self.check_family(prepared.key.family())?;
         let doubt = prepared.sends.in_doubt();
         let pending = prepared.sends.begin();
         let answer = removed(self.store.remove_tagged(&prepared.target_tag).await);
@@ -1516,7 +1356,7 @@ impl<T: DeserializeOwned> RemovableRegister<T> {
     /// If `prepared.in_doubt()` is true and the read-back itself fails, the failure is converted
     /// into [`crate::errors::OUTCOME_UNKNOWN`] so an interrupted read-back never erases doubt.
     pub async fn settle_delete(&self, prepared: &PreparedDelete) -> Result<DeleteSettlement<T>> {
-        self.check_family(prepared.key.1)?;
+        self.check_family(prepared.key.family())?;
         let observed = self.read_identified(&prepared.key).await
             .map_err(|error| unread(error, prepared.in_doubt(), format_args!("delete on {}", prepared.key)))?;
         Ok(prepared.settle_observed(observed))
@@ -1526,9 +1366,9 @@ impl<T: DeserializeOwned> RemovableRegister<T> {
 impl<T: Serialize> Register<T> {
     /// Prepares one create-on-absence mutation with a fresh [`WriteId`].
     pub fn prepare_create(&self, key: &RegisterKey, value: &T) -> Result<PreparedWrite<T>> {
-        self.check_family(key.1)?;
+        self.check_family(key.family())?;
         let write = WriteId::fresh();
-        let bytes = Bytes::from(encode_envelope_with_id(self.family.format, write, value)?);
+        let bytes = Bytes::from(encode_envelope_with_id(self.family.format(), write, value)?);
         Ok(PreparedWrite {
             key: key.clone(),
             precondition: WritePrecondition::Absent,
@@ -1545,7 +1385,7 @@ impl<T: Serialize> Register<T> {
         let key = self.key_of(&observed.tag)?;
         self.require_replace()?;
         let write = WriteId::after(observed.write);
-        let bytes = Bytes::from(encode_envelope_with_id(self.family.format, write, value)?);
+        let bytes = Bytes::from(encode_envelope_with_id(self.family.format(), write, value)?);
         Ok(PreparedWrite {
             key,
             precondition: observed.as_precondition(),
@@ -1563,7 +1403,7 @@ impl<T: Serialize> Register<T> {
     /// or provider error on a resend of the same `prepared` also stays [`SendOutcome::Unknown`]
     /// because an earlier send may have applied; call [`Self::settle`] to classify by read-back.
     pub async fn send(&self, prepared: &mut PreparedWrite<T>) -> Result<SendOutcome> {
-        self.check_family(prepared.key.1)?;
+        self.check_family(prepared.key.family())?;
         self.check_prepared_discipline(&prepared.precondition)?;
         let doubt = prepared.sends.in_doubt();
         let pending = prepared.sends.begin();
@@ -1593,8 +1433,8 @@ impl<T: Serialize> Register<T> {
 
     /// Creates the register conditionally on absence with a fresh [`WriteId`].
     pub async fn create(&self, key: &RegisterKey, value: &T) -> Result<CasOutcome> {
-        self.check_family(key.1)?;
-        self.store.create(key.as_str(), encode_envelope(self.family.format, value)?).await
+        self.check_family(key.family())?;
+        self.store.create(key.as_str(), encode_envelope(self.family.format(), value)?).await
     }
 
     /// Writes `value` with a fresh [`WriteId`] where the register still stands as `expected`.
@@ -1603,7 +1443,7 @@ impl<T: Serialize> Register<T> {
         if matches!(expected.standing(), tag::Standing::Held(_)) {
             self.require_replace()?;
         }
-        self.store.cas(expected, encode_envelope(self.family.format, value)?).await
+        self.store.cas(expected, encode_envelope(self.family.format(), value)?).await
     }
 
     /// Writes `value` over exactly what `observed` read: a create where it read nothing, a replace under its tag otherwise.
@@ -1617,7 +1457,7 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
     pub async fn exchange<R>(
         &self, key: &RegisterKey, attempts: Attempts, step: impl FnMut(Option<&T>) -> Ruling<T, R>,
     ) -> Result<Exchanged<T, R>> {
-        self.check_family(key.1)?;
+        self.check_family(key.family())?;
         self.store.exchange(self.place(key), attempts, step).await
     }
 
@@ -1707,7 +1547,7 @@ mod tests {
     const TEST_FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
-        register_owner!(),
+        rtdb_register_schema::register_owner!(),
         "demo",
         2,
     );
@@ -1768,7 +1608,7 @@ mod tests {
         let create_only_family = RegisterFamily::new(
             GrantClass::PoolCreateOnly,
             WriteDiscipline::CreateOnly,
-            crate::register_owner!(),
+            rtdb_register_schema::register_owner!(),
             "co-law",
             2,
         );

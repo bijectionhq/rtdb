@@ -11,15 +11,15 @@
     "laws"
   ],
   "required_functions": {
-    "proof::key_step::is_plain": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::fits": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::has_at": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::scope_end": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::same_bytes": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::continuation_advances": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::has_proper_prefix": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::has_trailing_slash": "rust/crates/store/src/register/key_step.rs",
-    "proof::key_step::is_reserved_rtdb_root": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::is_plain": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::fits": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::has_at": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::scope_end": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::same_bytes": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::continuation_advances": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::has_proper_prefix": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::has_trailing_slash": "rust/crates/register-schema/src/register/key_step.rs",
+    "proof::key_step::is_reserved_rtdb_root": "rust/crates/register-schema/src/register/key_step.rs",
     "proof::laws::a_key_has_one_family": "verification/verus/register_key/laws.rs",
     "proof::laws::a_key_of_another_family_is_refused": "verification/verus/register_key/laws.rs",
     "proof::laws::a_word_cannot_reach_another_family": "verification/verus/register_key/laws.rs",
@@ -30,14 +30,14 @@
       "defect": "A word of a key holds a slash and reaches into another family.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "b'.' | b'_' | b'-') {",
           "replace": "b'.' | b'_' | b'-' | b'/') {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "is_plain",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -47,14 +47,14 @@
       "defect": "A key is one byte longer than a store takes.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "length <= MAX_REGISTER_KEY_BYTES }",
           "replace": "length <= MAX_REGISTER_KEY_BYTES + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "fits",
           "category": "postcondition not satisfied"
         }
@@ -64,14 +64,14 @@
       "defect": "A text that ends within the part is taken to hold it.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "if part.len() > raw.len() - at { return false; }",
           "replace": "if part.len() > raw.len() - at { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "has_at",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "A key of a family whose name begins with the name of this one is taken for a key of this one.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "if rest == key.len() || key[rest] == b'/' { Some(end) } else { None }",
           "replace": "Some(end)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "scope_end",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "The class, the owner and the name behind the scope are not compared.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "if end == key.len() || !has_at(key, end, after) { return None; }",
           "replace": "if end == key.len() || after.len() > key.len() - end { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "scope_end",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "A key under another scope kind is taken for a key of the family.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "if !has_at(key, 0, before) { return None; }",
           "replace": "if before.len() > key.len() { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "scope_end",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "Two byte slices of equal length are treated as equal without comparing bytes.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "        if left[i] != right[i] {\n",
           "replace": "        if false && left[i] != right[i] {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "same_bytes",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -149,14 +149,14 @@
       "defect": "A repeated continuation cursor is accepted as advancing.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "        Some(prev) => !same_bytes(prev, next),",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "continuation_advances",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "A key equal to its removable root prefix is accepted as a child key.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "    prefix.len() < key.len() && has_at(key, 0, prefix)",
           "replace": "    prefix.len() <= key.len() && has_at(key, 0, prefix)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "has_proper_prefix",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "A removable root without a trailing slash is accepted.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "    directory.len() > 0 && directory[directory.len() - 1] == b'/'",
           "replace": "    directory.len() > 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "has_trailing_slash",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "A directory under rtdb/ is not recognized as the reserved family root.",
       "mutate": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "find": "        && directory[4] == b'/'",
           "replace": "        && directory[4] == b'x'"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/store/src/register/key_step.rs",
+          "file": "rust/crates/register-schema/src/register/key_step.rs",
           "function": "is_reserved_rtdb_root",
           "category": "postcondition not satisfied"
         }

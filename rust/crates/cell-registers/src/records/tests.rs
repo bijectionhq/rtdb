@@ -1,6 +1,6 @@
 use rtdb_cell_records::records::CreateOnlyScope;
 use crate::standing::ReceiptKey;
-use rtdb_store::register::{GrantClass, ScopeKind, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, ScopeKind, WriteDiscipline};
 use rtdb_value::coord::Version;
 use super::*;
 use std::sync::Arc;

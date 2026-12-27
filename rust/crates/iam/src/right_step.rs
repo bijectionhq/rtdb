@@ -5,7 +5,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_store::register::{GrantClass, ScopeKind};
+use rtdb_register_schema::register::{GrantClass, ScopeKind};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -77,12 +77,12 @@ pub(super) enum RegisterScope {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The class covers one pool (mirrors `rtdb_store::register::family::pool_scoped`).
+/// The class covers one pool (mirrors `rtdb_register_schema::register::family::pool_scoped`).
 pub open spec fn is_pool_scoped(class: GrantClass) -> bool {
     class is SelfOwned || class is PoolCreateOnly || class is PoolMutable
 }
 
-/// The class lets its holder create a record and never replace one (mirrors `rtdb_store::register::family::creates_only`).
+/// The class lets its holder create a record and never replace one (mirrors `rtdb_register_schema::register::family::creates_only`).
 pub open spec fn is_create_only(class: GrantClass) -> bool {
     class is PoolCreateOnly || class is CellCreateOnly || class is CellTrustCreateOnly
 }

@@ -124,7 +124,7 @@ pub(super) fn scope_end(key: &[u8], before: &[u8], after: &[u8]) -> Option<usize
 /// Whether two byte slices are equal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ == right@)))]
 #[allow(clippy::indexing_slicing, reason = "Both lengths are equal and the index stays below the length.")]
-pub(super) fn same_bytes(left: &[u8], right: &[u8]) -> bool {
+pub fn same_bytes(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() { return false; }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -153,7 +153,7 @@ pub(super) fn same_bytes(left: &[u8], right: &[u8]) -> bool {
     None => true,
 }))]
 #[allow(clippy::len_zero)]
-pub(super) fn continuation_advances(previous: Option<&[u8]>, next: &[u8]) -> bool {
+pub fn continuation_advances(previous: Option<&[u8]>, next: &[u8]) -> bool {
     if next.len() == 0 { return false; }
     match previous {
         Some(prev) => !same_bytes(prev, next),
@@ -163,14 +163,14 @@ pub(super) fn continuation_advances(previous: Option<&[u8]>, next: &[u8]) -> boo
 
 /// Whether `key` strictly extends `prefix` (starts with `prefix` and has at least one byte beyond it).
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stands_at(key@, 0, prefix@) && prefix@.len() < key@.len()))]
-pub(super) fn has_proper_prefix(key: &[u8], prefix: &[u8]) -> bool {
+pub fn has_proper_prefix(key: &[u8], prefix: &[u8]) -> bool {
     prefix.len() < key.len() && has_at(key, 0, prefix)
 }
 
 /// Whether `directory` is non-empty and ends in `/`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> directory@.len() > 0 && directory@[directory@.len() - 1] == 47))]
 #[allow(clippy::indexing_slicing, clippy::len_zero, reason = "Length is checked positive before indexing the last byte.")]
-pub(super) const fn has_trailing_slash(directory: &[u8]) -> bool {
+pub const fn has_trailing_slash(directory: &[u8]) -> bool {
     directory.len() > 0 && directory[directory.len() - 1] == b'/'
 }
 
@@ -184,7 +184,7 @@ pub(super) const fn has_trailing_slash(directory: &[u8]) -> bool {
     && directory@[4] == 47
 )))]
 #[allow(clippy::indexing_slicing, reason = "Length is checked >= 5 before indexing bytes 0..5.")]
-pub(super) const fn is_reserved_rtdb_root(directory: &[u8]) -> bool {
+pub const fn is_reserved_rtdb_root(directory: &[u8]) -> bool {
     directory.len() >= 5
         && directory[0] == b'r'
         && directory[1] == b't'

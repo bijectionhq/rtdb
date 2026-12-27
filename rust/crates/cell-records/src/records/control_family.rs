@@ -9,8 +9,8 @@
 use vstd::prelude::*;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use rtdb_store::register::creates_only;
-use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+use rtdb_register_schema::register::creates_only;
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
 
 use super::{OWNER, keeper_destruction_family};
 

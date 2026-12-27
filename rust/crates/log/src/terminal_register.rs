@@ -11,9 +11,8 @@ mod terminal_register_step;
 use terminal_register_step as step;
 
 use logkeeper_contract::{Head, Versioned};
-use rtdb_store::register::{
-    Cell, Db, GrantClass, Pool, RegisterFamily, RegisterKey, RegisterStore, RemovableRegister, Tagged, WriteDiscipline,
-};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_store::register::{Cell, Db, Pool, RegisterStore, RemovableRegister, Tagged};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -22,10 +21,10 @@ use crate::{ended::{HeadEnd, ReadEnd}, terminal_memo::TerminalMemo};
 const TERMINAL_REGISTER_FORMAT: u32 = 6;
 
 const TERMINAL: RegisterFamily = RegisterFamily::new(
-    GrantClass::CellMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "terminal", TERMINAL_REGISTER_FORMAT,
+    GrantClass::CellMutable, WriteDiscipline::CasThenDelete, rtdb_register_schema::register_owner!(), "terminal", TERMINAL_REGISTER_FORMAT,
 );
 const SEAL: RegisterFamily = RegisterFamily::new(
-    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_store::register_owner!(), "terminal-seal", 1,
+    GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, rtdb_register_schema::register_owner!(), "terminal-seal", 1,
 );
 
 #[cfg(any(test, feature = "test-fixtures"))]

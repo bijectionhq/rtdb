@@ -19,9 +19,8 @@ mod receipt_reclamation_step;
 use std::{collections::BTreeSet, convert::Infallible};
 
 use rtdb_effects::plan::drive;
-use rtdb_store::register::{
-    Attempts, Identified, PreparedDelete, RegisterPrefix, SendOutcome, WriteId, WriteSettlement,
-};
+use rtdb_register_schema::register::RegisterPrefix;
+use rtdb_store::register::{Attempts, Identified, PreparedDelete, SendOutcome, WriteId, WriteSettlement};
 use rtdb_value::{error::{Anomaly, Result}, page::Page};
 use serde::{Deserialize, Serialize};
 

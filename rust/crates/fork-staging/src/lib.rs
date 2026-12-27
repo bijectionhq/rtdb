@@ -45,7 +45,7 @@ pub enum UploadOutcome {
 /// Its revision may change while this particular obligation remains identical.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkObligation {
-    attempt: rtdb_store::register::RegisterKey,
+    attempt: rtdb_register_schema::register::RegisterKey,
     upload: ForkUpload,
 }
 
@@ -63,7 +63,7 @@ impl UploadReceipt {
 }
 
 impl ForkObligation {
-    pub fn attempt(&self) -> &rtdb_store::register::RegisterKey { &self.attempt }
+    pub fn attempt(&self) -> &rtdb_register_schema::register::RegisterKey { &self.attempt }
 
     pub fn upload(&self) -> &ForkUpload { &self.upload }
 

@@ -15,14 +15,15 @@ verus = [
     "logkeeper-contract/verus",
     "rtdb-blob/verus",
     "rtdb-cell-records/verus",
+    "rtdb-register-schema/verus",
     "rtdb-domain/verus",
     "rtdb-identity/verus",
     "rtdb-keys/verus",
-    "rtdb-store/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
+rtdb-register-schema.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-contract.workspace = true
 rtdb-blob.workspace = true
@@ -30,11 +31,11 @@ rtdb-cell-records.workspace = true
 rtdb-domain.workspace = true
 rtdb-identity.workspace = true
 rtdb-keys.workspace = true
-rtdb-store.workspace = true
 rtdb-value.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-store.workspace = true
 uuid.workspace = true
 
 [lints]

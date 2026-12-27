@@ -434,7 +434,7 @@ impl ControlPlane {
 
     /// The class record in the name of this process, with the work that `previous` left. `None` where another write came first.
     async fn take_class(
-        &self, key: rtdb_store::register::RegisterKey, previous: Option<Tagged<ClassTenure>>,
+        &self, key: rtdb_register_schema::register::RegisterKey, previous: Option<Tagged<ClassTenure>>,
     ) -> Result<Option<Tagged<ClassTenure>>> {
         let holder = previous.as_ref().map(|record| record.value.holder.as_u128());
         if step::holds_class(holder, self.instance.as_u128()) { return Ok(previous); }

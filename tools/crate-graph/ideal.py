@@ -17,7 +17,7 @@ CONSUMERS = HERE / 'external-consumers'
 TARGET = REPO / 'dev/architecture/README.md'
 
 BANDS = {
-    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
+    'Foundation': 'arrow-ipc budget buggify codec-derive columnar crypto domain effects format frame-evidence geometry guidance history index index-witness ipc journal observe read-token recovery-proof register-schema scalar schema-vocab seal sql-ident sql-syntax text text-epochs value wire-build',
     'Data models and wire contracts': 'attachment client-api derivation pg-codec tx-contract typed-model wire',
     'Transport and security': 'auth identity net outbound trust',
     'Storage and log': 'blob blob-http cell-evidence cow-tree delivery dr-recovery fork-staging keys lineage local-log log read-tiers reclaim reclaim-ledger record-payload scratch served store token-issuer unit-store',
@@ -99,7 +99,6 @@ USES = {
     'identity': 'net store',
     'trust': 'identity',  # A relay carries the peer proof.
     'identity-aws': 'blob identity net outbound',
-    'cell-evidence': 'store',
     'log': 'blob cell-evidence reclaim scratch served store',  # In-process keepers write to a temporary directory.
     'outbound': 'net',
     'telemetry': 'net outbound',
@@ -270,6 +269,7 @@ FORBIDDEN = {
     ('rtdb-cell-records', 'rtdb-typed-model'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-unit-store'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-cell-records', 'rtdb-writer'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
+    ('rtdb-cell-records', 'tokio'): 'Register schemas and records have no runtime.',
     ('rtdb-cell-records', 'rustls'): 'The registers of a cell are records; `rtdb-cell-bridge` joins them to the data plane.',
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',

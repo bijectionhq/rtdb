@@ -1,7 +1,7 @@
 //! The IAM statements of the cell's registers bucket and of Logkeeper's, rendered from the register-family grant classes (Pass O §2, §3.4).
 //!
 //! Each typed register key is relative to the provider register space (`registers/` at the bucket root).
-//! Its suffix is `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` (`rtdb_store::register::RegisterFamily`),
+//! Its suffix is `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` (`rtdb_register_schema::register::RegisterFamily`),
 //! so a grant is one decision per (principal, grant class) and names no family.
 //! [`grant`] is that decision, an exhaustive match under contract (`right_step.rs`), and every statement here is derived from it.
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
@@ -34,7 +34,7 @@ pub mod storage_rights;
 use rtdb_blob::{RegisterSpace, StorageRoot};
 use logkeeper_proto::locator::{Part, cluster_prefixes, scope_prefixes};
 use logkeeper_contract::{ClusterId, ScopeId};
-use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
+use rtdb_register_schema::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};

@@ -11,17 +11,14 @@ use crate::{
     },
 };
 use rtdb_blob::{ForkUploadId, ForkUploadToken};
-use rtdb_store::register::{
-    Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement, Expected, GrantClass, Identified,
-    Millis, RegisterFamily, RegisterKey, RegisterPrefix, RegisterStore, RemovableRegister, Ruling, Tag, Tagged,
-    WriteDiscipline, is_outcome_unknown,
-};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, RegisterPrefix, WriteDiscipline};
+use rtdb_store::register::{Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement, Expected, Identified, Millis, RegisterStore, RemovableRegister, Ruling, Tag, Tagged, is_outcome_unknown};
 use rtdb_value::error::{Anomaly, Result};
 
 const SETTLEMENT_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "fork-staging", 8,
+    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, rtdb_register_schema::register_owner!(), "fork-staging", 8,
 );
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

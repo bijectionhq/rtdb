@@ -1,13 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
-extern crate self as rtdb_store;
+extern crate self as rtdb_register_schema;
 
 use vstd::prelude::*;
 
-#[path = "../../../rust/crates/store/src/register/write_discipline.rs"]
+#[path = "../../../rust/crates/register-schema/src/register/write_discipline.rs"]
 pub mod write_discipline;
 pub use write_discipline::WriteDiscipline;
-#[path = "../../../rust/crates/store/src/register/family.rs"]
+#[path = "../../../rust/crates/register-schema/src/register/family.rs"]
 pub mod family;
 #[path = "../../../rust/crates/cell-evidence/src/destruction_family.rs"]
 mod destruction_family;

@@ -27,6 +27,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-register-schema.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-attachment.workspace = true
 logkeeper-effects.workspace = true

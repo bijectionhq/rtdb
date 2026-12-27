@@ -1,12 +1,12 @@
 //! Each register family owns one declaration and uses that declaration for all keys.
 use rtdb_cell_evidence::destruction_family::keeper_destruction_family;
-use rtdb_store::register::{Owner, RegisterKey, RegisterPrefix};
+use rtdb_register_schema::register::{Owner, RegisterKey, RegisterPrefix};
 use rtdb_value::error::Result;
 
 mod control_family;
 pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 
-const OWNER: Owner = rtdb_store::register_owner!();
+const OWNER: Owner = rtdb_register_schema::register_owner!();
 
 impl ControlFamily {
     pub const ALL: [Self; 59] = [

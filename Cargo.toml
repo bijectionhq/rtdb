@@ -96,6 +96,7 @@ default-members = [
     "rust/crates/reclaim-ledger",
     "rust/crates/record-payload",
     "rust/crates/recovery-proof",
+    "rust/crates/register-schema",
     "rust/crates/resolve",
     "rust/crates/restore-plan",
     "rust/crates/row-deadlines",
@@ -183,6 +184,7 @@ rtdb-record-payload = { path = "rust/crates/record-payload" }
 rtdb-token-issuer = { path = "rust/crates/token-issuer" }
 rtdb-read-tiers = { path = "rust/crates/read-tiers" }
 rtdb-read-token = { path = "rust/crates/read-token" }
+rtdb-register-schema = { path = "rust/crates/register-schema" }
 rtdb-store = { path = "rust/crates/store" }
 rtdb-store-fs = { path = "rust/crates/store-fs" }
 rtdb-schema-vocab = { path = "rust/crates/schema-vocab" }

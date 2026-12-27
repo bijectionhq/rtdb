@@ -6,7 +6,8 @@ use rtdb_blob::{
     BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
     StagePayload, StorageRoot, Tag, UploadToken, error::Result, key::ObjectKey, memory::MemoryBlobStore,
 };
-use rtdb_store::register::{Pool, RegisterKey};
+use rtdb_register_schema::register::RegisterKey;
+use rtdb_store::register::Pool;
 
 use crate::records::ControlRecords;
 

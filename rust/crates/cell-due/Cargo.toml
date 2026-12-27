@@ -27,6 +27,7 @@ verus = [
 ]
 
 [dependencies]
+rtdb-register-schema.workspace = true
 rtdb-cell-records.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-buggify.workspace = true

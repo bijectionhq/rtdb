@@ -6,16 +6,15 @@ mod accounts_step;
 use accounts_step as step;
 
 use async_trait::async_trait;
-use rtdb_store::register::{
-    Cell, GrantClass, NumberedEdit, Register, RegisterFamily, RegisterKey, RegisterStore, WriteDiscipline, decode_envelope,
-};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_store::register::{Cell, NumberedEdit, Register, RegisterStore, decode_envelope};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 
 pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
     GrantClass::CellAdmin,
     WriteDiscipline::Cas,
-    rtdb_store::register_owner!(),
+    rtdb_register_schema::register_owner!(),
     // The durable family name is part of every account's register key.
     "member-account",
     1,

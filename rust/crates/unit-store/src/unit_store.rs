@@ -1382,7 +1382,7 @@ impl UnitStore {
     }
 
     /// Typed registers on the same mount as the unit store's admission records.
-    pub fn register_family<T>(&self, family: rtdb_store::register::RegisterFamily) -> rtdb_store::register::Register<T> {
+    pub fn register_family<T>(&self, family: rtdb_register_schema::register::RegisterFamily) -> rtdb_store::register::Register<T> {
         rtdb_store::register::RegisterStore::new(self.inner.registers.clone()).family(family)
     }
 

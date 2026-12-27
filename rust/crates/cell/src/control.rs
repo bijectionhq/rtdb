@@ -1839,7 +1839,7 @@ mod tests {
         assert_ne!(receipt.key, operator.receipt_key(now, ports.entropy().as_ref()).unwrap().1.key);
         assert_eq!(receipt.principal, operator.caller.principal());
         assert_ne!(receipt.principal, other.caller.principal());
-        rtdb_store::register::check_component(&receipt.principal).unwrap();
+        rtdb_register_schema::register::check_component(&receipt.principal).unwrap();
         let cell = CellName::try_from("cell-one".to_owned()).unwrap();
         let audience = operator.audience(None).unwrap();
         assert!(audience.admits(&cell, TenantMember::CapabilityKey { cell: &cell, key_digest: [0x51; 32] }));

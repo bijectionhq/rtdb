@@ -102,7 +102,7 @@ impl ControlRecords {
             return Err(Anomaly::from_code(crate::errors::DESTROYED_STORE_STATEMENT, format!(
                 "The statement must say how the store is known to be destroyed, in at most {MAX_DESTROYED_STORE_STATEMENT} bytes")));
         }
-        let key = DestroyedKeeperStore::key(cell, destroyed.keeper, destroyed.store)?;
+        let key = DestroyedKeeperStore::key(cell.as_str(), destroyed.keeper, destroyed.store)?;
         let _ = self.destroyed_keeper_stores().create(&key, destroyed).await?;
         Ok(())
     }
@@ -110,7 +110,7 @@ impl ControlRecords {
     /// The operator's record that the exact store of `member` is destroyed.
     pub async fn destroyed_keeper_store(&self, cell: &Cell, member: &KeeperMember) -> Result<Option<RecordedStoreDestruction>> {
         let (keeper, store) = (Uuid::from_u128(member.keeper.0), Uuid::from_u128(member.store.0));
-        let key = DestroyedKeeperStore::key(cell, keeper, store)?;
+        let key = DestroyedKeeperStore::key(cell.as_str(), keeper, store)?;
         let read = self.destroyed_keeper_stores().observe(&key).await?;
         let covers = read.value().is_some_and(|record| records_step::destroyed_store_matches(
             keeper.as_u128(), store.as_u128(), record.keeper.as_u128(), record.store.as_u128(),

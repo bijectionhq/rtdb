@@ -92,7 +92,7 @@ mod tests {
         let pool = Pool::new("p");
         let db = Db(Uuid::from_u128(1));
         let family = ControlFamily::TerminalSealEvidence;
-        let old_format = rtdb_store::register::RegisterFamily::new(
+        let old_format = rtdb_register_schema::register::RegisterFamily::new(
             family.declaration().grant_class(), family.declaration().write_discipline(),
             family.declaration().owner(), family.declaration().family(), 1,
         );

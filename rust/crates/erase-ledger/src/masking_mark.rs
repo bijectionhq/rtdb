@@ -2,10 +2,10 @@
 
 use rtdb_lineage::lineage::{fork_fence::ForkFence, unconfirmed_holds::UnconfirmedHolds};
 use rtdb_frame_evidence::ended::EndedIssuer;
-use rtdb_store::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 
 const FAMILY: RegisterFamily = RegisterFamily::new(
-    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "masking-mark", 1,
+    GrantClass::DomainMutable, WriteDiscipline::CasThenDelete, rtdb_register_schema::register_owner!(), "masking-mark", 1,
 );
 
 use rtdb_store::register::{Attempts, DEFAULT_CAS_BUDGET, Db, Exchanged, Expected, RegisterStore, Ruling, Tag, Tagged, unsettled};

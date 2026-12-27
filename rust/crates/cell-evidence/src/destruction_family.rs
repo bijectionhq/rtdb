@@ -2,14 +2,14 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_store::register::{GrantClass, RegisterFamily, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, WriteDiscipline};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::EVIDENCE_OWNER as OWNER;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-const OWNER: rtdb_store::register::Owner = rtdb_store::register_owner!();
+const OWNER: rtdb_register_schema::register::Owner = rtdb_register_schema::register_owner!();
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures

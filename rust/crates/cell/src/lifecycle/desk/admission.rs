@@ -344,7 +344,7 @@ impl LifecycleDesk {
 
     /// Whether the receipt under the fork's own retry key tells that `discard` ended with `fence`.
     async fn discard_answered(
-        &self, key: &ReceiptKey, asked: &AskedFork<'_>, receipt: &rtdb_store::register::RegisterKey, discard: &LifecycleRequest,
+        &self, key: &ReceiptKey, asked: &AskedFork<'_>, receipt: &rtdb_register_schema::register::RegisterKey, discard: &LifecycleRequest,
         fence: &rtdb_cell_registers::records::ForkDiscardFence,
     ) -> Result<bool> {
         let Some(held) = self.records.receipts().read(receipt).await? else { return Ok(false) };

@@ -25,7 +25,8 @@ use rtdb_recovery_proof::{
 };
 use rtdb_dr_recovery::family_head::recovery::image::{CertifiedImage, ImageBinding};
 use rtdb_keys::keyrings::LineageKey;
-use rtdb_store::register::{CasOutcome, Expected, Register, RegisterKey, RegisterStore, Tag, Tagged};
+use rtdb_register_schema::register::RegisterKey;
+use rtdb_store::register::{CasOutcome, Expected, Register, RegisterStore, Tag, Tagged};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

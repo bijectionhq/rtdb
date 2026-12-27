@@ -83,7 +83,7 @@ pub struct RecordedStoreDestruction {
 impl RecordedStoreDestruction {
     pub fn observed(cell: &Cell, read: Observed<DestroyedKeeperStore>) -> rtdb_value::error::Result<Option<Self>> {
         let Some(record) = read.value() else { return Ok(None) };
-        let key = DestroyedKeeperStore::key(cell, record.keeper, record.store)?;
+        let key = DestroyedKeeperStore::key(cell.as_str(), record.keeper, record.store)?;
         let same_key = read.key() == &key;
         let trimmed = record.statement.trim().len();
         let bytes = record.statement.len();
@@ -539,7 +539,7 @@ mod tests {
             keeper: Uuid::from_u128(member.keeper.0), store: Uuid::from_u128(member.store.0),
             statement: "The operator removed the volume.".to_owned(),
         };
-        let key = DestroyedKeeperStore::key(&cell, value.keeper, value.store).unwrap();
+        let key = DestroyedKeeperStore::key(cell.as_str(), value.keeper, value.store).unwrap();
         register.create(&key, &value).await.unwrap();
         RecordedStoreDestruction::observed(&cell, register.observe(&key).await.unwrap()).unwrap().unwrap()
     }
@@ -549,7 +549,7 @@ mod tests {
         let cell = Cell::new("one");
         let keeper = Uuid::from_u128(1);
         let store = Uuid::from_u128(2);
-        let key = DestroyedKeeperStore::key(&cell, keeper, store).unwrap();
+        let key = DestroyedKeeperStore::key(cell.as_str(), keeper, store).unwrap();
         let valid = DestroyedKeeperStore { keeper, store, statement: "destroyed".to_owned() };
         for value in [
             DestroyedKeeperStore { keeper: Uuid::from_u128(3), ..valid.clone() },

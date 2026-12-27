@@ -45,8 +45,10 @@ use uuid::Uuid;
 
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_attachment::timer::{EventTimer, TimerId};
-use rtdb_store::{removable_family, register::{RemovableFamily, RemovableKey}};
-use rtdb_store::register::{CasOutcome, Db, Expected, Pool, RegisterStore, Tag, check_component, decode_envelope, encode_envelope};
+use rtdb_store::removable_family;
+use rtdb_store::register::{RemovableFamily, RemovableKey}};
+use rtdb_register_schema::register::check_component;
+use rtdb_store::register::{CasOutcome, Db, Expected, Pool, RegisterStore, Tag, decode_envelope, encode_envelope};
 use rtdb_typed_model::model::typed_table;
 use rtdb_value::{error::{Anomaly, Kind, Result}, id::TableRef};
 

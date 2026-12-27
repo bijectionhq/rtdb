@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/store/src/register/family.rs"
+        "rust/crates/register-schema/src/register/family.rs"
       ],
       "require": {
         "Control-only register keys are cell scoped": "Self::CellControlOnly => ScopeKind::Cell,"

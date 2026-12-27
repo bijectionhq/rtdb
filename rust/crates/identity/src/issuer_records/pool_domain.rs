@@ -1,4 +1,5 @@
-use rtdb_store::register::{Domain, GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
+use rtdb_store::register::Domain;
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
@@ -74,7 +75,7 @@ impl MediaNames {
     pub const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::DomainMutable,
         WriteDiscipline::CreateThenDelete,
-        rtdb_store::register_owner!(),
+        rtdb_register_schema::register_owner!(),
         step::media_family(),
         step::media_format(),
     );
@@ -89,7 +90,7 @@ impl PoolDomainRecord {
     pub const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolCreateOnly,
         WriteDiscipline::CreateThenDelete,
-        rtdb_store::register_owner!(),
+        rtdb_register_schema::register_owner!(),
         step::pool_family(),
         step::pool_format(),
     );

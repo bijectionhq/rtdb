@@ -3,7 +3,9 @@
 
 use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_domain::pool::need::{PoolNeed, PoolWork};
-use rtdb_store::{removable_family, register::{CasOutcome, Cell, Db, Expected, Pool, RegisterKey, RegisterPrefix, Tagged}};
+use rtdb_store::removable_family;
+use rtdb_register_schema::register::{RegisterKey, RegisterPrefix};
+use rtdb_store::register::{CasOutcome, Cell, Db, Expected, Pool, Tagged};
 use rtdb_value::error::{AfterApply, Anomaly, Result, behind_what_stands};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
