@@ -76,6 +76,15 @@ An adapter passes only unobserved, retryable failures to the session and retains
 Of a `Moved` the client keeps only the highest route generation, and sends it with each later request, so that the router passes over a route that it cached before the move.
 A database that the cell does not have, and one in a pool that the client's certificate does not grant, are refused alike.
 
+### Narrowed tokens
+
+`narrow_read_token` turns the capability of a delegate into a token for the reads of one database.
+The token names the labels whose rows it may see, as bytes without a meaning to RTDB, and the key that its holder proves.
+It ends at the deadline of the grant, with its parent, or after 270 s, whichever is first.
+A cell admits no leaf that lives longer than 300 s, and the last 30 s are left for a pool whose clock is behind.
+`rtdb-trust` alone encodes and signs the chain. It refuses a grant that the capability does not cover, and the cell verifies the whole chain again.
+A read that outlives its token takes the next one from its `Credentials`, which are asked before every call.
+
 ### Second copies
 
 A read at an exact cut that records nothing has one answer wherever it is served, so it can be asked for twice.

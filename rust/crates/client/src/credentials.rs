@@ -1,8 +1,9 @@
 //! What a call is admitted under, beside the certificate of its connection.
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES};
-use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind};
+use rtdb_crypto::Signer;
+use rtdb_trust::capability::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Prefix, ReadGrant};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, LimitKind}, timestamp::Timestamp};
 use tonic::{Request, metadata::AsciiMetadataValue};
 
 mod credentials_step;
@@ -33,6 +34,14 @@ impl Chain {
     }
 
     pub(crate) fn bytes(&self) -> Bytes { Bytes::copy_from_slice(self.0.as_bytes()) }
+}
+
+/// Signs a token that permits only the reads of `grant`, out of the capability that `signer` holds as its last delegate.
+///
+/// `parent` is the canonical CBOR of that capability. The token lives for at most 270 s, so a read that lasts longer needs
+/// [`Credentials`] that sign another one. A cell verifies the whole chain; nothing of it is taken on trust from here.
+pub fn narrow_read_token(parent: &[u8], signer: &dyn Signer, grant: ReadGrant, now: Timestamp) -> Result<Chain, Anomaly> {
+    Chain::new(&Prefix::decode_cbor(parent)?.narrow_to_read(signer, grant, now)?.encode_base64url())
 }
 
 /// Where the client takes the chain of each call, so that one that ends can be replaced while the database is in use.
@@ -69,6 +78,17 @@ mod tests {
         admit(&mut request, Some(&chain));
         assert_eq!(request.metadata().get(CAPABILITY_CHAIN_HEADER).unwrap().as_bytes(), b"c2VjcmV0");
         assert_eq!(chain.bytes().as_ref(), b"c2VjcmV0");
+    }
+
+    #[test]
+    fn bytes_that_are_no_capability_give_no_token() {
+        let signer = rtdb_trust::capability::PoolSigner::new(1, &[2; 32]);
+        let grant = ReadGrant {
+            database: [7; 16], birth_key: Vec::new(), scopes: Default::default(), holder: [9; 32], deadline: Timestamp(10),
+        };
+        for parent in [&[][..], b"capability"] {
+            assert!(narrow_read_token(parent, &signer, grant.clone(), Timestamp(1)).is_err());
+        }
     }
 
     #[test]

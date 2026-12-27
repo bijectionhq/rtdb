@@ -27,6 +27,7 @@ use crate::{
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod narrowing;
+mod attenuation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod capability_w31_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -41,6 +42,7 @@ pub(crate) mod root_change;
 mod threshold_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod versions;
+pub use attenuation::ReadGrant;
 pub use chain_step::MAX_CHAIN_BYTES;
 
 /// Transport metadata carrying the encoded capability chain.

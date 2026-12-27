@@ -218,6 +218,9 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- A user-list or OIDC login without a capability requires an explicit authentication rule matching the request.
 -- Omitted or empty authentication rules match no login.
 -- A key-only capability still requires proof of its holder key and admission under a registered root.
+-- The last delegate of a capability can sign a token for the reads of one database, which carries Read and ReadProtected, no write label and, under the assignment root, the read access alone.
+-- That token names the key its holder proves, and is not signed where the capability covers less than it asks.
+-- It ends at its deadline, with its parent or 270 s after it was signed, whichever is first, so that a pool whose clock is up to 30 s behind still admits it.
 -- Chain verification records the cell and the first delegating key authenticated by the operator root as the candidate key-only tenant identity.
 -- A directly issued operator-root leaf names its proved holder key as that identity.
 -- Changing a downstream delegation or connection key beneath the same first delegator does not change the tenant identity.

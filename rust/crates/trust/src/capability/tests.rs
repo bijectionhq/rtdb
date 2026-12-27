@@ -1083,3 +1083,85 @@ fn a_ceiling_that_restricts_a_whole_kind_is_refused() {
         assert!(labels(refused).is_err(), "{refused}");
     }
 }
+
+/// A capability of `delegate` under `root`, which is the custodian's or the assignment's.
+fn prefix_of(root_name: &str, delegate: &PoolSigner, coverage: Coverage, rights: RightSet, access: Option<Access>, expires_at: i64) -> Prefix {
+    let root = RootRef::Operator(root_id(root_name));
+    let first = Delegation {
+        pool_ceiling: PoolCeiling::CellWide, cell: cell(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
+        delegate: delegate.public_key().clone(), coverage, rights, expires_at: Timestamp(expires_at), access,
+    };
+    Prefix::new(cell(), root, 1, Signed::sign(&first, &signer(1)).unwrap()).unwrap()
+}
+
+fn read_grant(scopes: &[&[u8]], deadline: i64) -> ReadGrant {
+    ReadGrant {
+        database: DB, birth_key: vec![10], scopes: scopes.iter().map(|scope| scope.to_vec()).collect(), holder: SUBJECT_KEY,
+        deadline: Timestamp(deadline),
+    }
+}
+
+const PROTECTED: RightSet = RightSet::only(Right::Read).with(Right::ReadProtected);
+
+#[test]
+fn a_narrowed_token_reads_one_database_under_its_scopes_and_nothing_else() {
+    let delegate = signer(2);
+    let now = Timestamp(20);
+    let custodian = register_root(single(&signer(1)), Coverage::Cell, RightSet::ALL);
+    let assignment = assignment_roots(&signer(1));
+    let wide = Access::READ.union(Access::WRITE);
+    for (roots, prefix, access) in [
+        (&custodian, prefix_of("custodian", &delegate, range(&[10], &[20]), RightSet::DATABASE_ALL, None, 1_000), None),
+        (&assignment, prefix_of(crate::access::ASSIGNMENT_ROOT, &delegate, range(&[10], &[20]), RightSet::DATABASE_ALL, Some(wide), 1_000), Some(Access::READ)),
+    ] {
+        let chain = prefix.narrow_to_read(&delegate, read_grant(&[b"a", b"b"], 500), now).unwrap();
+        let leaf = Chain::decode_cbor(&chain.encode_cbor()).unwrap().verify(&in_pool(roots), SUBJECT_KEY, now).unwrap();
+        assert_eq!((leaf.rights, leaf.access, leaf.expires_at), (PROTECTED, access, Timestamp(500)));
+        let labels = LabelCoverage::Only(ScopeGrant { read: BTreeSet::from([b"a".to_vec(), b"b".to_vec()]), write: BTreeSet::new() });
+        assert_eq!(leaf.coverage, db_coverage(DB, &[10], labels));
+        assert!(chain.verify(&in_pool(roots), [8; 32], now).is_err());
+    }
+}
+
+#[test]
+fn a_narrowed_token_ends_with_its_deadline_its_parent_or_the_life_that_a_slow_clock_admits() {
+    let delegate = signer(2);
+    let roots = in_pool(&register_root(single(&signer(1)), Coverage::Cell, RightSet::ALL));
+    let now = Timestamp(1_000_000_000);
+    let far = now.0 + 10 * MAX_LEAF_MICROS;
+    let ends = |parent: i64, deadline: i64| {
+        prefix_of("custodian", &delegate, Coverage::Cell, PROTECTED, None, parent)
+            .narrow_to_read(&delegate, read_grant(&[], deadline), now)
+            .map(|chain| (chain.verify(&roots, SUBJECT_KEY, Timestamp(now.0 - 30_000_000)).unwrap().expires_at.0 - now.0) / 1_000_000)
+    };
+    assert_eq!(ends(far, now.0 + 5_000_000).unwrap(), 5);
+    assert_eq!(ends(now.0 + 7_000_000, far).unwrap(), 7);
+    assert_eq!(ends(far, far).unwrap(), 270);
+    assert!(ends(far, now.0).is_err());
+    assert!(ends(now.0, far).is_err());
+}
+
+#[test]
+fn a_capability_that_permits_less_than_the_grant_gives_no_token() {
+    let delegate = signer(2);
+    let now = Timestamp(20);
+    let narrow = |prefix: Prefix, key: &PoolSigner, grant: ReadGrant| prefix.narrow_to_read(key, grant, now).is_ok();
+    let held = |coverage, rights| prefix_of("custodian", &delegate, coverage, rights, None, 1_000);
+    let only = |scope: &[u8]| LabelCoverage::Only(ScopeGrant { read: BTreeSet::from([scope.to_vec()]), write: BTreeSet::new() });
+    let grant = || read_grant(&[b"a"], 500);
+
+    assert!(narrow(held(Coverage::Cell, PROTECTED), &delegate, grant()));
+    assert!(narrow(held(db_coverage(DB, &[11], only(b"a")), PROTECTED), &delegate, grant()), "the capability states the birth key");
+    assert!(!narrow(held(Coverage::Cell, PROTECTED), &signer(3), grant()));
+    assert!(!narrow(held(Coverage::Cell, RightSet::only(Right::Read)), &delegate, grant()));
+    assert!(!narrow(held(range(&[11], &[20]), PROTECTED), &delegate, grant()));
+    assert!(!narrow(held(db_coverage([5; 16], &[10], LabelCoverage::All), PROTECTED), &delegate, grant()));
+    assert!(!narrow(held(db_coverage(DB, &[10], only(b"b")), PROTECTED), &delegate, grant()));
+    assert!(!narrow(held(Coverage::Cell, PROTECTED), &delegate, read_grant(&[b""], 500)));
+    assert!(!narrow(held(Coverage::Cell, PROTECTED), &delegate, ReadGrant { database: [0; 16], ..grant() }));
+
+    let assigned = |access| prefix_of(crate::access::ASSIGNMENT_ROOT, &delegate, Coverage::Cell, PROTECTED, access, 1_000);
+    assert!(!narrow(assigned(Some(Access::WRITE)), &delegate, grant()));
+    assert!(!narrow(assigned(None), &delegate, grant()));
+    assert!(!narrow(prefix_of("custodian", &delegate, Coverage::Cell, PROTECTED, Some(Access::READ), 1_000), &delegate, grant()));
+}
