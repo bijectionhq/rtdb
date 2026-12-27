@@ -14,7 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::answers_step::ending": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::fits": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::is_whole": "rust/crates/client/src/answers/answers_step.rs",
     "proof::answers_step::observed": "rust/crates/client/src/answers/answers_step.rs",
@@ -50,23 +49,6 @@
     "proof::laws::a_longer_key_is_still_a_key": "verification/verus/w37_c07_steps/laws.rs"
   },
   "controls": {
-    "w37_c07_answers_ending": {
-      "defect": "Tells a refused permission as a server that did not answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/answers/answers_step.rs",
-          "find": "        7 => Ending::Denied,",
-          "replace": "        7 => Ending::Unavailable,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/answers/answers_step.rs",
-          "function": "ending",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w37_c07_answers_fits": {
       "defect": "Takes an earlier page for the cut that was asked for.",
       "mutate": [

@@ -58331,14 +58331,7 @@
         "rtdb_grpc::server::server_step::received": "rust/crates/grpc/src/server_step.rs",
         "rtdb_grpc::server::server_step::remaining": "rust/crates/grpc/src/server_step.rs",
         "rtdb_grpc::server::server_step::timed_out": "rust/crates/grpc/src/server_step.rs",
-        "rtdb_grpc::status::status_step::access": "rust/crates/grpc/src/status_step.rs",
-        "rtdb_grpc::status::status_step::classify": "rust/crates/grpc/src/status_step.rs",
-        "rtdb_grpc::status::status_step::conflict": "rust/crates/grpc/src/status_step.rs",
-        "rtdb_grpc::status::status_step::end": "rust/crates/grpc/src/status_step.rs",
-        "rtdb_grpc::status::status_step::incorrect": "rust/crates/grpc/src/status_step.rs",
         "rtdb_grpc::status::status_step::page_context": "rust/crates/grpc/src/status_step.rs",
-        "rtdb_grpc::status::status_step::request": "rust/crates/grpc/src/status_step.rs",
-        "rtdb_grpc::status::status_step::service": "rust/crates/grpc/src/status_step.rs",
         "rtdb_grpc::status::status_step::unmapped": "rust/crates/grpc/src/status_step.rs",
         "rtdb_grpc::status::status_step::write_action": "rust/crates/grpc/src/status_step.rs"
       },
@@ -58409,53 +58402,11 @@
           "find": "    columns != 0\n",
           "replace": "    columns == 0\n"
         },
-        "w19_c19_status_access": {
-          "function": "rtdb_grpc::status::status_step::access",
-          "file": "rust/crates/grpc/src/status_step.rs",
-          "find": "pub(crate) fn access(code: i32) -> Option<Access> {\n    if code == 16 { Some(Access::Unauthenticated) }\n",
-          "replace": "pub(crate) fn access(code: i32) -> Option<Access> {\n    if code == 16 { Some(Access::Forbidden) }\n"
-        },
-        "w19_c19_status_classify": {
-          "function": "rtdb_grpc::status::status_step::classify",
-          "file": "rust/crates/grpc/src/status_step.rs",
-          "find": "    Failure::End(end(code))\n",
-          "replace": "    Failure::End(End::Fault)\n"
-        },
-        "w19_c19_status_conflict": {
-          "function": "rtdb_grpc::status::status_step::conflict",
-          "file": "rust/crates/grpc/src/status_step.rs",
-          "find": "    code == 10 || code == 6\n",
-          "replace": "    code == 10\n"
-        },
-        "w19_c19_status_end": {
-          "function": "rtdb_grpc::status::status_step::end",
-          "file": "rust/crates/grpc/src/status_step.rs",
-          "find": "pub(crate) fn end(code: i32) -> End {\n    if code == 4 { End::Deadline }\n",
-          "replace": "pub(crate) fn end(code: i32) -> End {\n    if code == 4 { End::Cancelled }\n"
-        },
-        "w19_c19_status_incorrect": {
-          "function": "rtdb_grpc::status::status_step::incorrect",
-          "file": "rust/crates/grpc/src/status_step.rs",
-          "find": "    code == 3 || code == 11\n",
-          "replace": "    code == 3\n"
-        },
         "w19_c19_status_page_context": {
           "function": "rtdb_grpc::status::status_step::page_context",
           "file": "rust/crates/grpc/src/status_step.rs",
           "find": "pub(crate) fn page_context(continues: bool, native: bool) -> bool {\n    continues && native\n",
           "replace": "pub(crate) fn page_context(continues: bool, native: bool) -> bool {\n    native\n"
-        },
-        "w19_c19_status_request": {
-          "function": "rtdb_grpc::status::status_step::request",
-          "file": "rust/crates/grpc/src/status_step.rs",
-          "find": "    if incorrect(code) { Some(Request::Incorrect) }\n",
-          "replace": "    if incorrect(code) { Some(Request::Unsupported) }\n"
-        },
-        "w19_c19_status_service": {
-          "function": "rtdb_grpc::status::status_step::service",
-          "file": "rust/crates/grpc/src/status_step.rs",
-          "find": "    if conflict(code) { Some(Service::Conflict) }\n",
-          "replace": "    if conflict(code) { Some(Service::Busy) }\n"
         },
         "w19_c19_status_unmapped": {
           "function": "rtdb_grpc::status::status_step::unmapped",
@@ -133466,6 +133417,13 @@
         "rtdb_wire::admission_rule::read_position": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::route_identifier": "rust/crates/wire/src/admission_rule.rs",
         "rtdb_wire::admission_rule::row_delivery": "rust/crates/wire/src/admission_rule.rs",
+        "rtdb_wire::error_codec::foreign_step::access": "rust/crates/wire/src/error_codec/foreign_step.rs",
+        "rtdb_wire::error_codec::foreign_step::classify": "rust/crates/wire/src/error_codec/foreign_step.rs",
+        "rtdb_wire::error_codec::foreign_step::conflict": "rust/crates/wire/src/error_codec/foreign_step.rs",
+        "rtdb_wire::error_codec::foreign_step::end": "rust/crates/wire/src/error_codec/foreign_step.rs",
+        "rtdb_wire::error_codec::foreign_step::incorrect": "rust/crates/wire/src/error_codec/foreign_step.rs",
+        "rtdb_wire::error_codec::foreign_step::request": "rust/crates/wire/src/error_codec/foreign_step.rs",
+        "rtdb_wire::error_codec::foreign_step::service": "rust/crates/wire/src/error_codec/foreign_step.rs",
         "rtdb_wire::error_codec::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::copied": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::decoded_kind": "rust/crates/wire/src/error_codec/table.rs",
@@ -133532,6 +133490,48 @@
         "rtdb_wire::told::unit::unit_of": "rust/crates/wire/src/told/unit.rs"
       },
       "controls": {
+        "w19_c19_status_access": {
+          "function": "rtdb_wire::error_codec::foreign_step::access",
+          "file": "rust/crates/wire/src/error_codec/foreign_step.rs",
+          "find": "pub(crate) fn access(code: i32) -> Option<Access> {\n    if code == 16 { Some(Access::Unauthenticated) }\n",
+          "replace": "pub(crate) fn access(code: i32) -> Option<Access> {\n    if code == 16 { Some(Access::Forbidden) }\n"
+        },
+        "w19_c19_status_classify": {
+          "function": "rtdb_wire::error_codec::foreign_step::classify",
+          "file": "rust/crates/wire/src/error_codec/foreign_step.rs",
+          "find": "    Failure::End(end(code))\n",
+          "replace": "    Failure::End(End::Fault)\n"
+        },
+        "w19_c19_status_conflict": {
+          "function": "rtdb_wire::error_codec::foreign_step::conflict",
+          "file": "rust/crates/wire/src/error_codec/foreign_step.rs",
+          "find": "    code == 10 || code == 6\n",
+          "replace": "    code == 10\n"
+        },
+        "w19_c19_status_end": {
+          "function": "rtdb_wire::error_codec::foreign_step::end",
+          "file": "rust/crates/wire/src/error_codec/foreign_step.rs",
+          "find": "pub(crate) fn end(code: i32) -> End {\n    if code == 4 { End::Deadline }\n",
+          "replace": "pub(crate) fn end(code: i32) -> End {\n    if code == 4 { End::Cancelled }\n"
+        },
+        "w19_c19_status_incorrect": {
+          "function": "rtdb_wire::error_codec::foreign_step::incorrect",
+          "file": "rust/crates/wire/src/error_codec/foreign_step.rs",
+          "find": "    code == 3 || code == 11\n",
+          "replace": "    code == 3\n"
+        },
+        "w19_c19_status_request": {
+          "function": "rtdb_wire::error_codec::foreign_step::request",
+          "file": "rust/crates/wire/src/error_codec/foreign_step.rs",
+          "find": "    if incorrect(code) { Some(Request::Incorrect) }\n",
+          "replace": "    if incorrect(code) { Some(Request::Unsupported) }\n"
+        },
+        "w19_c19_status_service": {
+          "function": "rtdb_wire::error_codec::foreign_step::service",
+          "file": "rust/crates/wire/src/error_codec/foreign_step.rs",
+          "find": "    if conflict(code) { Some(Service::Conflict) }\n",
+          "replace": "    if conflict(code) { Some(Service::Busy) }\n"
+        },
         "authority_development_as_grant": {
           "function": "rtdb_wire::admission_rule::authority_form",
           "file": "rust/crates/wire/src/admission_rule.rs",

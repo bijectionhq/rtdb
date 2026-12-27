@@ -12,6 +12,11 @@ pub fn grpc_code(kind: &Kind) -> Code {
     Code::from_i32(error_codec::table::grpc_code_number(kind))
 }
 
+/// The anomaly of a status that carries no RTDB error: its kind is all that its code says.
+pub fn foreign_anomaly(status: &Status) -> Anomaly {
+    Anomaly::from_code(error_codec::foreign_kind(i32::from(status.code())).code(), status.message())
+}
+
 pub fn as_status(kind: &Kind, detail: Error) -> Status {
     let status = Status::new(grpc_code(kind), &detail.message);
     with_error_detail(status, detail)

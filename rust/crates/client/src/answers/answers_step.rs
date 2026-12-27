@@ -8,19 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// What a gRPC status without details says.
-#[derive(Clone, Copy)]
-pub(super) enum Ending {
-    Unauthenticated,
-    Denied,
-    Invalid,
-    Unimplemented,
-    Exhausted,
-    Faulty,
-    /// Nothing that a caller could rely on.
-    Unavailable,
-}
-
 /// The cut that a read asked for.
 #[derive(Clone, Copy)]
 pub(super) enum Asked {
@@ -62,17 +49,6 @@ pub(super) enum Fate {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The numbers are those of gRPC.
-pub(super) open spec fn ending_of(code: i32) -> Ending {
-    if code == 16 { Ending::Unauthenticated }
-    else if code == 7 { Ending::Denied }
-    else if code == 3 || code == 11 { Ending::Invalid }
-    else if code == 12 { Ending::Unimplemented }
-    else if code == 8 { Ending::Exhausted }
-    else if code == 13 || code == 15 { Ending::Faulty }
-    else { Ending::Unavailable }
-}
-
 pub(super) open spec fn answers_at(asked: Asked, at: u64) -> bool {
     match asked {
         Asked::Head => true,
@@ -101,20 +77,6 @@ pub(super) open spec fn fated(lost: bool, may_have_applied: bool) -> Fate {
     if lost { Fate::Forgotten } else if may_have_applied { Fate::Unknown } else { Fate::NotApplied }
 }
 
-}
-
-/// What the number of a gRPC status says. A number that is not known says nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ending_of(code)))]
-pub(super) fn ending(code: i32) -> Ending {
-    match code {
-        16 => Ending::Unauthenticated,
-        7 => Ending::Denied,
-        3 | 11 => Ending::Invalid,
-        12 => Ending::Unimplemented,
-        8 => Ending::Exhausted,
-        13 | 15 => Ending::Faulty,
-        _ => Ending::Unavailable,
-    }
 }
 
 /// Whether a page at `at` answers what was asked.

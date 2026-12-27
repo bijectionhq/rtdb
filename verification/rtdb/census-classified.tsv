@@ -7016,7 +7016,6 @@ rust/crates/client/src/answers.rs	applied_at	shell	decodes the evidence and mark
 rust/crates/client/src/answers.rs	asked_at	shell	maps each way to name a cut
 rust/crates/client/src/answers.rs	cut	shell	checks the database and decodes the cut
 rust/crates/client/src/answers.rs	decision	shell	hands each outcome of a reply to its reader
-rust/crates/client/src/answers.rs	ending_kind	shell	names the kind of each ending
 rust/crates/client/src/answers.rs	expired	shell	reads where a feed ended and the last restore
 rust/crates/client/src/answers.rs	failed	shell	reads the details of a status and hands one without details to undetailed
 rust/crates/client/src/answers.rs	from_database	shell	compares the ID with that of the database
@@ -7028,7 +7027,7 @@ rust/crates/client/src/answers.rs	refused	shell	answers_step::ruling decides; de
 rust/crates/client/src/answers.rs	restore	shell	copies the bounds of a restore
 rust/crates/client/src/answers.rs	said	shell	maps each result to what it says
 rust/crates/client/src/answers.rs	unanswered	shell	gives the anomaly of a call that took too long
-rust/crates/client/src/answers.rs	undetailed	shell	answers_step::ending decides; keeps the message
+rust/crates/client/src/answers.rs	undetailed	shell	wire foreign_anomaly gives the kind; one that settles nothing becomes Unavailable, and the message stays
 rust/crates/client/src/answers.rs	unjudged	shell	answers_step::fate decides; gives the anomaly to the error that it names
 rust/crates/client/src/answers.rs	unreadable	shell	gives the same anomaly for a part that does not decode
 rust/crates/client/src/answers.rs	unrecorded	shell	answers_step::stands decides
@@ -18846,20 +18845,16 @@ rust/crates/grpc/src/server.rs	serve	shell	enqueues connection I/O or drives the
 rust/crates/grpc/src/server.rs	serve_connection	shell	wraps a direct client proof in a request origin
 rust/crates/grpc/src/server.rs	serve_with_extensions	shell	records listener authentication and forwards to ingress
 rust/crates/grpc/src/server.rs	shutdown	shell	one cancellation
-rust/crates/grpc/src/status.rs	access_code	shell	maps the classified access failure to its typed code
 rust/crates/grpc/src/status.rs	after_committed_rows	shell	annotates the decoded error with earlier committed rows
 rust/crates/grpc/src/status.rs	arrow	shell	formats the Arrow error as an invalid argument
 rust/crates/grpc/src/status.rs	cancelled	shell	encodes cancellation of a read
-rust/crates/grpc/src/status.rs	end_code	shell	maps the classified call ending to its typed code
 rust/crates/grpc/src/status.rs	flight_unsupported	shell	returns the unimplemented Flight response
 rust/crates/grpc/src/status.rs	has_detail	shell	looks up the binary error metadata
 rust/crates/grpc/src/status.rs	incorrect	shell	constructs the invalid request anomaly
 rust/crates/grpc/src/status.rs	invalid	shell	constructs a tonic invalid argument response
-rust/crates/grpc/src/status.rs	map_status	shell	encodes the classified wire status and copies response credentials
+rust/crates/grpc/src/status.rs	map_status	shell	unmapped decides; encodes wire foreign_anomaly and copies response credentials
 rust/crates/grpc/src/status.rs	page_status	shell	decodes and annotates the selected continuation error
 rust/crates/grpc/src/status.rs	refused_write	shell	decodes a mapped failure and attaches its pre-write key
-rust/crates/grpc/src/status.rs	request_code	shell	maps the classified request failure to its typed code
-rust/crates/grpc/src/status.rs	service_code	shell	maps the classified service failure to its typed code
 rust/crates/grpc/src/status.rs	stopped	shell	renders the stop reason chosen by the write outcome
 rust/crates/grpc/src/status.rs	unavailable	shell	encodes the unavailable anomaly
 rust/crates/grpc/src/status.rs	unsupported	shell	adds the rejected feature to the encoded anomaly
@@ -39946,6 +39941,7 @@ rust/crates/wire/src/error_codec.rs	decode_anomaly	shell	unpacks prost Error usi
 rust/crates/wire/src/error_codec.rs	decode_error_bytes	shell	one prost decoding into decode_anomaly
 rust/crates/wire/src/error_codec.rs	encode_anomaly	shell	packs verified table::kind_form, table::effect_number, and wire_remedy into prost Error
 rust/crates/wire/src/error_codec.rs	encode_error_bytes	shell	one prost encoding of what encode_anomaly gives
+rust/crates/wire/src/error_codec.rs	foreign_kind	shell	names the kind of each case of verified foreign_step::classify
 rust/crates/wire/src/error_codec.rs	kind_form	shell	copies prost Error fields into table::KindForm
 rust/crates/wire/src/error_codec.rs	native_duration	shell	passes prost Duration fields to verified table::duration_from_wire
 rust/crates/wire/src/error_codec.rs	native_remedy	shell	passes prost Remedy fields to verified table::optional_exact32 and table::remedy_told
@@ -39968,6 +39964,7 @@ rust/crates/wire/src/grpc.rs	anomaly	shell	passes the kind and the detail to as_
 rust/crates/wire/src/grpc.rs	as_status	shell	pairs grpc_code of the kind with the detail
 rust/crates/wire/src/grpc.rs	decode_status_anomaly	shell	extracts rtdb-error-bin metadata and calls decode_error_bytes
 rust/crates/wire/src/grpc.rs	detail	shell	passes the anomaly to encode_anomaly
+rust/crates/wire/src/grpc.rs	foreign_anomaly	shell	passes the number of the status to foreign_kind and keeps the message
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes Kind to verified error_codec::table::grpc_code_number and tonic::Code::from_i32
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
 rust/crates/wire/src/grpc/pool.rs	set_target	shell	projects selector_fields into the protobuf and inserts its bytes into the request

@@ -14,6 +14,8 @@ mod keeper_release_step;
 mod lost_end_step;
 #[path = "../../../rust/crates/grpc/src/status_step.rs"]
 mod status_step;
+#[path = "../../../rust/crates/wire/src/error_codec/foreign_step.rs"]
+mod foreign_step;
 #[path = "../../../rust/crates/cell/src/handoff_step.rs"]
 mod handoff_step;
 

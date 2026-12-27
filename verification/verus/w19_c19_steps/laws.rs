@@ -1,6 +1,6 @@
 //! Consequences of combining the production decisions.
 
-use crate::{handoff_step, keeper_release_step, lost_end_step, measurement_step, seal_history_step, status_step};
+use crate::{foreign_step, handoff_step, keeper_release_step, lost_end_step, measurement_step, seal_history_step, status_step};
 use vstd::prelude::*;
 
 verus! {
@@ -104,8 +104,8 @@ proof fn a_contextual_page_keeps_its_native_detail(continues: bool, native: bool
 
 proof fn an_unknown_completion_never_becomes_a_conflict()
     ensures
-        !status_step::collision(2),
-        status_step::kind(2) == status_step::Failure::End(status_step::End::Unknown),
+        !foreign_step::collision(2),
+        foreign_step::kind(2) == foreign_step::Failure::End(foreign_step::End::Unknown),
 {
 }
 

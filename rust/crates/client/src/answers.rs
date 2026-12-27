@@ -13,7 +13,7 @@ use rtdb_client_api::{Answered, Applied, Ask, Continuation, Decision, JoinReques
 use rtdb_typed::{changes::LastRestore, recorded_answer::AnswerObservation, submit::{Branch, Evidence, Head, Refusal}};
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, TimedCut, Version},
-    error::{Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind, UnsupportedKind},
+    error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, OutcomeEffect, UnavailableKind},
     table_versions::{ObservedVersions, VersionExpectation},
     timestamp::Timestamp,
 };
@@ -21,7 +21,7 @@ use tonic::Status;
 
 use crate::evidence::HandleEvidence;
 
-use answers_step::{self as step, Asked, Ending, Fate, Ruling, Said};
+use answers_step::{self as step, Asked, Fate, Ruling, Said};
 
 /// A reply that breaks the contract. It settles nothing, whatever it says.
 pub(crate) fn malformed() -> Anomaly {
@@ -40,22 +40,16 @@ pub(crate) fn failed(ended: Status) -> Anomaly {
     }
 }
 
-/// A status that says no more than its code and its message.
+/// A status that says no more than its code and its message. A server of RTDB gives its reason for a missing thing, a
+/// conflict or an interruption, so a bare one comes from what lies between and settles nothing: the caller may ask again.
 fn undetailed(ended: &Status) -> Anomaly {
-    let kind = ending_kind(step::ending(i32::from(ended.code())));
-    Anomaly::from_code(kind.code(), ended.message()).with_prior_use_unknown()
-}
-
-fn ending_kind(ending: Ending) -> Kind {
-    match ending {
-        Ending::Unauthenticated => Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
-        Ending::Denied => Kind::Forbidden(ForbiddenKind::PermissionDenied),
-        Ending::Invalid => Kind::Incorrect(IncorrectKind::Invalid),
-        Ending::Unimplemented => Kind::Unsupported(UnsupportedKind::Unsupported),
-        Ending::Exhausted => Kind::Busy(BusyKind::ResourceExhausted),
-        Ending::Faulty => Kind::Fault(FaultKind::Internal),
-        Ending::Unavailable => Kind::Unavailable(UnavailableKind::Unavailable),
-    }
+    let told = rtdb_wire::grpc::foreign_anomaly(ended);
+    let told = match told.kind {
+        Kind::NotFound(_) | Kind::Conflict(_) | Kind::Interrupted(_) | Kind::Route(_) =>
+            Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), ended.message()),
+        Kind::Incorrect(_) | Kind::Unsupported(_) | Kind::Forbidden(_) | Kind::Busy(_) | Kind::Unavailable(_) | Kind::Fault(_) => told,
+    };
+    told.with_prior_use_unknown()
 }
 
 /// A call that got no answer in the time that it has.
@@ -276,6 +270,7 @@ pub(crate) fn restore(restored: &proto::ChangesRestored) -> Result<LastRestore, 
 mod tests {
     use proto::{RefusalEffect, refusal, submit_reply::Outcome};
     use rtdb_typed::submit::WindowSide;
+    use rtdb_value::error::{BusyKind, ForbiddenKind, UnsupportedKind};
 
     use super::*;
 
@@ -458,7 +453,7 @@ mod tests {
             (Code::DeadlineExceeded, Kind::Unavailable(UnavailableKind::Unavailable)),
             (Code::NotFound, Kind::Unavailable(UnavailableKind::Unavailable)),
             (Code::AlreadyExists, Kind::Unavailable(UnavailableKind::Unavailable)),
-            (Code::FailedPrecondition, Kind::Unavailable(UnavailableKind::Unavailable)),
+            (Code::FailedPrecondition, Kind::Fault(FaultKind::Internal)),
             (Code::Aborted, Kind::Unavailable(UnavailableKind::Unavailable)),
             (Code::Unavailable, Kind::Unavailable(UnavailableKind::Unavailable)),
         ] {

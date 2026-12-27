@@ -9,13 +9,18 @@ pub const ERROR_HEADER: &str = "rtdb-error-bin";
 use std::time::Duration;
 
 use prost::Message;
-use rtdb_value::error::{Anomaly, Kind, Remedy as NativeRemedy};
+use rtdb_value::error::{
+    Anomaly, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind,
+    Remedy as NativeRemedy, UnavailableKind, UnsupportedKind,
+};
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, Moved as WireMoved, Remedy as WireRemedy, ReservationStockExhausted, RouteRefusal as WireRoute,
     StagingRelease, route_refusal::Refusal as WireRouteOneof,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod foreign_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod table;
 
@@ -176,16 +181,47 @@ pub fn decode_error_bytes(bytes: &[u8]) -> Result<Anomaly, prost::DecodeError> {
     Error::decode(bytes).map(|wire| decode_anomaly(&wire))
 }
 
+/// The kind of a failure that arrived as the gRPC status `number` alone, from a proxy or a library and not from a server of RTDB.
+/// It is the only reading of a bare number. [`table::grpc_code_number`] is the way out, which is not its inverse, because many
+/// kinds leave under one number.
+pub fn foreign_kind(number: i32) -> Kind {
+    use foreign_step::{Access, End, Failure, Request, Service};
+    match foreign_step::classify(number) {
+        Failure::Request(Request::Incorrect) => Kind::Incorrect(IncorrectKind::Invalid),
+        Failure::Request(Request::Unsupported) => Kind::Unsupported(UnsupportedKind::Unsupported),
+        Failure::Request(Request::NotFound) => Kind::NotFound(NotFoundKind::NotFound),
+        Failure::Access(Access::Unauthenticated) => Kind::Forbidden(ForbiddenKind::AuthenticationFailed),
+        Failure::Access(Access::Forbidden) => Kind::Forbidden(ForbiddenKind::PermissionDenied),
+        Failure::Service(Service::Conflict) => Kind::Conflict(ConflictKind::Conflict),
+        Failure::Service(Service::Busy) => Kind::Busy(BusyKind::ResourceExhausted),
+        Failure::Service(Service::Unavailable) => Kind::Unavailable(UnavailableKind::Unavailable),
+        Failure::End(End::Deadline) => Kind::Interrupted(InterruptedKind::DeadlineExceeded),
+        Failure::End(End::Cancelled) => Kind::Interrupted(InterruptedKind::Cancelled),
+        Failure::End(End::Unknown) => Kind::Interrupted(InterruptedKind::CompletionUnknown),
+        Failure::End(End::Fault) => Kind::Fault(FaultKind::Internal),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::error::v1::{ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect, OverloadDimension, PublicationMovedCause,
         remedy::Cause, reservation_stock_exhausted::Stock};
     use rtdb_value::error::{
-        BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, LimitKind as NativeLimit,
-        NotFoundKind, OutcomeEffect as NativeEffect, Overload,
-        PublicationMoveCause, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
+        Code, LimitKind as NativeLimit, OutcomeEffect as NativeEffect, Overload, PublicationMoveCause, ReservationStock,
+        ReservationStockExhaustion, RouteRefusal as NativeRoute,
     };
+
+    #[test]
+    fn a_bare_number_reads_as_a_kind_that_leaves_under_it() {
+        // 11, 6 and 15 have no kind of their own, and 9 says of a foreign server only that it failed.
+        for number in [1, 2, 3, 4, 5, 7, 8, 10, 12, 13, 14, 16] {
+            assert_eq!(table::grpc_code_number(&foreign_kind(number)), number);
+        }
+        for (number, read_as) in [(11, 3), (6, 10), (15, 13), (9, 13), (0, 13), (17, 13)] {
+            assert_eq!(foreign_kind(number), foreign_kind(read_as));
+        }
+    }
 
     /// The table and the schema give one number one name.
     #[test]
