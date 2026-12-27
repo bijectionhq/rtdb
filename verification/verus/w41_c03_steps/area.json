@@ -74,8 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/local-log/src/simulation/simulation_w41_step.rs",
-          "find": "    !images && !creating && !image\n",
-          "replace": "    !images && !creating\n"
+          "find": "    !ready && !creating && !image\n",
+          "replace": "    !ready && !creating\n"
         }
       ],
       "expect": [

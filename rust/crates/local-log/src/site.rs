@@ -26,7 +26,7 @@ mod site_step;
 use site_step::Part;
 mod site_w40_step;
 use site_w40_step::{Claiming, Layout, Mark, Opening, Sighting};
-pub(crate) use site_w40_step::Profile;
+pub(crate) use site_w40_step::{Profile, markers};
 
 const LOCK: &str = "session.lock";
 const IMAGE_LOCK: &str = "images.lock";
@@ -41,18 +41,6 @@ impl From<Kind> for Profile {
             Kind::Family => Self::Family,
             Kind::Installation => Self::Installation,
             Kind::Attachment => Self::Attachment,
-        }
-    }
-}
-
-impl Profile {
-    /// The marker of an unfinished creation, and that of a published site.
-    pub(crate) fn markers(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Standalone => ("creating.standalone", "ready.standalone"),
-            Self::Family => ("creating.family", "ready.family"),
-            Self::Installation => ("creating.installation", "ready.installation"),
-            Self::Attachment => ("creating.attachment", "ready.attachment"),
         }
     }
 }
@@ -136,9 +124,7 @@ impl Site {
 
 fn marker(name: &str) -> Option<Mark> {
     for profile in [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment] {
-        let (creating, ready) = profile.markers();
-        if name == creating { return Some(Mark::Creating(profile)); }
-        if name == ready { return Some(Mark::Ready(profile)); }
+        if let Some(mark) = site_w40_step::marker_for(profile, name) { return Some(mark); }
     }
     None
 }
@@ -253,7 +239,7 @@ impl Claim {
         })?;
         // The pre-lock observation is no authority to remove even an unfinished directory.
         match site_w40_step::claiming(layout(&path)?, profile) {
-            Claiming::Fresh => { private_file().create_new(true).open(path.join(profile.markers().0))?; }
+            Claiming::Fresh => { private_file().create_new(true).open(path.join(markers(profile).0))?; }
             Claiming::Resumes => {}
             Claiming::Occupied => return Err(io::ErrorKind::AlreadyExists.into()),
         }
@@ -272,7 +258,7 @@ impl Claim {
         if !matches!(site_w40_step::claiming(layout(&self.path)?, self.profile), Claiming::Resumes) {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "storage kind changed during creation"));
         }
-        let (creating, ready) = self.profile.markers();
+        let (creating, ready) = markers(self.profile);
         fs::rename(self.path.join(creating), self.path.join(ready))?;
         sync_directory(&self.path, SyncPolicy::Full)
     }
@@ -468,6 +454,16 @@ mod tests {
     }
 
     #[test]
+    fn each_marker_identifies_its_profile_and_publication_state() {
+        for profile in [Profile::Standalone, Profile::Family, Profile::Installation, Profile::Attachment] {
+            let (creating, ready) = markers(profile);
+            assert!(matches!(marker(creating), Some(Mark::Creating(owner)) if owner == profile));
+            assert!(matches!(marker(ready), Some(Mark::Ready(owner)) if owner == profile));
+        }
+        assert!(marker("creating.unknown").is_none());
+    }
+
+    #[test]
     fn a_site_is_made_once_and_an_interrupted_creation_starts_again() {
         let parent = tempfile::tempdir().unwrap();
         let path = parent.path().join("db");
@@ -534,7 +530,7 @@ mod tests {
         fs::create_dir(path.join(LOG))?;
         site.created()?;
         drop(site);
-        fs::remove_file(path.join(Profile::Standalone.markers().1))?;
+        fs::remove_file(path.join(markers(Profile::Standalone).1))?;
         assert!(present(path)?);
         assert!(open(path).is_err());
         assert_eq!(create(path).err().unwrap().kind(), io::ErrorKind::AlreadyExists);

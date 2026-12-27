@@ -22,12 +22,12 @@ proof fn maintenance_stays_due(stopped: bool, outstanding: bool, since: u64, lat
 {
 }
 
-/// A file that is foreign stays so under each one of its names, so a creation clears nothing that another kind made.
-proof fn a_file_of_ours_is_never_foreign(images: bool, creating: bool, image: bool)
+/// Either marker of the requested profile and every image belong to this creation.
+proof fn a_file_of_ours_is_never_foreign(ready: bool, creating: bool, image: bool)
     ensures
         !simulation_w41_step::foreign(true, creating, image),
-        !simulation_w41_step::foreign(images, true, image),
-        !simulation_w41_step::foreign(images, creating, true),
+        !simulation_w41_step::foreign(ready, true, image),
+        !simulation_w41_step::foreign(ready, creating, true),
 {
 }
 

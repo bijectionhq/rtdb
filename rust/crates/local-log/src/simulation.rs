@@ -3,7 +3,7 @@ use std::{io, sync::Arc};
 
 use logkeeper_local::{LocalMemory, SimDisk};
 
-use crate::site::{AlreadyOpen, Files, ImageTurns, Profile, Session, Site, is_unfinished};
+use crate::site::{AlreadyOpen, Files, ImageTurns, Profile, Session, Site, is_unfinished, markers};
 
 mod simulation_step;
 mod simulation_w41_step;
@@ -66,9 +66,11 @@ impl Simulation {
     pub fn open(&self) -> io::Result<Site> { self.open_as(Profile::Standalone) }
 
     pub(crate) fn create_as(&self, profile: Profile) -> io::Result<Site> {
-        let (creating, ready) = profile.markers();
+        let (creating, ready) = markers(profile);
         let session = self.disk().try_lock(APP).ok_or(AlreadyOpen)?;
-        if self.listed()?.iter().any(|name| name != creating && name != ready && !name.starts_with(IMAGE_PREFIX)) {
+        if self.listed()?.iter().any(|name| {
+            simulation_w41_step::is_foreign(name == ready, name == creating, name.starts_with(IMAGE_PREFIX))
+        }) {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
         let creator = self.opened(self.memory.begin_creation(&session, creating)?);
@@ -79,10 +81,10 @@ impl Simulation {
     }
 
     pub(crate) fn open_as(&self, profile: Profile) -> io::Result<Site> {
-        let (creating, ready) = profile.markers();
+        let (creating, ready) = markers(profile);
         let session = self.disk().try_lock(APP).ok_or(AlreadyOpen)?;
         let recovered = self.opened(self.memory.recover_publication(&session, creating)?);
-        if self.disk().read(APP, ready)?.is_none() { return Err(io::ErrorKind::NotFound.into()); }
+        self.disk().read(APP, ready)?.ok_or(io::ErrorKind::NotFound)?;
         recovered.site(Arc::new(session))
     }
 
@@ -190,6 +192,16 @@ mod tests {
         disk.set_faults(DiskFaults::NONE);
         assert_eq!(simulation.open()?.files.get("root")?, b"before");
         assert!(!simulation.holds(b"after"));
+        Ok(())
+    }
+
+    #[test]
+    fn an_unrelated_file_blocks_creation_before_any_image_is_removed() -> io::Result<()> {
+        let (_, simulation) = on(4);
+        simulation.put("keep", b"saved")?;
+        simulation.disk().put(APP, "unrelated", b"foreign")?;
+        assert_eq!(simulation.create().err().unwrap().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(simulation.get("keep")?, b"saved");
         Ok(())
     }
 

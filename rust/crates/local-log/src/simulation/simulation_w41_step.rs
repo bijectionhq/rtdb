@@ -12,15 +12,14 @@ use vstd::prelude::*;
 verus! {
 
 /// No embedded database makes a file that is none of the three.
-pub(super) open spec fn foreign(images: bool, creating: bool, image: bool) -> bool {
-    !(images || creating || image)
+pub(super) open spec fn foreign(ready: bool, creating: bool, image: bool) -> bool {
+    !(ready || creating || image)
 }
 
 }
 
-/// Whether a file belongs to something else, so that no creation may clear the disk. It says whether the name is that of the
-/// images directory, the mark of an unfinished creation, or an image.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> foreign(images, creating, image)))]
-pub(super) fn is_foreign(images: bool, creating: bool, image: bool) -> bool {
-    !images && !creating && !image
+/// Only the requested profile's two markers and image files belong to this creation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> foreign(ready, creating, image)))]
+pub(super) fn is_foreign(ready: bool, creating: bool, image: bool) -> bool {
+    !ready && !creating && !image
 }

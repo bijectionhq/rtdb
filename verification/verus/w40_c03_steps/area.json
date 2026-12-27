@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/iam/src/key_home.rs",
     "rust/crates/local-log/src/site.rs",
+    "rust/crates/local-log/src/simulation.rs",
     "rust/crates/typed-model/src/read/series.rs",
     "rust/crates/adapter-services/src/cell/lifecycle/in_place.rs",
     "rust/crates/adapter-api/src/typed/read_admission/materialized.rs"
@@ -46,7 +47,9 @@
     "proof::laws::a_published_creation_serves_its_own_kind": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_row_that_stands_goes_on_standing": "verification/verus/w40_c03_steps/laws.rs",
     "proof::laws::a_prior_probe_ends_before_the_window": "verification/verus/w40_c03_steps/laws.rs",
-    "proof::laws::a_followed_head_is_another": "verification/verus/w40_c03_steps/laws.rs"
+    "proof::laws::a_followed_head_is_another": "verification/verus/w40_c03_steps/laws.rs",
+    "proof::site_w40_step::markers": "rust/crates/local-log/src/site/site_w40_step.rs",
+    "proof::site_w40_step::marker_for": "rust/crates/local-log/src/site/site_w40_step.rs"
   },
   "controls": {
     "w40-c03-key-home-home-of": {
@@ -470,6 +473,40 @@
         {
           "file": "verification/verus/w40_c03_steps/laws.rs",
           "function": "a_followed_head_is_another",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c03_local_log_markers": {
+      "defect": "Publishes an attachment under the installation marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "(\"creating.attachment\", \"ready.attachment\")",
+          "replace": "(\"creating.attachment\", \"ready.installation\")"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "markers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w40_c03_local_log_marker_for": {
+      "defect": "Treats a published site as an interrupted creation.",
+      "mutate": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "find": "if name == ready { return Some(Mark::Ready(profile)); }",
+          "replace": "if name == ready { return Some(Mark::Creating(profile)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/local-log/src/site/site_w40_step.rs",
+          "function": "marker_for",
           "category": "postcondition not satisfied"
         }
       ]

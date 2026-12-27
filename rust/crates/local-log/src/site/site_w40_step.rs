@@ -203,3 +203,43 @@ pub(super) fn opening(layout: Layout, profile: Profile) -> Opening {
         Layout::Creating(_) | Layout::Vacant | Layout::Foreign => Opening::Absent,
     }
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(super) open spec fn labels(profile: Profile) -> (Seq<char>, Seq<char>) {
+    match profile {
+        Profile::Standalone => ("creating.standalone"@, "ready.standalone"@),
+        Profile::Family => ("creating.family"@, "ready.family"@),
+        Profile::Installation => ("creating.installation"@, "ready.installation"@),
+        Profile::Attachment => ("creating.attachment"@, "ready.attachment"@),
+    }
+}
+
+}
+
+/// The file renamed at publication and its destination.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0@ == labels(profile).0,
+    out.1@ == labels(profile).1,
+))]
+pub(crate) fn markers(profile: Profile) -> (&'static str, &'static str) {
+    match profile {
+        Profile::Standalone => ("creating.standalone", "ready.standalone"),
+        Profile::Family => ("creating.family", "ready.family"),
+        Profile::Installation => ("creating.installation", "ready.installation"),
+        Profile::Attachment => ("creating.attachment", "ready.attachment"),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if name@ == labels(profile).0 { Some(Mark::Creating(profile)) }
+        else if name@ == labels(profile).1 { Some(Mark::Ready(profile)) }
+        else { None },
+))]
+pub(super) fn marker_for(profile: Profile, name: &str) -> Option<Mark> {
+    let (creating, ready) = markers(profile);
+    if name == creating { return Some(Mark::Creating(profile)); }
+    if name == ready { return Some(Mark::Ready(profile)); }
+    None
+}
