@@ -145,6 +145,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "holds_group_ignores_domain": {
+      "defect": "Grants a group across domains.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "same_domain && same_group\n}",
+          "replace": "same_group\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "holds_group",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hot_head_ignores_writer": {
+      "defect": "Matches hot heads with different writers.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "same_log && opened == segment && same_writer\n}",
+          "replace": "same_log && opened == segment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "hot_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserve_an_idle_head": {
+      "defect": "Returns a version for the wrong reservation state.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "if pending { Some(version) } else { None }\n}",
+          "replace": "if pending { None } else { Some(version) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "reservation_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unscoped_seal_settles_reservation": {
+      "defect": "Settles on an unscoped seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "find": "scoped && opening\n}",
+          "replace": "opening\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/database_scope_w31_step.rs",
+          "function": "settles_on_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

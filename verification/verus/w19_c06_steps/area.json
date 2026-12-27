@@ -808,6 +808,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "runtime_like_uses_wrong_signature": {
+      "defect": "Exchanges the LIKE and ILIKE signatures.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if insensitive { ilike } else { like }",
+          "replace": "if insensitive { like } else { ilike }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "function": "like_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

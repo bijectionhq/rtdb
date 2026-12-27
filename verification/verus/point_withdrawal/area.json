@@ -146,6 +146,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "erasure_needs_points": {
+      "defect": "Requires points for an exclusive withdrawal with history.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "find": "    !exclusive && history\n",
+          "replace": "    !exclusive || history\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/withdrawal.rs",
+          "function": "needs_points",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

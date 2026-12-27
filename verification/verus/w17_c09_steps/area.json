@@ -801,6 +801,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "database_collection_due": {
+      "defect": "Arms local collection for a purged ancestor.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "find": "    if !purged || issuer != local { None } else { dues }",
+          "replace": "    if !purged { None } else { dues }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/adapter/adapter_step.rs",
+          "function": "collection_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

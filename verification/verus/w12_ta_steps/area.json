@@ -796,6 +796,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "empty_point_takes_a_suffix": {
+      "defect": "Accepts a nonempty payload for the empty point.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "0 if payload == 0 => Some(PointForm::Empty)",
+          "replace": "0 => Some(PointForm::Empty)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "point_form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parked_checkpoint_ignores_root": {
+      "defect": "Accepts a checkpoint for a different root.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "through == parked && same_chain && same_root\n}",
+          "replace": "through == parked && same_chain\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "function": "binds_parked_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

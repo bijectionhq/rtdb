@@ -328,6 +328,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "erasure_posting_relative": {
+      "defect": "Accepts a posting outside the descendant scope.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "    below && !issuer\n",
+          "replace": "    below || !issuer\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "function": "posting_relative",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

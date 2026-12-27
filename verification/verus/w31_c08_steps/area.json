@@ -288,6 +288,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "birth_in_another_slot": {
+      "defect": "Accepts another key for the initial slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
+          "find": "same_key && birth\n}",
+          "replace": "birth\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/birth_gate/birth_step.rs",
+          "function": "initial_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

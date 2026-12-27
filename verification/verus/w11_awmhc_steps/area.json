@@ -2320,6 +2320,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pin_rewrites_settled_failure": {
+      "defect": "Rewrites an unavailable pin even when application is ruled out.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "find": "    unavailable && may_have_applied\n}",
+          "replace": "    unavailable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/status_step.rs",
+          "function": "pin_untaken",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

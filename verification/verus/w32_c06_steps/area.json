@@ -667,6 +667,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "head_read_ignores_register_owner": {
+      "defect": "Accepts another register owner as the head source.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "if observed { scoped && owner && key } else { !scoped }\n}",
+          "replace": "if observed { scoped && key } else { !scoped }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "source_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "judge_move_over_stale_version": {
+      "defect": "Judges a move using a stale version.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "moving && held == expected\n}",
+          "replace": "moving\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "judges_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expose_a_foreign_rewind": {
+      "defect": "Exposes a cut in another log.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "same_log && same_cut\n}",
+          "replace": "same_cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "rewind_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_wrong_loss_parent": {
+      "defect": "Reverses the loss parent comparison.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "find": "(Some(Parent::Loss(a)), Some(Parent::Loss(b))) => a == b,",
+          "replace": "(Some(Parent::Loss(a)), Some(Parent::Loss(b))) => a != b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
+          "function": "origin_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equivocation_retries_settlement": {
+      "defect": "Retries an equivocated settlement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "find": "unrecorded || denied || equivocated\n}",
+          "replace": "unrecorded || denied\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/seat/seat_w32_step.rs",
+          "function": "terminal_settlement",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

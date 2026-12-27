@@ -513,6 +513,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "reject_exact_replacement": {
+      "defect": "Rejects removal of exactly the held count.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "find": "if removed > held { return None; }",
+          "replace": "if removed >= held { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "function": "occurrences",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
