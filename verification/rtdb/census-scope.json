@@ -276,10 +276,6 @@
       "model": "Following",
       "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs::a_keeper_scope_denial_ends_the_pool_watch_with_a_forbidden_refusal"
     },
-    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::await_advance": {
-      "model": "Following",
-      "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::a_database_watch_reports_definite_keeper_wait_refusals"
-    },
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::next": {
       "model": "Following",
       "test": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs::a_subscription_allows_an_idle_database_to_park"
@@ -295,10 +291,6 @@
     "rust/crates/adapter-services/src/data/service.rs::run_until": {
       "model": "AdapterServerConcurrency",
       "test": "rust/crates/adapter-services/src/data/service.rs::a_relay_keeps_the_failure_that_ends_the_commands_of_its_client"
-    },
-    "rust/crates/adapter-services/src/data/service.rs::submit_session": {
-      "model": "AdapterServerConcurrency",
-      "test": "rust/crates/adapter-services/src/verbs/tests.rs::adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes"
     },
     "rust/crates/adapter-server/src/dispatch.rs::poll_ready": {
       "model": "AdapterServerConcurrency",
@@ -826,6 +818,9 @@
     "rust/crates/local-log/src/client.rs::spawn": {
       "test": "rust/crates/local-log/src/client.rs::directory_tasks_run_on_the_worker_even_outside_the_callers_runtime"
     },
+    "rust/crates/local-log/src/log.rs::rekey": {
+      "test": "rust/crates/local-log/src/journal.rs::an_answer_excludes_a_checkpoint_and_a_rekey_which_change_nothing"
+    },
     "rust/crates/log/src/scoped_head.rs::decode_public_head": {
       "test": "rust/crates/log/src/scoped_head/birth_gate.rs::a_reader_of_stored_bytes_sees_the_public_head_of_an_unfinished_birth_and_a_pending_restore"
     },
@@ -1037,13 +1032,9 @@
       "model": "Settling",
       "test": "rust/crates/cell-custody/src/logkeeper_logs/tests.rs::a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone"
     },
-    "rust/crates/cell-custody/src/logkeeper_logs/advance_reads.rs::join": {
-      "model": "Settling",
-      "test": "rust/crates/cell-custody/src/logkeeper_logs/advance_reads/tests.rs::many_subscribers_at_one_cursor_share_one_held_read_and_are_all_woken_by_its_answer"
-    },
     "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes.rs::run": {
       "model": "Settling",
-      "test": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/tests.rs::a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go"
+      "test": "rust/crates/cell-custody/src/logkeeper_logs/ended_nodes/tests.rs::a_loss_after_a_node_ended_is_told_before_its_log_and_its_row_go"
     },
     "rust/crates/cell-custody/src/logkeeper_logs/leaving.rs::run": {
       "model": "Settling",
@@ -1225,6 +1216,9 @@
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/bucket.rs::a_contended_destroy_is_refused_and_a_repeat_finishes_it_in_both_regions"
     },
+    "rust/crates/keys/src/bucket.rs::of_recovery": {
+      "test": "rust/crates/keys/src/bucket.rs::a_silent_recovery_region_does_not_stop_the_open_and_no_key_changes_until_it_answers"
+    },
     "rust/crates/keys/src/bucket.rs::unwrap_master": {
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/bucket.rs::a_regional_reader_derives_from_its_region_alone_and_nothing_once_destroyed"
@@ -1284,6 +1278,9 @@
     "rust/crates/keys/src/keyrings/lineage_secrets.rs::leased": {
       "model": "KeysConcurrency",
       "test": "rust/crates/keys/src/keyrings/lineage_secrets.rs::the_replica_alone_opens_a_lost_sources_lineage_key_and_never_a_retired_one"
+    },
+    "rust/crates/keys/src/keyrings/lineage_secrets.rs::standing": {
+      "test": "rust/crates/keys/src/keyrings/lineage_secrets.rs::family_keys_are_made_in_an_outage_of_the_recovery_region_and_retired_only_after_it"
     },
     "rust/crates/keys/src/pool_lineage.rs::kek": {
       "model": "KeysConcurrency",
@@ -1421,10 +1418,6 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/fold-persisted/src/row_groups.rs::a_rewrite_runs_beside_the_thread_of_its_caller_and_ends_once_nobody_waits"
     },
-    "rust/crates/native-api/src/grpc/session_service.rs::poll_ready": {
-      "model": "NetAndGrpcConcurrency",
-      "test": "rust/crates/native-api/src/grpc/session_service.rs::every_native_rpc_admits_as_an_ordinary_call_and_no_other_path_is_routed"
-    },
     "rust/crates/net/src/lib.rs::admit_peer_lifetime": {
       "model": "NetAndGrpcConcurrency",
       "test": "rust/crates/net/src/contract.rs::observing_wall_expiry_permanently_closes_peer_io_before_monotonic_expiry"
@@ -1519,14 +1512,6 @@
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/plan/src/physical.rs::physical_lowering_plans_window_row_number_limit_and_presorted_input"
     },
-    "rust/crates/pool-feed/src/commits.rs::await_commit": {
-      "model": "Following",
-      "test": "rust/crates/pool-feed/src/commits/tests.rs::cancellation_waits_for_a_delivery_before_it_ends_the_subscription"
-    },
-    "rust/crates/pool-feed/src/lib.rs::await_advance": {
-      "model": "Following",
-      "test": "rust/crates/pool-feed/src/lib.rs::cancellation_wins_over_a_caught_up_advance_wait"
-    },
     "rust/crates/query-operators/src/keys/batch.rs::distinct": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query-operators/src/keys/batch.rs::grouping_and_distinct_keep_high_cardinality_keys_within_the_budget"
@@ -1573,12 +1558,6 @@
     "rust/crates/query/src/text_score_admission.rs::bind": {
       "model": "QueryAndMaintenanceConcurrency",
       "test": "rust/crates/query/src/text_score_admission.rs::scorer_binds_sorted_corpus_frequencies_to_query_order"
-    },
-    "rust/crates/reclaim-ledger/src/collection.rs::dispatch_follows": {
-      "test": "rust/crates/reclaim-ledger/src/collection.rs::a_stalled_first_probe_and_full_window_of_stalled_follows_cannot_starve_recovery"
-    },
-    "rust/crates/reclaim-ledger/src/collection.rs::poll_follow": {
-      "test": "rust/crates/reclaim-ledger/src/collection.rs::a_stalled_first_probe_and_full_window_of_stalled_follows_cannot_starve_recovery"
     },
     "rust/crates/read-tiers/src/disk_cache.rs::stop": {
       "model": "StorageAndEffectsConcurrency",
