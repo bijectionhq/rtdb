@@ -1,7 +1,9 @@
 //! The embedded database behind the interface that a hosted one has.
 use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}};
 
-use rtdb_client_api::{ChangeEvent, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest};
+use arrow_array::{Array, StringArray, TimestampMicrosecondArray};
+use futures::StreamExt;
+use rtdb_client_api::{AnalyticalReader, ArrowScan, ChangeEvent, Database, Decision, Feed, Follow, JoinRequest, Pin, ReadAt, ReadRequest, Schema, Settlement, SubmitError, TableSchema, TableState, ViewRequest, read_arrow_stream};
 use rtdb_embedded::{Bound, EmbeddedDatabase};
 use rtdb_history::history_pin::PinClass;
 use rtdb_typed::{
@@ -13,6 +15,7 @@ use rtdb_typed::{
         Answer, Projection, Query, Shape, equijoin::Mode, join_chain::TupleColumn,
         join_read::{Join, JoinMeasure, JoinOn, JoinOrder, JoinOutput, JoinQuery},
     },
+    read::{ARROW_SYSTEM_FROM, arrow_read_schema_with_system_from},
     submit::{EraseUnits, Mutation, Refusal, Term},
     view::{DistinctValue, ViewContent, ViewDef, ViewKind},
 };
@@ -187,6 +190,45 @@ fn the_views_of_a_table_follow_each_commit_and_outlive_the_process() {
         assert_eq!(held(&session, at, &views[1], vec![]), distinct);
         assert_eq!(largest(held(&session, at, &views[2], vec![text("a")])), first);
     }
+}
+
+fn scan(at: Version) -> ArrowScan { ArrowScan::of(at, notes(ReadAt::Head).asks.remove(0).query.predicate, Projection::All) }
+
+#[test]
+fn a_scan_gives_each_row_of_its_cut_once_with_the_time_of_its_commit() {
+    let (_parent, session) = open();
+    commit(&session, 1, vec![define()]);
+    let first = commit(&session, 2, vec![put(1, "a"), put(2, "b")]);
+    let second = commit(&session, 3, vec![put(3, "c")]);
+    commit(&session, 4, vec![put(4, "d")]);
+    let read = |at| wait(session.read(&notes(ReadAt::Exact(at)))).unwrap();
+    let schema = arrow_read_schema_with_system_from(&read(second).answers[0].def);
+    let reader: &dyn AnalyticalReader = &session;
+    let scan = ArrowScan { page_rows: 2, include_system_from: true, ..scan(second) };
+    let pages = wait(read_arrow_stream(reader, scan).collect::<Vec<_>>());
+    assert!(pages.len() > 1);
+    let mut rows = Vec::new();
+    for page in pages {
+        let page = page.unwrap();
+        assert_eq!((page.cut, page.mark), (read(second).cut, None));
+        for batch in page.batches {
+            assert_eq!(batch.schema(), schema);
+            let texts = batch.column_by_name("text").unwrap().as_any().downcast_ref::<StringArray>().unwrap();
+            let times = batch.column_by_name(ARROW_SYSTEM_FROM).unwrap().as_any().downcast_ref::<TimestampMicrosecondArray>().unwrap();
+            rows.extend((0..batch.num_rows()).map(|row| (texts.value(row).to_owned(), times.value(row))));
+        }
+    }
+    let (then, later) = (read(first).cut.system_time.0, read(second).cut.system_time.0);
+    assert_eq!(rows, [("a".to_owned(), then), ("b".to_owned(), then), ("c".to_owned(), later)]);
+}
+
+#[test]
+fn a_scan_of_a_page_that_no_row_fits_ends_with_the_refusal() {
+    let (_parent, session) = open();
+    let head = commit(&session, 1, vec![define(), put(1, "a")]);
+    let read = wait(read_arrow_stream(&session, ArrowScan { max_page_bytes: Some(1), ..scan(head) }).collect::<Vec<_>>());
+    let [Err(refused)] = read.as_slice() else { panic!("{read:?}") };
+    assert_eq!(refused.code.name, rtdb_typed::errors::READ_PAGE_BYTES.name);
 }
 
 fn pairs(at: ReadAt) -> JoinRequest {

@@ -4,18 +4,19 @@ use std::{io, iter, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_client_api::{
-    Answered, Ask, ChangeEvent, ChangePage, Continuation, Database, Decision, Feed, Follow, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Rebuild,
+    AnalyticalReader, Answered, ArrowPage, ArrowScan, Ask, ChangeEvent, ChangePage, Continuation, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, Pin, ReadAt, ReadPage, ReadRequest, Rebuild,
     Schema, SchemaError, SchemaStatus, SubmitError, require_log, schema::{self, Awaited, SchemaHost},
 };
 use rtdb_history::history_pin::{FeedPinRequest, PinTerms, RaisedFloor};
 use rtdb_typed::{
     changes::{ChangeCursor, ChangeGroup, ChangeLimits, Changes, ExpiredFeed, FeedEnd, LastRestore, ReceiptedChange},
+    filter::Keyset,
     query::{Answer, Query, SectionCursor, join_read::{JoinPage, JoinPages, read_join}},
-    read::AnswerWitness,
+    read::{AnswerWitness, arrow_rows::answered_batch},
     submit::Submit,
     workspace::Account,
 };
-use rtdb_typed_memory::memory::{MemoryDatabase, ReadOptions};
+use rtdb_typed_memory::memory::{MemoryDatabase, MemoryRead, ReadOptions};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version}, epochs::{EpochExpectation, EpochRefusal, ObservedEpochs},
     error::{Anomaly, BusyKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind}, hash::Digest,
@@ -112,7 +113,8 @@ impl EmbeddedDatabase<Bound> {
         Decision::of(decided.outcome)
     }
 
-    fn answer(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
+    /// What the engine answers, and the epochs that the read expects at the same cut.
+    fn looked_up(&self, request: &ReadRequest) -> Result<(MemoryRead, Option<ObservedEpochs>), Anomaly> {
         if request.verify { return Err(uncertified()); }
         let queries = request.asks.iter().map(continued).collect::<Result<Vec<_>, _>>()?;
         let options = read_options(request);
@@ -129,7 +131,11 @@ impl EmbeddedDatabase<Bound> {
             Ok::<_, Anomaly>((read, epochs))
         };
         // Only a recorded answer is written, so no other read wakes a follower.
-        let (read, epochs) = if request.record { self.turn(read) } else { read(&mut self.owner.shared.core.database.lock()) }?;
+        if request.record { self.turn(read) } else { read(&mut self.owner.shared.core.database.lock()) }
+    }
+
+    fn answer(&self, request: &ReadRequest) -> Result<ReadPage, Anomaly> {
+        let (read, epochs) = self.looked_up(request)?;
         let observations = read.recorded_answers.into_iter().chain(iter::repeat(None));
         Ok(ReadPage {
             cut: read.cut,
@@ -142,6 +148,24 @@ impl EmbeddedDatabase<Bound> {
                 observation,
             })).collect::<Result<_, Anomaly>>()?,
         })
+    }
+
+    /// The batch has the columns that a cell answers with.
+    fn scan_page(&self, scan: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> {
+        let request = ReadRequest {
+            at: ReadAt::Exact(scan.at), asks: vec![scan.query(rows, after).into()], max_page_bytes: scan.max_page_bytes, ..Default::default()
+        };
+        let read = match self.looked_up(&request) {
+            Ok((read, _)) => read,
+            Err(refused) => return Fetched::refused(refused),
+        };
+        let answered = read.result.answers.into_iter().next().ok_or_else(|| broken("A page of a scan has no answer"))?;
+        let Answer::Rows { rows, resume } = answered.answer else { return Err(broken("A page of a scan is not a page of rows")) };
+        if scan.include_system_from != answered.row_system_from.is_some() {
+            return Err(broken("A page of a scan lacks the commit times of its rows"));
+        }
+        let batch = answered_batch(&answered.def, &rows, answered.row_system_from.as_deref()).map_err(broken)?;
+        Ok(Fetched::Page { page: ArrowPage { cut: read.cut, mark: read.custody_edep, batches: vec![batch] }, resume })
     }
 
     /// The whole join holds the database, so every page of it stands at one cut.
@@ -367,6 +391,11 @@ impl Database for EmbeddedDatabase<Bound> {
     /// An index is whole when its preparation is decided, so this never waits. A bound over a table that has rows is counted
     /// only by a cell, and ends in [`SchemaError::Unbuilt`] here.
     async fn apply_schema(&self, schema: &Schema) -> Result<SchemaStatus, SchemaError> { schema::apply(self, self, schema).await }
+}
+
+#[async_trait]
+impl AnalyticalReader for EmbeddedDatabase<Bound> {
+    async fn arrow_page(&self, scan: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> { self.scan_page(scan, rows, after) }
 }
 
 #[async_trait]

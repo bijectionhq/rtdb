@@ -103,6 +103,18 @@ Every table but the base is read whole and held while the join runs. What a join
 Put the largest table first, and give each other table a filter. A join uses no index of a step's column and takes no condition that compares two tables beside its keys.
 A page of a join carries no observation, so no submission can be guarded by it, and it has no form for a speculative read.
 
+### Scans as Arrow
+
+`AnalyticalReader` answers the rows of one table as Arrow, a page at a time, and every implementation of `Database` answers it too.
+`read_arrow_stream` reads all pages of an `ArrowScan` in the order of their primary keys.
+Every page is read at the same cut, so a long scan is one answer, and a caller that lost the stream gets the same rows by starting it again.
+Both databases answer with the same columns, built by the same code, and tell the commit time of each version where the scan asks for it.
+A cursor must lie beyond the last one, even where the page holds no row.
+Where a page is refused for its size, the stream asks again at the same cursor for half as many rows.
+
+`ArrowPage::mark` is the newest version of the erasure state that the page depends on.
+It is opaque, and only its order says something. `None` says that the database looked up to the cut and found none.
+
 ### Maintained views
 
 A `ViewDef` names a view of one table, the columns whose values tell its scopes apart, and what it keeps for each scope.
@@ -229,15 +241,12 @@ wait that never finishes. Only a served answer earns budget. A final refusal can
 
 ### Rows as Arrow
 
-`read_arrow_stream` reads the rows of one table at one cut, in the order of their primary keys, and yields Arrow batches.
-Every page is read at the same cut, so a long scan is one answer, and a caller that lost the stream gets the same rows by starting it again.
 `HostedDatabase` passes on the Arrow of the cell without making rows of it.
-`FromRows` builds the same batches from the rows of any `Database`, such as the embedded one, which cannot tell the commit time of a version.
+The [interface](#scans-as-arrow) is the same for the embedded database.
 
-The reader bounds a reply to 64 MiB on the wire and 128 MiB decoded, before it decodes it.
+The hosted reader bounds a reply to 64 MiB on the wire and 128 MiB decoded, before it decodes it.
 A page must name the database and the position that were asked for, hold one witnessed answer without a ranking, and state the custody of its keys up to that position, which each of its footprints repeats.
 Its cursor must lie beyond the last one, even where the page holds no row.
-Where a page is refused for its size, the reader asks again at the same cursor for half as many rows.
 `ReadStatus` gives a refusal the same meaning on Flight SQL and on `Data.Read`, for a proxy between the two.
 
 ### The order of submissions
@@ -410,7 +419,7 @@ It is one database without a cell. Placement, pools, failover, a keeper quorum a
 
 ## What may depend on what
 
-`rtdb-client-api` is Foundation, and depends on `rtdb-derivation`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`.
+`rtdb-client-api` is Foundation. It depends on the Arrow arrays and on `rtdb-derivation`, `rtdb-effects`, `rtdb-history`, `rtdb-typed` and `rtdb-value`.
 Another repository links neither `rtdb-derivation` nor `rtdb-history` ([internal crates](README.md#internal-crates)).
 `rtdb-client` is a protocol client.
 It uses Foundation, `rtdb-adapter-api` for the messages and codecs, `rtdb-trust` for the chain that `narrow_read_token` signs, and the Arrow crates for scans.

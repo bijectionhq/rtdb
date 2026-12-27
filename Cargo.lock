@@ -4034,7 +4034,9 @@ dependencies = [
 name = "rtdb-client-api"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "async-trait",
+ "futures",
  "rtdb-derivation",
  "rtdb-effects",
  "rtdb-history",
@@ -4311,9 +4313,11 @@ dependencies = [
 name = "rtdb-embedded"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "async-trait",
  "bijection-effects",
  "bytes",
+ "futures",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-durable",

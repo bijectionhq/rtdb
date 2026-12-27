@@ -3,12 +3,12 @@ use std::{future::Future, pin::pin, sync::Arc, task::{Context, Poll, Waker}, tim
 
 use async_trait::async_trait;
 use rtdb_client_api::{
-    Database, Decision, Feed, Follow, JoinRequest, JoinedPage, Pin, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
+    AnalyticalReader, ArrowScan, Database, Decision, Feed, Fetched, Follow, JoinRequest, JoinedPage, Pin, RaisedFloor, ReadPage, ReadRequest, Schema, SchemaError, SchemaStatus, SubmitError,
     archive::{ArchiveError, ArchiveRequest, ArchiveSource, Delivery},
     schema::{self, Awaited, SchemaHost},
 };
 use rtdb_embedded::{Bound, EmbeddedDatabase};
-use rtdb_typed::submit::Submit;
+use rtdb_typed::{filter::Keyset, submit::Submit};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version}, error::{Anomaly, Kind, UnavailableKind}, scope::ScopeFilter,
     timestamp::Timestamp,
@@ -113,6 +113,14 @@ impl SchemaHost for SimHandle {
             Awaited::Answer => { self.machine.pass(pause); true }
             Awaited::Build => false,
         }
+    }
+}
+
+#[async_trait]
+impl AnalyticalReader for SimHandle {
+    /// Each page is a call of its own over the link.
+    async fn arrow_page(&self, scan: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> {
+        self.ask(Call::Read, |session| now(session.arrow_page(scan, rows, after)))
     }
 }
 

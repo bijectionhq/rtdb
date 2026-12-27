@@ -103,9 +103,15 @@
       }
     },
     {
+      "paths": ["rust/crates/client-api/src/analytics.rs"],
+      "require": {
+        "A scan asks for the page behind the cursor that the last page gave": "(?s)limit: rows, after: after\\.cloned\\(\\), include_system_from: self\\.include_system_from,.*?!advances\\(self\\.after\\.as_ref\\(\\), next\\).*?self\\.after = resume;"
+      }
+    },
+    {
       "paths": ["rust/crates/client/src/arrow.rs"],
       "require": {
-        "PrimaryRows reissues every cursor field in order with its original tag": "(?s)limit: rows, after: after\\.cloned\\(\\), include_system_from: self\\.include_system_from,.*?self\\.after = resume;.*?typed::query_to_wire\\(&scan\\.query\\(rows, after\\), None\\)"
+        "PrimaryRows reissues every cursor field in order with its original tag": "typed::query_to_wire\\(&scan\\.query\\(rows, after\\), None\\)"
       }
     },
     {

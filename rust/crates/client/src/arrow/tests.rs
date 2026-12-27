@@ -1,18 +1,11 @@
-use std::{collections::VecDeque, sync::Arc};
-
 use bytes::Bytes;
-use futures::{StreamExt, executor::block_on};
-use parking_lot::Mutex;
 use prost::Message;
 use rtdb_adapter_api::data::v1::{
     self as wire, answer::{Answer, Rows}, edep_evidence::Observation::{self, Base, NoneThrough}, read_reply::Outcome,
     refusal::{LimitKind, Reason},
 };
-use rtdb_typed::{
-    model::{TableName, Value},
-    query::ValidSelect,
-};
-use rtdb_value::{coord::{Cut, DatabaseId}, timestamp::Timestamp};
+use rtdb_typed::model::Value;
+use rtdb_value::coord::DatabaseId;
 
 use super::{*, admission::Admitted, refusal::ERASED_SINCE_BASIS};
 
@@ -432,74 +425,4 @@ fn flight_status_distinguishes_a_missing_selection_from_a_missing_object() {
 fn only_system_time_changes_what_a_page_requires() {
     assert_eq!(request_step::required_features(false), "typed.primary-rows");
     assert_eq!(request_step::required_features(true), "typed.primary-rows,typed.primary-rows-system-from");
-}
-
-/// Answers from a script, and keeps what it was asked for.
-struct Script {
-    answers: Mutex<VecDeque<Result<Fetched, Anomaly>>>,
-    asked: Mutex<Vec<(u32, Option<Keyset>)>>,
-}
-
-impl Script {
-    fn of(answers: impl IntoIterator<Item = Result<Fetched, Anomaly>>) -> Self {
-        Self { answers: Mutex::new(answers.into_iter().collect()), asked: Mutex::default() }
-    }
-
-    fn read(&self, page_rows: u32) -> Vec<Result<Version, Anomaly>> {
-        let scan = ArrowScan { page_rows, ..scan() };
-        block_on(read_arrow_stream(self, scan).map(|page| page.map(|page| page.cut.basis.version())).collect())
-    }
-}
-
-#[async_trait]
-impl ArrowPages for Script {
-    async fn arrow_page(&self, _: &ArrowScan, rows: u32, after: Option<&Keyset>) -> Result<Fetched, Anomaly> {
-        self.asked.lock().push((rows, after.cloned()));
-        self.answers.lock().pop_front().unwrap()
-    }
-}
-
-fn scan() -> ArrowScan {
-    let table = TableName { schema: "app".into(), name: "items".into() };
-    let predicate = Predicate { table, places: Default::default(), families: Default::default(), valid: ValidSelect::All, filter: None };
-    ArrowScan::of(Version(9), predicate, Projection::All)
-}
-
-fn key(byte: u8) -> Keyset { Keyset(vec![Value::Binary(vec![byte])]) }
-
-fn fetched(at: u64, resume: Option<Keyset>) -> Result<Fetched, Anomaly> {
-    let cut = TimedCut { basis: Cut::new([7; 16], at), system_time: Timestamp(4) };
-    Ok(Fetched::Page { page: ArrowPage { cut, batches: Vec::new(), custody: Custody::Unstated }, resume })
-}
-
-fn too_large() -> Result<Fetched, Anomaly> { Ok(Fetched::TooLarge(rtdb_typed::errors::read_page_bytes_exceeded(10))) }
-
-#[test]
-fn a_page_that_is_too_large_is_asked_for_again_at_the_same_cursor_with_half_its_rows() {
-    let source = Script::of([fetched(9, Some(key(1))), too_large(), too_large(), fetched(9, Some(key(2))), fetched(9, None)]);
-    assert_eq!(source.read(8), [Ok(Version(9)), Ok(Version(9)), Ok(Version(9))]);
-    assert_eq!(*source.asked.lock(), [(8, None), (8, Some(key(1))), (4, Some(key(1))), (2, Some(key(1))), (2, Some(key(2)))]);
-}
-
-#[test]
-fn one_row_that_is_too_large_ends_the_stream() {
-    let source = Script::of([too_large(), too_large()]);
-    let read = source.read(2);
-    assert!(matches!(read.as_slice(), [Err(anomaly)] if super::too_large(anomaly)), "{read:?}");
-}
-
-#[test]
-fn another_cut_or_a_cursor_that_stands_still_ends_the_stream() {
-    for answers in [vec![fetched(8, None)], vec![fetched(9, Some(key(1))), fetched(9, Some(key(1)))]] {
-        let source = Script::of(answers);
-        let read = source.read(0);
-        assert!(read.last().is_some_and(Result::is_err), "{read:?}");
-        assert!(source.answers.lock().is_empty());
-    }
-}
-
-#[test]
-fn a_shared_source_can_be_read_through_its_pointer() {
-    let source: Arc<dyn ArrowPages> = Arc::new(Script::of([fetched(9, None)]));
-    assert_eq!(block_on(read_arrow_stream(&*source, scan()).count()), 1);
 }

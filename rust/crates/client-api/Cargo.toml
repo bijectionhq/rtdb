@@ -7,7 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+arrow-array.workspace = true
 async-trait.workspace = true
+futures.workspace = true
 rtdb-derivation.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true

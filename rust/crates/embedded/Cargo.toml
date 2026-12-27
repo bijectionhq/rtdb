@@ -32,6 +32,8 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+arrow-array.workspace = true
+futures.workspace = true
 logkeeper-keeper = { workspace = true, features = ["sim"] }
 tempfile.workspace = true
 

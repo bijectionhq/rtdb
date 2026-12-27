@@ -7071,6 +7071,14 @@ rust/crates/cli/src/members.rs	read	shell	thin CLI orchestration/IO shell delega
 rust/crates/cli/src/members.rs	unexpected	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/provenance.rs	compiled_build_info	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
 rust/crates/cli/src/store_admission.rs	store_admission	shell	thin CLI orchestration/IO shell delegating option, readiness, and settlement rules to verified cli_step
+rust/crates/client-api/src/analytics.rs	advances	shell	compares the key and the valid time of two cursors
+rust/crates/client-api/src/analytics.rs	broken	shell	names one refusal
+rust/crates/client-api/src/analytics.rs	of	shell	names the defaults of a scan
+rust/crates/client-api/src/analytics.rs	page	shell	asks for a page until one fits and checks its cut and its cursor
+rust/crates/client-api/src/analytics.rs	position	shell	takes the key and the valid time from a cursor
+rust/crates/client-api/src/analytics.rs	query	shell	puts the scan in the shape of a query
+rust/crates/client-api/src/analytics.rs	read_arrow_stream	shell	hands out the pages of a walk one after the other
+rust/crates/client-api/src/analytics.rs	refused	shell	tells the two size limits from every other refusal
 rust/crates/client-api/src/decision.rs	anomaly	shell	projects the anomaly of each variant
 rust/crates/client-api/src/decision.rs	cause	shell	projects the cause of a refusal
 rust/crates/client-api/src/decision.rs	closed	shell	maps the answer to a closing request; closed_for_good decides
@@ -10437,6 +10445,7 @@ rust/crates/embedded/src/replica.rs	put	shell	writes both columns of the positio
 rust/crates/embedded/src/replica.rs	stored	shell	replica_step::both decides; reads the row where the table has a definition
 rust/crates/embedded/src/replica.rs	table	shell	names the table of the position
 rust/crates/embedded/src/session.rs	answer	shell	reads under the lock and packs the answers; session_step names the cut, and only a recorded read wakes followers
+rust/crates/embedded/src/session.rs	arrow_page	shell	hands the scan to scan_page
 rust/crates/embedded/src/session.rs	asked	shell	names each place of a read for session_step
 rust/crates/embedded/src/session.rs	basis_ahead	shell	names one refusal
 rust/crates/embedded/src/session.rs	bind	shell	reads the identity of the database and opens its lock and its wake
@@ -10449,12 +10458,14 @@ rust/crates/embedded/src/session.rs	first_page	shell	reads on until page_end end
 rust/crates/embedded/src/session.rs	followed	shell	takes a snapshot under the lock and looks for the first page in it
 rust/crates/embedded/src/session.rs	join	shell	puts the rest of a commit behind its first part
 rust/crates/embedded/src/session.rs	kind_of	shell	names the kind of each fault
+rust/crates/embedded/src/session.rs	looked_up	shell	reads under the lock at the cut that session_step names, and only a recorded read wakes followers
 rust/crates/embedded/src/session.rs	pin	shell	runs one turn that pins the feed
 rust/crates/embedded/src/session.rs	raise_floor	shell	runs one turn that raises the floor
 rust/crates/embedded/src/session.rs	read	shell	hands the request to answer
 rust/crates/embedded/src/session.rs	read_options	shell	names the witness that the request asks for
 rust/crates/embedded/src/session.rs	rebuild	shell	takes the version that every end of a feed names
 rust/crates/embedded/src/session.rs	require_reached	shell	reads the head only where a read needs a version; is_behind decides
+rust/crates/embedded/src/session.rs	scan_page	shell	reads one page and packs it as an Arrow batch
 rust/crates/embedded/src/session.rs	storage	shell	names a failure of the storage
 rust/crates/embedded/src/session.rs	submit	shell	hands the request to decide
 rust/crates/embedded/src/session.rs	turn	shell	runs the work under the lock and then wakes every follower

@@ -387,7 +387,8 @@ Read `cell_endpoint`, `ca_bundle`, `pool_retirement_status`, `recovery_partner_s
 `rtdb.admin.v1.Admin` also serves `ForkDatabase`, `RestoreDatabase`, `SuspendDatabase` and `ResumeDatabase`, for the accounts in `databaseAdminPrincipals`.
 `SuspendDatabase` answers the suspension that a restore, a resume and the statement of a delete name, so no administrator calls `rtdb.cell.v1` any more.
 The crate `rtdb-client` has the client of these calls, a hub that shares the change feed of a database between its followers, a stream of exact Arrow pages, and the narrowing of a capability to a read of one database.
-The crate `rtdb-analytical-client` is gone. Its reader is `rtdb_client::read_arrow_stream`.
+The crate `rtdb-analytical-client` is gone. Its reader is `rtdb_client_api::read_arrow_stream`, over an `AnalyticalReader`: the hosted, the embedded and the simulated database each are one.
+`ArrowPage::mark` is an opaque version in the place of the custody.
 
 === The C interface is v7
 
