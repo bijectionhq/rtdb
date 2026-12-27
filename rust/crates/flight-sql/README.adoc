@@ -129,7 +129,7 @@ GetFlightInfo issues DML and SET once.
 An open write transaction buffers DML for commit.
 Their empty ticket sends an empty Arrow schema when redeemed and performs no further effect.
 SQL BEGIN, COMMIT, and ROLLBACK use the shared Flight SQL control rejection; transaction actions own those operations.
-An update route given a query reports the ADBC `rtdb.ffi/not-an-update` anomaly after successful preparation.
+An update route given a query reports the `rtdb.session/not-an-update` anomaly of the embedded driver after successful preparation.
 Prepared handles are re-prepared against the current execution context on each use.
 Their parameter metadata uses positional unnamed nullable fields, and the source's field-4 `is_update` extension is retained.
 A prepared query takes one row of arguments: a bind with more, in one batch or in several, is refused with `rtdb.columnar/argument-rows` and leaves the earlier bind in place.

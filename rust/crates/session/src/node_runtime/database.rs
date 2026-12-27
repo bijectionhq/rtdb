@@ -145,7 +145,7 @@ pub(crate) struct DatabaseFactory {
     pub query_memory: Arc<MemoryBudget>,
     pub clock: Arc<dyn WallClock>,
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
-    pub entropy: Option<Arc<dyn logkeeper_effects::Entropy>>,
+    pub entropy: Arc<dyn logkeeper_effects::Entropy>,
     pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,

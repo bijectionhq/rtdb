@@ -169,6 +169,11 @@ pub const NODE_CLOSED: Code = Code::new(
     "rtdb.session/node-closed",
     Kind::Interrupted(InterruptedKind::Cancelled),
 );
+/// An update was asked of a statement that produces rows. Every frontend that tells queries from updates refuses it with this code.
+pub const NOT_AN_UPDATE: Code = Code::new(
+    "rtdb.session/not-an-update",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const PARAMETER_COUNT_MISMATCH: Code = Code::new(
     "rtdb.session/parameter-count-mismatch",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -207,6 +212,11 @@ pub const TX_ALREADY_IN_PROGRESS: Code = Code::new(
 );
 pub const TX_ALREADY_OPEN: Code = Code::new(
     "rtdb.session/tx-already-open",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+/// SQL that begins or ends a transaction, on a frontend that has calls for it.
+pub const TX_CONTROL_AS_SQL: Code = Code::new(
+    "rtdb.session/tx-control-as-sql",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const TX_FAILED: Code = Code::new(

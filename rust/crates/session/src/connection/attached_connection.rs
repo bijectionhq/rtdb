@@ -184,10 +184,7 @@ impl Node {
     ) -> Result<Option<crate::snapshot_token::SnapshotToken>> {
         let Some(token) = basis.resume_token.as_deref() else { return Ok(None); };
         rtdb_principal::require_unrestricted_read(authority.reader_scope())?;
-        let keyring = self.session_keyring().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SQL snapshot tokens are unavailable on this node")
-        })?;
-        crate::snapshot_token::authenticated_snapshot(token, held.database_id(), principal_binding, keyring).map(Some)
+        crate::snapshot_token::authenticated_snapshot(token, held.database_id(), principal_binding, self.session_keyring()).map(Some)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -249,7 +246,6 @@ impl Node {
         cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
         let unrestricted = *authority.reader_scope() == rtdb_value::scope::ScopeFilter::Unrestricted;
-        let keyring = self.session_keyring();
         let [partition] = snapshot.partitions() else {
             return Err(Anomaly::from_code(rtdb_query::errors::NO_PARTITION, "A session capture requires one Home partition"));
         };
@@ -263,13 +259,13 @@ impl Node {
         if let Some(floor) = basis.await_floor {
             partition.read().require_floor(floor)?;
         }
-        let snapshot_token = match (read.zip(history), keyring) {
-            (Some((read, history)), Some(keyring))
+        let snapshot_token = match read.zip(history) {
+            Some((read, history))
                 if attached_connection_step::caller_issues_snapshot_token(
                     system_reader.is_some(), unrestricted, true, true,
                 ) =>
             {
-                Some(Self::issue_captured_token(database, basis, held, read, history, principal_binding, keyring)?)
+                Some(Self::issue_captured_token(database, basis, held, read, history, principal_binding, self.session_keyring())?)
             }
             _ => None,
         };
@@ -648,7 +644,7 @@ impl SessionPlacement {
 impl SessionPlacement {
     pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     pub(crate) fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.execution_observer() }
-    pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_effects::Entropy>> { self.node.entropy() }
+    pub(crate) fn entropy(&self) -> &Arc<dyn logkeeper_effects::Entropy> { self.node.entropy() }
     pub(crate) fn monotonic(&self) -> Arc<dyn logkeeper_effects::Monotonic> { self.node.monotonic() }
     pub(crate) fn user(&self) -> Option<&str> { self.identity.user_id() }
     pub(crate) fn check_open(&self) -> Result<()> {

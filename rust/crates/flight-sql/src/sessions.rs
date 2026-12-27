@@ -3,12 +3,14 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use logkeeper_effects::Entropy;
 use rtdb_auth::Principal;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_crypto::{keyed_message::{Keyed as _, Running as _}, symmetric::HmacSha256};
 use rtdb_session::{connection::Caller, session::Session};
 use rtdb_session::node_runtime::{Database, Node, registry::Leased};
 use rtdb_session::portable::SessionStateKeyring;
+use rtdb_value::error::Anomaly;
 use tonic::Status;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -28,10 +30,10 @@ pub struct FlightSessionKeyring {
 }
 
 impl FlightSessionKeyring {
-    pub fn new(keyring: Arc<SessionStateKeyring>) -> Self {
+    pub fn new(keyring: Arc<SessionStateKeyring>, entropy: &dyn Entropy) -> Result<Self, Anomaly> {
         let mut key = Zeroizing::new([0u8; 32]);
-        rtdb_effects::entropy::fill_random_bytes(&mut *key);
-        Self { keyring, credential_key: Arc::new(HmacSha256::new(key.as_slice())) }
+        entropy.fill_bytes(&mut *key).map_err(rtdb_effects::entropy_failed)?;
+        Ok(Self { keyring, credential_key: Arc::new(HmacSha256::new(key.as_slice())) })
     }
 
     pub fn keyring(&self) -> &SessionStateKeyring {

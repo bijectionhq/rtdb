@@ -1218,7 +1218,7 @@ fn adbc_set_query_rejection_has_no_side_effect_and_show_schema_requires_prepare(
     assert!(matches!(show.schema(false, &token), Err(error) if error.code.name == "rtdb.ffi/not-prepared"));
     show.prepare(&token).unwrap();
     assert_eq!(show.schema(false, &token).unwrap().schema.fields()[0].name(), "application_name");
-    assert!(matches!(show.update(&token), Err(error) if error.code.name == "rtdb.ffi/not-an-update"));
+    assert!(matches!(show.update(&token), Err(error) if error.code.name == "rtdb.session/not-an-update"));
 }
 
 #[test]
@@ -1355,9 +1355,9 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
         let mut rejected = u64::MAX;
         let status = unsafe { (abi().statement_new)(native.session, given(&sql), 0, &mut rejected, &mut error) };
         assert_eq!(rejected, 0);
-        incorrect(status, error, "rtdb.ffi/tx-control-as-sql");
+        incorrect(status, error, "rtdb.session/tx-control-as-sql");
         let status = unsafe { (abi().statement_set_sql)(statement, given(&sql), &mut error) };
-        incorrect(status, error, "rtdb.ffi/tx-control-as-sql");
+        incorrect(status, error, "rtdb.session/tx-control-as-sql");
     }
 
     let mut parameters = FFI_ArrowSchema::empty();

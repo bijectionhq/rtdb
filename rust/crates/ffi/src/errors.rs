@@ -79,10 +79,6 @@ pub(crate) const NOT_A_QUERY: Code = Code::new(
     "rtdb.ffi/not-a-query",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub(crate) const NOT_AN_UPDATE: Code = Code::new(
-    "rtdb.ffi/not-an-update",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub(crate) const NOT_PREPARED: Code = Code::new(
     "rtdb.ffi/not-prepared",
     Kind::Incorrect(IncorrectKind::Invalid),
@@ -98,8 +94,4 @@ pub(crate) const RUNTIME: Code = Code::new(
 pub(crate) const TASK: Code = Code::new(
     "rtdb.ffi/task",
     Kind::Fault(FaultKind::Internal),
-);
-pub(crate) const TX_CONTROL_AS_SQL: Code = Code::new(
-    "rtdb.ffi/tx-control-as-sql",
-    Kind::Incorrect(IncorrectKind::Invalid),
 );

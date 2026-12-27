@@ -10,7 +10,7 @@ pub fn local_services(
 ) -> NodeServices {
     NodeServices {
         cpu: None,
-        entropy: Some(rtdb_effects::system::entropy()),
+        entropy: rtdb_effects::system::entropy(),
         monotonic: rtdb_effects::system::monotonic(),
         clock: rtdb_effects::system::wall(),
         catalog_metrics,

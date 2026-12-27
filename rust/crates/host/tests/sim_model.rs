@@ -173,7 +173,7 @@ fn local_for(effects: &rtdb_effects::Effects) -> NodeServices {
     NodeServices {
         clock: Arc::clone(effects.wall()),
         cpu: effects.cpu().cloned(),
-        entropy: Some(Arc::clone(effects.entropy())),
+        entropy: Arc::clone(effects.entropy()),
         monotonic: Arc::clone(effects.monotonic()),
         catalog_metrics: Arc::clone(METRICS.get_or_init(|| Arc::new(CatalogFixtures))),
         execution_observer: None,

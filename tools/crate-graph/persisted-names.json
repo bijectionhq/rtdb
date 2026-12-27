@@ -842,13 +842,11 @@
    "rtdb.ffi/invalid-argument",
    "rtdb.ffi/no-sql",
    "rtdb.ffi/not-a-query",
-   "rtdb.ffi/not-an-update",
    "rtdb.ffi/not-prepared",
    "rtdb.ffi/panic",
    "rtdb.ffi/runtime",
    "rtdb.ffi/storage",
    "rtdb.ffi/task",
-   "rtdb.ffi/tx-control-as-sql",
    "rtdb.ffi/unsupported",
    "rtdb.ffi/write-refused",
    "rtdb.ffi/write-sealed",
@@ -862,7 +860,6 @@
    "rtdb.flight-sql/invalid-valid-time-range-header",
    "rtdb.flight-sql/lease-size",
    "rtdb.flight-sql/transport",
-   "rtdb.flight-sql/tx-control-as-sql",
    "rtdb.flight-sql/unknown-header",
    "rtdb.flight-sql/unsupported-ingest-mode",
    "rtdb.fold-core/invalid-polygon",
@@ -1672,6 +1669,7 @@
    "rtdb.session/missing-access-mode",
    "rtdb.session/missing-parameter",
    "rtdb.session/node-closed",
+   "rtdb.session/not-an-update",
    "rtdb.session/operation-cancelled",
    "rtdb.session/parameter-count-mismatch",
    "rtdb.session/protocol-violation",
@@ -1686,6 +1684,7 @@
    "rtdb.session/statement-timeout",
    "rtdb.session/tx-already-in-progress",
    "rtdb.session/tx-already-open",
+   "rtdb.session/tx-control-as-sql",
    "rtdb.session/tx-failed",
    "rtdb.session/unindexed-tx",
    "rtdb.session/unknown-setting",
@@ -21345,6 +21344,14 @@
     "error.code rtdb/unretained"
    ],
    "reason": "Refresh the refusal inventory after the query, storage and quota changes on main removed these error sites."
+  },
+  {
+   "names": [
+    "error.code rtdb.ffi/not-an-update",
+    "error.code rtdb.ffi/tx-control-as-sql",
+    "error.code rtdb.flight-sql/tx-control-as-sql"
+   ],
+   "reason": "The embedded driver and Flight SQL refuse these statements with one code each, which rtdb-session owns: rtdb.session/not-an-update and rtdb.session/tx-control-as-sql. The kinds are the same, and the kind is the identity on the wire."
   }
  ]
 }

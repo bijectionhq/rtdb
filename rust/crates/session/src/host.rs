@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use logkeeper_effects::{Monotonic, WallClock};
+use logkeeper_effects::{Entropy, Monotonic, WallClock};
 use rtdb_observe::ExecutionObserver;
 
 use crate::node_runtime::Node;
@@ -39,6 +39,10 @@ impl SessionHost {
 
     pub fn monotonic(&self) -> Arc<dyn Monotonic> {
         self.node.monotonic()
+    }
+
+    pub fn entropy(&self) -> &Arc<dyn Entropy> {
+        self.node.entropy()
     }
 
     pub fn keyring(&self) -> &Arc<SessionStateKeyring> {

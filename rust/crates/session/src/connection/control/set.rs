@@ -81,7 +81,7 @@ impl Session {
             match asked { Asked::Parameter { name, .. } => Some(name.as_bytes()), _ => None },
         );
         let session_env = control_session_env(self.state.effective_timezone(), sets_zone, self.state.database(), self.state.asker())?;
-        let eval = self.control_context(&session_env, arguments, allocation, entropy.as_deref(), catalog);
+        let eval = self.control_context(&session_env, arguments, allocation, Some(entropy.as_ref()), catalog);
         Ok(match asked {
             Asked::TimeZone(expression) => Given::TimeZone(control_string(expression, &eval, "TIME ZONE").await?),
             Asked::Clock(value) => Given::Clock(clock_update(Some(value), &eval).await?.apply(&None)),
@@ -96,7 +96,7 @@ impl Session {
         let entropy = self.state.service.entropy();
         evaluate_transaction_settings(
             options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.state.database(), self.state.asker(),
-            self.state.service.query_instant(), entropy.as_deref(), self.state.service.memory(), allocation, catalog,
+            self.state.service.query_instant(), Some(entropy.as_ref()), self.state.service.memory(), allocation, catalog,
         ).await
     }
 

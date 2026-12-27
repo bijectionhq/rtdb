@@ -199,7 +199,7 @@ impl Service {
         if let Some(control) = options.parse_control(source, self.memory())? {
             hints.reject_for_control()?;
             if matches!(control.statement().kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
-                return Err(Anomaly::from_code(crate::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics").into());
+                return Err(Anomaly::from_code(rtdb_session::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics").into());
             }
             native.state().revalidate().await?;
             return Ok(Shape { schema: control.statement().schema()?.as_ref().map(|schema| wire::OwnedSchema::of_fields(schema.fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())).transpose()?, parameters: 0, plan: None });
@@ -255,7 +255,7 @@ impl Service {
         if let Some(control) = options.parse_control(source, self.memory())? {
             hints.reject_for_control()?;
             if matches!(control.statement().kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
-                return Err(Anomaly::from_code(crate::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics").into());
+                return Err(Anomaly::from_code(rtdb_session::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics").into());
             }
             if control.statement().schema()?.is_none() {
                 self.require_writable()?;
@@ -1164,7 +1164,7 @@ async fn execute_inspection(native: &mut Session, statement: SessionControl<'_>,
 
 async fn execute_control_update(native: &mut Session, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(), Status> {
     if matches!(control.kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
-        return Err(status(Anomaly::from_code(crate::errors::FLIGHT_SQL_TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL on Flight SQL: use BeginTransaction and EndTransaction")));
+        return Err(status(Anomaly::from_code(rtdb_session::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL on Flight SQL: use BeginTransaction and EndTransaction")));
     }
     let options = ControlExecutionOptions { allow_failed_inspection: true };
     let result = native.execute_session_control_upload(control, arguments, memory, token, options).await;
@@ -1184,7 +1184,7 @@ async fn execute_prepared_update(native: &mut Session, prepared: &PreparedSql, a
     Ok(())
 }
 
-fn not_an_update() -> Status { status(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "not an update")) }
+fn not_an_update() -> Status { status(Anomaly::from_code(rtdb_session::errors::NOT_AN_UPDATE, "not an update")) }
 
 fn options(native: &Session) -> StatementOptions {
     StatementOptions::with_search_path(native.state().settings().search_path().to_vec())

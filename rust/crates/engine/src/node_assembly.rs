@@ -71,7 +71,7 @@ pub fn local_services(effects: &rtdb_effects::Effects, metrics: Arc<dyn CatalogM
     NodeServices {
         clock: Arc::clone(effects.wall()),
         cpu: effects.cpu().cloned(),
-        entropy: Some(Arc::clone(effects.entropy())),
+        entropy: Arc::clone(effects.entropy()),
         monotonic: Arc::clone(effects.monotonic()),
         catalog_metrics: metrics,
         execution_observer: None,

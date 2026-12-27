@@ -12162,6 +12162,7 @@ rust/crates/flight-sql/src/auth.rs	authenticate	shell	`owner_of` of the verified
 rust/crates/flight-sql/src/auth.rs	cookie	shell	takes the first header whose text `session_in` finds the session in
 rust/crates/flight-sql/src/auth.rs	equal	shell	one constant-time comparison of `subtle`
 rust/crates/flight-sql/src/auth.rs	session_in	shell	`first_value` of the verified auth_step decides; cuts the value out of the text
+rust/crates/flight-sql/src/auth.rs	unguessable	shell	draws one version-4 UUID from the injected entropy, or refuses with the error of the source
 rust/crates/flight-sql/src/config.rs	analytical_memory_bytes	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/config.rs	assign_slice_uris	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step
 rust/crates/flight-sql/src/config.rs	default	shell	thin Flight SQL protocol/ticket/session shell delegating validation and routing decisions to verified flight_step

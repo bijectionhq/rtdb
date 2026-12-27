@@ -51,7 +51,7 @@ impl Service {
         let mut native = call.session.open_native(&call.database, &self.0.node)?;
         native.state_mut().restore(context).map_err(status)?;
         native.state_mut().set_auto_commit(false).await.map_err(status)?;
-        let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
+        let handle = Bytes::copy_from_slice(self.0.auth.unguessable()?.as_bytes());
         let since = native.state().told();
         let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), since, place, self.memory().reserve(512).map_err(status)?));
         self.0.transactions.insert(handle.clone(), tx, self.0.transport.transaction_idle_timeout, self.0.transport.transaction_idle_timeout, false, 16).map_err(status)?;
@@ -88,7 +88,7 @@ impl Service {
         let scope = request.transaction_id.map_or_else(|| PreparedScope::Session(call.database.clone()), PreparedScope::Transaction);
         let charge = self.memory().reserve(allocation(action_step::prepared_charge(request.query.capacity(), call.database.len()))?).map_err(status)?;
         let prepared = Arc::new(Prepared::new(call.session.owner(), request.query, shape.plan, scope, self.lease_place(&call.session.caller.principal)?, charge));
-        let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
+        let handle = Bytes::copy_from_slice(self.0.auth.unguessable()?.as_bytes());
         let reply = self.prepared_reply(&handle, shape.schema.as_ref(), shape.parameters)?;
         self.0.prepared.insert(handle, prepared, self.0.transport.prepared_statement_idle_timeout, self.0.transport.prepared_statement_idle_timeout, false, 16).map_err(status)?;
         Ok(vec![Ok(reply)])

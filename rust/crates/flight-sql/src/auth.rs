@@ -1,9 +1,11 @@
 use std::sync::Arc;
+use logkeeper_effects::Entropy;
 use rtdb_auth::{Authenticator, ListenerAuth, Principal};
 use tonic::{Request, Status};
 use uuid::Uuid;
 use rtdb_grpc::login::{self, Credentials};
-use rtdb_session::connection::{Caller, CallerOwner};
+use rtdb_session::{connection::{Caller, CallerOwner}, portable::SessionStateKeyring};
+use rtdb_value::error::Anomaly;
 use crate::sessions::FlightSessionKeyring;
 
 #[path = "auth_step.rs"]
@@ -24,17 +26,26 @@ fn session_in(header: &str) -> Option<&str> {
 pub(crate) struct Authentication {
     pub(crate) authenticator: Arc<Authenticator>,
     pub keyring: FlightSessionKeyring,
+    entropy: Arc<dyn Entropy>,
 }
 impl Authentication {
-    pub fn new(authenticator: Arc<Authenticator>, keyring: FlightSessionKeyring) -> Self {
-        Self { authenticator, keyring }
+    /// `entropy` draws the owners, the sessions and the handles that this service gives out, and the key of its credential MACs.
+    pub fn new(authenticator: Arc<Authenticator>, keyring: Arc<SessionStateKeyring>, entropy: Arc<dyn Entropy>) -> Result<Self, Anomaly> {
+        let keyring = FlightSessionKeyring::new(keyring, entropy.as_ref())?;
+        Ok(Self { authenticator, keyring, entropy })
+    }
+
+    /// An identifier that nobody can guess.
+    pub(crate) fn unguessable(&self) -> Result<Uuid, Status> {
+        rtdb_effects::entropy::uuid_from(self.entropy.as_ref()).map(Uuid::from_bytes)
+            .map_err(|failed| rtdb_wire::grpc::anomaly(rtdb_effects::entropy_failed(failed)))
     }
 
     pub async fn authenticate(&self, listener: ListenerAuth, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let principal = login::configured(&self.authenticator, listener, credentials, peer, "Flight SQL").await?;
         let owner = match auth_step::owner_of(matches!(credentials, Credentials::None)) {
             Owner::Nobody => CallerOwner::Anonymous,
-            Owner::Drawn => CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
+            Owner::Drawn => CallerOwner::Authenticated(self.unguessable()?),
         };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }
@@ -43,15 +54,35 @@ impl Authentication {
 mod tests {
     use rtdb_auth::Method;
     use rtdb_grpc::login::auth_error;
-    use rtdb_value::error::Anomaly;
     use zeroize::Zeroizing;
 
     use super::*;
 
-    fn keyring() -> FlightSessionKeyring {
-        FlightSessionKeyring::new(Arc::new(rtdb_session::portable::SessionStateKeyring::new(
-            rtdb_session::portable::SessionStateKey::new(1, [0x46; 32]),
-        )))
+    fn authentication(authenticator: Arc<Authenticator>) -> Authentication {
+        let keyring = SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x46; 32]));
+        Authentication::new(authenticator, Arc::new(keyring), rtdb_effects::system::entropy()).unwrap()
+    }
+
+    /// A source whose every draw is one byte repeated.
+    struct Fixed(u8);
+
+    impl Entropy for Fixed {
+        fn fill_bytes(&self, dest: &mut [u8]) -> Result<(), logkeeper_effects::EntropyFailed> { dest.fill(self.0); Ok(()) }
+    }
+
+    #[tokio::test]
+    async fn the_owner_of_an_authenticated_caller_comes_from_the_injected_source() {
+        let authenticator = Authenticator::open(
+            rtdb_auth::AuthConfig::InsecureLocalRoot, rtdb_budget::memory::MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
+        let keyring = SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x46; 32]));
+        let auth = Authentication::new(authenticator, Arc::new(keyring), Arc::new(Fixed(7))).unwrap();
+        let mut request = Request::new(());
+        request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
+        let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
+        let caller = auth.authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.unwrap();
+        let drawn = Uuid::from_bytes(rtdb_effects::entropy::uuid_from(&Fixed(7)).unwrap());
+        assert!(matches!(caller.owner, CallerOwner::Authenticated(owner) if owner == drawn));
     }
 
     #[tokio::test]
@@ -100,7 +131,7 @@ mod tests {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
-        let caller = Authentication::new(authenticator, keyring()).authenticate(ListenerAuth::Tls, &credentials, None).await.unwrap();
+        let caller = authentication(authenticator).authenticate(ListenerAuth::Tls, &credentials, None).await.unwrap();
         assert_eq!(caller.principal.user_id(), Some("client"));
         assert!(caller.principal.configured_account().is_some());
         assert!(caller.principal.capability().is_none());
@@ -117,7 +148,7 @@ mod tests {
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
         for config in [AuthConfig::InsecureLocalRoot, AuthConfig::SingleRootUser { password: Secret::new("secret") }] {
             let auth = Authenticator::open(config, memory.clone(), rtdb_effects::system::monotonic(), None).await.unwrap();
-            let caller = Authentication::new(auth, keyring()).authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.unwrap();
+            let caller = authentication(auth).authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("rtdb"));
             assert!(caller.principal.capability().is_none());
             assert!(caller.principal.configured_account().is_some());
@@ -130,7 +161,7 @@ mod tests {
             rtdb_auth::AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
             rtdb_budget::memory::MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
         ).await.unwrap();
-        let auth = Authentication::new(auth, keyring());
+        let auth = authentication(auth);
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
@@ -246,7 +277,7 @@ mod tests {
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
         }), memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() })).await.unwrap();
-        let auth = Authentication::new(authenticator, keyring());
+        let auth = authentication(authenticator);
 
         let err = auth.authenticate(ListenerAuth::Tls, &Credentials::None, None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "authentication required"));
@@ -338,7 +369,7 @@ mod tests {
                     grants: Default::default(),
                     rules,
                 }), Arc::clone(&memory), rtdb_effects::system::monotonic(), Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() })).await.unwrap();
-                Authentication::new(authenticator, keyring())
+                authentication(authenticator)
             }
         };
 

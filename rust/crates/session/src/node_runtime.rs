@@ -32,7 +32,7 @@ use logkeeper_effects::WallClock;
 #[derive(Clone)]
 pub struct NodeServices {
     pub cpu: Option<Arc<dyn rtdb_effects::CpuMeter>>,
-    pub entropy: Option<Arc<dyn logkeeper_effects::Entropy>>,
+    pub entropy: Arc<dyn logkeeper_effects::Entropy>,
     pub monotonic: Arc<dyn logkeeper_effects::Monotonic>,
     pub clock: Arc<dyn WallClock>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
@@ -96,7 +96,7 @@ pub struct Node {
     catalog_metrics: Arc<dyn CatalogMetrics>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     shared_plans: Arc<crate::SharedPlans>,
-    session_keyring: Option<Arc<crate::portable::SessionStateKeyring>>,
+    session_keyring: Arc<crate::portable::SessionStateKeyring>,
     /// The cell's principal-scoped key bindings every name-only keyed request (Native Transact/TxStatus, SQL commit)
     /// resolves first; none outside a cell.
     key_births: Option<Arc<dyn crate::key_births::KeyBirths>>,
@@ -130,7 +130,7 @@ impl Node {
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
-        let session_keyring = services.entropy.as_ref().map(session_keyring_from).transpose()?;
+        let session_keyring = session_keyring_from(&services.entropy)?;
         let factory = Arc::new(DatabaseFactory { write_resolver: assembly.write_resolver, query_memory: memory.scope(), memory,
             execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, cpu: services.cpu, entropy: services.entropy, monotonic: services.monotonic,
@@ -191,12 +191,12 @@ impl Node {
         enter(false, self.is_stateless_analytical(), true)
     }
     pub(crate) fn with_session_keyring(mut self, keyring: Arc<crate::portable::SessionStateKeyring>) -> Self {
-        self.session_keyring = Some(keyring);
+        self.session_keyring = keyring;
         self
     }
 
-    pub(crate) fn session_keyring(&self) -> Option<&crate::portable::SessionStateKeyring> {
-        self.session_keyring.as_deref()
+    pub(crate) fn session_keyring(&self) -> &crate::portable::SessionStateKeyring {
+        &self.session_keyring
     }
 
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
@@ -237,7 +237,8 @@ impl Node {
     pub fn default_statement_timeout(&self) -> Option<std::time::Duration> {
         self.factory.options.statement_timeout.filter(|timeout| node_step::limits(timeout.as_secs(), timeout.subsec_nanos()))
     }
-    pub(crate) fn entropy(&self) -> Option<Arc<dyn logkeeper_effects::Entropy>> { self.factory.entropy.clone() }
+    /// Where this node draws identifiers and secrets from.
+    pub fn entropy(&self) -> &Arc<dyn logkeeper_effects::Entropy> { &self.factory.entropy }
 
     /// Opens a session on `database` for `principal`, served by this node's placement of it.
     pub fn session(&self, database: impl Into<String>, principal: Arc<Principal>) -> Result<Session> {
@@ -362,7 +363,7 @@ impl Node {
     /// The ports this node's statements execute with: its effects, wall clock and side indexes.
     fn query_host(&self) -> QueryHost {
         QueryHost {
-            entropy: self.factory.entropy.clone(),
+            entropy: Some(Arc::clone(&self.factory.entropy)),
             monotonic: Some(Arc::clone(&self.factory.monotonic)),
             wall: Some(Arc::clone(&self.factory.clock)),
             side_indexes: Arc::clone(&self.factory.side_indexes),
@@ -543,7 +544,7 @@ mod query_owner_tests {
         let memory = MemoryBudget::new(options.execution_memory_bytes);
         let services = NodeServices {
             cpu: None,
-            entropy: Some(rtdb_effects::system::entropy()),
+            entropy: rtdb_effects::system::entropy(),
             monotonic: rtdb_effects::system::monotonic(),
             clock: rtdb_effects::system::wall(),
             catalog_metrics: Arc::new(EmptyMetrics),

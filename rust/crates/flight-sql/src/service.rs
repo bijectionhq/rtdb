@@ -13,7 +13,6 @@ use logkeeper_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
-use uuid::Uuid;
 use rtdb_database::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_database::serving::ServingAttachment;
 use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
@@ -26,7 +25,7 @@ use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::connection::{Caller, CallerOwner};
 use crate::drain_gate::{DrainGate, GateEntry};
 use crate::service_step::{self, ActionStreamStep, ResponseCookieAction, SessionErrorKind};
-use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
+use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -231,7 +230,7 @@ impl Service {
     /// keyring seals the service's tickets.
     pub fn new(sessions: SessionHost, auth: Arc<Authenticator>, transport: FlightTransport, ports: FlightPorts, clock: Arc<dyn WallClock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>) -> rtdb_value::error::Result<Self> {
         let node = sessions.node().clone();
-        let keyring = FlightSessionKeyring::new(Arc::clone(sessions.keyring()));
+        let authentication = Authentication::new(Arc::clone(&auth), Arc::clone(sessions.keyring()), Arc::clone(sessions.entropy()))?;
         let memory = Arc::clone(node.memory());
         let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || rtdb_value::timestamp::Timestamp(clock.now().as_micros()));
         let FlightPorts { forwarded_peer, chains, analytical_router } = ports;
@@ -242,7 +241,7 @@ impl Service {
         let call_shares = actor_shares(transport.maximum_concurrent_calls, &auth, chains.is_some());
         let lease_shares = actor_shares(transport.maximum_leases, &auth, chains.is_some());
         Ok(Self(Arc::new(Inner {
-            sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), auth: Authentication::new(auth, keyring), permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
+            sessions: Registry::new(clock.clone(), memory.clone()), transactions: Registry::new(clock.clone(), memory.clone()), prepared: Registry::new(clock, memory), auth: authentication, permits: Arc::new(Semaphore::new(transport.maximum_concurrent_calls)), logins: login::LoginPlaces::new(transport.maximum_concurrent_calls), shares: call_shares, leases: Arc::new(Semaphore::new(transport.maximum_leases)), lease_shares, analytical_memory, analytical_router, node, transport, forwarded_peer, chains, cancellation, calls: Calls::new(status) })))
     }
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
@@ -481,7 +480,7 @@ impl Service {
             };
             let capacity = service_step::session_memory_capacity(placement.name().len())
                 .ok_or_else(|| Status::resource_exhausted("Flight session memory capacity overflow"))?;
-            let session_id = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
+            let session_id = self.0.auth.unguessable()?.to_string();
             let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller),
                 placement, forwarded_peer.is_some(), self.lease_place(&caller.principal)?,
                 memory.reserve(capacity).map_err(status)?));
@@ -540,7 +539,7 @@ impl Service {
             chains, raw, origin.proof, self.0.node.clock().now(),
         ).await?;
         Ok(Arc::new(Caller {
-            owner: CallerOwner::Authenticated(Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
+            owner: CallerOwner::Authenticated(self.0.auth.unguessable()?),
             principal,
             mac: credentials.raw().map(|raw| self.0.auth.keyring.credential_mac(raw)),
         }))

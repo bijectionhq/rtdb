@@ -120,7 +120,7 @@ impl StatementHandle {
             let statement = control.statement();
             match statement.kind() {
                 ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback => {
-                    return Err(Anomaly::from_code(crate::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics"));
+                    return Err(Anomaly::from_code(rtdb_session::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics"));
                 }
                 ControlKind::SetTransaction | ControlKind::SetSessionCharacteristics | ControlKind::SetTimeZone
                 | ControlKind::SetClockTime | ControlKind::SetAwaitToken | ControlKind::SetParameter | ControlKind::Reset => {
@@ -282,10 +282,10 @@ impl StatementHandle {
                         control.statement(), args, memory, &token, CONTROL_OPTIONS,
                     ).await?;
                     match result {
-                        ControlResult::Command { .. } => Ok(-1), _ => Err(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "Statement is not an update")),
+                        ControlResult::Command { .. } => Ok(-1), _ => Err(Anomaly::from_code(rtdb_session::errors::NOT_AN_UPDATE, "Statement is not an update")),
                     }
                 }
-                Source::Show { .. } => Err(Anomaly::from_code(crate::errors::NOT_AN_UPDATE, "Statement is not an update")),
+                Source::Show { .. } => Err(Anomaly::from_code(rtdb_session::errors::NOT_AN_UPDATE, "Statement is not an update")),
                 Source::Bulk { schema, table, .. } => {
                     if token.is_cancelled() { return Err(super::cancelled()); }
                     let Some(bound) = state.bound.take() else { return Ok(0); };
