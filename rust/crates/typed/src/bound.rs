@@ -36,6 +36,7 @@ mod account;
 mod bound_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_step;
+pub(crate) use bound_step::scope_value_admitted;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod exposure;
 pub mod ledger;

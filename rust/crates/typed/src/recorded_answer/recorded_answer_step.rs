@@ -221,3 +221,9 @@ pub fn same_count_selection_check(
 ) -> bool {
     same_witness && same_query && same_digest
 }
+
+/// Visible answers need a table scan unless their rows already supplied erasure evidence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (hidden || captured_rows)))]
+pub(super) fn needs_table_erasure(hidden: bool, captured_rows: bool) -> bool {
+    !hidden && !captured_rows
+}

@@ -121,7 +121,8 @@
     "proof::purge_step::snapshot_erase_entry_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::full_snapshot_erase_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
     "proof::purge_step::settled_observed_time_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
-    "proof::purge_step::probe_binding_issued_valid": "rust/crates/typed-memory/src/memory/purge_step.rs"
+    "proof::purge_step::probe_binding_issued_valid": "rust/crates/typed-memory/src/memory/purge_step.rs",
+    "proof::recorded_answer_step::needs_table_erasure": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs"
   },
   "controls": {
     "receipt_precedes_publication": {
@@ -1949,6 +1950,23 @@
         {
           "file": "rust/crates/typed-memory/src/memory/purge_step.rs",
           "function": "probe_binding_issued_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "typed_needs_table_erasure": {
+      "defect": "Scans a hidden table when the answer carries no row evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
+          "find": "!hidden && !captured_rows",
+          "replace": "!captured_rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
+          "function": "needs_table_erasure",
           "category": "postcondition not satisfied"
         }
       ]

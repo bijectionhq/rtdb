@@ -592,7 +592,10 @@ impl RecordedAnswer {
         let table = predicate.table.table_ref();
         let visibility = source.visibility_column(&table);
         let access = scope.for_table(visibility.is_some());
-        if access != RowAccess::Hidden && !matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }) {
+        if recorded_answer_step::needs_table_erasure(
+            access == RowAccess::Hidden,
+            matches!(self.query.shape, Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. }),
+        ) {
             let defined = definitions.get(&predicate.table).ok_or_else(AnswerReadToken::invalid)?;
             self.capture_table_erasure(source, defined, &table, access, visibility, &mut erasure, budget).await?;
         }

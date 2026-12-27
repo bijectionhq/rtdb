@@ -2381,7 +2381,7 @@ fn materialize<'v, V: Predecessor>(
 /// Whether `values` name one tuple of `columns`, where each value is one that its column can store.
 fn admits_tuple(def: &TableDef, columns: &[String], values: &[Value]) -> bool {
     let stored = |name: &String, value: &Value| def.column(name)
-        .is_some_and(|column| column.ty.admits(value) || value.is_null() && column.nullable);
+        .is_some_and(|column| crate::bound::scope_value_admitted(column.ty.admits(value), column.nullable, value.is_null()));
     decision_step::unique_tuple_admitted(
         columns.len(), values.len(), columns.iter().zip(values).all(|(name, value)| stored(name, value)),
     )

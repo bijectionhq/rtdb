@@ -114806,6 +114806,7 @@
         "rtdb_typed::recorded_answer::recorded_answer_step::fuse_pairing_slot_mismatch": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed::recorded_answer::recorded_answer_step::live_min_row_contributes": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed::recorded_answer::recorded_answer_step::membership_window_overlaps": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
+        "rtdb_typed::recorded_answer::recorded_answer_step::needs_table_erasure": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed::recorded_answer::recorded_answer_step::ranked_capture_refused": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed::recorded_answer::recorded_answer_step::reads_ordered_candidates_check": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
         "rtdb_typed::recorded_answer::recorded_answer_step::recorded_body_tag_kind": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
@@ -124911,6 +124912,12 @@
           "file": "rust/crates/typed/src/judge/told.rs",
           "find": "table: self.tables.holds(table), row: self.rows.holds(row) })",
           "replace": "table: false, row: self.rows.holds(row) })"
+        },
+        "typed_needs_table_erasure": {
+          "function": "rtdb_typed::recorded_answer::recorded_answer_step::needs_table_erasure",
+          "file": "rust/crates/typed/src/recorded_answer/recorded_answer_step.rs",
+          "find": "!hidden && !captured_rows",
+          "replace": "!captured_rows"
         }
       }
     },

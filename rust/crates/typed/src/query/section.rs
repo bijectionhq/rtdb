@@ -63,7 +63,9 @@ impl SectionCursor {
     /// The query engine checks the plan and erasure context when it resumes.
     pub fn decode_at(cut: Cut, authenticated: &[u8]) -> Result<Self> {
         let cursor = Self::decode(authenticated)?;
-        if cursor.cut != cut { return Err(SectionCursorToken::invalid()); }
+        if !matches!(super::binding::at_cut(cursor.cut, cut), super::binding::Taken::GoesOn) {
+            return Err(SectionCursorToken::invalid());
+        }
         Ok(cursor)
     }
 

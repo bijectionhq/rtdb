@@ -37301,6 +37301,7 @@ rust/crates/typed/src/instant.rs	unmasked	shell	iterates over the samples that m
 rust/crates/typed/src/instant.rs	valid	shell	asks has_key about the names and the step or admits_put about the operation
 rust/crates/typed/src/interest.rs	admits_place	shell	asks filter::places::takes for one place
 rust/crates/typed/src/interest.rs	capture	shell	resolves the places once and puts the evidence together
+rust/crates/typed/src/interest.rs	capture_interest	shell	checks the projection and predicate, resolves membership at the cut and attaches rows for a positioned observation
 rust/crates/typed/src/interest.rs	captured_bytes	shell	measures both parts; interest_step::captured_bytes adds them
 rust/crates/typed/src/interest.rs	check	shell	looks up each named column
 rust/crates/typed/src/interest.rs	check_projection	shell	calls the checks of its parts; interest_step::narrows_series judges a series
@@ -37320,6 +37321,7 @@ rust/crates/typed/src/interest.rs	registry_at	shell	resolves the places once und
 rust/crates/typed/src/interest.rs	rows	shell	reads the rows of one selection
 rust/crates/typed/src/judge.rs	adds	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	admit_removal	shell	thin judge shell over verified decision_step and judge submodules
+rust/crates/typed/src/judge.rs	admits_tuple	shell	looks up each declared column and passes scope_value_admitted results and both widths to unique_tuple_admitted
 rust/crates/typed/src/judge.rs	admitted_add	shell	checked_add and the visibility of the caller decide; reads the definition and its label
 rust/crates/typed/src/judge.rs	adoption_witness	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed/src/judge.rs	any_visible	shell	thin judge shell over verified decision_step and judge submodules
@@ -37441,6 +37443,7 @@ rust/crates/typed/src/judge/bounds.rs	charge	shell	thin bounds judge wrapper del
 rust/crates/typed/src/judge/bounds.rs	close	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	collect_denial_contributors	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	collect_moved_writes	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
+rust/crates/typed/src/judge/bounds.rs	declared_debits	shell	collects bound keys after validate_debit_group and propagates missing keys to the caller
 rust/crates/typed/src/judge/bounds.rs	decode_block_row	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	defined_tables	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
 rust/crates/typed/src/judge/bounds.rs	definition	shell	thin bounds judge wrapper delegating block identity, erase/expiry charging, seed filtering, debit authority, reclaim close/seed, and credit netting to bounds_step
@@ -37577,6 +37580,7 @@ rust/crates/typed/src/maintained.rs	number_answer	shell	accumulator variant disp
 rust/crates/typed/src/maintained.rs	ordered_values	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/typed/src/maintained.rs	prepare_finish	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/typed/src/maintained.rs	publication_bytes	shell	group admission and publication adapter over maintained_step and checked counts
+rust/crates/typed/src/maintained.rs	published_group_checked	shell	propagates the standing overflow refusal before looking up the published cells
 rust/crates/typed/src/maintained.rs	record_matches	shell	join side and peer traversal over admitted multiplicities and join_change moves
 rust/crates/typed/src/maintained.rs	retained_bytes	shell	group admission and publication adapter over maintained_step and checked counts
 rust/crates/typed/src/maintained.rs	settle_change	shell	group admission and publication adapter over maintained_step and checked counts
@@ -38827,6 +38831,7 @@ rust/crates/typed/src/query/row_admission.rs	unit	shell	Parses unit_page_key cur
 rust/crates/typed/src/query/section.rs	context	shell	Selects the section index and appends the predicate, shape and staged changes.
 rust/crates/typed/src/query/section.rs	context_writer	shell	Initializes the digest with the selected domain and verified fixed-width header.
 rust/crates/typed/src/query/section.rs	decode	shell	Decodes authenticated bytes with the bounded codec and maps its invalid token error.
+rust/crates/typed/src/query/section.rs	decode_at	shell	checks the decoded cursor with at_cut and maps a different database or position to the token error
 rust/crates/typed/src/query/section.rs	encode	shell	Serializes the cursor with the bounded codec and maps its invalid token error.
 rust/crates/typed/src/query/section.rs	encoding	shell	Configures fixed integer encoding, trailing byte rejection and the token byte limit.
 rust/crates/typed/src/query/section.rs	scan_context	shell	Appends the predicate and shape of a committed scan and finalizes the digest.
@@ -39101,6 +39106,7 @@ rust/crates/typed/src/read.rs	held_entries	shell	copies the entries of each rang
 rust/crates/typed/src/read.rs	held_key_bytes	shell	sums the bytes of a key by select_step::together
 rust/crates/typed/src/read.rs	held_range_bytes	shell	range_bytes decides; reads the capacity of both ends
 rust/crates/typed/src/read.rs	index_entries	shell	thin collection traversal shell over bounded entries
+rust/crates/typed/src/read.rs	indexed_members	shell	uses table access from the scope to fetch admitted registry versions, charges the resulting members and records their places
 rust/crates/typed/src/read.rs	indexed_places	shell	Projects the entries of the place index to their places.
 rust/crates/typed/src/read.rs	invalid_predicate	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed/src/read.rs	is_dearer	shell	compares the costs of two counted windows
@@ -39469,6 +39475,7 @@ rust/crates/typed/src/recorded_answer.rs	can_record	shell	thin recorded-answer s
 rust/crates/typed/src/recorded_answer.rs	capture	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_early_query	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
+rust/crates/typed/src/recorded_answer.rs	capture_erasure	shell	routes scans through needs_table_erasure and reads visible registry sections for admit_membership_erasure
 rust/crates/typed/src/recorded_answer.rs	capture_finalize	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_footprint	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	capture_live_min_erasure	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
@@ -39529,6 +39536,7 @@ rust/crates/typed/src/recorded_answer.rs	validate_fuse_pairing	shell	thin record
 rust/crates/typed/src/recorded_answer.rs	validate_fuse_slot	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	value_digest	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
 rust/crates/typed/src/recorded_answer.rs	witness_reads_held_images	shell	thin recorded-answer shell delegating pure replay/capture/visibility decisions to verified recorded_answer_step
+rust/crates/typed/src/replication.rs	admit_custody	shell	obtains ancestry for an owned span and maps the custody verdict to the archive refusal
 rust/crates/typed/src/replication.rs	advanced	shell	maps the answer of replication_w33_step::advance
 rust/crates/typed/src/replication.rs	affected	shell	intersects the closed units with those of the predecessor
 rust/crates/typed/src/replication.rs	append	shell	drops the oldest release of a full history and adds one; replication_step::next_sequence and is_full decide
@@ -40001,6 +40009,7 @@ rust/crates/typed/src/submit/ordinal.rs	mutation	shell	Conditions have no mutati
 rust/crates/typed/src/submit/ordinal.rs	named	shell	follows names_mutation and ordinal_of around submitted_slot
 rust/crates/typed/src/submit/ordinal.rs	named_mutation	shell	gives the mutation index of each refusal that has one
 rust/crates/typed/src/submit/ordinal.rs	refusal	shell	finds the site of a refusal and passes on its cause
+rust/crates/typed/src/submit/ordinal.rs	validate	shell	rewrites each submitted ordinal with mutation and propagates a missing slot
 rust/crates/typed/src/submit/recorded.rs	commit	shell	hashes the tag, the blinding and the key of a part in one order
 rust/crates/typed/src/submit/recorded.rs	deadline_edit	shell	looks the operation up; recorded_step::named_place and named_edit decide
 rust/crates/typed/src/submit/recorded.rs	denied_units	shell	gathers the units of the arm that a bound denied
