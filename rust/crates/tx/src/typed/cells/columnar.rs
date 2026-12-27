@@ -104,7 +104,7 @@ fn value(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
 fn structure(ty: &ColumnType, fields: &[FieldType], cell: ArrowCell<'_>) -> Result<Value> {
     let children = cell.structure().ok_or_else(|| type_mismatch(ty))?;
     Ok(Value::Struct(children.filter_map(|child| {
-        let field = fields.iter().find(|field| &field.name == child.field.name())?;
+        let field = fields.iter().find(|field| super::cells_step::same(field.name.as_bytes(), child.field.name().as_bytes()))?;
         Some(value(&field.ty, child).map(|value| (field.name.clone(), value)))
     }).collect::<Result<_>>()?))
 }

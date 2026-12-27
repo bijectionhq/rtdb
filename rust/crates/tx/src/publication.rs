@@ -233,17 +233,17 @@ impl Part {
         let mut units = BTreeSet::new();
         for op in self.ops() {
             match op {
-                Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
+                Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => units.extend(row.units.iter().cloned()),
                 Mutation::Delete { units: carried, .. } | Mutation::Retract { units: carried, .. } => units.extend(carried.iter().cloned()),
-                Mutation::PutBound { row, .. } => {
-                    units.extend(row.units.iter().cloned());
-                    units.extend(op.binding_refs().iter().map(|binding| binding.intent.unit().bytes()));
-                }
                 _ => {}
             }
         }
+        let bound = self.stage_binding_refs().map(|(location, binding)| {
+            let unit = binding.intent.unit().bytes();
+            units.insert(unit.clone());
+            (location, unit)
+        }).collect();
         if units.iter().any(|unit| UnitAnchorKey::of(unit).is_err()) { return Err(PartError::UnitIdTooShort); }
-        let bound = self.stage_binding_refs().map(|(location, binding)| (location, binding.intent.unit().bytes())).collect();
         Ok(StageUnits { units, bound, looked_up: None })
     }
 

@@ -34208,6 +34208,8 @@ rust/crates/tx/src/family/request.rs	count_range_of	shell	translates time and ra
 rust/crates/tx/src/family/request.rs	declaration	shell	writes a declaration as the message of structure_kind or of policy_kind
 rust/crates/tx/src/family/request.rs	declaration_of	shell	refuses a declaration without a kind, and reads it with structure_of or policy_of
 rust/crates/tx/src/family/request.rs	decode	shell	passes its bytes to decode_canonical_request; open callees: decode_canonical_request (this file)
+rust/crates/tx/src/family/request.rs	decode_canonical_request	shell	Opens the envelope in prefix order, binds the adapter lineage and custody, then asks canonical_bytes to compare the re-encoded request.
+rust/crates/tx/src/family/request.rs	decode_write_payload	shell	Checks payload_start before protobuf decoding and translates the wire and family errors to transaction encoding anomalies.
 rust/crates/tx/src/family/request.rs	effects	shell	assembles protobuf row and branch fields and propagates component codec errors
 rust/crates/tx/src/family/request.rs	effects_of	shell	assembles protobuf row and branch fields and propagates component codec errors
 rust/crates/tx/src/family/request.rs	grouped_constraint_of	shell	reads each field of a grouped constraint and refuses one that was left out or an equality told twice
@@ -34550,6 +34552,7 @@ rust/crates/tx/src/publication.rs	fragment	shell	adapts typed mutations and guar
 rust/crates/tx/src/publication.rs	gather	shell	projects part fields for the condition, gather and wire codecs
 rust/crates/tx/src/publication.rs	guards	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	is_writer_control	shell	adapts typed mutations and guards to part admission and branch selection
+rust/crates/tx/src/publication.rs	join	shell	Checks the expected incarnation of each part and gathers guards and operations in manifest order.
 rust/crates/tx/src/publication.rs	manifest_digest	shell	feeds canonical part and admission data into the publication commitments
 rust/crates/tx/src/publication.rs	new	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	new_units	shell	enumerates staged operations, binding coordinates and carried units in arm order
@@ -34561,6 +34564,7 @@ rust/crates/tx/src/publication.rs	range	shell	maps a cell or span into the publi
 rust/crates/tx/src/publication.rs	reads_rows	shell	adapts typed mutations and guards to part admission and branch selection
 rust/crates/tx/src/publication.rs	receipt_key	shell	asks receipt_key about its principal and key
 rust/crates/tx/src/publication.rs	require_expected_incarnation	shell	adapts typed mutations and guards to part admission and branch selection
+rust/crates/tx/src/publication.rs	require_interest_admission	shell	Forwards all part operations to the typed interest admission check.
 rust/crates/tx/src/publication.rs	retained_intent	shell	feeds canonical part and admission data into the publication commitments
 rust/crates/tx/src/publication.rs	share	shell	projects part fields for the condition, gather and wire codecs
 rust/crates/tx/src/publication.rs	stage_binding_refs	shell	enumerates staged operations, binding coordinates and carried units in arm order
@@ -34569,6 +34573,7 @@ rust/crates/tx/src/publication.rs	unit_writes	shell	enumerates staged operations
 rust/crates/tx/src/publication.rs	units	shell	projects part fields or attaches a supplied lease, claim or lookup
 rust/crates/tx/src/publication.rs	validate_cell	shell	passes scope and branch placement to the row address checks
 rust/crates/tx/src/publication.rs	validate_publish_cell	shell	passes scope and branch placement to the row address checks
+rust/crates/tx/src/publication.rs	validate_stage	shell	Collects carried row units and binding locations after incarnation, erasure and cell admission, validating every resulting anchor.
 rust/crates/tx/src/publication.rs	with_expected_incarnation	shell	projects part fields or attaches a supplied lease, claim or lookup
 rust/crates/tx/src/publication/stored_body.rs	seal	shell	read_back decides; encodes the part, decodes its bytes and compares the two
 rust/crates/tx/src/publication/stored_body.rs	units	shell	asks the part for its units

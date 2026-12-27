@@ -17,6 +17,7 @@ use super::Observation;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replay_step;
+pub(super) use replay_step::generation_of;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_w35_step;
 use ranked_w35_step as step;
@@ -83,7 +84,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
     type Budget = Budget<'a>;
     type Sections = IndexSections;
 
-    fn generation(&self, table: &TableRef) -> u64 { replay_step::generation_of(self.head.meta.table(table).map(|def| def.generation)) }
+    fn generation(&self, table: &TableRef) -> u64 { generation_of(self.head.meta.table(table).map(|def| def.generation)) }
     fn visibility_column(&self, _: &TableRef) -> Option<&str> { self.visibility }
 
     fn text_statistics(

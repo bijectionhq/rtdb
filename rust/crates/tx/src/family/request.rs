@@ -637,12 +637,7 @@ impl GuardedWrite {
         let (cover, payload) = split_custody_edep(payload)?;
         let (tag, payload) = split_client_admission_tag(payload)?;
         let (fence_lineage, payload) = split_fence_lineage(payload)?;
-        if matches!(payload.first(), Some(0 | 0xff)) { return Err(invalid_record()); }
-        let mut request = proto::GuardedWrite::decode(payload)
-            .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
-            .and_then(|message| guarded_write_of(message).map_err(|error| {
-                Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
-            }))?;
+        let mut request = Self::decode_write_payload(payload)?;
         request.anchor = anchor;
         if let Some(submission) = &mut request.adapter {
             let (actor, name) = fence_lineage.unzip();
@@ -658,10 +653,19 @@ impl GuardedWrite {
         if cover.is_some() {
             request = request.with_custody_edep(cover)?;
         }
-        if request.canonical_request()?.as_bytes() != bytes {
+        if !request_step::canonical_bytes(request.canonical_request()?.as_bytes(), bytes) {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The logged transaction request is not canonical"));
         }
         Ok(request)
+    }
+
+    fn decode_write_payload(payload: &[u8]) -> Result<Self> {
+        if !request_step::payload_start(payload.first().copied()) { return Err(invalid_record()); }
+        let message = proto::GuardedWrite::decode(payload)
+            .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))?;
+        guarded_write_of(message).map_err(|error| {
+            Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
+        })
     }
 
     /// The bytes the batch is admitted against `U` with: the length of its canonical encoding.

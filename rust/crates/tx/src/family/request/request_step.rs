@@ -23,6 +23,21 @@ pub(crate) open spec fn charge(encoded: usize, admission: usize) -> int {
 
 } // verus!
 
+/// A canonical envelope leaves no reserved prefix in front of the protobuf.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match first { None => true, Some(b) => 0 < b && b < 255 },
+))]
+pub(super) fn payload_start(first: Option<u8>) -> bool {
+    !matches!(first, Some(0 | 0xff))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (encoded@ == logged@),
+))]
+pub(super) fn canonical_bytes(encoded: &[u8], logged: &[u8]) -> bool {
+    encoded == logged
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out <==> (!intent || manifest),

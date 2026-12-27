@@ -96,7 +96,7 @@ impl Observation {
             return ranked::compare(self, head, time, buffers, memory, admission).await;
         }
         let access = self.scope.for_table(self.visibility.is_some());
-        let generation = head.meta.table(&query.predicate.table.table_ref()).map_or(0, |definition| definition.generation);
+        let generation = ranked::generation_of(head.meta.table(&query.predicate.table.table_ref()).map(|definition| definition.generation));
         let Some(replay) = AggregateReplay::new(
             &self.defined.def, query, generation, &self.places, access, self.visibility.as_deref(),
             |bytes| admission.charge(bytes),

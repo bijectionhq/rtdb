@@ -17,6 +17,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::request_step::payload_start": "rust/crates/tx/src/family/request/request_step.rs",
+    "proof::request_step::canonical_bytes": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::request_step::valid_publication": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::request_step::wire_choice": "rust/crates/tx/src/family/request/request_step.rs",
     "proof::request_step::read_choice": "rust/crates/tx/src/family/request/request_step.rs",
@@ -87,6 +89,40 @@
     "proof::laws::redaction_is_occupied": "verification/verus/w13_c08_steps/laws.rs"
   },
   "controls": {
+    "tx_payload_start": {
+      "defect": "A second anchor prefix can enter the protobuf decoder.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    !matches!(first, Some(0 | 0xff))",
+          "replace": "    !matches!(first, Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "payload_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_canonical_bytes": {
+      "defect": "A different encoding of the same length is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    encoded == logged",
+          "replace": "    encoded.len() == logged.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "function": "canonical_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w13_c08_request_step_valid_publication": {
       "defect": "Rejects an intent backed by a manifest.",
       "mutate": [

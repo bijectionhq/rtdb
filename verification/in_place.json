@@ -106265,6 +106265,8 @@
         "rtdb_tx::family::request::recorded::recorded_step::fences_named": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx::family::request::recorded::recorded_step::intent_stands": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
         "rtdb_tx::family::request::recorded::recorded_step::keeps_actor": "rust/crates/tx/src/family/request/recorded/recorded_step.rs",
+        "rtdb_tx::family::request::request_step::payload_start": "rust/crates/tx/src/family/request/request_step.rs",
+        "rtdb_tx::family::request::request_step::canonical_bytes": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::admission_bytes": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::admission_total": "rust/crates/tx/src/family/request/request_step.rs",
         "rtdb_tx::family::request::request_step::custody_payload": "rust/crates/tx/src/family/request/request_step.rs",
@@ -107278,6 +107280,18 @@
         "rtdb_tx::unexplained::unexplained_step::tally": "rust/crates/tx/src/unexplained_step.rs"
       },
       "controls": {
+        "tx_payload_start": {
+          "function": "rtdb_tx::family::request::request_step::payload_start",
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    !matches!(first, Some(0 | 0xff))",
+          "replace": "    !matches!(first, Some(0))"
+        },
+        "tx_canonical_bytes": {
+          "function": "rtdb_tx::family::request::request_step::canonical_bytes",
+          "file": "rust/crates/tx/src/family/request/request_step.rs",
+          "find": "    encoded == logged",
+          "replace": "    encoded.len() == logged.len()"
+        },
         "tx_home_counter": {
           "function": "rtdb_tx::transact::entry::entry_step::home_counter",
           "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
