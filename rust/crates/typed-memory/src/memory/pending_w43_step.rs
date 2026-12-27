@@ -9,10 +9,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: memory_evidence = RTDB.Writer.MemoryEvidence.inheritedCut
 pub(super) open spec fn ancestor(raw: bool, position: u64, birth: u64) -> bool {
     raw && 0 < position <= birth
 }
 
+// lean-link: memory_evidence = RTDB.Writer.MemoryEvidence.pageFlags
 pub(super) open spec fn flags(raw: bool, ended: bool, local: bool, inherited: bool) -> (bool, bool) {
     if raw { (ended, local || inherited) } else { (false, false) }
 }

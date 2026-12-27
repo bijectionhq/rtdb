@@ -86,6 +86,7 @@ import RTDB.Writer.HoldCapture
 import RTDB.Writer.AdoptionPath
 import RTDB.Writer.ImportErase
 import RTDB.Writer.LineageLoss
+import RTDB.Writer.MemoryEvidence
 import RTDB.Writer.Outcome
 import RTDB.Writer.LogHeadroom
 import RTDB.Writer.LogRelief

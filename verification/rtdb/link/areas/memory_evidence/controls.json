@@ -1,0 +1,65 @@
+[
+  {
+    "name": "memory_evidence_same_log",
+    "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+    "find": "    local_request && requested_head\n",
+    "replace": "    local_request\n",
+    "theorem": "link_same_log_spec"
+  },
+  {
+    "name": "memory_evidence_successor",
+    "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+    "find": "    through as int == head as int + 1\n",
+    "replace": "    through as int > head as int\n",
+    "theorem": "link_successor_spec"
+  },
+  {
+    "name": "memory_evidence_can_install",
+    "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+    "find": "    adjacent && later && predecessor\n",
+    "replace": "    adjacent && later\n",
+    "theorem": "link_can_install_spec"
+  },
+  {
+    "name": "memory_evidence_admission",
+    "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+    "find": "else if occupied { Admission::Conflict }",
+    "replace": "else if occupied { Admission::Ready }",
+    "theorem": "link_admission_spec"
+  },
+  {
+    "name": "memory_evidence_ancestor",
+    "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+    "find": "0 < position <= birth",
+    "replace": "0 < position < birth",
+    "theorem": "link_ancestor"
+  },
+  {
+    "name": "memory_evidence_flags",
+    "file": "rust/crates/typed-memory/src/memory/pending_w43_step.rs",
+    "find": "(ended, local || inherited)",
+    "replace": "(ended, local && inherited)",
+    "theorem": "link_flags"
+  },
+  {
+    "name": "memory_evidence_contribution",
+    "file": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
+    "find": "if own { 0usize }",
+    "replace": "if own { 1usize }",
+    "theorem": "link_contribution"
+  },
+  {
+    "name": "memory_evidence_advanced",
+    "file": "rust/crates/typed-memory/src/memory/purge_w43_step.rs",
+    "find": "prior.0 < now.0 || prior.1 < now.1",
+    "replace": "prior.0 < now.0 && prior.1 < now.1",
+    "theorem": "link_advanced"
+  },
+  {
+    "name": "memory_evidence_same_encoding",
+    "file": "rust/crates/typed-memory/src/memory/snapshot/snapshot_w43_step.rs",
+    "find": "(left_first || prior == Some(true))",
+    "replace": "(left_first || prior == Some(false))",
+    "theorem": "link_same_encoding"
+  }
+]

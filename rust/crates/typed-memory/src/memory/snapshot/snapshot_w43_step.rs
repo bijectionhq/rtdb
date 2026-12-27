@@ -9,6 +9,7 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: memory_evidence = RTDB.Writer.MemoryEvidence.sameEncoding
 pub(super) open spec fn same_encoding(current: bool, left_first: bool, right_first: bool, prior: Option<bool>) -> bool {
     current && left_first == right_first && (left_first || prior == Some(true))
 }

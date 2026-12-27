@@ -71,6 +71,8 @@ mod ended_rows;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod engine_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod evidence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_turn;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;

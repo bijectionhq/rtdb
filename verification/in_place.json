@@ -124442,6 +124442,10 @@
         "rtdb_typed_memory::memory::engine_step::told_already": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::engine_step::within_walk": "rust/crates/typed-memory/src/memory/engine_step.rs",
         "rtdb_typed_memory::memory::erase_turn::erase_turn": "rust/crates/typed-memory/src/memory/erase_turn.rs",
+        "rtdb_typed_memory::memory::evidence_step::admission": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+        "rtdb_typed_memory::memory::evidence_step::can_install": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+        "rtdb_typed_memory::memory::evidence_step::same_log": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+        "rtdb_typed_memory::memory::evidence_step::successor": "rust/crates/typed-memory/src/memory/evidence_step.rs",
         "rtdb_typed_memory::memory::family::family_w30_step::began_in_range": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
         "rtdb_typed_memory::memory::family::family_w30_step::bore": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
         "rtdb_typed_memory::memory::family::family_w30_step::copies_roster": "rust/crates/typed-memory/src/memory/family/family_w30_step.rs",
@@ -125531,6 +125535,34 @@
           "file": "rust/crates/typed-memory/src/memory/memory_step.rs",
           "find": "retention_hold || matches!(live_binding, Some(false))",
           "replace": "retention_hold || matches!(live_binding, Some(true))"
+        },
+        "memory_evidence_admission": {
+          "function": "rtdb_typed_memory::memory::evidence_step::admission",
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "if !matches_log { return Admission::Regressed; }",
+          "replace": "if !matches_log { return Admission::Conflict; }",
+          "defect": "Reports a foreign log as a key collision."
+        },
+        "memory_evidence_can_install": {
+          "function": "rtdb_typed_memory::memory::evidence_step::can_install",
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "    predecessor && adjacent && later\n",
+          "replace": "    adjacent && later\n",
+          "defect": "Allows a decision from another history."
+        },
+        "memory_evidence_same_log": {
+          "function": "rtdb_typed_memory::memory::evidence_step::same_log",
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "    requested_head && local_request\n",
+          "replace": "    local_request\n",
+          "defect": "Accepts a decision head from another log."
+        },
+        "memory_evidence_successor": {
+          "function": "rtdb_typed_memory::memory::evidence_step::successor",
+          "file": "rust/crates/typed-memory/src/memory/evidence_step.rs",
+          "find": "    through > head && through - head == 1\n",
+          "replace": "    through > head\n",
+          "defect": "Allows a gap after resolving an erase."
         },
         "memory_feed_bounds_skips_clamp": {
           "function": "rtdb_typed_memory::memory::memory_step::decide_feed_bounds",

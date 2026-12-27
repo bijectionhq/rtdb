@@ -243,18 +243,26 @@ impl MemoryDatabase {
         let head = decided.head();
         let time = head.time.ok_or(Refusal::EvidenceUnavailable)?;
         let regressed = |db: &Self| Refusal::HistoryRegressed { head: db.head_at(db.head, db.state.time) };
-        if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
-        if decided.request.database_id != LogId::of(DatabaseId(self.id)).bytes() || head.cut.log.bytes() != decided.request.database_id {
-            return Err(regressed(self));
+        use super::evidence_step::{self, Admission};
+        let matches_log = evidence_step::same_log(
+            decided.request.database_id == LogId::of(DatabaseId(self.id)).bytes(),
+            head.cut.log.bytes() == decided.request.database_id,
+        );
+        match evidence_step::admission(self.member.is_some(), matches_log, self.receipts.contains_key(&decided.receipt_key())) {
+            Admission::Unavailable => return Err(Refusal::EvidenceUnavailable),
+            Admission::Regressed => return Err(regressed(self)),
+            Admission::Conflict => return Err(Refusal::KeyConflict),
+            Admission::Ready => {}
         }
-        if self.receipts.contains_key(&decided.receipt_key()) { return Err(Refusal::KeyConflict); }
         self.check_pin_fence(&decided.principal, &decided.request.retry_key, decided.request.within)?;
         // An erase this member owes takes its own position first, as it did before the decision.
         if decided_w29_step::is_behind(head.cut.through.0, self.head, time.0, self.state.time.map(|last| last.0)) { return Err(regressed(self)); }
         self.resolve_before_write(time).map_err(unavailable)?;
-        if self.head.checked_add(1) != Some(head.cut.through.0) || decided_w29_step::is_not_later(time.0, self.state.time.map(|last| last.0))
-            || decided.predecessor != self.state.ancestry
-        {
+        if !evidence_step::can_install(
+            evidence_step::successor(self.head, head.cut.through.0),
+            !decided_w29_step::is_not_later(time.0, self.state.time.map(|last| last.0)),
+            decided.predecessor == self.state.ancestry,
+        ) {
             return Err(regressed(self));
         }
         self.reservations.admit(self.id, decided.principal, None, time).map_err(|_| Refusal::EvidenceUnavailable)?;

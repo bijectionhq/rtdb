@@ -9,10 +9,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+// lean-link: memory_evidence = RTDB.Writer.MemoryEvidence.contribution
 pub(super) open spec fn contribution(own: bool, names_keys: bool) -> (usize, usize) {
     (if own { 0usize } else { 1usize }, if names_keys { 0usize } else { 1usize })
 }
 
+// lean-link: memory_evidence = RTDB.Writer.MemoryEvidence.advanced
 pub(super) open spec fn advanced(now: (usize, usize), prior: (usize, usize)) -> bool {
     prior.0 < now.0 || prior.1 < now.1
 }

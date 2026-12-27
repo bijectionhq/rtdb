@@ -36643,6 +36643,7 @@ rust/crates/typed-memory/src/memory/decided.rs	erases	shell	thin decided-submit 
 rust/crates/typed-memory/src/memory/decided.rs	fence	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	fingerprint	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	head	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
+rust/crates/typed-memory/src/memory/decided.rs	install_decided	shell	Maps admission to typed refusals, checks the pin fence and is_behind before resolving erases, then uses successor and can_install on the resolved head before reserving, staging and committing under the family ledger.
 rust/crates/typed-memory/src/memory/decided.rs	invalid	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	of	shell	thin decided-submit shell delegating coherence, install-gate, pin-fence and cover rules to decided_step
 rust/crates/typed-memory/src/memory/decided.rs	own_erasures	shell	Hands out the erases of an applied record that has any.
