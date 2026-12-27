@@ -33091,14 +33091,14 @@
         "rtdb_domain::cell::routing::Cell::place": "rust/crates/domain/src/cell/routing.rs",
         "rtdb_domain::cell_account::AccountId::as_str": "rust/crates/domain/src/cell_account.rs",
         "rtdb_domain::cell_account::AccountId::parse": "rust/crates/domain/src/cell_account.rs",
-        "rtdb_domain::claim::claim_step::batch": "rust/crates/domain/src/claim_step.rs",
-        "rtdb_domain::claim::claim_step::bounded": "rust/crates/domain/src/claim_step.rs",
-        "rtdb_domain::claim::claim_step::combine": "rust/crates/domain/src/claim_step.rs",
-        "rtdb_domain::claim::claim_step::empty": "rust/crates/domain/src/claim_step.rs",
-        "rtdb_domain::claim::claim_step::exceeds_limit": "rust/crates/domain/src/claim_step.rs",
-        "rtdb_domain::claim::claim_step::extend": "rust/crates/domain/src/claim_step.rs",
-        "rtdb_domain::claim::claim_step::iid_read": "rust/crates/domain/src/claim_step.rs",
-        "rtdb_domain::claim::claim_step::merge": "rust/crates/domain/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::batch": "rust/crates/query/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::bounded": "rust/crates/query/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::combine": "rust/crates/query/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::empty": "rust/crates/query/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::exceeds_limit": "rust/crates/query/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::extend": "rust/crates/query/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::iid_read": "rust/crates/query/src/claim_step.rs",
+        "rtdb_query::claim::claim_step::merge": "rust/crates/query/src/claim_step.rs",
         "rtdb_domain::claim::footprint::claim_step::at_capacity": "rust/crates/domain/src/claim/claim_step.rs",
         "rtdb_domain::claim::footprint::claim_step::bad_range": "rust/crates/domain/src/claim/claim_step.rs",
         "rtdb_domain::claim::footprint::claim_step::bound_size": "rust/crates/domain/src/claim/claim_step.rs",
@@ -34599,50 +34599,50 @@
           "replace": "    room_for_zone(len) && len < 63\n"
         },
         "w24_c14_claim_batch": {
-          "function": "rtdb_domain::claim::claim_step::batch",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::batch",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    if exceeds_limit(count, limit) { Batch::Table } else { Batch::Rows(rows) }\n",
           "replace": "    Batch::Rows(rows)\n"
         },
         "w24_c14_claim_bounded": {
-          "function": "rtdb_domain::claim::claim_step::bounded",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::bounded",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    if empty(new.1) { Merge::Keep } else { combine(old.0, new.0, old.1) }\n",
           "replace": "    combine(old.0, new.0, old.1)\n"
         },
         "w24_c14_claim_combine": {
-          "function": "rtdb_domain::claim::claim_step::combine",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::combine",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    if empty(held) { Merge::Take(new) } else { Merge::Union(old, new) }\n",
           "replace": "    Merge::Take(new)\n"
         },
         "w24_c14_claim_empty": {
-          "function": "rtdb_domain::claim::claim_step::empty",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::empty",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    count == 0\n",
           "replace": "    count == 1\n"
         },
         "w24_c14_claim_exceeds_limit": {
-          "function": "rtdb_domain::claim::claim_step::exceeds_limit",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::exceeds_limit",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    limit < count\n",
           "replace": "    limit <= count\n"
         },
         "w24_c14_claim_extend": {
-          "function": "rtdb_domain::claim::claim_step::extend",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::extend",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    match read { Some(new) => bounded(old, new), None => Merge::Database }\n",
           "replace": "    match read { Some(new) => bounded(old, new), None => Merge::Keep }\n"
         },
         "w24_c14_claim_iid_read": {
-          "function": "rtdb_domain::claim::claim_step::iid_read",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::iid_read",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    if empty(count) { None } else { Some(batch(rows, count, limit)) }\n",
           "replace": "    Some(batch(rows, count, limit))\n"
         },
         "w24_c14_claim_merge": {
-          "function": "rtdb_domain::claim::claim_step::merge",
-          "file": "rust/crates/domain/src/claim_step.rs",
+          "function": "rtdb_query::claim::claim_step::merge",
+          "file": "rust/crates/query/src/claim_step.rs",
           "find": "    match held { Some(old) => extend(old, read), None => Merge::Keep }\n",
           "replace": "    match held { Some(old) => extend(old, read), None => Merge::Database }\n"
         },

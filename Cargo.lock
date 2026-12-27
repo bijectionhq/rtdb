@@ -4289,6 +4289,7 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-observe",
+ "rtdb-query",
  "rtdb-reclaim",
  "rtdb-reclaim-ledger",
  "rtdb-schema-vocab",
@@ -4400,7 +4401,6 @@ name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
  "logkeeper-law",
- "parking_lot",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -5634,6 +5634,7 @@ dependencies = [
  "rtdb-net",
  "rtdb-observe",
  "rtdb-pg-codec",
+ "rtdb-schema-vocab",
  "rtdb-scratch",
  "rtdb-session",
  "rtdb-value",

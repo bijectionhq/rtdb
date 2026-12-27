@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::copy_format::CopyFormat;
+use rtdb_schema_vocab::copy_format::CopyFormat;
 use rtdb_plan::{
     AccessMode, ControlAccessOptions, ControlStatement, ControlValue,
     ReadOnlyOptions, ReadWriteOptions, ResetTarget, SourceSpan, TransactionOptions,

@@ -1029,7 +1029,7 @@ rust/crates/columnar/src/conform.rs	rust/crates/columnar	kernel	30	0	0	5	0	0	0	2
 rust/crates/columnar/src/conform/conform_step.rs	rust/crates/columnar	kernel	11	11	0	0	0	0	0	0	0	0	11	0	w19_c04_steps
 rust/crates/columnar/src/conform/physical.rs	rust/crates/columnar	kernel+test	63	0	0	2	0	0	0	59	1	1	0	0	-
 rust/crates/columnar/src/conform/physical/physical_step.rs	rust/crates/columnar	kernel	15	15	0	0	0	0	0	0	0	0	15	0	w13_c04_steps
-rust/crates/columnar/src/copy_format.rs	rust/crates/columnar	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
+rust/crates/schema-vocab/src/copy_format.rs	rust/crates/columnar	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/columnar/src/decimal.rs	rust/crates/columnar	kernel+test	14	0	0	0	0	0	0	13	1	0	0	0	-
 rust/crates/columnar/src/decimal/decimal_step.rs	rust/crates/columnar	kernel+test	11	7	0	0	0	0	0	0	3	1	7	0	w20_c02_steps
 rust/crates/columnar/src/declared_places.rs	rust/crates/columnar	kernel+test	4	1	0	0	0	0	0	0	2	1	1	0	declared_places
@@ -1294,8 +1294,8 @@ rust/crates/domain/src/cell/ownership.rs	rust/crates/domain	kernel	2	2	0	0	0	0	0
 rust/crates/domain/src/cell/routing.rs	rust/crates/domain	kernel	7	6	0	0	0	0	0	0	0	1	6	0	placement_intervals;w21_c02_steps;w21_c03_steps;w25_c09_steps
 rust/crates/domain/src/cell_account.rs	rust/crates/domain	kernel+test	6	0	0	1	0	0	0	2	1	2	0	0	-
 rust/crates/domain/src/cell_step.rs	rust/crates/domain	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w25_c09_steps
-rust/crates/domain/src/claim.rs	rust/crates/domain	kernel+test	9	0	0	1	0	0	0	5	3	0	0	0	-
-rust/crates/domain/src/claim_step.rs	rust/crates/domain	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c14_steps
+rust/crates/query/src/claim.rs	rust/crates/domain	kernel+test	9	0	0	1	0	0	0	5	3	0	0	0	-
+rust/crates/query/src/claim_step.rs	rust/crates/domain	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w24_c14_steps
 rust/crates/domain/src/erase_observation.rs	rust/crates/domain	kernel	5	3	0	0	0	0	0	0	0	2	3	0	analytical_admission;erase_evidence;w20_c01_steps
 rust/crates/domain/src/erasure_assurance.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/domain/src/liveness.rs	rust/crates/domain	kernel+test	6	2	3	0	0	0	0	0	1	0	5	0	change_images;claim_step;contributor_page

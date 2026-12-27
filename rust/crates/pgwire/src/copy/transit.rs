@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow_schema::Schema;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::copy_format::CopyFormat;
+use rtdb_schema_vocab::copy_format::CopyFormat;
 use rtdb_pg_codec::transit::{DecodedTransit, TransitCodec};
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{logical::{ListKind, LogicalType}, error::Result, ordered::StructFields, id::TableRef, value::Value};

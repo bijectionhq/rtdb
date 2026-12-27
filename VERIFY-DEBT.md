@@ -11292,3 +11292,6 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 
 - **refactor(entropy): separate simulation scope and failure values from the runtime (unverified)**
   Owes `cargo test --locked -p rtdb-buggify -p rtdb-effects -p rtdb-crypto -p rtdb-seal -p rtdb-token-issuer -p rtdb-record-payload`, DST guards, host-effects mutants and proof remapping for entropy_message.
+
+- **refactor(foundation): move claim accumulation, copy formats and parameter validation to their owners (unverified)**
+  Owes `cargo test --locked -p rtdb-query claim`, `cargo test --locked -p rtdb-columnar client_input`, COPY and nested parameter tests, and claim and coercion proofs.

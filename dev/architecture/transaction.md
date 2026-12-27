@@ -376,7 +376,7 @@ There it bounds how long an undecided commit is sent again.
 In pgwire it also ends the statement: `SessionState::begin_statement` starts a `StatementTime`, which cancels the token `SessionState::work` when it runs out and waits for the statement to end by itself.
 Flight SQL and native calls take the node's `statementTimeout` in `rtdb_grpc::deadline`, where `rtdb_value::ending::first_limit` picks the shorter of it and `grpc-timeout`.
 `rtdb_value::ending::ended` says what a statement is told that was stopped.
-`rtdb_domain::claim::ClaimReads` accumulates the transaction's bounded read footprint across its base and staged overlays.
+`rtdb_query::claim::ClaimReads` accumulates the transaction's bounded read footprint across its base and staged overlays.
 `SessionState` retains a funded `ReadFloor` keyed by database identity and advances it with the identity and position carried by the acknowledged submission.
 `SessionState::image` carries the floor, settings and SQL PREPARE definitions in `SessionImage`, and restore takes the per-database maximum even for databases the node does not currently hold.
 Each SQL PREPARE records its source, binding search path and timezone, and the receiving session can bind its logical plan on first use.

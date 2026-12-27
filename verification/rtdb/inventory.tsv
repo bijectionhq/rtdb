@@ -2467,8 +2467,8 @@ rust/crates/domain/src/cell/routing.rs	w25_c09_steps	verus	keep	r-w1-core	W25-C0
 rust/crates/domain/src/cell_account.rs	operator_names	verus	keep	r-w1-core	Operator names, accounts and build revisions admit exactly their byte grammars (operator_names)	inferred	active
 rust/crates/domain/src/cell_bound_step.rs	w27_c16_steps	verus	keep	r-w1-core	W27-C16: Flight SQL shutdown, document scoring, keeper probes, canonical cell bounds, removal pace and reclaim permissions. (w27_c16_steps)	design	active
 rust/crates/domain/src/cell_step.rs	w25_c09_steps	verus	keep	r-w1-core	W25-C09: Pure decisions for certificate ends, served claims, spatial operators, unheld segments, entity history builds and row cells. (w25_c09_steps)	design	active
-rust/crates/domain/src/claim.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	inferred	active
-rust/crates/domain/src/claim.rs	w24_c14_steps	verus	keep	r-w1-core	W24-C14: Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases. (w24_c14_steps)	inferred	active
+rust/crates/query/src/claim.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	inferred	active
+rust/crates/query/src/claim.rs	w24_c14_steps	verus	keep	r-w1-core	W24-C14: Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases. (w24_c14_steps)	inferred	active
 rust/crates/domain/src/claim/claim_step.rs	w24_c18_steps	verus	keep	r-w1-core	W24-C18: Pure decisions for held copies, storage roots, late erases, persisted edits, family images and claim footprints. (w24_c18_steps)	design	active
 rust/crates/domain/src/claim/claim_step.rs	w25_c15_steps	verus	keep	r-w1-core	W25-C15: Claim bounds, desk replies, zone masks, codec diagnostics, parked retention and custody mutations. (w25_c15_steps)	design	active
 rust/crates/domain/src/claim/footprint.rs	claim_limits	verus	keep	r-w1-core	Per-table coarsening and inclusive byte limits for transaction read footprints (claim_limits)	inferred	active
@@ -2478,7 +2478,7 @@ rust/crates/domain/src/claim/footprint/limits.rs	claim_limits	verus	keep	r-w1-co
 rust/crates/domain/src/claim/footprint/limits.rs	w24_c18_steps	verus	keep	r-w1-core	Shared table admission at the claim boundary (w24_c18_steps)	design	active
 rust/crates/domain/src/claim/footprint/limits.rs	w25_c15_steps	verus	keep	r-w1-core	Inclusive limits for raw ranges and encoded claims (w25_c15_steps)	design	active
 rust/crates/domain/src/claim/footprint/range.rs	w25_c15_steps	verus	keep	r-w1-core	Index bounds use stored byte order and each surviving region pays for its full JSON encoding (w25_c15_steps)	design	active
-rust/crates/domain/src/claim_step.rs	w24_c14_steps	verus	keep	r-w1-core	W24-C14: Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases. (w24_c14_steps)	design	active
+rust/crates/query/src/claim_step.rs	w24_c14_steps	verus	keep	r-w1-core	W24-C14: Pure decisions for BM25 terms, record refusals, read footprints, point routes, staged marker reads and partition bases. (w24_c14_steps)	design	active
 rust/crates/domain/src/cut_selection.rs	basis_selection	verus	keep	r-w2-fold	Shared input of basis_selection: whether a cut lies in the retained interval of a view	inferred	active
 rust/crates/domain/src/cut_selection.rs	cut_view	verus	keep	r-w4-query	RTDB.Read.CutView	design	active
 rust/crates/domain/src/cut_selection.rs	epoch_step	verus	keep	r-w4-query	Shared input of epoch_step: the one selection that compares an epoch	design	active

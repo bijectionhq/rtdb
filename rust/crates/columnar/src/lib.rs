@@ -86,7 +86,7 @@ mod values_funded;
 
 pub use cell::{ArrowCell, lendable_list_child};
 pub use raw_cell::{Cells, Raw};
-pub use client_input::{validate_client_columns, validate_client_parameters};
+pub use client_input::validate_client_columns;
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
 pub use decimal::{map_schema_fields, validate_projected_decimals};
 pub use entity_id::{EntityIdRef, read_entity_id, read_owned_entity_id};
@@ -213,7 +213,6 @@ pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_value::error
 #[cfg(test)]
 mod batch_contract;
 
-pub mod copy_format;
 
 
 pub mod frame_digest;

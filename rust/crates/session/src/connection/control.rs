@@ -10,7 +10,7 @@ use rtdb_query::{QueryAdmission, QueryContext, QueryCursor};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_tx_contract::transaction_api::submission::UserMetadata;
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
-use {rtdb_value::id::TableRef, rtdb_columnar::copy_format::CopyFormat};
+use {rtdb_value::id::TableRef, rtdb_schema_vocab::copy_format::CopyFormat};
 use tokio_util::sync::CancellationToken;
 
 use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}};
@@ -694,7 +694,7 @@ fn progress_asked(statement: &ControlStatement) -> ProgressAsked {
 /// The values of a caller as SQL reads them. Arrow arguments are read in place.
 fn admitted_values(arguments: Parameters<'_>) -> Result<Option<Vec<Value>>> {
     let Parameters::Values(values) = arguments else { return Ok(None) };
-    rtdb_columnar::validate_client_parameters(values)?;
+    rtdb_value::client_input::validate_client_parameters(values)?;
     values.iter().cloned().map(|mut value| {
         rtdb_columnar::admit_execution_value(&mut value)?;
         Ok(value)

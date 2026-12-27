@@ -12,7 +12,7 @@ pub use control_modes::{AccessMode, ControlCommitMode, DiscardTarget};
 use crate::{Expr, Identifier};
 use serde::{Deserialize, Serialize};
 use rtdb_value::error::Result;
-use rtdb_columnar::copy_format::CopyFormat;
+use rtdb_schema_vocab::copy_format::CopyFormat;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlValue<E = Expr> {

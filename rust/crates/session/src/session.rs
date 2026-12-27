@@ -76,7 +76,7 @@ impl Session {
     }
 
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        rtdb_columnar::validate_client_parameters(&arguments)?;
+        rtdb_value::client_input::validate_client_parameters(&arguments)?;
         let cancellation = self.state.cancellation().clone();
         let mut basis = self.state.read_basis().await?;
         let parsed = crate::statement::one_statement(sql, self.state.service.memory())?;
@@ -93,7 +93,7 @@ impl Session {
         prepared.execute_column_rows(context, arguments).await
     }
     pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        rtdb_columnar::validate_client_parameters(&arguments)?;
+        rtdb_value::client_input::validate_client_parameters(&arguments)?;
         let cancellation = self.state.cancellation().clone();
         let basis = self.state.read_basis().await?;
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();

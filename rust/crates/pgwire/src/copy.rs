@@ -11,7 +11,7 @@ use rtdb_session::host::SessionHost;
 use rtdb_session::{session::TransactionStatus, txn::Lone};
 use rtdb_pg_codec::Format;
 use rtdb_scratch::{ScratchReader, ScratchRegion, ScratchWriter};
-use rtdb_columnar::copy_format::CopyFormat;
+use rtdb_schema_vocab::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{ending::WriteState, error::{Anomaly, Result}, id::TableRef};
 use tokio_util::sync::CancellationToken;

@@ -10994,11 +10994,11 @@ rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an a
 rust/crates/domain/src/cell.rs	unit_prefix	shell	the prefix of Home or the number of the cell (shells/home-unit-prefix.json)
 rust/crates/domain/src/cell_account.rs	parse	shell	operator-names checks the account grammar, unmodified text and ACCOUNT_ID refusal
 rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks the entire account is handed to parse
-rust/crates/domain/src/claim.rs	default	shell	constructs an empty bounded footprint under the transaction mutex
-rust/crates/domain/src/claim.rs	record	shell	applies the merge plan under the footprint lock and normalizes the selected regions
-rust/crates/domain/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock
-rust/crates/domain/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
-rust/crates/domain/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
+rust/crates/query/src/claim.rs	default	shell	constructs an empty bounded footprint under the transaction mutex
+rust/crates/query/src/claim.rs	record	shell	applies the merge plan under the footprint lock and normalizes the selected regions
+rust/crates/query/src/claim.rs	record_database	shell	installs the database-wide footprint under the transaction lock
+rust/crates/query/src/claim.rs	record_iids	shell	claim-reads binds the table and every standing row to iid_read and the shared recorder
+rust/crates/query/src/claim.rs	record_table	shell	claim-reads checks one whole-table region goes to the same recorder
 rust/crates/domain/src/claim/footprint.rs	encoded_len	shell	claim-reads checks that the JSON is written whole before its length is taken
 rust/crates/domain/src/claim/footprint.rs	finish_footprint	shell	claim-reads binds the precise and the coarse claims to claim_step::bounded after each was measured
 rust/crates/domain/src/claim/footprint.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
