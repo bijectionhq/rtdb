@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::catalog::entry::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_schema_vocab::index_declaration::IndexDeclaration;
-use rtdb_value::{built_in_schema::BuiltInSchema, error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, key_id::UNITS};
+use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{PlacementClass, TableRef, survives_restore}, key_id::UNITS}};
 use rtdb_domain::typed_tables::{is_parent_table, is_units, untyped_may_write};
 use serde::{Deserialize, Serialize};
 use id_rule::Adoption;

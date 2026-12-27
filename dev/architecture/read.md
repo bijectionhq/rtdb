@@ -78,7 +78,7 @@ Only true passes. An input prefix cannot precede a residual. Fallible operations
 The [row finish operators](../../rust/crates/typed-memory/src/memory/relations/finish.rs) admit integer, text and Boolean scalars and reject incompatible operands even for empty inputs.
 They retain projected columns with leases and charge scalar scratch to the statement.
 A SQL window stably orders each partition by a non-null integer key and scatters results to the original row ordinals.
-Equal keys are peers. Ranking counts preceding rows or peer groups. Navigation uses the same [partition targets](../../rust/crates/value/src/window_target.rs) as columnar execution.
+Equal keys are peers. Ranking counts preceding rows or peer groups. Navigation uses the same [partition targets](../../rust/crates/scalar/src/window_target.rs) as columnar execution.
 The through-current-key range frame advances the ordinary group accumulators once per row and narrows exact integer sums once per peer group.
 An out-of-range answer refuses the window. This ordered, occurrence-preserving frame differs from complete-row deduplication and compacted rank.
 A [shared account](../../rust/crates/typed/src/workspace.rs) funds the retained relational state until the answer drops.

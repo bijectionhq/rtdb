@@ -6,24 +6,7 @@ use num_rational::Ratio;
 use num_traits::ToPrimitive;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
 use rtdb_plan::EmissionMode;
-use rtdb_value::{
-    decimal_float::decimal_bytes_to_f64,
-    decimal_text::decimal_text,
-    division,
-    error::Result,
-    errors::OVERFLOW_ERROR,
-    exact_sum::{CoefficientSum, LinearSum, Total},
-    uri::UriParts,
-    extremum::replaces,
-    junction,
-    sum_total,
-    logical::{LogicalType, ScalarType, TimeUnit},
-    order::compare_extremum_values,
-    percentile,
-    scalar_order,
-    value::Value,
-    zone::ZoneId,
-};
+use {rtdb_value::{decimal_float::decimal_bytes_to_f64, decimal_text::decimal_text, division, error::Result, errors::OVERFLOW_ERROR, exact_sum::{CoefficientSum, LinearSum, Total}, uri::UriParts, extremum::replaces, sum_total, logical::{LogicalType, ScalarType, TimeUnit}, order::compare_extremum_values, percentile, scalar_order, value::Value, zone::ZoneId}, rtdb_lang::junction};
 
 use crate::aggregate_types::{IntegerResult, integer_result};
 use crate::reduction_step::{
@@ -351,7 +334,7 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    /// Folds one boolean into EVERY (`every`) or ANY through the verified step (`rtdb_value::junction::joins`). NULLs
+    /// Folds one boolean into EVERY (`every`) or ANY through the verified step (`rtdb_lang::junction::joins`). NULLs
     /// and non-boolean inputs never reach it: the caller skips the first and refuses the second.
     pub fn reduce_boolean(&mut self, value: bool, every: bool) -> Result<()> {
         let previous = match self.accumulator {

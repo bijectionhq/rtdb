@@ -13,7 +13,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-index/verus", "rtdb-schema-vocab/verus", "rtdb-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-columnar/verus", "rtdb-domain/verus", "rtdb-fold-core/verus", "rtdb-format/verus", "rtdb-history/verus", "rtdb-index/verus", "rtdb-reclaim/verus", "rtdb-schema-vocab/verus", "rtdb-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 arrow-array.workspace = true
@@ -29,9 +29,11 @@ rtdb-domain.workspace = true
 rtdb-effects.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-format.workspace = true
+rtdb-history.workspace = true
 rtdb-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-layout.workspace = true
+rtdb-reclaim.workspace = true
 rtdb-schema-vocab.workspace = true
 rtdb-scratch.workspace = true
 rtdb-store.workspace = true

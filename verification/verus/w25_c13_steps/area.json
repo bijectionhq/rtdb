@@ -5,7 +5,7 @@
     "rust/crates/cell/src/lifecycle/ledger_loss.rs",
     "rust/crates/host/src/tracing.rs",
     "rust/crates/query-operators/src/list_collection.rs",
-    "rust/crates/value/src/unit_evidence.rs",
+    "rust/crates/reclaim/src/unit_evidence.rs",
     "rust/crates/adapter-server/src/protocol/database.rs"
   ],
   "flags": [
@@ -53,18 +53,18 @@
     "proof::disposal_step::unknown_evidence": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::bind_observation": "rust/crates/reclaim/src/disposal_step.rs",
     "proof::disposal_step::bind_read": "rust/crates/reclaim/src/disposal_step.rs",
-    "proof::unit_evidence::unit_evidence_step::clean_file": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::unit_evidence_step::damaged_file": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::unit_evidence_step::completed_read": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::unit_evidence_step::pending": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::unit_evidence_step::answered": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::unit_evidence_step::settles_search": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::unit_evidence_step::blocks_writes": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::unit_evidence_step::rows_read": "rust/crates/value/src/unit_evidence_step.rs",
-    "proof::unit_evidence::evidence": "rust/crates/value/src/unit_evidence.rs",
-    "proof::unit_evidence::holds_writes": "rust/crates/value/src/unit_evidence.rs",
-    "proof::unit_evidence::of_rows": "rust/crates/value/src/unit_evidence.rs",
-    "proof::unit_evidence::settles": "rust/crates/value/src/unit_evidence.rs",
+    "proof::unit_evidence::unit_evidence_step::clean_file": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::damaged_file": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::completed_read": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::pending": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::answered": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::settles_search": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::blocks_writes": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::unit_evidence_step::rows_read": "rust/crates/reclaim/src/unit_evidence_step.rs",
+    "proof::unit_evidence::evidence": "rust/crates/reclaim/src/unit_evidence.rs",
+    "proof::unit_evidence::holds_writes": "rust/crates/reclaim/src/unit_evidence.rs",
+    "proof::unit_evidence::of_rows": "rust/crates/reclaim/src/unit_evidence.rs",
+    "proof::unit_evidence::settles": "rust/crates/reclaim/src/unit_evidence.rs",
     "proof::laws::an_unobserved_range_cannot_excuse_a_drop": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::the_bound_ledger_is_excluded_from_the_inherited_search": "verification/verus/w25_c13_steps/laws.rs",
     "proof::laws::a_parent_read_consumes_exactly_one_fork": "verification/verus/w25_c13_steps/laws.rs",
@@ -714,14 +714,14 @@
       "defect": "Sets a clean file aside.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    Evidence::Judged\n",
           "replace": "    Evidence::Aside\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "clean_file",
           "category": "postcondition not satisfied"
         }
@@ -731,14 +731,14 @@
       "defect": "Retries permanent damage.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    Evidence::Aside\n",
           "replace": "    Evidence::Again\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "damaged_file",
           "category": "postcondition not satisfied"
         }
@@ -748,14 +748,14 @@
       "defect": "Reverses the outcome of a complete read.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    if damaged { damaged_file() } else { clean_file() }\n",
           "replace": "    if damaged { clean_file() } else { damaged_file() }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "completed_read",
           "category": "postcondition not satisfied"
         }
@@ -765,14 +765,14 @@
       "defect": "Confuses damage and an unanswered read.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    matches!(evidence, Evidence::Again)\n",
           "replace": "    matches!(evidence, Evidence::Aside)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "pending",
           "category": "postcondition not satisfied"
         }
@@ -782,14 +782,14 @@
       "defect": "Uses a pending read as a decision.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    if pending(evidence) { None } else { Some(decision) }\n",
           "replace": "    if pending(evidence) { Some(decision) } else { None }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "answered",
           "category": "postcondition not satisfied"
         }
@@ -799,14 +799,14 @@
       "defect": "Treats an unanswered search as complete.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    matches!(answer, Some(true))\n",
           "replace": "    !matches!(answer, Some(false))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "settles_search",
           "category": "postcondition not satisfied"
         }
@@ -816,14 +816,14 @@
       "defect": "Releases writes on a pending read.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    !matches!(answer, Some(false))\n",
           "replace": "    matches!(answer, Some(true))\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "blocks_writes",
           "category": "postcondition not satisfied"
         }
@@ -833,14 +833,14 @@
       "defect": "Judges a completed file with damage.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "find": "    completed_read(damage.is_some())",
           "replace": "    completed_read(damage.is_none())"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/unit_evidence_step.rs",
+          "file": "rust/crates/reclaim/src/unit_evidence_step.rs",
           "function": "rows_read",
           "category": "postcondition not satisfied"
         }

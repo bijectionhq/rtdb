@@ -11,34 +11,34 @@
     "production"
   ],
   "required_functions": {
-    "proof::production::lead": "rust/crates/value/src/window_target.rs",
-    "proof::production::lag": "rust/crates/value/src/window_target.rs",
-    "proof::production::lead_run_end": "rust/crates/value/src/window_target.rs",
-    "proof::production::lag_run_start": "rust/crates/value/src/window_target.rs",
-    "proof::production::row_number": "rust/crates/value/src/window_target.rs",
-    "proof::production::compare_candidate": "rust/crates/value/src/window_target.rs",
-    "proof::production::takes_candidate": "rust/crates/value/src/window_target.rs",
-    "proof::production::lead_refuses": "rust/crates/value/src/window_target.rs",
-    "proof::production::run_span": "rust/crates/value/src/window_target.rs"
+    "proof::production::lead": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::lag": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::lead_run_end": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::lag_run_start": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::row_number": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::compare_candidate": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::takes_candidate": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::lead_refuses": "rust/crates/scalar/src/window_target.rs",
+    "proof::production::run_span": "rust/crates/scalar/src/window_target.rs"
   },
   "controls": {
     "window_inverts_arrival": {
       "defect": "A later row beats an earlier row with equal numeric keys.",
-      "mutate": [{"file": "rust/crates/value/src/window_target.rs", "find": "else if candidate < cutoff { Order::Less }", "replace": "else if candidate > cutoff { Order::Less }"}],
-      "expect": [{"file": "rust/crates/value/src/window_target.rs", "function": "compare_candidate", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/scalar/src/window_target.rs", "find": "else if candidate < cutoff { Order::Less }", "replace": "else if candidate > cutoff { Order::Less }"}],
+      "expect": [{"file": "rust/crates/scalar/src/window_target.rs", "function": "compare_candidate", "category": "postcondition not satisfied"}]
     },
     "window_replaces_on_tie": {
       "defect": "Replace the worst row of a full partition with a later tie.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "if held == limit { held != 0 && better } else { held < limit }",
           "replace": "if held == limit { held != 0 } else { held < limit }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "takes_candidate",
           "category": "postcondition not satisfied"
         }
@@ -48,14 +48,14 @@
       "defect": "ROW_NUMBER numbers a partition from 0.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "    index - lower + 1\n",
           "replace": "    index - lower\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "row_number",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
       "defect": "LEAD reads the first row after the partition.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "        Some(target) => if target < upper { Some(target) } else { None },",
           "replace": "        Some(target) => if target <= upper { Some(target) } else { None },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "lead",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +82,14 @@
       "defect": "LAG reads a row before the partition.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "    if offset <= index && lower <= index - offset { Some(index - offset) } else { None }",
           "replace": "    if offset <= index { Some(index - offset) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "lag",
           "category": "postcondition not satisfied"
         }
@@ -99,19 +99,19 @@
       "defect": "LAG reads the row after the target.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "    if offset <= index && lower <= index - offset { Some(index - offset) } else { None }",
           "replace": "    if offset <= index && lower <= index - offset { Some(index - offset + 1) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "lag",
           "category": "possible arithmetic underflow/overflow"
         },
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "lag",
           "category": "postcondition not satisfied"
         }
@@ -121,14 +121,14 @@
       "defect": "A LEAD span reads one row past the partition end.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "        Some(limit) => if limit <= start { start } else if limit < end { limit } else { end },\n        None => start,",
           "replace": "        Some(limit) => if limit <= start { start } else if limit < end { limit + 1 } else { end },\n        None => start,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "lead_run_end",
           "category": "postcondition not satisfied"
         }
@@ -138,14 +138,14 @@
       "defect": "A LAG span whose bound overflows reads every row instead of none.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "        None => end,",
           "replace": "        None => start,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "lag_run_start",
           "category": "postcondition not satisfied"
         }
@@ -155,14 +155,14 @@
       "defect": "A LEAD target at exactly the largest signed 64-bit position is refused.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "        Some(target) => target > 9223372036854775807,",
           "replace": "        Some(target) => target >= 9223372036854775807,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "lead_refuses",
           "category": "postcondition not satisfied"
         }
@@ -172,19 +172,19 @@
       "defect": "A LEAD run is judged by its first row, so its last rows may read past the partition.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "        match last.checked_add(offset) {",
           "replace": "        match start.checked_add(offset) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "run_span",
           "category": "assertion failed"
         },
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "run_span",
           "category": "postcondition not satisfied"
         }
@@ -194,19 +194,19 @@
       "defect": "A LAG span starts one row late, so every row reads its neighbour's target.",
       "mutate": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "find": "        Some((start - offset, last - offset + 1))",
           "replace": "        Some((start - offset + 1, last - offset + 2))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "run_span",
           "category": "possible arithmetic underflow/overflow"
         },
         {
-          "file": "rust/crates/value/src/window_target.rs",
+          "file": "rust/crates/scalar/src/window_target.rs",
           "function": "run_span",
           "category": "postcondition not satisfied"
         }

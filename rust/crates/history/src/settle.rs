@@ -6,7 +6,7 @@
 //! The rule is Logkeeper's (`logkeeper_law::{join_line, record_at}`), the one Rust copy; this module only carries
 //! `Timestamp(t)`, which is `t` µs, across unchanged.
 
-use crate::timestamp::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 
 /// One line joined into the rest of a record that waits: owed if either is owed, else the later proof's time
 /// ([`logkeeper_law::join_line`]).

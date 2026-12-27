@@ -25,12 +25,7 @@ use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_typed::purge::{DurablePurge, DurableSettlement, ErasureState, FramesHeld, LogHold, LogReview, MemberDischarge, PurgeEvidence, PurgeFacts, Retirement};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{
-    coord::{Cut as Basis, DatabaseId, TimedCut, Version},
-    error::{Anomaly, Result},
-    settle::record_at,
-    timestamp::Timestamp,
-};
+use {rtdb_value::{coord::{Cut as Basis, DatabaseId, TimedCut, Version}, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_history::settle::record_at};
 use uuid::Uuid;
 
 use self::{lost_regions::{LostRegions, outstanding_since}, source_region::{PurgeStanding, purge_standing}};
@@ -193,7 +188,7 @@ impl<'a> ErasureRecords<'a> {
     }
 
     /// The state of the committed erase at `erased`. It is purged only once every line of its receipt settled, and dated
-    /// by the latest of them ([`rtdb_value::settle::record_at`]); until then it is pending.
+    /// by the latest of them ([`rtdb_history::settle::record_at`]); until then it is pending.
     /// The erase's admission time and legal deadline are those its ledger entry recorded before the erase was acknowledged.
     /// Of a family imported from lost regions it says pending and names each that is not stated destroyed, once everything
     /// here is destroyed.

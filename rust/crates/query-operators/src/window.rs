@@ -10,7 +10,7 @@ use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nul
 use rtdb_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use crate::ScalarKey;
 use crate::run_starts;
-use rtdb_value::window_target;
+use rtdb_scalar::window_target;
 
 mod order;
 pub use order::InputOrder;

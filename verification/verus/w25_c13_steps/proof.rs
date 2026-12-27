@@ -10,7 +10,7 @@ mod ledger_loss_step;
 mod tracing_step;
 #[path = "../../../rust/crates/query-operators/src/list_collection_step.rs"]
 mod list_collection_step;
-#[path = "../../../rust/crates/value/src/unit_evidence.rs"]
+#[path = "../../../rust/crates/reclaim/src/unit_evidence.rs"]
 mod unit_evidence;
 #[path = "../../../rust/crates/wire/src/admission_rule.rs"]
 mod admission_rule;

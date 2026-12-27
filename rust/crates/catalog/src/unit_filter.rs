@@ -8,7 +8,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
 use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn, encoded_units}};
 use rtdb_domain::typed_tables::{HELD_POSTING_UNITS, HOLD_ID, ID, TableName, hold_unit, is_held_units, is_units, unit_columns};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, key_id::{KeyId, UNITS, attached}, unit_evidence::{Evidence, Met, evidence, settles}, value::Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::EventOp, key_id::{KeyId, UNITS, attached}, value::Value}, rtdb_reclaim::unit_evidence::{Evidence, Met, evidence, settles}};
 use rtdb_unit_store::unit_store::UnitStore;
 
 use super::{CatalogTrie, proto::publication, unit_set::{UnitSet, fingerprint, read_unit_set}};

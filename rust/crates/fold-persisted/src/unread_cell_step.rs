@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_value::row_fate::{RowFate, RowRead};
+use rtdb_reclaim::row_fate::{RowFate, RowRead};
 
 #[cfg(verus_keep_ghost)]
 verus! {

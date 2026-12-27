@@ -34,12 +34,7 @@ use rtdb_plan::{
     Scan, TableBinding, SystemCatalog,
     SystemRelationId, system_instant_type,
 };
-use rtdb_value::{
-    built_in_schema::BuiltInSchema,
-    error::{Anomaly, Result},
-    id::TableRef,
-    logical::{LogicalType, ScalarType},
-};
+use {rtdb_schema_vocab::built_in_schema::BuiltInSchema, rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::{LogicalType, ScalarType}}};
 
 use crate::{context::QueryContext, invalid, owned_charge};
 

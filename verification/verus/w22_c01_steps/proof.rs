@@ -1,10 +1,11 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_reclaim;
 #[path = "../../../rust/crates/value/src/time/event_op.rs"]
 pub mod event_op;
 pub mod time { pub use crate::event_op::EventOp; }
-#[path = "../../../rust/crates/value/src/row_fate.rs"]
+#[path = "../../../rust/crates/reclaim/src/row_fate.rs"]
 pub mod row_fate;
 #[path = "../../../rust/crates/fold-persisted/src/unread_cell/evidence.rs"]
 pub mod evidence;

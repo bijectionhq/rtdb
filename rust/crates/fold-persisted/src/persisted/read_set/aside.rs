@@ -5,7 +5,7 @@
 //! erase left it. No step has to move a mark along with a version, or to take it back.
 
 use rtdb_format::batch::EventBatch;
-use rtdb_value::row_fate::RowFate;
+use rtdb_reclaim::row_fate::RowFate;
 
 use super::*;
 

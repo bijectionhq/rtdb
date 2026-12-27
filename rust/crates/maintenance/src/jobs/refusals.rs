@@ -37,7 +37,7 @@ mod refusals_step;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Mutex, time::Duration};
 
 use logkeeper_effects::Tick;
-use rtdb_value::{id::TableRef, object::ObjectName, unit_evidence::holds_writes};
+use {rtdb_value::{id::TableRef, object::ObjectName}, rtdb_reclaim::unit_evidence::holds_writes};
 use uuid::Uuid;
 
 use super::refusal_step::{Blame, Wait, blame};
@@ -265,7 +265,7 @@ impl Refusals {
     }
 
     /// The files of `database` that owe their removals without the database refusing writes for them
-    /// ([`rtdb_value::unit_evidence::holds_writes`]).
+    /// ([`rtdb_reclaim::unit_evidence::holds_writes`]).
     pub(super) fn aside(&self, database: Uuid) -> BTreeSet<ObjectName> {
         self.standings().files.iter()
             .filter(|((owner, _), standing)| refusals_step::aside(*owner == database, holds_writes(standing.refused.file.evidence())))

@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use super::Evidence;
+use rtdb_value::Evidence;
 
 #[cfg(verus_keep_ghost)]
 verus! {

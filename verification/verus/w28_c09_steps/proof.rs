@@ -1,8 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
 extern crate self as rtdb_value;
+extern crate self as rtdb_reclaim;
 
-#[path = "../../../rust/crates/value/src/row_fate.rs"]
+#[path = "../../../rust/crates/reclaim/src/row_fate.rs"]
 pub mod row_fate;
 #[path = "../../../rust/crates/cell-due/src/due_kind.rs"]
 mod due_kind;

@@ -10,7 +10,7 @@ set_option linter.unusedSimpArgs false
 
 `spec/log.allium` `UnknownAppendSettlesLive`; `rust/crates/log/src/seat.rs` `Seat::recover_append`, `Seat::settle_live`,
 `Seat::require_live_authority`, `settlement_agrees`; `rust/crates/writer/src/pipeline/seat.rs` `Roll::Resumed`;
-`rust/crates/value/src/settle.rs` (`logkeeper_law::record_at`); `rust/crates/typed/src/purge.rs`
+`rust/crates/history/src/settle.rs` (`logkeeper_law::record_at`); `rust/crates/typed/src/purge.rs`
 `PurgeEvidence::record_at`; `rust/crates/erasure/src/passes/collection.rs` `prune_settled_disposing_children` and
 `rust/crates/reclaim-ledger/src/collection.rs` `finish_disposal`.
 
@@ -598,7 +598,7 @@ def line : Option Nat → Verdict Nat
   | none => .pending
   | some t => .decided t
 
-/-- `logkeeper_law::record_at` (`rtdb_value::settle::record_at`, `PurgeEvidence::record_at`): `none` while a line is
+/-- `logkeeper_law::record_at` (`rtdb_history::settle::record_at`, `PurgeEvidence::record_at`): `none` while a line is
     owed, else the latest time. The Rust fold joins from the left; `max` is associative and commutative, so it is
     this right fold. -/
 def recordAt : List (Option Nat) → Option Nat

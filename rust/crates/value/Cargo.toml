@@ -14,7 +14,7 @@ default = []
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:base64", "dep:half"]
 # Cargo Verus checks this crate with its real dependencies. No other build turns it on. `vstd` is a dependency only in
 # the copy that `verification/verus_workspace.py` makes: named here, every clean machine would clone it.
-verus = ["logkeeper-primitives/verus", "logkeeper-law/verus", "rtdb-scalar/verus"]
+verus = ["logkeeper-primitives/verus", "rtdb-scalar/verus"]
 
 [dependencies]
 logkeeper-primitives.workspace = true
@@ -27,7 +27,6 @@ ciborium.workspace = true
 half = { workspace = true, optional = true }
 imbl.workspace = true
 indexmap.workspace = true
-logkeeper-law.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true

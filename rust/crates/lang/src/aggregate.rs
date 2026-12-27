@@ -149,7 +149,7 @@ fn bool_agg_output(input: &LogicalType) -> Result<LogicalType> {
 
 /// EVERY and ANY read booleans and skip NULLs: an argument whose type admits any other value is a type error when the
 /// statement is bound, and the same refusal guards each executor's runtime input, so no value is ever counted as a
-/// boolean it is not (`rtdb_value::junction`).
+/// boolean it is not (`rtdb_lang::junction`).
 pub fn require_boolean_input(input: &LogicalType) -> Result<()> {
     if input.all_legs_match(|leg| aggregate_step::boolean_leg(
         matches!(leg, LogicalType::Null), matches!(leg, LogicalType::Scalar(ScalarType::Bool)),

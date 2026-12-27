@@ -11,7 +11,7 @@ use rtdb_typed::{
     },
     workspace::{HoldAdmission, RetainedEntry},
 };
-use rtdb_value::window_target::{lag, lead, row_number};
+use rtdb_scalar::window_target::{lag, lead, row_number};
 
 use super::{
     Account, Groups, JoinedRow, Measure, OrderValue, Result, ResultOrder, Rows, ScalarExpr, checked_add_bytes,

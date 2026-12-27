@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::{row_fate::{RowFate, RowRead, row_fate}, time::EventOp};
+use {rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate}, rtdb_value::time::EventOp};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

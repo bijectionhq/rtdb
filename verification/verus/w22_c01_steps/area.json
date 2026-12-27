@@ -40,7 +40,7 @@
     "proof::evidence::projected": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
     "proof::evidence::recover": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
     "proof::evidence::keeps_mark": "rust/crates/fold-persisted/src/unread_cell/evidence.rs",
-    "proof::row_fate::row_fate": "rust/crates/value/src/row_fate.rs",
+    "proof::row_fate::row_fate": "rust/crates/reclaim/src/row_fate.rs",
     "proof::selection_step::precedes": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
     "proof::selection_step::selects_row": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
     "proof::selection_step::takes_version": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",

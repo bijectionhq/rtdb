@@ -19575,6 +19575,8 @@ rust/crates/history/src/row_deadline/armings.rs	snapshot_armings	shell	BTreeMap/
 rust/crates/history/src/section_family/names.rs	is_named	shell	static macro lookup table mapping SectionFamily variants to persisted section names
 rust/crates/history/src/section_family/names.rs	name	shell	static macro lookup table mapping SectionFamily variants to persisted section names
 rust/crates/history/src/section_family/names.rs	of	shell	static macro lookup table mapping SectionFamily variants to persisted section names
+rust/crates/history/src/settle.rs	join_line	shell	logkeeper_law::join_line decides
+rust/crates/history/src/settle.rs	record_at	shell	logkeeper_law::record_at decides
 rust/crates/history/src/unborn.rs	bytes	shell	writes the parts of a receipt in their order
 rust/crates/history/src/unborn.rs	child	shell	reads the names and the id of the database
 rust/crates/history/src/unborn.rs	decode	shell	reads the parts of a receipt in their order; is_whole refuses more bytes
@@ -35617,7 +35619,7 @@ rust/crates/typed-memory/src/memory/relations/finish.rs	literal_kind	shell	admit
 rust/crates/typed-memory/src/memory/relations/finish.rs	narrow	shell	finish_step::int64_sum decides whether a sum fits
 rust/crates/typed-memory/src/memory/relations/finish.rs	number	shell	finish_step::int64_number decides whether a row number fits
 rust/crates/typed-memory/src/memory/relations/finish.rs	partition	shell	walks the peers of one partition; finish_step::run_end and next_rank decide
-rust/crates/typed-memory/src/memory/relations/finish.rs	placed	shell	asks row_number, lag or lead of rtdb_value::window_target for one row
+rust/crates/typed-memory/src/memory/relations/finish.rs	placed	shell	asks row_number, lag or lead of rtdb_scalar::window_target for one row
 rust/crates/typed-memory/src/memory/relations/finish.rs	reduction	shell	names the column and the running measure of an aggregate window
 rust/crates/typed-memory/src/memory/relations/finish.rs	refine	shell	hands the keys of one column to the order
 rust/crates/typed-memory/src/memory/relations/finish.rs	refine_column	shell	hands the keys of a retained column to the order
@@ -40338,8 +40340,6 @@ rust/crates/value/src/scalar_list.rs	value	shell	reads a plain list by its own s
 rust/crates/value/src/schema.rs	behind_schema	shell	words one refusal and its context
 rust/crates/value/src/schema.rs	decode	shell	open_as of the verified frame decides; words its refusals
 rust/crates/value/src/schema.rs	encode	shell	frames what the schema encodes under its name and identity
-rust/crates/value/src/settle.rs	join_line	shell	logkeeper_law::join_line decides
-rust/crates/value/src/settle.rs	record_at	shell	logkeeper_law::record_at decides
 rust/crates/value/src/spatial_geometry.rs	admitted	shell	is_accuracy decides on the bits; words the refusal
 rust/crates/value/src/spatial_geometry.rs	decode	shell	cuts the tag off; layout decides what stands behind it, and measured reads the accuracy
 rust/crates/value/src/spatial_geometry.rs	encode	shell	hands each value with its layout to framed, and a stated accuracy through admitted

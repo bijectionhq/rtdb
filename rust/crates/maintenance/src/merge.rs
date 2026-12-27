@@ -25,7 +25,7 @@ use rtdb_fold_persisted::{PartitionValue, index::Maintained, persisted::{data_to
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
-use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{Anomaly, Result}, id::StatsSeed, row_fate::{RowFate, RowRead, row_fate}, time::EventOp, timestamp::Timestamp};
+use {rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{Anomaly, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp}, rtdb_reclaim::row_fate::{RowFate, RowRead, row_fate}};
 use crate::failure::UnjudgedRow;
 use logkeeper_effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;

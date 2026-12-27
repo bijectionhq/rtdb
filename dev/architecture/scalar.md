@@ -3,6 +3,7 @@
 `rtdb-scalar` holds the pure primitives on which every value of RTDB rests, and which another repository can link without RTDB.
 It is MPL-2.0, has no dependency, and is the lowest crate of Foundation.
 `rtdb-value` depends on it and re-exports its modules, so a crate of RTDB names them through `rtdb_value`.
+`window_target` is the exception: the place of a row in its window is no value, so the two engines that evaluate windows depend on this crate for it.
 A consumer that needs only these primitives, such as Bijection's `crates/value`, depends on `rtdb-scalar` alone.
 
 ## What it owns
@@ -14,6 +15,7 @@ A consumer that needs only these primitives, such as Bijection's `crates/value`,
 | Order of values | `truth`, `native_order`, `key_order`, `scalar_order`, `float_bits`, `float_order`, `decimal_order`, `float_as_decimal`, `extremum` |
 | Exact arithmetic | `arithmetic`, `division`, `nearest_integer`, `whole_part`, `whole_float`, `tens`, `limbs`, `wide`, `decimal_shape`, `decimal_row`, `decimal128`, `sum_total` |
 | Keys of scalars | `scalar_key` |
+| Rows of a window | `window_target` |
 | Text and hashes | `float_text`, `utf8`, `murmur3` |
 
 ## The key of a scalar

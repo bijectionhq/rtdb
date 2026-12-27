@@ -806,7 +806,7 @@ impl ColdEraseSettlement {
         if lines.last().map(|(position, _)| *position) != Some(through.0) {
             return Err(invalid_publication("A cold erase settlement's last line is the erase it settles through"));
         }
-        let Some(at) = rtdb_value::settle::record_at(lines.iter().map(|(_, at)| *at)) else { return Ok(None) };
+        let Some(at) = rtdb_history::settle::record_at(lines.iter().map(|(_, at)| *at)) else { return Ok(None) };
         let proved: Option<Vec<_>> = lines.into_iter().map(|(position, at)| Some((position, at?))).collect();
         Ok(proved.map(|lines| Self { through, lines, at }))
     }
@@ -815,7 +815,7 @@ impl ColdEraseSettlement {
 
     pub fn lines(&self) -> &[(u64, Timestamp)] { &self.lines }
 
-    /// The record's date: its latest line's proof, never earlier (`rtdb_value::settle::record_at`).
+    /// The record's date: its latest line's proof, never earlier (`rtdb_history::settle::record_at`).
     pub fn at(&self) -> Timestamp { self.at }
 
     fn decode(wire: &publication::ColdEraseSettlement) -> Result<Self> {

@@ -65,6 +65,8 @@ mod decimal_digits;
 mod declared_integers;
 pub mod env;
 pub mod functions;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod junction;
 pub mod kernel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod kernel_step;

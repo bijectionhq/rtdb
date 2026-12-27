@@ -13,7 +13,7 @@ use purge_w31_step as report_step;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
-use rtdb_value::settle::{join_line, record_at};
+use rtdb_history::settle::{join_line, record_at};
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 

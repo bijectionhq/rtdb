@@ -39,6 +39,7 @@ mod register;
 pub mod restored_claims;
 pub mod row_deadline;
 mod section_family;
+pub mod settle;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod succession;
 pub mod unborn;

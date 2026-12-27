@@ -30,7 +30,7 @@
     ]
   },
   "logkeeper-join-line": {
-    "caller": "rust/crates/value/src/settle.rs",
+    "caller": "rust/crates/history/src/settle.rs",
     "functions": [
       "join_line"
     ]
@@ -67,7 +67,7 @@
     ]
   },
   "logkeeper-record-at": {
-    "caller": "rust/crates/value/src/settle.rs",
+    "caller": "rust/crates/history/src/settle.rs",
     "functions": [
       "record_at"
     ]
