@@ -36,6 +36,7 @@ pub(crate) enum Probe {
 pub(crate) enum ReadProbe { RequestBytes, Selectors, RefusalWork, Unwitnessed, Join }
 pub(crate) enum SubmitProbe { RefusalWork, RecipeBudget }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HostedCase {
     pub const ALL: [Self; 9] = [
         Self::ReadRequestBytes, Self::ByteBudgetedSelectors, Self::ErasedAddress,
