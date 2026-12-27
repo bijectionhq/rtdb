@@ -1259,6 +1259,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "unbound_timer_without_same": {
+      "defect": "`unbound_timer` no longer asks for `same`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "same && unbound\n}",
+          "replace": "unbound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "unbound_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disposed_timer_without_same": {
+      "defect": "`disposed_timer` no longer asks for `same`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "same && !survives\n}",
+          "replace": "!survives\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "disposed_timer",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

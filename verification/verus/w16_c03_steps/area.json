@@ -1015,6 +1015,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "fork_answer_without_child": {
+      "defect": "`fork_answer` no longer asks for `child`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "child && parent\n}",
+          "replace": "parent\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "fork_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard_answer_without_child": {
+      "defect": "`discard_answer` no longer asks for `child`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "child && pool && fence\n}",
+          "replace": "pool && fence\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "discard_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "prepared_child_without_planned": {
+      "defect": "`prepared_child` no longer asks for `planned`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "planned && admitted\n}",
+          "replace": "admitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "prepared_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "founder_reserved_without_owned": {
+      "defect": "`founder_reserved` no longer asks for `owned`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "owned && local\n}",
+          "replace": "local\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "founder_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "remove_unfinished_without_fresh": {
+      "defect": "`remove_unfinished` no longer asks for `fresh`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "find": "fresh && !moving\n}",
+          "replace": "!moving\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/desk/admission/admission_step.rs",
+          "function": "remove_unfinished",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

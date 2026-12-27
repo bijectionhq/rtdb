@@ -328,6 +328,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "queue_successor_while_live": {
+      "defect": "`queue_successor` no longer asks for `!live`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "!live && !pending\n}",
+          "replace": "!pending\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "function": "queue_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "settle_before_gap_inverts_change_presence": {
+      "defect": "`settle_before_gap` compares `changes != 0` with `==` in place of `!=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "find": "advanced || changes != 0\n}",
+          "replace": "advanced || changes == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/pool_feed/page_step.rs",
+          "function": "settle_before_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

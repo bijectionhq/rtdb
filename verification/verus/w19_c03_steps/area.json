@@ -805,6 +805,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retain_entry_without_erased": {
+      "defect": "`retain_entry` no longer asks for `!erased`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "find": "!erased && !retracted",
+          "replace": "!retracted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/patch/patch_step.rs",
+          "function": "retain_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -1479,6 +1479,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "resume_open_without_open": {
+      "defect": "`resume_open` no longer asks for `open`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "open && !quarantined\n}",
+          "replace": "!quarantined\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "resume_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_decided_wants_both_of_scoped_fenced": {
+      "defect": "`drop_decided` wants both sides of `scoped || fenced` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "scoped || fenced\n}",
+          "replace": "scoped && fenced\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "drop_decided",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fenced_batch_ignores_end": {
+      "defect": "`fenced_batch` no longer asks for `last == end`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "last == end && same_chain\n}",
+          "replace": "same_chain\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "fenced_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "loss_header_without_database": {
+      "defect": "`loss_header` no longer asks for `database`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "database && follows && predecessor == cut && successor\n}",
+          "replace": "follows && predecessor == cut && successor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "loss_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

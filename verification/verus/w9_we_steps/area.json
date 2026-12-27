@@ -1487,6 +1487,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "owes_discharge_wants_both_of_root_unsearched": {
+      "defect": "`owes_discharge` wants both sides of `root || unsearched` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "root || unsearched",
+          "replace": "root && unsearched"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "owes_discharge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attests_mask_wants_both_of_audited_passed": {
+      "defect": "`attests_mask` wants both sides of `audited || passed` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "audited || passed\n}",
+          "replace": "audited && passed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "attests_mask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "recovery_confirmed_without_same_digest": {
+      "defect": "`recovery_confirmed` no longer asks for `same_digest`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "same_digest && settled\n}",
+          "replace": "settled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "recovery_confirmed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stable_coverage_without_covered": {
+      "defect": "`stable_coverage` no longer asks for `covered`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "covered && losses && origins",
+          "replace": "losses && origins"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "stable_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "archive_audit_stands_without_passed": {
+      "defect": "`archive_audit_stands` no longer asks for `passed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "passed && same_failures\n}",
+          "replace": "same_failures\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "function": "archive_audit_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -2006,6 +2006,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "release_signer_without_failed": {
+      "defect": "`release_signer` no longer asks for `failed`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "failed && reopened\n}",
+          "replace": "reopened\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "function": "release_signer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arm_retention_at_zero": {
+      "defect": "`arm_retention` no longer asks for `seconds > 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "seconds > 0 && !armed\n}",
+          "replace": "!armed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "function": "arm_retention",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retention_rejects_maximum": {
+      "defect": "`retention_fits` compares `micros <= i64::MAX as u128` with `<` in place of `<=`.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "find": "micros <= i64::MAX as u128",
+          "replace": "micros < i64::MAX as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
+          "function": "retention_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

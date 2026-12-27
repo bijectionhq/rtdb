@@ -2343,6 +2343,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retry_moved_without_moved": {
+      "defect": "`retry_moved` no longer asks for `moved`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "moved && !unknown && rebuilds < limit\n}",
+          "replace": "!unknown && rebuilds < limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "function": "retry_moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publisher_without_deferred_entries": {
+      "defect": "`requires_publisher` no longer asks for `deferred != 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "deferred != 0 && dependencies != 0",
+          "replace": "dependencies != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "function": "requires_publisher",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retain_dependencies_wants_both_of_unknown_damaged": {
+      "defect": "`retain_dependencies` wants both sides of `unknown || damaged` where one suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "unknown || damaged\n}",
+          "replace": "unknown && damaged\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "function": "retain_dependencies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "patch_original_page_without_reached": {
+      "defect": "`patch_original_page` no longer asks for `reached`.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "reached && !overlaid\n}",
+          "replace": "!overlaid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "function": "patch_original_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
