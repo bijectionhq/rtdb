@@ -114,6 +114,7 @@
     "proof::judged::Judged::into_parts": "rust/crates/tx/src/transact/judged.rs",
     "proof::batch::StagedBatch::new": "rust/crates/tx/src/replay/batch.rs",
     "proof::batch::StagedBatch::shared": "rust/crates/tx/src/replay/batch.rs",
+    "proof::batch::StagedBatch::binding": "rust/crates/tx/src/replay/batch.rs",
     "proof::batch::StagedBatch::write": "rust/crates/tx/src/replay/batch.rs",
     "proof::batch::StagedBatch::installable": "rust/crates/tx/src/replay/batch.rs",
     "proof::batch::StagedBatch::settle": "rust/crates/tx/src/replay/batch.rs",

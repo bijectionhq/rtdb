@@ -144,6 +144,7 @@
     "proof::charges::empty": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::add": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::bytes": "rust/crates/tx/src/replay/charges.rs",
+    "proof::charges::Charges::leading": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::len": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::trim": "rust/crates/tx/src/replay/charges.rs",
     "proof::charges::Charges::rollback": "rust/crates/tx/src/replay/charges.rs",
