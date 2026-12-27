@@ -40208,6 +40208,7 @@ rust/crates/typed-model/src/interest.rs	literal_union	shell	the union of the pre
 rust/crates/typed-model/src/interest.rs	matches	shell	interest_step::selects over the place and the filter
 rust/crates/typed-model/src/interest.rs	named_places	shell	projects the named places
 rust/crates/typed-model/src/interest.rs	naming	shell	asks filter::places::naming
+rust/crates/typed-model/src/interest.rs	new	shell	builds the predicate and projects its first membership into an indexed selection
 rust/crates/typed-model/src/interest.rs	own_fields	shell	adds the named columns and the fields of the filter
 rust/crates/typed-model/src/judge.rs	binding_table_named	shell	thin judge shell over verified decision_step and judge submodules
 rust/crates/typed-model/src/judge.rs	bound_table_named	shell	thin judge shell over verified decision_step and judge submodules
@@ -40242,6 +40243,7 @@ rust/crates/typed-model/src/maintained.rs	live_cell	shell	accumulator variant di
 rust/crates/typed-model/src/maintained/coverage.rs	patch_counts	shell	Requires complete evidence, applies count_patch edits to a private map and passes the observation of that map to install_patch.
 rust/crates/typed-model/src/maintained/relational.rs	column	shell	thin maintained-relation shell over verified relational_step and join/group steps
 rust/crates/typed-model/src/maintained/relational.rs	extend	shell	thin maintained-relation shell over verified relational_step and join/group steps
+rust/crates/typed-model/src/maintained/relational.rs	from	shell	maps standard and null-safe join modes to their corresponding key equality variants
 rust/crates/typed-model/src/maintained/relational.rs	key_of_row	shell	thin maintained-relation shell over verified relational_step and join/group steps
 rust/crates/typed-model/src/maintained/relational.rs	left_key	shell	thin maintained-relation shell over verified relational_step and join/group steps
 rust/crates/typed-model/src/maintained/relational.rs	right_column	shell	thin maintained-relation shell over verified relational_step and join/group steps
@@ -40470,7 +40472,9 @@ rust/crates/typed-model/src/query/carry.rs	carry_derived	shell	maps the derived 
 rust/crates/typed-model/src/query/carry.rs	carry_footprints	shell	Maps the caller's witness conversion over component footprints in order.
 rust/crates/typed-model/src/query/carry.rs	carry_pages	shell	Maps the caller's witness conversion over joined pages in order.
 rust/crates/typed-model/src/query/equijoin.rs	cmp_prefix	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
+rust/crates/typed-model/src/query/equijoin.rs	held_bytes	shell	sums the key storage and the resident bytes of each value with saturating byte accounting
 rust/crates/typed-model/src/query/equijoin.rs	key_of	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
+rust/crates/typed-model/src/query/equijoin.rs	new	shell	asks key_of for exact equality and translates the missing-key case into INVALID_PREDICATE
 rust/crates/typed-model/src/query/equijoin.rs	row_key	shell	thin equijoin wrapper delegating window/page/run bounds, right-column gating, on-match emission, key-run accounting, and measure guards to equijoin_step
 rust/crates/typed-model/src/query/fuse.rs	check_components	shell	asks the proved weight rule after the checks of each component
 rust/crates/typed-model/src/query/fuse.rs	check_fuse	shell	passes component bounds, selection equality and continuation membership to fusion rules
@@ -40590,15 +40594,18 @@ rust/crates/typed-model/src/query/spatial.rs	beyond_latitude_band	shell	conserva
 rust/crates/typed-model/src/query/spatial.rs	check_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	check_predicate	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	checked_distance	shell	Passes the measured bits to valid_distance and maps rejection to GeometryRefusal.
+rust/crates/typed-model/src/query/spatial.rs	cover_cell_in	shell	projects cover cell endpoints into leaf ranges for LeafRange::first_meeting
 rust/crates/typed-model/src/query/spatial.rs	distance	shell	Projects a radius to valid_distance or constructs the prepared distance area and propagates geometry errors.
 rust/crates/typed-model/src/query/spatial.rs	first_reach	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	fmt	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	geometry_limit	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	ground_point	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed-model/src/query/spatial.rs	is_region	shell	delegates to the area and spatial_step::area_is_region
 rust/crates/typed-model/src/query/spatial.rs	judge_measured_distance	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	kind	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	leaves	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	matches_value	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
+rust/crates/typed-model/src/query/spatial.rs	new	shell	prepares the requested area before pairing it with the column
 rust/crates/typed-model/src/query/spatial.rs	of	shell	Resolves the spatial projection, prepares its area and builds the covered predicate from the declared filter fields.
 rust/crates/typed-model/src/query/spatial.rs	of_row	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
 rust/crates/typed-model/src/query/spatial.rs	point	shell	thin spatial query wrapper delegating area classification, leaf elevation, continuation clipping, meeting resolution, and geometry guards to spatial_step
@@ -40634,6 +40641,7 @@ rust/crates/typed-model/src/query/spatial_join.rs	nearest_left	shell	Copies the 
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_left_index	shell	Borrows the index from left_ranking on the nearest join shape.
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_refusal	shell	words each fault of a correlated nearest read
 rust/crates/typed-model/src/query/spatial_join.rs	nearest_right	shell	Attaches row identity to a geometry_origin refusal and delegates other values to origin_point before constructing the distance probe.
+rust/crates/typed-model/src/query/spatial_join.rs	stored_region	shell	validates a stored spatial-join left geometry and maps corruption or work limits to STORED_GEOMETRY or LimitExceeded
 rust/crates/typed-model/src/query/staged.rs	additions	shell	Iterates replacement rows and delegates visibility to Row::live_at.
 rust/crates/typed-model/src/query/staged.rs	changes	shell	Zips keys with the same map's values and borrows each replacement.
 rust/crates/typed-model/src/query/staged.rs	check	shell	Applies storage_fits before folding check_series_edit and visiting check_row, forwarding the first error.
@@ -40709,7 +40717,9 @@ rust/crates/typed-model/src/query/tuple_predicate.rs	truth	shell	walks the terms
 rust/crates/typed-model/src/query/vector.rs	requires_exact	shell	compares the recall with one
 rust/crates/typed-model/src/query/vector.rs	resolve	shell	falls back from the request to the declared recall
 rust/crates/typed-model/src/read.rs	attach_memberships	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-model/src/read.rs	check_after	shell	passes the bound cursor context and cut to goes_on and maps rejection to page_ended
 rust/crates/typed-model/src/read.rs	code	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-model/src/read.rs	context	shell	reuses the validated cursor context or hashes the requested context when no cursor was supplied
 rust/crates/typed-model/src/read.rs	coverage	shell	delegates unbounded coverage check to read_step::coverage_is_unbounded
 rust/crates/typed-model/src/read.rs	first	shell	delegates stage failure precedence to read_step::stage_failure_replaces
 rust/crates/typed-model/src/read.rs	from	shell	thin variant projection or dispatch shell over typed enum variants
@@ -40941,9 +40951,11 @@ rust/crates/typed-model/src/seek.rs	expiry_table	shell	thin seek shell delegatin
 rust/crates/typed-model/src/seek.rs	is_on	shell	asks a row for the unit
 rust/crates/typed-model/src/seek.rs	matches	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	named	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
+rust/crates/typed-model/src/seek.rs	of	shell	builds a table reference from the schema, name and suffix of the index
 rust/crates/typed-model/src/seek.rs	ordered_prefix	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	ordered_tuple_key	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	posted_key	shell	forwards one digest and a row key to unit_entry
+rust/crates/typed-model/src/seek.rs	prefix	shell	passes the entry and index columns to aggregate_prefix
 rust/crates/typed-model/src/seek.rs	row_of	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	sought_posting	shell	thin seek shell delegating pure index/window/prefix decisions to verified seek_step
 rust/crates/typed-model/src/seek.rs	suffix	shell	supplies the storage suffix of each built-in index for of and named
@@ -41057,6 +41069,7 @@ rust/crates/typed-model/src/submit.rs	admits_writes_to	shell	thin forwarding she
 rust/crates/typed-model/src/submit.rs	all_guards	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	all_ops	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	answers	shell	thin forwarding shell delegating to its underlying helper or verified rule
+rust/crates/typed-model/src/submit.rs	applied	shell	projects the receipt into submit_step::is_applied
 rust/crates/typed-model/src/submit.rs	asks	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/typed-model/src/submit.rs	at	shell	thin guard or option-projection shell delegating decisions to verified rules
 rust/crates/typed-model/src/submit.rs	batch_digest	shell	thin forwarding shell delegating to its underlying helper or verified rule
@@ -41070,6 +41083,7 @@ rust/crates/typed-model/src/submit.rs	changed_address	shell	thin variant project
 rust/crates/typed-model/src/submit.rs	covers	shell	thin projection, arithmetic or adapter shell within ceiling 8
 rust/crates/typed-model/src/submit.rs	decision_records	shell	sums scheduling records via submit_step::decision_record_total
 rust/crates/typed-model/src/submit.rs	defined	shell	thin variant projection or dispatch shell over typed enum variants
+rust/crates/typed-model/src/submit.rs	definition	shell	borrows the definition from the four schema-carrying mutation variants
 rust/crates/typed-model/src/submit.rs	definitions	shell	thin variant projection or dispatch shell over typed enum variants
 rust/crates/typed-model/src/submit.rs	edits_interests	shell	asks for the operations that edit an interest
 rust/crates/typed-model/src/submit.rs	ends	shell	thin variant projection or dispatch shell over typed enum variants
@@ -41258,6 +41272,7 @@ rust/crates/typed-model/src/summary_witness.rs	valued	shell	reads a column that 
 rust/crates/typed-model/src/view.rs	check	shell	judged decides; maps each fault to its refusal
 rust/crates/typed-model/src/view.rs	columns	shell	projects the columns of each kind of view
 rust/crates/typed-model/src/view.rs	content	shell	has_each_sum and is_top decide; an answer of another kind has no content
+rust/crates/typed-model/src/view.rs	distinct	shell	unpacks the single count measure and projects view_step::counted into DistinctValue
 rust/crates/typed-model/src/view.rs	filter	shell	constructs one equality or null test for each column of the scope
 rust/crates/typed-model/src/view.rs	index	shell	constructs the index of each kind of view
 rust/crates/typed-model/src/view.rs	invalid	shell	constructs the refusal of a view
@@ -41268,12 +41283,16 @@ rust/crates/typed-model/src/view.rs	limit	shell	projects the limit of a top k
 rust/crates/typed-model/src/view.rs	names_scope_again	shell	asks whether a keyed column is one of the scope
 rust/crates/typed-model/src/view.rs	query	shell	misread and is_narrowed decide; constructs the query of one scope
 rust/crates/typed-model/src/view.rs	shape	shell	constructs the shape of the query for each kind of view
+rust/crates/typed-model/src/workspace.rs	admit	shell	asks the meter to judge the charge before holding the admitted bytes
 rust/crates/typed-model/src/workspace.rs	admitted	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/typed-model/src/workspace.rs	checked_add_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
+rust/crates/typed-model/src/workspace.rs	default	shell	constructs a workspace with the operator byte limit
 rust/crates/typed-model/src/workspace.rs	entry_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/typed-model/src/workspace.rs	exhausted	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/typed-model/src/workspace.rs	field_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
 rust/crates/typed-model/src/workspace.rs	fields_bytes	shell	thin workspace-accounting shell delegating hold adjustment and checked arithmetic to workspace_step
+rust/crates/typed-model/src/workspace.rs	headroom	shell	passes meter room, ceiling and held bytes to meter::capped
+rust/crates/typed-model/src/workspace.rs	remaining	shell	reports meter room
 rust/crates/typed/src/filter/leaf.rs	value	shell	Borrows the cell value through Borrow or the scored cell's Cow without copying it.
 rust/crates/unit-store/src/allocation.rs	allocate	shell	names the number that reserve gives; open callees: reserve (this file)
 rust/crates/unit-store/src/allocation.rs	fresh	shell	draws one id
@@ -45454,4 +45473,3 @@ rust/crates/xtql/src/literal.rs	utc_instant	shell	complete abbreviated UTC dates
 rust/crates/xtql/src/literal.rs	value	shell	dispatch scalar EDN forms and tagged values
 rust/crates/xtql/src/literal.rs	within_limit	shell	thin XTQL EDN/literal/cast shell delegating pure validation and variant decisions to verified xtql_step
 rust/crates/xtql/src/literal.rs	zoned_instant	shell	select the requested zone representation after parsing
-rust/crates/typed-model/src/query/spatial_join.rs	stored_region	shell	validates a stored spatial-join left geometry and maps corruption or work limits to STORED_GEOMETRY or LimitExceeded
