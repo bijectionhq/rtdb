@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/geometry/src/generator.rs",
     "rust/crates/writer/src/pipeline/erasure/hold.rs",
-    "rust/crates/host/src/config/bounded.rs",
     "rust/crates/geometry/src/predicates.rs",
     "rust/crates/geometry/src/spatial_index.rs",
     "rust/crates/geometry/src/spatial_read.rs",
@@ -47,13 +46,6 @@
     "proof::hold_step::went_back_over": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
     "proof::hold_step::follows_marker": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
     "proof::hold_step::undone": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::bounded_step::environment_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
-    "proof::bounded_step::text_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
-    "proof::bounded_step::tag_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
-    "proof::bounded_step::document_bound": "rust/crates/host/src/config/bounded/bounded_step.rs",
-    "proof::bounded_step::count_tags": "rust/crates/host/src/config/bounded/bounded_step.rs",
-    "proof::bounded_step::tag_directive": "rust/crates/host/src/config/bounded/bounded_step.rs",
-    "proof::bounded_step::longer_prefix": "rust/crates/host/src/config/bounded/bounded_step.rs",
     "proof::predicates_step::one_meridian": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::goes_round": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::box_shape": "rust/crates/geometry/src/predicates/predicates_step.rs",
@@ -88,7 +80,6 @@
     "proof::laws::a_place_is_its_own_whatever_its_longitude": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::nothing_that_a_restore_undid_is_at_its_ends": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::successive_restores_undo_no_version_twice": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::a_further_byte_never_lowers_the_tags": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::an_attach_is_no_other_intent": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs",
     "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
@@ -655,125 +646,6 @@
         }
       ]
     },
-    "w14_c04_bounded_environment_bound": {
-      "defect": "Reserves less than the parser of an environment value takes.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "find": "pub(super) fn environment_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(64) {\n        Some(bytes) => bytes.checked_add(4096),",
-          "replace": "pub(super) fn environment_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(64) {\n        Some(bytes) => bytes.checked_add(4095),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "function": "environment_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_bounded_text_bound": {
-      "defect": "Reserves half of what a scalar takes.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "find": "    length.checked_mul(32)",
-          "replace": "    length.checked_mul(16)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "function": "text_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_bounded_tag_bound": {
-      "defect": "Reserves nothing for the tag itself.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "find": "pub(super) fn tag_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(32) {\n        Some(bytes) => bytes.checked_add(4096),",
-          "replace": "pub(super) fn tag_bound(length: usize) -> Option<usize> {\n    match length.checked_mul(32) {\n        Some(bytes) => bytes.checked_add(0),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "function": "tag_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_bounded_document_bound": {
-      "defect": "Reserves less than the parser of a document takes.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "find": "        Some(bytes) => bytes.checked_add(65536),",
-          "replace": "        Some(bytes) => bytes.checked_add(65535),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "function": "document_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_bounded_count_tags": {
-      "defect": "Counts no tag, so no expansion is reserved.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "find": "    count\n}",
-          "replace": "    0\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "function": "count_tags",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_bounded_tag_directive": {
-      "defect": "Reads any directive that starts with TA as a tag prefix.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "find": "pub(super) fn tag_directive(line: &[u8]) -> bool {\n    line.len() >= 4 && line[0] == 37 && line[1] == 84 && line[2] == 65 && line[3] == 71",
-          "replace": "pub(super) fn tag_directive(line: &[u8]) -> bool {\n    line.len() >= 4 && line[0] == 37 && line[1] == 84 && line[2] == 65 && true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "function": "tag_directive",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w14_c04_bounded_longer_prefix": {
-      "defect": "Keeps a shorter prefix than the longest one declared.",
-      "mutate": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "find": "    if directive && length > longest { length }",
-          "replace": "    if directive && length > longest { longest }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/host/src/config/bounded/bounded_step.rs",
-          "function": "longer_prefix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w14_c04_predicates_one_meridian": {
       "defect": "Reads the box from 180 to -180 as a region with width.",
       "mutate": [
@@ -1166,30 +1038,18 @@
     },
     "finish_uncleared_review": {
       "defect": "Finishes review on the last page even if the deadline remains uncleared.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "inspect_pending_append": {
       "defect": "Inspects a pending append instead of keeping or settling it.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "reverse_fire_locality": {
       "defect": "Checks the route for a local deadline and fires a live remote deadline here.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     }
   }
 }

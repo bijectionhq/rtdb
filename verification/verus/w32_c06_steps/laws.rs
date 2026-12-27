@@ -1,18 +1,9 @@
 //! Composition laws for the replay of an attachment, the ceiling of an append, and the ends and turns that are judged once.
 
-use crate::{attachment_step as attachment, judge_w32_step as judge, scoped_head_w32_step as head, seat_w32_step as seat};
+use crate::{judge_w32_step as judge, scoped_head_w32_step as head, seat_w32_step as seat};
 use vstd::prelude::*;
 
 verus! {
-
-
-/// The suffix of an admitted root can be counted, and it is empty exactly where the attachment opens live.
-proof fn an_admitted_root_has_a_suffix(generation: u64, through: u64, stated: u64, end: u64)
-    requires attachment::admissible(generation, through, stated, end),
-    ensures through <= end, attachment::has_suffix(through, end) <==> end - through > 0,
-{
-}
-
 
 /// A host whose clock is not ahead of the keepers proposes no ceiling that its own clock has passed.
 proof fn a_ceiling_covers_the_local_clock(local: i64, offset: i64, margin: i64)

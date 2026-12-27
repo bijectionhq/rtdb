@@ -5,8 +5,7 @@
     "rust/crates/fold-persisted/src/expiry_entries.rs",
     "rust/crates/fold-persisted/src/history/principal_revocations.rs",
     "rust/crates/typed-memory/src/memory/controls.rs",
-    "rust/crates/typed-engine/src/judge.rs",
-    "rust/crates/cell/src/head_access/fired_databases.rs"
+    "rust/crates/typed-engine/src/judge.rs"
   ],
   "flags": [
     "--edition",
@@ -51,14 +50,6 @@
     "proof::clock_step::register_of_clock": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::may_fire": "rust/crates/typed-memory/src/memory/clock_step.rs",
     "proof::clock_step::published_at": "rust/crates/typed-memory/src/memory/clock_step.rs",
-    "proof::fired_databases_step::entries_wanted": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-    "proof::fired_databases_step::stands_within": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-    "proof::fired_databases_step::walk_ends": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-    "proof::fired_databases_step::first_untold": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-    "proof::fired_databases_step::resumes_at": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-    "proof::fired_databases_step::page_keeps": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-    "proof::removals::names": "rust/crates/typed-engine/src/judge/removals.rs",
-    "proof::removals::is_told": "rust/crates/typed-engine/src/judge/removals.rs",
     "proof::removals::expired_at": "rust/crates/typed-engine/src/judge/removals.rs",
     "proof::removals::all_due": "rust/crates/typed-engine/src/judge/removals.rs",
     "proof::laws::a_code_names_one_control": "verification/verus/w25_c01_steps/laws.rs",
@@ -411,18 +402,54 @@
     },
     "another_revocation_for_the_same_principal_counts": {
       "defect": "The observation only has to name the principal, even if its immutable revocation changed.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "find": "matches!(observed, Some(true))", "replace": "matches!(observed, Some(_))"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "function": "preserves", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "matches!(observed, Some(true))",
+          "replace": "matches!(observed, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "preserves",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_new_principal_has_no_delta": {
       "defect": "A first observation never receives a position.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "find": "None => Some(observed),", "replace": "None => None,"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs", "function": "addition", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "find": "None => Some(observed),",
+          "replace": "None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
+          "function": "addition",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "the_held_row_is_compared_to_itself": {
       "defect": "The comparison never sees a change to the revocation.",
-      "mutate": [{"file": "verification/verus/w25_c01_steps/laws.rs", "find": "preserves(Some(seen == held))", "replace": "preserves(Some(held == held))"}],
-      "expect": [{"file": "verification/verus/w25_c01_steps/laws.rs", "function": "only_the_first_observation_adds_a_row", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c01_steps/laws.rs",
+          "find": "preserves(Some(seen == held))",
+          "replace": "preserves(Some(held == held))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c01_steps/laws.rs",
+          "function": "only_the_first_observation_adds_a_row",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w25_c01_revocations_states_rows": {
       "defect": "Writes a checkpoint without a row.",
@@ -628,142 +655,6 @@
         }
       ]
     },
-    "w25_c01_fired_entries_wanted": {
-      "defect": "Reads nothing while the page may still examine entries.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "find": "    } else {\n        listing\n    }",
-          "replace": "    } else {\n        0\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "function": "entries_wanted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_fired_stands_within": {
-      "defect": "Forgets the entry that a position stands at.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "find": "Some(timer) => Some((db, timer)),",
-          "replace": "Some(_) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "function": "stands_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_fired_walk_ends": {
-      "defect": "Ends the walk while names are left.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "find": "    !more\n",
-          "replace": "    more\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "function": "walk_ends",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_fired_first_untold": {
-      "defect": "Passes a database that the page does not tell of.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "find": "return Some(at);",
-          "replace": "return None;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "function": "first_untold",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_fired_resumes_at": {
-      "defect": "Passes the dues of a fork that was never read.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "find": "    if from_first { first } else { behind }\n",
-          "replace": "    if from_first { behind } else { first }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "function": "resumes_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_fired_page_keeps": {
-      "defect": "Keeps the dues of the withheld database.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "find": "    db < withheld\n",
-          "replace": "    db <= withheld\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "function": "page_keeps",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_removals_names": {
-      "defect": "Asks for the deadlines of a table that is gone.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
-          "find": "Takes::Table => if gone.table { Names::Nothing } else { Names::Table },",
-          "replace": "Takes::Table => Names::Table,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
-          "function": "names",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c01_removals_is_told": {
-      "defect": "Tells the deadlines of a row that is gone.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
-          "find": "Names::Row | Names::Table | Names::Ended => !row_gone && !ended,",
-          "replace": "Names::Row | Names::Table | Names::Ended => !ended,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/judge/removals.rs",
-          "function": "is_told",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w25_c01_removals_expired_at": {
       "defect": "Folds a live row as an expired one.",
       "mutate": [
@@ -794,23 +685,6 @@
         {
           "file": "rust/crates/typed-engine/src/judge/removals.rs",
           "function": "all_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "lost_resume_at_limit": {
-      "defect": "Drops the resume timer at the exact scan limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "find": "if examined < limit { None } else { Some(timer) }",
-          "replace": "if examined <= limit { None } else { Some(timer) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_step.rs",
-          "function": "stopped_at",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the pages of closed dependencies, the memory of certified writers, the ranks of a latency sketch and the gate of a draining service.",
   "caller_sources": [
-    "rust/crates/derivation/src/closure.rs",
     "rust/crates/identity/src/cell_authority.rs",
     "rust/crates/client/src/sketch.rs",
     "rust/crates/flight-sql/src/drain_gate.rs"

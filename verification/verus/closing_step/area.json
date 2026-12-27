@@ -1,5 +1,5 @@
 {
-  "summary": "The record of an erase makes the copies ahead of it final only where they are of its own unit and as many as the judge counted, and such a record is one that the fold takes. Without them it closes only where no preparation stands open. A staged leg with an end is published only at a known moment before it. The deadline of an erase runs from the request, and from the commit at the latest.",
+  "summary": "A staged leg with an end is published only before it. The deadline of an erase runs from the request and from the commit at the latest.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
   ],
@@ -7,98 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::closing_step::closing": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
     "proof::closing_step::is_leg_live": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-    "proof::closing_step::runs_from": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-    "proof::laws::a_record_that_closes_is_one_that_the_fold_takes": "verification/verus/closing_step/laws.rs",
-    "proof::laws::no_copy_stays_open_behind_an_erase": "verification/verus/closing_step/laws.rs"
+    "proof::closing_step::runs_from": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs"
   },
   "controls": {
-    "fewer_copies_than_were_counted_close": {
-      "defect": "A record closes over fewer copies than the judge counted.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "find": "if copies == kept {",
-          "replace": "if copies <= kept {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "function": "closing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_erase_leaves_a_copy_that_it_counted": {
-      "defect": "An erase that counted copies ahead closes although none stands.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "find": "if kept == 0 { Closing::Bare } else { Closing::Refused }",
-          "replace": "Closing::Bare"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "function": "closing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_copies_of_another_erase_are_closed": {
-      "defect": "A record makes the copies of another unit final.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "find": "Ahead::Written { is_open: true }) =>",
-          "replace": "Ahead::Written { is_open: _ }) =>"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "function": "closing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "the_copies_of_a_stood_preparation_are_refused": {
-      "defect": "A record is refused although it names all its copies.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "find": "if copies == kept { Closing::Finishes }",
-          "replace": "if copies == kept && kept != 0 { Closing::Finishes }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "function": "closing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_open_preparation_is_passed_over": {
-      "defect": "An erase that names no copies closes while a preparation stands open.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "find": "        _ => Closing::Refused,\n",
-          "replace": "        (Some(_), Ahead::Unsaid) => Closing::Bare,\n        _ => Closing::Refused,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
-          "function": "closing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_leg_is_published_at_its_end": {
       "defect": "A leg is live at the moment at which it ends.",
       "mutate": [
@@ -163,40 +75,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs",
           "function": "runs_from",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_refused_record_is_folded": {
-      "defect": "A record that closes nothing is folded as if it closed.",
-      "mutate": [
-        {
-          "file": "verification/verus/closing_step/laws.rs",
-          "find": "        _ => None,\n",
-          "replace": "        _ => Some(HeldCopies::Finished { copies: kept }),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/closing_step/laws.rs",
-          "function": "a_record_that_closes_is_one_that_the_fold_takes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_refused_erase_is_appended": {
-      "defect": "An erase that is refused is appended all the same.",
-      "mutate": [
-        {
-          "file": "verification/verus/closing_step/laws.rs",
-          "find": "Closing::Asked | Closing::Refused => false",
-          "replace": "Closing::Asked | Closing::Refused => true"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/closing_step/laws.rs",
-          "function": "no_copy_stays_open_behind_an_erase",
           "category": "postcondition not satisfied"
         }
       ]

@@ -24,8 +24,6 @@
     "proof::archive_w38_step::place_of": "rust/crates/history/src/archive/archive_w38_step.rs",
     "proof::archive_w38_step::marked": "rust/crates/history/src/archive/archive_w38_step.rs",
     "proof::archive_w38_step::is_marked": "rust/crates/history/src/archive/archive_w38_step.rs",
-    "proof::egress_w38_step::admits_port": "rust/crates/outbound/src/egress/egress_w38_step.rs",
-    "proof::egress_w38_step::usable_port": "rust/crates/outbound/src/egress/egress_w38_step.rs",
     "proof::trust_roots_w38_step::raises_floor": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
     "proof::trust_roots_w38_step::stating": "rust/crates/trust/src/trust_roots/trust_roots_w38_step.rs",
     "proof::laws::a_place_is_given_back": "verification/verus/w38_c06_steps/laws.rs",
@@ -33,7 +31,6 @@
     "proof::laws::a_prefix_has_one_place": "verification/verus/w38_c06_steps/laws.rs",
     "proof::laws::a_marked_bit_is_held": "verification/verus/w38_c06_steps/laws.rs",
     "proof::laws::a_mark_leaves_the_other_bits": "verification/verus/w38_c06_steps/laws.rs",
-    "proof::laws::a_listed_port_closes_the_others": "verification/verus/w38_c06_steps/laws.rs",
     "proof::laws::a_narrower_reader_raises_no_floor": "verification/verus/w38_c06_steps/laws.rs"
   },
   "controls": {
@@ -203,40 +200,6 @@
         {
           "file": "rust/crates/history/src/archive/archive_w38_step.rs",
           "function": "is_marked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w38_c06_egress_admits_port": {
-      "defect": "Lets a destination use a port that the policy does not list.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
-          "find": "    lists_none || listed\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
-          "function": "admits_port",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w38_c06_egress_usable_port": {
-      "defect": "Takes port zero for a destination.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
-          "find": "if port == 0 { None } else { Some(port) }",
-          "replace": "Some(port)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/egress/egress_w38_step.rs",
-          "function": "usable_port",
           "category": "postcondition not satisfied"
         }
       ]

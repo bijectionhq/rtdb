@@ -1,6 +1,6 @@
 //! Composition laws for exact values, recorded positions and bounded charges.
 
-use crate::{admission_step, answer_charge_step, exact_step, number_step, split_history_step, text_room_step};
+use crate::{answer_charge_step, exact_step, number_step, split_history_step, text_room_step};
 use vstd::prelude::*;
 
 verus! {
@@ -16,12 +16,6 @@ proof fn subnormal_scale_agrees(trailing: u8)
 /// At the first normal exponent, the hidden bit changes but the shift does not.
 proof fn normal_boundary_preserves_shift(trailing: u8)
     ensures exact_step::binary_shift(1, trailing) == exact_step::binary_shift(0, trailing),
-{
-}
-
-proof fn another_epoch_cannot_reuse_a_position(a: (u64, u64), b: (u64, u64), stream: bool)
-    requires a.0 != b.0,
-    ensures !admission_step::identical(admission_step::clock_agrees(a, b), stream),
 {
 }
 

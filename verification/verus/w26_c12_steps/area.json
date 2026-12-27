@@ -2,7 +2,6 @@
   "summary": "Exact numeric and geometry scales, authority and split-history identities, text record sizes and logical answer charges.",
   "caller_sources": [
     "rust/crates/value/src/order/number.rs",
-    "rust/crates/domain/src/admission.rs",
     "rust/crates/geometry/src/exact.rs",
     "rust/crates/lineage/src/lineage/split_history.rs",
     "rust/crates/tx/src/text_room.rs",
@@ -24,14 +23,6 @@
     "proof::number_step::product": "rust/crates/value/src/order/number_step.rs",
     "proof::number_step::decimal_scale": "rust/crates/value/src/order/number_step.rs",
     "proof::number_step::decided": "rust/crates/value/src/order/number_step.rs",
-    "proof::admission_step::epoch": "rust/crates/domain/src/admission_step.rs",
-    "proof::admission_step::version": "rust/crates/domain/src/admission_step.rs",
-    "proof::admission_step::same_clock": "rust/crates/domain/src/admission_step.rs",
-    "proof::admission_step::same_source": "rust/crates/domain/src/admission_step.rs",
-    "proof::admission_step::same_incarnation": "rust/crates/domain/src/admission_step.rs",
-    "proof::admission_step::same_stream": "rust/crates/domain/src/admission_step.rs",
-    "proof::admission_step::same_position": "rust/crates/domain/src/admission_step.rs",
-    "proof::admission_step::clock": "rust/crates/domain/src/admission_step.rs",
     "proof::exact_step::combined_bits": "rust/crates/geometry/src/exact_step.rs",
     "proof::exact_step::precision": "rust/crates/geometry/src/exact_step.rs",
     "proof::exact_step::octets": "rust/crates/geometry/src/exact_step.rs",
@@ -72,7 +63,6 @@
     "proof::answer_charge_step::refused": "rust/crates/typed-model/src/read/answer_charge_step.rs",
     "proof::laws::subnormal_scale_agrees": "verification/verus/w26_c12_steps/laws.rs",
     "proof::laws::normal_boundary_preserves_shift": "verification/verus/w26_c12_steps/laws.rs",
-    "proof::laws::another_epoch_cannot_reuse_a_position": "verification/verus/w26_c12_steps/laws.rs",
     "proof::laws::incident_suffix_is_unique": "verification/verus/w26_c12_steps/laws.rs",
     "proof::laws::a_matching_position_cannot_cross_logs": "verification/verus/w26_c12_steps/laws.rs",
     "proof::laws::largest_reports_either_excess": "verification/verus/w26_c12_steps/laws.rs",
@@ -216,151 +206,39 @@
         }
       ]
     },
-    "w26_c12_admission_epoch": {
-      "defect": "Reads the version as the epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    clock.0\n",
-          "replace": "    clock.1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "epoch",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_admission_version": {
-      "defect": "Reads the epoch as the version.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    clock.1\n",
-          "replace": "    clock.0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_admission_same_clock": {
-      "defect": "Equates different versions within one epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    epoch(a) == epoch(b) && version(a) == version(b)\n",
-          "replace": "    epoch(a) == epoch(b)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "same_clock",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_admission_same_source": {
-      "defect": "Reverses the source comparison.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    source_matches\n",
-          "replace": "    !source_matches\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "same_source",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_admission_same_incarnation": {
-      "defect": "Reverses the incarnation comparison.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    incarnation_matches\n",
-          "replace": "    !incarnation_matches\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "same_incarnation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_admission_same_stream": {
-      "defect": "Accepts an old incarnation of the same stream.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    source && incarnation\n",
-          "replace": "    source || incarnation\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "same_stream",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_admission_same_position": {
-      "defect": "Accepts a clock from another stream.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    stream && same_clock(a, b)\n",
-          "replace": "    same_clock(a, b)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "same_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c12_admission_clock": {
-      "defect": "Transposes the clock coordinates.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "find": "    (epoch, version)\n",
-          "replace": "    (version, epoch)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/admission_step.rs",
-          "function": "clock",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "exact_coordinate_omits_the_denominator": {
       "defect": "A fractional coordinate pays only for its numerator.",
-      "mutate": [{"file":"rust/crates/geometry/src/exact_step.rs","find":"retained((numerator + denominator_bits(scale)) as usize)","replace":"retained(numerator as usize)"}],
-      "expect": [{"file":"rust/crates/geometry/src/exact_step.rs","function":"binary_bytes","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "retained((numerator + denominator_bits(scale)) as usize)",
+          "replace": "retained(numerator as usize)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "binary_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "exact_vector_repeats_the_first_coordinate": {
       "defect": "A larger coordinate after the first one can escape the reservation.",
-      "mutate": [{"file":"rust/crates/geometry/src/exact_step.rs","find":"binary_bytes(raw[at])","replace":"binary_bytes(raw[0])"}],
-      "expect": [{"file":"rust/crates/geometry/src/exact_step.rs","function":"vector_bytes","category":"invariant not satisfied at end of loop body"}]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "find": "binary_bytes(raw[at])",
+          "replace": "binary_bytes(raw[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/exact_step.rs",
+          "function": "vector_bytes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
     },
     "w26_c12_exact_combined_bits": {
       "defect": "Wraps an oversized precision to zero.",

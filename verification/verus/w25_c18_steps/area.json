@@ -2,7 +2,6 @@
   "summary": "Served log exits, deadline reads, lost marks, loss askers, root warnings and per-open root gauges.",
   "caller_sources": [
     "rust/crates/cell-registers/src/records/served_logs.rs",
-    "rust/crates/cell/src/head_access/listed_deadlines.rs",
     "rust/crates/lineage/src/lineage/lost_mark.rs",
     "rust/crates/log/src/scoped_head/replaced_members.rs",
     "rust/crates/writer/src/pipeline/flush/root_size.rs",
@@ -21,14 +20,6 @@
     "proof::roster_step::lease_held": "rust/crates/cell-registers/src/records/roster_step.rs",
     "proof::roster_step::settled_for_node": "rust/crates/cell-registers/src/records/roster_step.rs",
     "proof::exit_limit::exit": "rust/crates/cell-registers/src/records/exit_limit.rs",
-    "proof::listed_deadlines_step::within_limit": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-    "proof::listed_deadlines_step::read_database": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-    "proof::listed_deadlines_step::read_budget": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-    "proof::listed_deadlines_step::wrong_pool": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-    "proof::listed_deadlines_step::propagate_lineage": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-    "proof::listed_deadlines_step::skip_fork": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-    "proof::listed_deadlines_step::already_followed": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-    "proof::listed_deadlines_step::seen_at": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
     "proof::lost_mark_step::belongs_to": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
     "proof::lost_mark_step::same_writer": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
     "proof::lost_mark_step::same_erase": "rust/crates/lineage/src/lineage/lost_mark_step.rs",
@@ -64,8 +55,6 @@
     "proof::laws::winning_again_keeps_the_exit_time": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::a_new_stamp_wins": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::a_live_members_logs_cannot_be_given_up": "verification/verus/w25_c18_steps/laws.rs",
-    "proof::laws::an_armed_slot_is_seen_no_later_than_a_fired_slot": "verification/verus/w25_c18_steps/laws.rs",
-    "proof::laws::silence_stops_even_a_followed_read": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::suppressing_a_repeat_does_not_hide_silence": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::a_free_handle_survives_the_other_release": "verification/verus/w25_c18_steps/laws.rs",
     "proof::laws::different_databases_never_share_an_asker": "verification/verus/w25_c18_steps/laws.rs",
@@ -78,161 +67,85 @@
   "controls": {
     "w25_c18_exit_retry_rewrites_stamp": {
       "defect": "A retry can postpone another node's next exit by replacing the original stamp.",
-      "mutate": [{"file": "rust/crates/cell-registers/src/records/exit_limit.rs", "find": "Some(LastExit { own: true, .. }) => Exit::Won,", "replace": "Some(LastExit { own: true, .. }) => Exit::Claim,"}],
-      "expect": [{"file": "rust/crates/cell-registers/src/records/exit_limit.rs", "function": "exit", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/exit_limit.rs",
+          "find": "Some(LastExit { own: true, .. }) => Exit::Won,",
+          "replace": "Some(LastExit { own: true, .. }) => Exit::Claim,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/exit_limit.rs",
+          "function": "exit",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w25_c18_exit_mistakes_another_winner": {
       "defect": "A node reports success on another node's settled stamp.",
-      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "matches!(named, Some(true))", "replace": "matches!(named, Some(_))"}],
-      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "settled_for_node", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "find": "matches!(named, Some(true))",
+          "replace": "matches!(named, Some(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "function": "settled_for_node",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w25_c18_surrender_blocks_at_expiry": {
       "defect": "The roster still treats the seat as live at its exact expiry.",
-      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "    expires_at_millis > now_millis\n}", "replace": "    expires_at_millis >= now_millis\n}"}],
-      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "stays", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "find": "    expires_at_millis > now_millis\n}",
+          "replace": "    expires_at_millis >= now_millis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "function": "stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w25_c18_surrender_ignores_live_member": {
       "defect": "A live member's logs become available for surrender.",
-      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "Some(expiry) => stays(expiry, now),", "replace": "Some(expiry) => stays(now, expiry),"}],
-      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "lease_held", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "find": "Some(expiry) => stays(expiry, now),",
+          "replace": "Some(expiry) => stays(now, expiry),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/roster_step.rs",
+          "function": "lease_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w25_c18_statement_hides_padding": {
       "defect": "An oversized statement fits after trimming its surrounding whitespace.",
-      "mutate": [{"file": "rust/crates/cell-registers/src/records/records_step.rs", "find": "trimmed_bytes != 0 && original_bytes <= limit", "replace": "trimmed_bytes != 0 && trimmed_bytes <= limit"}],
-      "expect": [{"file": "rust/crates/cell-registers/src/records/records_step.rs", "function": "statement_allowed", "category": "postcondition not satisfied"}]
-    },
-    "w25_c18_listed_deadlines_within_limit": {
-      "defect": "Accepts a page that omitted a fork.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    beyond == 0\n",
-          "replace": "    beyond != 0\n"
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "find": "trimmed_bytes != 0 && original_bytes <= limit",
+          "replace": "trimmed_bytes != 0 && trimmed_bytes <= limit"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "within_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_listed_deadlines_read_database": {
-      "defect": "Reads past the silence limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    silent != 0\n",
-          "replace": "    silent == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "read_database",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_listed_deadlines_read_budget": {
-      "defect": "Starts a retry loop after too many silent databases.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    if read_database(silent) { Some(attempts) } else { None }\n",
-          "replace": "    Some(attempts)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "read_budget",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_listed_deadlines_wrong_pool": {
-      "defect": "Rejects a head in the requested pool.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    !same\n",
-          "replace": "    same\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "wrong_pool",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_listed_deadlines_propagate_lineage": {
-      "defect": "Propagates a missing birth as a page failure.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    !unresolved\n",
-          "replace": "    unresolved\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "propagate_lineage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_listed_deadlines_skip_fork": {
-      "defect": "Reads the rows of a quarantined fork.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    match standing {\n        Ok(quarantined) => quarantined,\n        Err(invalid) => invalid,\n    }\n",
-          "replace": "    match standing {\n        Ok(quarantined) => !quarantined,\n        Err(invalid) => invalid,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "skip_fork",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_listed_deadlines_already_followed": {
-      "defect": "Grants a free open when no follower exists.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    match known {\n        None => false,\n        Some(active) => active,\n    }\n",
-          "replace": "    match known {\n        None => true,\n        Some(active) => active,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "already_followed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c18_listed_deadlines_seen_at": {
-      "defect": "Dates an armed slot at the Unix epoch.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "find": "    match fired {\n        Some(time) => time,\n        None => i64::MIN,\n    }\n",
-          "replace": "    match fired {\n        Some(time) => time,\n        None => 0,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/listed_deadlines_step.rs",
-          "function": "seen_at",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "function": "statement_allowed",
           "category": "postcondition not satisfied"
         }
       ]
@@ -392,13 +305,37 @@
     },
     "a_collision_retries_the_same_handle": {
       "defect": "A live registration can keep the next bind from advancing at wraparound.",
-      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "let next = replaced_members_step::next_binding(candidate);", "replace": "let next = candidate;"}],
-      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_free_handle_survives_the_other_release", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c18_steps/laws.rs",
+          "find": "let next = replaced_members_step::next_binding(candidate);",
+          "replace": "let next = candidate;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c18_steps/laws.rs",
+          "function": "a_free_handle_survives_the_other_release",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_different_guard_releases_the_new_handle": {
       "defect": "Releasing another guard removes the just-allocated handle.",
-      "mutate": [{"file": "verification/verus/w25_c18_steps/laws.rs", "find": "let survives = replaced_members_step::keep_binding(candidate, live);", "replace": "let survives = replaced_members_step::keep_binding(candidate, candidate);"}],
-      "expect": [{"file": "verification/verus/w25_c18_steps/laws.rs", "function": "a_free_handle_survives_the_other_release", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c18_steps/laws.rs",
+          "find": "let survives = replaced_members_step::keep_binding(candidate, live);",
+          "replace": "let survives = replaced_members_step::keep_binding(candidate, candidate);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c18_steps/laws.rs",
+          "function": "a_free_handle_survives_the_other_release",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w25_c18_replaced_members_next_binding": {
       "defect": "Skips zero on wraparound.",

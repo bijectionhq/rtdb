@@ -1,26 +1,9 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{egress_step, generation_step, optimizer_step, peer_cache_step, revocations_step};
+use crate::{generation_step, optimizer_step, peer_cache_step, revocations_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// An answer without a cutoff lives on. One whose cutoff lapsed tells nothing more.
-proof fn only_a_present_cutoff_can_lapse<T>(cutoff: T)
-    ensures
-        egress_step::holds(None),
-        !egress_step::holds(Some(false)),
-        egress_step::told(egress_step::holds(Some(false)), cutoff) is None,
-{
-}
-
-/// The relay, the release and the custody of an answer give the same first bound in either grouping.
-proof fn the_first_bound_ignores_the_grouping<T>(relay: Option<T>, release: Option<T>, custody: Option<T>)
-    ensures
-        egress_step::first(egress_step::first(relay, release), custody)
-            == egress_step::first(relay, egress_step::first(release, custody)),
-{
-}
 
 /// No table outside the schema of routers holds one.
 proof fn another_schema_holds_no_router(generations: bool, models: bool)

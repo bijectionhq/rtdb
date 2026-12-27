@@ -4,7 +4,6 @@
     "rust/crates/cell/src/lifecycle/pool_heads.rs",
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/cell/src/agent/residency.rs",
-    "rust/crates/cell/src/head_access/fired_databases.rs",
     "rust/crates/erasure/src/passes/erasure/expiry_names.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs"
   ],
@@ -16,8 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::fired_databases_w34_step::passed_names": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
-    "proof::fired_databases_w34_step::resume_after": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
     "proof::pool_heads_w34_step::takes_no_mark": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
     "proof::pool_heads_w34_step::fork_keeps_move": "rust/crates/cell/src/lifecycle/pool_heads_w34_step.rs",
     "proof::residency_w34_step::place_count": "rust/crates/cell/src/agent/residency_w34_step.rs",
@@ -29,45 +26,10 @@
     "proof::owed_erase_w34_step::masked_above": "rust/crates/gc/src/owed_erase_w34_step.rs",
     "proof::owed_erase_w34_step::unnamed_above": "rust/crates/gc/src/owed_erase_w34_step.rs",
     "proof::owed_erase_w34_step::told_wait": "rust/crates/gc/src/owed_erase_w34_step.rs",
-    "proof::laws::a_page_that_goes_on_names_no_position": "verification/verus/w34_c09_steps/laws.rs",
     "proof::laws::an_unnamed_erase_is_above_mark_and_root": "verification/verus/w34_c09_steps/laws.rs",
     "proof::laws::more_places_never_count_less": "verification/verus/w34_c09_steps/laws.rs"
   },
   "controls": {
-    "w34_c09_fired_databases_passed_names": {
-      "defect": "A listing replaces the names counted before it.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
-          "find": "{ before + more }",
-          "replace": "{ more }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
-          "function": "passed_names",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w34_c09_fired_databases_resume_after": {
-      "defect": "A page that ends says that the walk is over.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
-          "find": "if ends { Some(past) }",
-          "replace": "if !ends { Some(past) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/head_access/fired_databases_w34_step.rs",
-          "function": "resume_after",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w34_c09_pool_heads_takes_no_mark": {
       "defect": "A quarantined head with versions left takes a mark.",
       "mutate": [

@@ -4,7 +4,6 @@
     "rust/crates/client/src/evidence/verifier.rs",
     "rust/crates/client/src/evidence.rs",
     "rust/crates/typed-model/src/series_query/numeric.rs",
-    "rust/crates/typed-memory/src/memory/deadlines.rs",
     "rust/crates/adapter-api/src/evidence/failover.rs",
     "rust/crates/typed-memory/src/durable/local/family/journal.rs",
     "rust/crates/recovery-proof/src/failover.rs",
@@ -37,9 +36,6 @@
     "proof::numeric_w40_step::numbers_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::field_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::column_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
-    "proof::deadlines_w40_step::ends_none": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-    "proof::deadlines_w40_step::is_removed": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-    "proof::deadlines_w40_step::is_paired": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::journal_w40_step::record_tag": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
     "proof::journal_w40_step::tagged_record": "rust/crates/typed-memory/src/durable/local/family/journal/journal_w40_step.rs",
@@ -383,57 +379,6 @@
         }
       ]
     },
-    "w40_c06_deadlines_ends_none": {
-      "defect": "Keeps the deadlines of a table that was dropped.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-          "find": "    rows == 0 && tables == 0\n",
-          "replace": "    rows == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-          "function": "ends_none",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_deadlines_is_removed": {
-      "defect": "Keeps the deadlines of the rows of a dropped table.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-          "find": "    in_table || in_row\n}\n\n/// Whether interests",
-          "replace": "    in_row\n}\n\n/// Whether interests"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-          "function": "is_removed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w40_c06_deadlines_is_paired": {
-      "defect": "Takes a slot that nobody declared.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-          "find": "    slots == declared && kept\n}\n",
-          "replace": "    kept\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines/deadlines_w40_step.rs",
-          "function": "is_paired",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w40_c06_failover_is_named": {
       "defect": "Takes the nil id for a database.",
       "mutate": [
@@ -759,30 +704,18 @@
     },
     "w40_c06_interests_entry_step": {
       "defect": "Keeps an interest that the commit did not name.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c06_interests_is_unasked": {
       "defect": "Lets a write that decided no interest end one.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c06_interests_is_beyond": {
       "defect": "Refuses as many interests as a database may have.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w40_c06_memory_likeness": {
       "defect": "Takes lists under different masks for the same.",

@@ -5,7 +5,6 @@
     "rust/crates/typed-engine/src/client_write.rs",
     "rust/crates/tx/src/typed/placer.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
     "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
     "rust/crates/adapter-services/src/protocol/decode/cell.rs"
   ],

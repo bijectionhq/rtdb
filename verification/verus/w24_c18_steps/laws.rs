@@ -1,27 +1,9 @@
 //! Composition of the production decisions at their acceptance boundaries.
 
-use crate::{claim_step, edits_step, held_copies_step, image_step, late_erase_step, layout_step};
+use crate::{claim_step, edits_step, image_step, late_erase_step, layout_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn a_removal_never_installs_a_copy(part: u64, named: u64, stored: bool, puts: bool)
-    requires held_copies_step::removal(part, named, held_copies_step::removable(stored, puts)),
-    ensures part == named, stored, !puts,
-{
-}
-
-proof fn one_record_has_only_one_count_and_deadline(
-    puts: u64, left: u64, right: u64, erases: bool, first: bool, second: bool,
-)
-    requires
-        held_copies_step::copies_match_spec(puts, left),
-        held_copies_step::copies_match_spec(puts, right),
-        held_copies_step::receipt(true, first, erases, false),
-        held_copies_step::receipt(true, second, erases, false),
-    ensures left == right, first == second,
-{
-}
 
 proof fn the_directory_distinguishes_partitions(a: u32, b: u32, count: u32)
     requires

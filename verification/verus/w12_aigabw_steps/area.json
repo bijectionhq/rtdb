@@ -99,21 +99,6 @@
     "proof::planar_step::pole_transition_mode": "rust/crates/geometry/src/planar_step.rs",
     "proof::planar_step::ring_wraps_single_closed": "rust/crates/geometry/src/planar_step.rs",
     "proof::planar_step::piece_stitch_needed": "rust/crates/geometry/src/planar_step.rs",
-    "proof::memory_step::read_range_valid": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::create_admitted": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::replace_tag_matches": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::delete_tagged_action": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::hold_blocks_erase": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::staged_complete_action": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::staged_abort_action": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::staged_completed_matches": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::fork_transfer_action": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::fork_cancel_action": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::fork_completed_matches": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::child_page_reached_limit": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::listing_use_after_bound": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::listing_exact_admitted": "rust/crates/blob/src/memory_step.rs",
-    "proof::memory_step::hold_version_matches": "rust/crates/blob/src/memory_step.rs",
     "proof::recovery_step::bucket_fields_valid": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::closure_advances_position": "rust/crates/recovery-proof/src/recovery_step.rs",
     "proof::recovery_step::object_plaintext_matches": "rust/crates/recovery-proof/src/recovery_step.rs",
@@ -150,7 +135,6 @@
     "proof::laws::subject_pool_and_placement_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::relation_budget_and_coverage_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::planar_ring_and_space_sound": "verification/verus/w12_aigabw_steps/laws.rs",
-    "proof::laws::memory_range_hold_and_create_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::fired_dues_bounds_and_prefix_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::recovery_continuity_and_tenure_sound": "verification/verus/w12_aigabw_steps/laws.rs",
     "proof::laws::directory_naming_slots_and_balance_sound": "verification/verus/w12_aigabw_steps/laws.rs"
@@ -158,21 +142,37 @@
   "controls": {
     "conflicting_partner_confirms_the_registration": {
       "defect": "A different certificate under one locator is accepted as confirmation.",
-      "mutate": [{
-        "file": "rust/crates/recovery-proof/src/recovery_step.rs",
-        "find": "Some(false) => Registration::Conflict,",
-        "replace": "Some(false) => Registration::Keep,"
-      }],
-      "expect": [{"file": "rust/crates/recovery-proof/src/recovery_step.rs", "function": "registration", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "Some(false) => Registration::Conflict,",
+          "replace": "Some(false) => Registration::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "function": "registration",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "recovery_read_masks_create_error": {
       "defect": "A later failed read hides the original failed write.",
-      "mutate": [{
-        "file": "rust/crates/recovery-proof/src/recovery_step.rs",
-        "find": "Err(create_error) => Err(create_error),",
-        "replace": "Err(_create_error) => Err(read_error),"
-      }],
-      "expect": [{"file": "rust/crates/recovery-proof/src/recovery_step.rs", "function": "after_create", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "find": "Err(create_error) => Err(create_error),",
+          "replace": "Err(_create_error) => Err(read_error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/recovery-proof/src/recovery_step.rs",
+          "function": "after_create",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w12_recovery_certificate_step_regional_head_cbor_arity_ok_admits_ge": {
       "defect": "regional_head_cbor_arity_ok accepts arrays longer than 2.",
@@ -1398,368 +1398,65 @@
         }
       ]
     },
-    "w12_memory_step_read_range_valid_allows_inverted": {
-      "defect": "read_range_valid accepts start > end.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn read_range_valid(start: u64, end: u64, len: u64) -> bool {\n    start <= end && end <= len\n}",
-          "replace": "pub fn read_range_valid(start: u64, end: u64, len: u64) -> bool {\n    end <= len\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "read_range_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_create_admitted_inverts": {
-      "defect": "create_admitted allows overwriting occupied keys.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn create_admitted(occupied: bool) -> bool {\n    !occupied\n}",
-          "replace": "pub fn create_admitted(occupied: bool) -> bool {\n    occupied\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "create_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_replace_tag_matches_ignores_tag": {
-      "defect": "replace_tag_matches ignores tag equality.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn replace_tag_matches(exists: bool, tag_matches: bool) -> bool {\n    exists && tag_matches\n}",
-          "replace": "pub fn replace_tag_matches(exists: bool, tag_matches: bool) -> bool {\n    exists\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "replace_tag_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_delete_tagged_action_deletes_on_conflict": {
-      "defect": "delete_tagged_action deletes on tag mismatch.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "    } else {\n        DeleteAction::Conflict\n    }",
-          "replace": "    } else {\n        DeleteAction::Delete\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "delete_tagged_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_hold_blocks_erase_allows_equal_expiry": {
-      "defect": "hold_blocks_erase blocks erase when hold_until == now.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn hold_blocks_erase(has_entry: bool, has_hold: bool, hold_until: i64, now: i64) -> bool {\n    has_entry && has_hold && hold_until > now\n}",
-          "replace": "pub fn hold_blocks_erase(has_entry: bool, has_hold: bool, hold_until: i64, now: i64) -> bool {\n    has_entry && has_hold && hold_until >= now\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "hold_blocks_erase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_staged_complete_action_ignores_aborted": {
-      "defect": "staged_complete_action allows completing aborted uploads.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "    } else if aborted {\n        CompleteAction::Aborted",
-          "replace": "    } else if aborted {\n        CompleteAction::Create"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "staged_complete_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_staged_abort_action_revokes_completed": {
-      "defect": "staged_abort_action revokes already-completed uploads.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "    } else if exists && completed {\n        AbortAction::CheckCompleted",
-          "replace": "    } else if exists && completed {\n        AbortAction::Revoke"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "staged_abort_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_staged_completed_matches_ignores_bytes": {
-      "defect": "staged_completed_matches ignores payload equality.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "    exists && completed && creator_matches && bytes_match\n",
-          "replace": "    exists && completed && creator_matches\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "staged_completed_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_fork_transfer_action_creates_over_occupied": {
-      "defect": "fork_transfer_action overwrites occupied keys.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "    } else if key_occupied {\n        ForkTransferAction::Occupied",
-          "replace": "    } else if key_occupied {\n        ForkTransferAction::Create"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "fork_transfer_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_fork_cancel_action_ignores_mismatch": {
-      "defect": "fork_cancel_action removes mismatched token instead of InvalidKey.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "    } else {\n        ForkCancelAction::InvalidKey\n    }",
-          "replace": "    } else {\n        ForkCancelAction::RemoveAndFence\n    }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "fork_cancel_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_fork_completed_matches_ignores_expected": {
-      "defect": "fork_completed_matches ignores expected digest check.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn fork_completed_matches(creator_matches: bool, expected_ok: bool) -> bool {\n    creator_matches && expected_ok\n}",
-          "replace": "pub fn fork_completed_matches(creator_matches: bool, expected_ok: bool) -> bool {\n    creator_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "fork_completed_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_child_page_reached_limit_strict_gt": {
-      "defect": "child_page_reached_limit emits one extra child past limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn child_page_reached_limit(index: usize, limit: usize) -> bool {\n    index == limit\n}",
-          "replace": "pub fn child_page_reached_limit(index: usize, limit: usize) -> bool {\n    index > limit\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "child_page_reached_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_listing_use_after_bound_ignores_dir_order": {
-      "defect": "listing_use_after_bound ignores after_ge_dir comparison.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn listing_use_after_bound(has_after: bool, has_dir: bool, after_ge_dir: bool) -> bool {\n    has_after && (!has_dir || after_ge_dir)\n}",
-          "replace": "pub fn listing_use_after_bound(has_after: bool, has_dir: bool, after_ge_dir: bool) -> bool {\n    has_after\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "listing_use_after_bound",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_listing_exact_admitted_ignores_after_order": {
-      "defect": "listing_exact_admitted ignores prefix_gt_after.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "    include_exact && (!has_after || prefix_gt_after)\n",
-          "replace": "    include_exact\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "listing_exact_admitted",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_memory_step_hold_version_matches_inverts": {
-      "defect": "hold_version_matches inverts version equality.",
-      "mutate": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "find": "pub fn hold_version_matches(same_version: bool) -> bool {\n    same_version\n}",
-          "replace": "pub fn hold_version_matches(same_version: bool) -> bool {\n    !same_version\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/blob/src/memory_step.rs",
-          "function": "hold_version_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w12_fired_dues_step_table_head_len_no_clamp": {
       "defect": "table_head_len fails to clamp to max_head.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_row_page_effective_limit_no_clamp": {
       "defect": "row_page_effective_limit ignores max_page cap.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_of_database_page_limit_ignores_max_page": {
       "defect": "of_database_page_limit returns remaining without capping at max_page.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_of_database_more_needed_allows_equal": {
       "defect": "of_database_more_needed continues when collected == limit.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_selection_admits_entry_ignores_purpose": {
       "defect": "selection_admits_entry ignores purpose_matches.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_family_hex_prefix_valid_allows_odd": {
       "defect": "family_hex_prefix_valid accepts odd-length hex prefixes.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_entry_component_valid_ignores_component": {
       "defect": "entry_component_valid ignores check_component.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_database_position_is_past_inverts": {
       "defect": "database_position_is_past swaps Past and Within.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_listed_has_writes_always_true": {
       "defect": "listed_has_writes reports empty write list as stored.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_family_projection_needed_inverts": {
       "defect": "family_projection_needed skips typed tables.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_move_entry_needs_forget_inverts": {
       "defect": "move_entry_needs_forget forgets pending entries.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_fired_dues_step_canonical_db_name_valid_ignores_canonical": {
       "defect": "canonical_db_name_valid admits non-canonical DB names.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w12_recovery_step_bucket_fields_valid_allows_end": {
       "defect": "bucket_fields_valid admits at_micros == term_end.",

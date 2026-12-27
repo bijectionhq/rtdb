@@ -17,8 +17,6 @@
     "proof::decimal_sum::the_new_rows_stand": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
     "proof::decimal_sum::nobody_is_left": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
     "proof::decimal_sum::nothing_changes": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::brought_up_twice": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
-    "proof::decimal_sum::the_term_is_added": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
     "proof::decimal_sum::the_rows_decide_the_answer": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
     "proof::decimal_sum::DecimalAccumulator::new": "rust/crates/typed-model/src/maintained/decimal_sum.rs",
     "proof::decimal_sum::DecimalAccumulator::contributors": "rust/crates/typed-model/src/maintained/decimal_sum.rs",

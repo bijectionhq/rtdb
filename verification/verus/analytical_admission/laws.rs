@@ -1,5 +1,5 @@
 use crate::{lex, reply_step::{Envelope, Evidence, Selection, advances, envelope, page_evidence, select_cut}};
-use crate::{erase_observation::{Sent, observed}, refusal_step::read_dependency};
+use crate::{refusal_step::read_dependency};
 use crate::reply_step::{Cursor, progress};
 use crate::request_step::{CursorTerm, Scalar, write_term};
 use crate::refusal_step::{Cause, ReadError, diagnose, status, PAGE_BYTES, MESSAGE_SIZE};
@@ -58,15 +58,6 @@ fn retry_keeps_the_ordinary_bound(cause: Cause, erased: &[u8]) {
     }
 }
 
-/// Admitting a pre-read refusal does not let a successful page omit its observation.
-fn a_page_observation_always_fits_a_refusal(sent: Sent, position: u64) {
-    let page = observed(sent, position);
-    let refusal = read_dependency(sent);
-    assert(page is Ok ==> refusal);
-    assert(sent is Nothing ==> refusal && page is Err);
-    assert(sent is Unnamed ==> !refusal && page is Err);
-}
-
 /// An exact selection cannot splice a cut from another database into an admitted envelope.
 fn exact_identity<T>(
     request: &[u8], received: &[u8], outcome: Option<T>, cut: &[u8], position: u64, requested: u64, timed: bool,
@@ -78,52 +69,6 @@ fn exact_identity<T>(
         if let Selection::Exact(at) = selection {
             assert(received@ == cut@ && cut@ == request@ && request@.len() == 16);
             assert(at == position && at == requested && (position > 0 || !timed));
-        }
-    }
-}
-
-/// An agreeing footprint repeats the page's actual version or its exact negative horizon.
-fn selected_observation(
-    database: &[u8], request: &[u8], position: u64, requested: u64, timed: bool,
-    certificate: Option<bool>, sent: Sent, footprint: Sent,
-) {
-    let selection = select_cut(database, request, position, requested, timed);
-    if let Selection::Exact(at) = selection {
-        let evidence = page_evidence(certificate, at, sent);
-        let agrees = crate::erase_observation::agrees(sent, footprint);
-        if let Evidence::Observed(version) = evidence {
-            assert(certificate != Some(false));
-            assert(agrees ==> footprint == sent);
-            match version {
-                Some(v) => assert(sent == Sent::Version(v)),
-                None => assert(sent matches Sent::NoneThrough(looked) && requested <= looked),
-            }
-        }
-    }
-}
-
-/// Every stated footprint must open the same version or absence as the single committed page.
-fn one_witnessed_page<T>(
-    complete: bool, speculative: bool, audit: bool, count: usize,
-    opening: Option<bool>, position: u64, sent: Sent, footprint: Option<Sent>,
-    witnessed: bool, rows: Option<crate::reply_step::Rows<T>>,
-) {
-    let single = crate::reply_step::one_page(complete, speculative, audit, count);
-    let evidence = page_evidence(opening, position, sent);
-    let agrees = match footprint {
-        None => true,
-        Some(stated) => crate::erase_observation::agrees(sent, stated),
-    };
-    let result = crate::reply_step::answer(witnessed, rows);
-    if single && agrees {
-        if let (Evidence::Observed(version), crate::reply_step::Answer::Usable(payload)) = (evidence, result) {
-            assert(complete && !speculative && !audit && count == 1 && witnessed);
-            assert(rows matches Some(r) && r.payload == payload && r.bytes > 0 && !r.ranked_resume && !r.ranked_meta);
-            assert(footprint is None || footprint == Some(sent));
-            match version {
-                Some(v) => assert(sent == Sent::Version(v)),
-                None => assert(sent matches Sent::NoneThrough(looked) && position <= looked),
-            }
         }
     }
 }

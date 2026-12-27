@@ -1,9 +1,6 @@
 //! Composition laws for the decisions of staging, suspension, grants, submissions, restores, signed names and key states.
 
-use crate::{
-    interest_w41_step, key_state::KeyState, lineage_secrets_w41_step, node_heads_w41_step, operators_w41_step, predecessor_w41_step,
-    principal_w41_step, signing_domain_w41_step, standing_w41_step, submission_w41_step, submit_w41_step,
-};
+use crate::{key_state::KeyState, lineage_secrets_w41_step, node_heads_w41_step, operators_w41_step, predecessor_w41_step, principal_w41_step, signing_domain_w41_step, standing_w41_step, submission_w41_step, submit_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -109,14 +106,6 @@ proof fn a_later_cut_asks_no_less(created: u64, through: u64, later: u64, overla
         predecessor_w41_step::asked(created, through, overlaps),
         through <= later,
     ensures predecessor_w41_step::asked(created, later, overlaps),
-{
-}
-
-/// A commit that leaves the registry as it was writes none, and any other writes the one that it left.
-proof fn a_registry_is_written_as_it_stands<T>(changed: bool, next: T)
-    ensures
-        interest_w41_step::written(changed, next) is Some <==> changed,
-        interest_w41_step::written(changed, next) matches Some(left) ==> left == next,
 {
 }
 

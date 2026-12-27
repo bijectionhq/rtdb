@@ -1,40 +1,9 @@
 //! Composition of the production steps at their admission and truncation boundaries.
 
-use crate::{copy_export_step, credential_step, joined_buckets_step, life_step, origin_step, peer_step, rotation_step};
+use crate::{joined_buckets_step, life_step, origin_step, peer_step, rotation_step};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn publication_needs_both_clocks(now: i64, expiry: i64, tick: u128, until: u128, lost: bool, revoked: bool)
-    requires copy_export_step::allowed(copy_export_step::live_observation(
-        copy_export_step::unexpired(now, expiry) && copy_export_step::fresh(tick, until), lost), revoked),
-    ensures now < expiry, tick < until, !lost, !revoked,
-{
-}
-
-proof fn retargeting_cannot_preserve_consent(
-    child: bool, name: bool, receipt: bool, audience: bool, ceilings: bool, principal: bool, key: Option<bool>,
-)
-    requires copy_export_step::consented(child, name, receipt, audience, ceilings), copy_export_step::assigned(principal, key),
-    ensures
-        child, name, receipt, audience, ceilings,
-        !copy_export_step::consented(child, name, !receipt, audience, ceilings),
-        !copy_export_step::consented(child, name, receipt, !audience, ceilings),
-        !copy_export_step::consented(child, name, receipt, audience, !ceilings),
-        !copy_export_step::assigned(!principal, key),
-{
-}
-
-proof fn provider_and_cache_share_the_expiry(end: Option<i64>)
-    ensures life_step::end_of(credential_step::supplied(end)) == end,
-{
-}
-
-proof fn longer_reuse_cannot_shorten_a_file_window(short: u64, long: u64)
-    requires short <= long,
-    ensures 0 <= credential_step::ttl(short) <= credential_step::ttl(long) <= u64::MAX,
-{
-}
 
 proof fn a_routed_value_needs_the_ingress(connection: Option<u32>, first: bool, duplicate: bool)
     requires origin_step::single(first, duplicate), origin_step::route(connection, first) is Some,

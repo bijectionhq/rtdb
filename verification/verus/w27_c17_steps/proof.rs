@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/s3/src/aws_credentials/life_step.rs"]
+#[path = "../../../rust/crates/outbound/src/refresh/life_step.rs"]
 mod life_step;
 #[path = "../../../rust/crates/fold-persisted/src/catalog/placed_step.rs"]
 mod placed_step;
@@ -8,7 +8,7 @@ mod placed_step;
 mod text_scores_step;
 #[path = "../../../rust/crates/cell/src/seat/maintenance_step.rs"]
 mod maintenance_step;
-#[path = "../../../rust/crates/s3/src/aws_credentials/refresh_step.rs"]
+#[path = "../../../rust/crates/outbound/src/refresh/refresh_step.rs"]
 mod refresh_step;
 #[path = "../../../rust/crates/maintenance/src/jobs/untaken_step.rs"]
 mod untaken_step;

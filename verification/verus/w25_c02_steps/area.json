@@ -2,7 +2,6 @@
   "summary": "Pure decisions for rank certificates, pending deadline scopes and the carry of revocations. The predecessor_step area owns the binding decisions.",
   "caller_sources": [
     "rust/crates/text/src/score/stability.rs",
-    "rust/crates/typed-engine/src/pending.rs",
     "rust/crates/cell/src/control/revocation_carry.rs"
   ],
   "flags": [
@@ -21,48 +20,94 @@
     "proof::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
     "proof::laws::a_recorded_revision_has_both_fields": "verification/verus/w25_c02_steps/laws.rs",
     "proof::laws::a_written_revision_reads_back": "verification/verus/w25_c02_steps/laws.rs",
-    "proof::pending_step::admits_owner": "rust/crates/typed-engine/src/pending/pending_step.rs",
-    "proof::pending_step::admits_place": "rust/crates/typed-engine/src/pending/pending_step.rs",
-    "proof::pending_step::open_cut": "rust/crates/typed-engine/src/pending/pending_step.rs",
-    "proof::pending_step::PendingCut::through": "rust/crates/typed-engine/src/pending/pending_step.rs",
     "proof::laws::inherited_evidence_preserves_the_original_cut": "verification/verus/w25_c02_steps/laws.rs",
     "proof::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs"
   },
   "controls": {
     "an_empty_rank_keeps_one_term": {
       "defect": "A full band is allocated for only one term regardless of query width.",
-      "mutate": [{"file":"rust/crates/text/src/score/counts.rs", "find":"vec![all; terms]", "replace":"vec![all; 1]"}],
-      "expect": [{"file":"rust/crates/text/src/score/counts.rs", "function":"uniform", "category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "vec![all; terms]",
+          "replace": "vec![all; 1]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/text/src/score/counts.rs",
+          "function": "uniform",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_empty_rank_accepts_only_absent_terms": {
       "defect": "The unbounded witness admits only zero counts.",
-      "mutate": [{"file":"verification/verus/w25_c02_steps/laws.rs", "find":"TextBounds::uniform(terms, stability::every_count())", "replace":"TextBounds::uniform(terms, (0, 0))"}],
-      "expect": [{"file":"verification/verus/w25_c02_steps/laws.rs", "function":"empty_rank_admits_exactly_the_valid_counts", "category":"assertion failed"}]
-    },
-    "a_local_seal_replaces_inherited_evidence": {
-      "defect": "A positive inherited position is authenticated as a local frame.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/pending/pending_step.rs", "find": "Some(PendingCut::Inherited(cut))", "replace": "Some(PendingCut::Exact(cut))"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/pending/pending_step.rs", "function": "open_cut", "category": "postcondition not satisfied"}]
-    },
-    "the_cut_projection_drops_inherited_evidence": {
-      "defect": "An inherited frame loses the original cut.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/pending/pending_step.rs", "find": "Self::Empty(cut) | Self::Inherited(cut) | Self::Exact(cut) => Some(cut)", "replace": "Self::Inherited(_) => None, Self::Empty(cut) | Self::Exact(cut) => Some(cut)"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/pending/pending_step.rs", "function": "through", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "find": "TextBounds::uniform(terms, stability::every_count())",
+          "replace": "TextBounds::uniform(terms, (0, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "function": "empty_rank_admits_exactly_the_valid_counts",
+          "category": "assertion failed"
+        }
+      ]
     },
     "the_opening_law_loses_ancestry": {
       "defect": "The caller labels an ancestral frame as local.",
-      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "pending::open_cut(Some((cut, at)), true, terminal, restores, dues)", "replace": "pending::open_cut(Some((cut, at)), false, terminal, restores, dues)"}],
-      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "inherited_evidence_preserves_the_original_cut", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "find": "pending::open_cut(Some((cut, at)), true, terminal, restores, dues)",
+          "replace": "pending::open_cut(Some((cut, at)), false, terminal, restores, dues)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "function": "inherited_evidence_preserves_the_original_cut",
+          "category": "assertion failed"
+        }
+      ]
     },
     "retirement_forgets_a_policy_version": {
       "defect": "A present version is lost in the decoder.",
-      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::read_policy(digest, version)", "replace": "retirement::read_policy(digest, None)"}],
-      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_recorded_revision_has_both_fields", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "find": "retirement::read_policy(digest, version)",
+          "replace": "retirement::read_policy(digest, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "function": "a_recorded_revision_has_both_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "retirement_opens_a_different_revision": {
       "defect": "Every retirement is reopened at revision zero.",
-      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "retirement::read_policy(bytes, at)", "replace": "retirement::read_policy(bytes, Some(0))"}],
-      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_written_revision_reads_back", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "find": "retirement::read_policy(bytes, at)",
+          "replace": "retirement::read_policy(bytes, Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c02_steps/laws.rs",
+          "function": "a_written_revision_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w25_c02_text_boxing": {
       "defect": "Boxes a rank whose center cannot carry a box.",
@@ -128,40 +173,6 @@
         {
           "file": "rust/crates/text/src/score/stability/stability_step.rs",
           "function": "lower_weight",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c02_typed_admits_owner": {
-      "defect": "Takes the rows of Home for another owner.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/pending/pending_step.rs",
-          "find": "        Some(owner) => owner == home,\n        None => true,",
-          "replace": "        Some(_) => true,\n        None => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/pending/pending_step.rs",
-          "function": "admits_owner",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c02_typed_admits_place": {
-      "defect": "Takes a coordinate outside the range.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-engine/src/pending/pending_step.rs",
-          "find": "        Some(within) => within,",
-          "replace": "        Some(_) => true,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-engine/src/pending/pending_step.rs",
-          "function": "admits_place",
           "category": "postcondition not satisfied"
         }
       ]

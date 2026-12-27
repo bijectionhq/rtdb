@@ -8,8 +8,6 @@ mod recent_frames_step;
 mod key_home_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_reads_step.rs"]
 mod transaction_reads_step;
-#[path = "../../../rust/crates/adapter-services/src/admin/grant_roots_step.rs"]
-mod grant_roots_step;
 
 mod laws;
 

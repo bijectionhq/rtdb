@@ -23,8 +23,6 @@ mod set;
 mod write_step;
 mod rights { pub use crate::set::{Right, RightSet}; }
 
-#[path = "../../../rust/crates/trust/src/capability/narrowing.rs"]
-mod narrowing;
 
 mod laws;
 

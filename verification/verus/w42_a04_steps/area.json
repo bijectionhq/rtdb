@@ -4,7 +4,6 @@
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/cell-registers/src/records/ended.rs",
-    "rust/crates/client-api/src/archive.rs",
     "rust/crates/fold-persisted/src/history/address_history.rs"
   ],
   "flags": [
@@ -18,7 +17,6 @@
     "proof::scoped_head_w32_step::source_matches": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::ended_w42_step::dropped_child": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
     "proof::ended_w42_step::hidden_birth": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
-    "proof::archive_w42_step::archive_error": "rust/crates/client-api/src/archive/archive_w42_step.rs",
     "proof::address_history_w42_step::prune": "rust/crates/fold-persisted/src/history/address_history/address_history_w42_step.rs",
     "proof::laws::stored_observation_is_bound": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::no_register_for_a_local_head": "verification/verus/w42_a04_steps/laws.rs",
@@ -26,7 +24,6 @@
     "proof::laws::selected_control_is_unique": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::hidden_drop_identifies_the_reservation": "verification/verus/w42_a04_steps/laws.rs",
     "proof::laws::siblings_survive_pruning": "verification/verus/w42_a04_steps/laws.rs",
-    "proof::laws::archive_errors_distinguish_refusals": "verification/verus/w42_a04_steps/laws.rs",
     "proof::seat_w42_step::settle_suffix": "rust/crates/writer/src/pipeline/seat/seat_w42_step.rs",
     "proof::laws::only_fences_defer_replay": "verification/verus/w42_a04_steps/laws.rs",
     "proof::scoped_head_w32_step::same_database": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
@@ -65,23 +62,6 @@
         {
           "file": "rust/crates/cell-registers/src/records/ended/ended_w42_step.rs",
           "function": "hidden_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a04-archive-archive-error": {
-      "defect": "Reports an unavailable observation as a revoked grant.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_w42_step.rs",
-          "find": "Refusal::ProviderUnavailable => ArchiveError::Unavailable,",
-          "replace": "Refusal::ProviderUnavailable => ArchiveError::GrantRevoked,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_w42_step.rs",
-          "function": "archive_error",
           "category": "postcondition not satisfied"
         }
       ]

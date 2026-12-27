@@ -2,7 +2,7 @@
 
 use crate::evidence_step::{admitted, answer, opened, seen};
 use crate::extremum::zeros_order;
-use crate::held_form::tagged;
+
 use crate::truth::Order;
 use crate::zeros::{Zeros, listed_from, one_shape, width};
 use vstd::prelude::*;
@@ -26,13 +26,6 @@ proof fn a_foreign_birth_stays_unseen<T, E>(birth: T, verdict: Result<(), E>)
     ensures
         seen(Some(birth), false) is None,
         answer(birth, verdict) is Ok <==> verdict is Ok,
-{
-}
-
-/// A unit has the held form under one tag at most, so no two formats can claim it.
-proof fn a_held_unit_has_one_tag(one: Seq<u8>, other: Seq<u8>, unit: Seq<u8>)
-    requires tagged(one, unit), tagged(other, unit),
-    ensures one == other,
 {
 }
 

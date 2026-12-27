@@ -19,7 +19,6 @@
     "rust/crates/observe/src/recording.rs",
     "rust/crates/outbound/src/aws.rs",
     "rust/crates/outbound/src/binding.rs",
-    "rust/crates/outbound/src/connection_pool.rs",
     "rust/crates/outbound/src/connector.rs",
     "rust/crates/outbound/src/egress.rs",
     "rust/crates/outbound/src/http_client.rs",
@@ -97,24 +96,12 @@
     "proof::observe_step::sample_step_allows": "rust/crates/observe/src/observe_step.rs",
     "proof::observe_step::nonempty_database_tag": "rust/crates/observe/src/observe_step.rs",
     "proof::outbound_step::timeout_duration_valid": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::clamp_timeout_nanos": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::upload_answer_secs": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::is_ipv4_cgnat": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::is_ipv6_link_local": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::is_ipv6_unique_local": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::host_port_policy_check": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::ip_policy_check": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::suffix_rule_matches": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::url_credentials_absent": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::is_default_http_port": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::scheme_matches_security": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::secret_requires_tls": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::plaintext_connection_admitted": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::resolved_port_matches": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::body_fits_limit": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::next_body_capacity": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::pool_entry_reusable": "rust/crates/outbound/src/outbound_step.rs",
-    "proof::outbound_step::pool_evict_oldest": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::metadata_path_valid": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::infrastructure_security_admitted": "rust/crates/outbound/src/outbound_step.rs",
     "proof::outbound_step::trust_anchors_non_empty": "rust/crates/outbound/src/outbound_step.rs",
@@ -980,16 +967,20 @@
     },
     "observe_hex_pair_reversed": {
       "defect": "The low digit contributes the high four bits.",
-      "mutate": [{
-        "file": "rust/crates/observe/src/observe_step.rs",
-        "find": "Some(high * 16 + low)",
-        "replace": "Some(low * 16 + high)"
-      }],
-      "expect": [{
-        "file": "rust/crates/observe/src/observe_step.rs",
-        "function": "hex_byte",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "Some(high * 16 + low)",
+          "replace": "Some(low * 16 + high)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "hex_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "observe_hex_nibble_wrong_upper_offset": {
       "defect": "Uppercase hex nibble offset is off by one.",
@@ -1027,16 +1018,20 @@
     },
     "observe_traceparent_allows_invalid_flags": {
       "defect": "The span is attached despite flags that failed hexadecimal decoding.",
-      "mutate": [{
-        "file": "rust/crates/observe/src/observe_step.rs",
-        "find": "Some(byte) => !has_extra && byte != 0xff && flags.is_some(),",
-        "replace": "Some(byte) => !has_extra && byte != 0xff,"
-      }],
-      "expect": [{
-        "file": "rust/crates/observe/src/observe_step.rs",
-        "function": "traceparent_header_valid",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "find": "Some(byte) => !has_extra && byte != 0xff && flags.is_some(),",
+          "replace": "Some(byte) => !has_extra && byte != 0xff,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/observe/src/observe_step.rs",
+          "function": "traceparent_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "observe_traceparent_allows_zero_span_id": {
       "defect": "W3C traceparent accepts an all-zero span_id.",
@@ -1174,142 +1169,6 @@
         }
       ]
     },
-    "outbound_clamp_timeout_ignores_whole": {
-      "defect": "Answer timeout ignores the whole-exchange ceiling.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    if candidate_nanos <= whole_nanos {\n        candidate_nanos\n    } else {\n        whole_nanos\n    }",
-          "replace": "    candidate_nanos"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "clamp_timeout_nanos",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_upload_answer_drops_base_on_zero": {
-      "defect": "Zero-byte upload omits base answer allowance.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    if extra <= u64::MAX - base_secs {\n        base_secs + extra",
-          "replace": "    if extra <= u64::MAX - base_secs {\n        extra"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "upload_answer_secs",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_cgnat_wrong_mask": {
-      "defect": "CGNAT IPv4 mask misses upper 100.64.0.0/10 range.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    b0 == 100 && (b1 & 0xc0) == 64\n}",
-          "replace": "    b0 == 100 && b1 == 64\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "is_ipv4_cgnat",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_ipv6_link_local_wrong_mask": {
-      "defect": "IPv6 link-local check matches only exact 0xfe80 segment.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    (seg0 & 0xffc0) == 0xfe80\n}",
-          "replace": "    seg0 == 0xfe80\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "is_ipv6_link_local",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_ipv6_ula_wrong_mask": {
-      "defect": "IPv6 ULA check misses fd00::/8.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    (seg0 & 0xfe00) == 0xfc00\n}",
-          "replace": "    (seg0 & 0xff00) == 0xfc00\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "is_ipv6_unique_local",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_host_port_admits_metadata": {
-      "defect": "Metadata host bypasses egress denial.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    } else if is_metadata {\n        HostPortVerdict::MetadataDenied",
-          "replace": "    } else if is_metadata {\n        HostPortVerdict::Admit"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "host_port_policy_check",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_ip_policy_admits_cgnat": {
-      "defect": "CGNAT IP bypasses reserved-IP block.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    if is_reserved || is_cgnat {\n        IpVerdict::BlockedReserved",
-          "replace": "    if is_reserved {\n        IpVerdict::BlockedReserved"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "ip_policy_check",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_suffix_rule_admits_bare_suffix": {
-      "defect": "DNS suffix rule admits a host with length equal to the dot-suffix.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    ends_with && host_len > dot_suffix_len\n}",
-          "replace": "    ends_with && host_len >= dot_suffix_len\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "suffix_rule_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "outbound_url_credentials_allows_password": {
       "defect": "URL check ignores embedded password.",
       "mutate": [
@@ -1408,74 +1267,6 @@
         {
           "file": "rust/crates/outbound/src/outbound_step.rs",
           "function": "resolved_port_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_body_fits_limit_strict_less": {
-      "defect": "Response body at exact remaining byte limit is rejected.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "pub fn body_fits_limit(bytes: u64, remaining: u64) -> bool {\n    bytes <= remaining\n}",
-          "replace": "pub fn body_fits_limit(bytes: u64, remaining: u64) -> bool {\n    bytes < remaining\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "body_fits_limit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_next_body_capacity_ignores_limit": {
-      "defect": "Response buffer growth ignores the byte limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    let capped = if doubled <= limit { doubled } else { limit };",
-          "replace": "    let capped = doubled;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "next_body_capacity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_pool_reuses_closed_connection": {
-      "defect": "Closed pooled connection is treated as reusable.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "    within_idle_ttl && !is_closed\n}",
-          "replace": "    within_idle_ttl\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "pool_entry_reusable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "outbound_pool_evict_never_fires": {
-      "defect": "Full idle connection pool never evicts.",
-      "mutate": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "find": "pub fn pool_evict_oldest(idle_len: usize, max_idle: usize) -> bool {\n    idle_len >= max_idle\n}",
-          "replace": "pub fn pool_evict_oldest(idle_len: usize, max_idle: usize) -> bool {\n    false\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/outbound/src/outbound_step.rs",
-          "function": "pool_evict_oldest",
           "category": "postcondition not satisfied"
         }
       ]

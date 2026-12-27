@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for publication claims and their settlement, the answers of a retry key, the length of a capability chain and the replay of a served log.",
   "caller_sources": [
-    "rust/crates/derivation/src/publication.rs",
     "rust/crates/client-api/src/decision.rs",
     "rust/crates/client/src/credentials.rs",
     "rust/crates/served/src/served/journal/replay.rs"
@@ -14,278 +13,17 @@
     "silent"
   ],
   "required_functions": {
-    "proof::publication_step::moved": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::completes": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::takes": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::commissioned": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::assigns": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::overlaps": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::register_index": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::names_target": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::agrees": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::leaves_room": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::raised": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::settles": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::discloses": "rust/crates/derivation/src/publication/publication_step.rs",
-    "proof::publication_step::answered": "rust/crates/derivation/src/publication/publication_step.rs",
     "proof::decision_step::settles": "rust/crates/client-api/src/decision/decision_step.rs",
     "proof::decision_step::closes": "rust/crates/client-api/src/decision/decision_step.rs",
     "proof::decision_step::recovery": "rust/crates/client-api/src/decision/decision_step.rs",
-    "proof::credentials_step::measured": "rust/crates/client/src/credentials/credentials_step.rs",
     "proof::replay_step::is_rooted": "rust/crates/served/src/served/journal/replay/replay_step.rs",
     "proof::replay_step::wants": "rust/crates/served/src/served/journal/replay/replay_step.rs",
     "proof::replay_step::is_whole": "rust/crates/served/src/served/journal/replay/replay_step.rs",
     "proof::replay_step::is_next": "rust/crates/served/src/served/journal/replay/replay_step.rs",
     "proof::replay_step::left": "rust/crates/served/src/served/journal/replay/replay_step.rs",
-    "proof::laws::a_replay_ends_where_the_claim_stands": "verification/verus/w37_c05_steps/laws.rs",
-    "proof::laws::a_sent_answer_stays_sent": "verification/verus/w37_c05_steps/laws.rs",
-    "proof::laws::a_plain_settlement_accounts_for_the_answer": "verification/verus/w37_c05_steps/laws.rs",
-    "proof::laws::a_selected_settlement_accounts_for_the_answer": "verification/verus/w37_c05_steps/laws.rs",
-    "proof::laws::a_confirmed_answer_is_never_withheld": "verification/verus/w37_c05_steps/laws.rs",
-    "proof::laws::only_shared_groups_exclude": "verification/verus/w37_c05_steps/laws.rs",
-    "proof::laws::room_that_was_left_is_there": "verification/verus/w37_c05_steps/laws.rs",
-    "proof::laws::a_closed_key_is_settled": "verification/verus/w37_c05_steps/laws.rs",
     "proof::laws::each_record_leaves_one_fewer": "verification/verus/w37_c05_steps/laws.rs"
   },
   "controls": {
-    "w37_c05_publication_moved": {
-      "defect": "Lets an action through whose name does not fit the claim.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "    if !fits {\n        return None;\n    }\n",
-          "replace": "    let _ = fits;\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "moved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_completes": {
-      "defect": "Ends a claim whose answer may still be on its way.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "        Stage::Prepared | Stage::Sending => false,\n",
-          "replace": "        Stage::Prepared | Stage::Sending => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "completes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_takes": {
-      "defect": "Leaves the selection out of the replay of a sent answer.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "        (Step::Select, Stage::Sending | Stage::Acknowledged) => proposed,\n",
-          "replace": "        (Step::Select, Stage::Sending | Stage::Acknowledged) => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "takes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_commissioned": {
-      "defect": "Takes a first group that already has members.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "    named && open_first && groups > 0 && groups - 1 <= most\n",
-          "replace": "    named && groups > 0 && groups - 1 <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "commissioned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_assigns": {
-      "defect": "Assigns a database to two groups.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "    fresh && assigned <= most\n",
-          "replace": "    assigned <= most\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "assigns",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_overlaps": {
-      "defect": "Lets a claim of the whole domain in beside another.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "        (Some(one), Some(other)) => one == other,\n        _ => true,\n",
-          "replace": "        (Some(one), Some(other)) => one == other,\n        _ => false,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "overlaps",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_register_index": {
-      "defect": "Reads the revision of the first group for every other one.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "        Some(group) => group as usize,\n",
-          "replace": "        Some(_) => 0,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "register_index",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_names_target": {
-      "defect": "Takes a capture that names no destination.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "    epoch && authority && operation && destination\n",
-          "replace": "    epoch && authority && operation\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "names_target",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_agrees": {
-      "defect": "Takes a claim under an epoch that has ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "        Some(met) => met,\n",
-          "replace": "        Some(_) => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_leaves_room": {
-      "defect": "Lets a claim of the whole domain in though one group has no revision left.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "    revision != u64::MAX && !(whole && full)\n",
-          "replace": "    revision != u64::MAX\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "leaves_room",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_raised": {
-      "defect": "Leaves the epochs from before a fence in force.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "{ Some(revision + 1) }",
-          "replace": "{ Some(revision) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "raised",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_settles": {
-      "defect": "Lets an exclusion settle a proposal that was sent.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "            Stage::Sending => !proposed,\n            Stage::Selected",
-          "replace": "            Stage::Sending => true,\n            Stage::Selected"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "settles",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_discloses": {
-      "defect": "Takes a confirmed answer for one that was withheld.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "receipt.independent && receipt.delivered,",
-          "replace": "receipt.independent,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "discloses",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_publication_answered": {
-      "defect": "Says nothing of an answer that was withheld.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "find": "Told::Excluded) => Some(false),",
-          "replace": "Told::Excluded) => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/publication/publication_step.rs",
-          "function": "answered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w37_c05_decision_settles": {
       "defect": "Takes the refusal of one send for a decision of the key.",
       "mutate": [
@@ -333,23 +71,6 @@
         {
           "file": "rust/crates/client-api/src/decision/decision_step.rs",
           "function": "recovery",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c05_credentials_measured": {
-      "defect": "Sends a chain that is longer than a header carries.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/credentials/credentials_step.rs",
-          "find": "        Length::TooLong\n",
-          "replace": "        Length::Fits\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/credentials/credentials_step.rs",
-          "function": "measured",
           "category": "postcondition not satisfied"
         }
       ]

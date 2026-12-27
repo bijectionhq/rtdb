@@ -1,6 +1,6 @@
 //! Composition laws for the decisions of the simulated disk, uploads, footprints and journal windows.
 
-use crate::{checkpoint_w37_step, sim_fs_step, upload_step};
+use crate::{sim_fs_step, upload_step};
 use vstd::prelude::*;
 
 verus! {
@@ -59,21 +59,6 @@ proof fn a_later_fence_keeps_the_settlement(fenced: bool, present: bool, same: b
     requires upload_step::physically_settled(upload_step::cancelled(fenced, present, same, own)),
     ensures
         upload_step::cancelled(true, present, same, own) == upload_step::cancelled(fenced, present, same, own),
-{
-}
-
-/// After an attempt whose end is unknown a window discloses nothing, and after a selection only what it selected.
-proof fn a_window_discloses_only_what_it_knows(prior: int, next: int)
-    ensures
-        checkpoint_w37_step::expected(checkpoint_w37_step::Selection::Attempted, prior) is None,
-        checkpoint_w37_step::expected(checkpoint_w37_step::Selection::Selected(next), prior) == Some(next),
-{
-}
-
-/// A journal that stands still never passes for one that took the image.
-proof fn a_standing_journal_has_not_landed(seen: checkpoint_w37_step::Landed, held: u64, next: u64)
-    requires next == held + 1, seen.generation == held,
-    ensures !checkpoint_w37_step::landed(seen, next),
 {
 }
 

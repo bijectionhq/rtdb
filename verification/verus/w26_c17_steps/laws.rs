@@ -1,6 +1,6 @@
 //! Composition laws for the six production decisions.
 
-use crate::{assemble_step, cleared_step, image_holders_step, port_step, replaced_step, request_step};
+use crate::{assemble_step, image_holders_step, port_step, replaced_step, request_step};
 use vstd::prelude::*;
 
 verus! {
@@ -10,14 +10,6 @@ proof fn only_a_peer_can_stop_refresh<E>(error: E, moved: bool)
         image_holders_step::after_error(error, false, moved) == image_holders_step::Refresh::Next(error),
         image_holders_step::after_error(error, true, moved) is Stop <==> moved,
 {
-}
-
-proof fn recomposition_keeps_both_grants<T, G>(reply: T, first: G, second: G)
-    ensures
-        cleared_step::carried(reply, cleared_step::combined(seq![first], seq![second]))
-            == (reply, seq![first, second]),
-{
-    assert(cleared_step::combined(seq![first], seq![second]) =~= seq![first, second]);
 }
 
 proof fn analytical_check_also_checks_the_same_storage<C>(checks: assemble_step::Checks<C>, config: C)

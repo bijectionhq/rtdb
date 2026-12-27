@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the five production callers.
 
-use crate::{archive_w38_step, egress_w38_step, pipeline_w38_step, trust_roots_w38_step};
+use crate::{archive_w38_step, pipeline_w38_step, trust_roots_w38_step};
 use vstd::prelude::*;
 
 verus! {
@@ -44,12 +44,6 @@ proof fn a_mark_leaves_the_other_bits(word: u64, bit: u64, other: u64)
 {
     assert(((word | (1u64 << bit)) & (1u64 << other) != 0u64) == (word & (1u64 << other) != 0u64)) by (bit_vector)
         requires bit < 64u64, other < 64u64, bit != other;
-}
-
-/// Once a policy lists a port, only listed ones are let through.
-proof fn a_listed_port_closes_the_others(listed: bool)
-    ensures egress_w38_step::permitted(false, listed) == listed,
-{
 }
 
 /// Authority over some rows of a database never raises its floor.

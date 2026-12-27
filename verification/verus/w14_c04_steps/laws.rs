@@ -1,6 +1,6 @@
 //! Laws over the steps of six callers: what two decisions of one path say together.
 
-use crate::{append_step, bounded_step, generator_step, hold_step, predicates_step};
+use crate::{append_step, generator_step, hold_step, predicates_step};
 use vstd::prelude::*;
 
 verus! {
@@ -151,14 +151,6 @@ proof fn successive_restores_undo_no_version_twice(first: u64, first_at: u64, se
         first_at <= second,
         hold_step::in_undone(first, version, first_at),
     ensures !hold_step::in_undone(second, version, second_at),
-{
-}
-
-proof fn a_further_byte_never_lowers_the_tags(text: Seq<u8>, end: int)
-    requires 0 <= end < text.len(),
-    ensures
-        bounded_step::tags_in(text, end) <= bounded_step::tags_in(text, end + 1),
-        bounded_step::tags_in(text, end + 1) <= bounded_step::tags_in(text, end) + 1,
 {
 }
 

@@ -955,7 +955,6 @@ fn empty_barrier_distinguishes_prior_and_later_keys() {
     assert(!held && allowed);
 }
 
-
 spec fn authorized<D>(state: Option<SegmentRetirementState<D>>) -> bool {
     state matches Some(s) && (s is First || s is Shared)
 }
@@ -1176,7 +1175,6 @@ proof fn phase_observations_separate<D>(
     }
 }
 
-
 /// A complete description is either the local beginning or a segment
 /// naming its local parent. Unknown observations constrain only the span.
 spec fn describes(observed: SegmentExtent, actual: SegmentExtent) -> bool {
@@ -1256,7 +1254,6 @@ fn settlement_requires_matching_span<D: Copy>(
         _ => false,
     }
 }
-
 
 spec fn readable<D>(row: Row<D>, span: SegmentExtent) -> bool {
     valid(span) && (span.begins_log || span.predecessor is Some) && refines(span, row.extent)
@@ -1344,8 +1341,6 @@ fn named_terminal_requires_checked_span<D: Copy>(
     }
 }
 
-
-
 /// This order is mathematical only. No extra version field is stored.
 /// A withdrawal consumes the odd position following the matching send.
 /// Shared, Terminal and Settled close the generation counter forever.
@@ -1415,8 +1410,6 @@ proof fn stale_withdrawal_is_inert<D>(edits: Seq<Edit<D>>, start: int, n: int, g
     rank_is_monotone(edits, start, n);
     terminal_and_settlement_persist(edits, start, n);
 }
-
-
 
 /// Count successful starts of a new interval of live authority. Duplicate
 /// deliveries, failed proposals and competing sends consume no generation.
@@ -1759,7 +1752,6 @@ proof fn early_open_cannot_guard_a_late_registration() {
     assert(!proves_open(lease_before(events, 7), events[7]));
 }
 
-
 /// Both streams share physical delivery positions. A journal sweep
 /// can remove a row. A late creation can then put a row back.
 spec fn journal<D>(leases: Seq<LeaseEvent>, deliveries: Seq<Option<Proposal<D>>>, n: int) -> Option<Row<D>>
@@ -1842,7 +1834,6 @@ proof fn prepared_delivery_before_send<D>(
     }
     i
 }
-
 
 /// Before the first physical sweep, every deadline read from the journal
 /// comes from the first actually installed settlement for that span.

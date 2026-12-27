@@ -1,9 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-feeds/src/place_census/hosted.rs"]
-mod hosted;
-#[path = "../../../rust/crates/adapter-feeds/src/place_census_step.rs"]
-mod place_census_step;
 
 #[path = "../../../rust/crates/cell/src/peer/control_entries_step.rs"]
 mod control_entries_step;

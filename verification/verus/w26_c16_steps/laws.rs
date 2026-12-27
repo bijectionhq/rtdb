@@ -5,14 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-fn the_cap_tag_announces_exactly_the_extra_word(cap: Option<(u64, i64, Option<i64>)>) {
-    let (tag, fields) = crate::place_census_step::cap_fields(cap);
-    assert(tag == 0 <==> fields is None);
-    assert(tag == 1 <==> (fields matches Some((_, None))));
-    assert(tag == 2 <==> (fields matches Some((_, Some(_)))));
-    assert(fields is Some <==> cap is Some);
-}
-
 proof fn a_fresh_request_cannot_skip_the_roster(certified: bool, budget: u128)
     requires control_entries_step::mode(certified, false) is Some,
     ensures control_entries_step::refresh(Some(control_entries_step::reusable(None, budget))),
@@ -24,7 +16,6 @@ proof fn an_expired_entry_cannot_become_usable_again(age: u128, later: u128, bud
     ensures control_entries_step::refresh(Some(control_entries_step::reusable(Some(later), budget))),
 {
 }
-
 
 proof fn a_plain_reply_never_uses_an_owner_certificate(owner: bool, scan: bool)
     ensures certificate_step::plain(owner, scan) <==>

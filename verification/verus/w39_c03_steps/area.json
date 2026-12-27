@@ -1,8 +1,6 @@
 {
   "summary": "Pure decisions for the refusals of a copy inventory, the journal of one copy, the ids of a failover certificate, the charge of a join, the successors of an ended log and the terminal reply of a Submit.",
   "caller_sources": [
-    "rust/crates/client-api/src/archive/custody.rs",
-    "rust/crates/embedded/src/archive.rs",
     "rust/crates/adapter-api/src/evidence/failover.rs",
     "rust/crates/adapter-feeds/src/feeds/join_read.rs",
     "rust/crates/lineage/src/lineage/settled_children.rs",
@@ -16,7 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::custody_step::owes_cleanup": "rust/crates/client-api/src/archive/custody/custody_step.rs",
     "proof::archive_step::has_whole_images": "rust/crates/embedded/src/archive/archive_step.rs",
     "proof::join_read_step::uncharged": "rust/crates/adapter-feeds/src/feeds/join_read/join_read_step.rs",
     "proof::settled_children_step::standing": "rust/crates/lineage/src/lineage/settled_children/settled_children_step.rs",
@@ -34,23 +31,6 @@
     "proof::laws::an_early_decision_is_not_late": "verification/verus/w39_c03_steps/laws.rs"
   },
   "controls": {
-    "w39_c03_custody_owes_cleanup": {
-      "defect": "Forgets the copy whose publication may have happened.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/custody/custody_step.rs",
-          "find": "    required || unknown\n",
-          "replace": "    required\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/custody/custody_step.rs",
-          "function": "owes_cleanup",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c03_archive_has_whole_images": {
       "defect": "Takes a journal with turns after its image for the image of a copy.",
       "mutate": [

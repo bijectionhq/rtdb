@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/cell/src/peer/image_holders_step.rs"]
 mod image_holders_step;
-#[path = "../../../rust/crates/database/src/delivery/cleared_step.rs"]
-mod cleared_step;
 #[path = "../../../rust/crates/host/src/assemble_step.rs"]
 mod assemble_step;
 #[path = "../../../rust/crates/identity/src/port_step.rs"]

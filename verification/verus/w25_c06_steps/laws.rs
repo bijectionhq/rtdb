@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::{admission_step, charges, join_step, review_step};
+use crate::{charges, join_step, review_step};
 use vstd::prelude::*;
 
 verus! {
@@ -74,14 +74,6 @@ proof fn a_later_frontier_passes_as_much(position: u64, through: u64, later: u64
 /// A review that failed never tells that a ledger is settled.
 proof fn a_failed_review_never_settles<T>(held: Option<T>)
     ensures !(review_step::told(held, false) is Settled),
-{
-}
-
-/// The record of a Permit never turns an admitted request into a refused one.
-proof fn a_recorded_permit_only_admits(tagged: bool)
-    ensures
-        admission_step::vouched(true, tagged),
-        admission_step::vouched(false, tagged) ==> !tagged,
 {
 }
 

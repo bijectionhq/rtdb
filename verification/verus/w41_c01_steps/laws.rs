@@ -1,6 +1,6 @@
 //! Composition laws for the decisions of write fingerprints, admissions, wire refusals and cursor pins.
 
-use crate::{admission_roots_w41_step, backup_w41_step, submit_refusal_w41_step, write_intent_w41_step};
+use crate::{backup_w41_step, submit_refusal_w41_step, write_intent_w41_step};
 use vstd::prelude::*;
 
 verus! {
@@ -13,25 +13,6 @@ proof fn a_verb_tells_its_write<V>(one: (bool, bool), other: (bool, bool), put: 
         write_intent_w41_step::verb(one.0, one.1, put, inserted, patched)
             == write_intent_w41_step::verb(other.0, other.1, put, inserted, patched),
     ensures one == other,
-{
-}
-
-/// An admission that covers the observed roots covers every earlier version of them.
-proof fn an_admission_covers_what_its_floor_covers(version: u64, floor: u64, earlier: u64)
-    requires
-        admission_roots_w41_step::covering(true, true, true, version, floor),
-        admission_roots_w41_step::covering(true, true, true, floor, earlier),
-    ensures admission_roots_w41_step::covering(true, true, true, version, earlier),
-{
-}
-
-/// Of two versions of one authority one covers the other, and both do only where they are the same.
-proof fn versions_of_one_authority_are_ordered(one: u64, other: u64)
-    ensures
-        admission_roots_w41_step::covering(true, true, true, one, other)
-            || admission_roots_w41_step::covering(true, true, true, other, one),
-        admission_roots_w41_step::covering(true, true, true, one, other)
-            && admission_roots_w41_step::covering(true, true, true, other, one) ==> one == other,
 {
 }
 

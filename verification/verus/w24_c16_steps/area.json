@@ -7,7 +7,6 @@
     "rust/crates/effects/src/panics.rs",
     "rust/crates/effects/src/act.rs",
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
-    "rust/crates/tx/src/transact/decide/held_copies.rs",
     "rust/crates/tx/src/transact/decide/resolve.rs",
     "rust/crates/value/src/place.rs"
   ],

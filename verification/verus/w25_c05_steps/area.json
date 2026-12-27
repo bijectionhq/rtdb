@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/adapter-services/src/protocol/release.rs",
     "rust/crates/erasure/src/passes/collection/last_word.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/root_bytes.rs",
     "rust/crates/session/src/settings/known.rs",
     "rust/crates/typed-model/src/series_frames.rs",
     "rust/crates/cell-registers/src/records/due_reports.rs"
@@ -16,9 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::release_step::with_release": "rust/crates/adapter-services/src/protocol/release_step.rs",
-    "proof::release_step::holds_release": "rust/crates/adapter-services/src/protocol/release_step.rs",
-    "proof::release_step::taken": "rust/crates/adapter-services/src/protocol/release_step.rs",
     "proof::last_word_step::nothing_open": "rust/crates/gc/src/last_word_step.rs",
     "proof::last_word_step::joined": "rust/crates/gc/src/last_word_step.rs",
     "proof::last_word_step::relative": "rust/crates/gc/src/last_word_step.rs",
@@ -46,7 +42,6 @@
     "proof::series_frames_step::present": "rust/crates/typed-model/src/series_frames_step.rs",
     "proof::due_reports_step::told": "rust/crates/cell-registers/src/records/due_reports_step.rs",
     "proof::due_reports_step::attempted": "rust/crates/cell-registers/src/records/due_reports_step.rs",
-    "proof::laws::no_reply_leaves_without_its_frame": "verification/verus/w25_c05_steps/laws.rs",
     "proof::laws::waiting_ignores_the_order_of_lines": "verification/verus/w25_c05_steps/laws.rs",
     "proof::laws::the_issuer_is_no_relative": "verification/verus/w25_c05_steps/laws.rs",
     "proof::laws::the_estimate_ignores_the_order_of_parts": "verification/verus/w25_c05_steps/laws.rs",
@@ -60,72 +55,69 @@
   "controls": {
     "order_loses_the_last_part": {
       "defect": "Reversing the traversal loses one part.",
-      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_add(root_add(held, other), one)", "replace": "root_add(root_add(held, other), 0)"}],
-      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "the_estimate_ignores_the_order_of_parts", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "find": "root_add(root_add(held, other), one)",
+          "replace": "root_add(root_add(held, other), 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "function": "the_estimate_ignores_the_order_of_parts",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_removal_can_exceed_the_limit": {
       "defect": "A removal without a measurement still refuses.",
-      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_excess(None, limit)", "replace": "root_excess(Some(total), limit)"}],
-      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "a_part_less_still_fits", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "find": "root_excess(None, limit)",
+          "replace": "root_excess(Some(total), limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "function": "a_part_less_still_fits",
+          "category": "assertion failed"
+        }
+      ]
     },
     "one_half_of_a_time_entry_is_free": {
       "defect": "A manifest accounts for only half a time entry.",
-      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_add(root_add(header, spans), spans)", "replace": "root_add(root_add(header, spans), 0)"}],
-      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "both_counts_agree_where_neither_is_cut", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "find": "root_add(root_add(header, spans), spans)",
+          "replace": "root_add(root_add(header, spans), 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "function": "both_counts_agree_where_neither_is_cut",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_mask_erases_the_block_charge": {
       "defect": "A mask overwrites the payload contribution.",
-      "mutate": [{"file": "verification/verus/w25_c05_steps/laws.rs", "find": "root_add(block, mask)", "replace": "root_add(0, mask)"}],
-      "expect": [{"file": "verification/verus/w25_c05_steps/laws.rs", "function": "headers_and_parts_survive_the_estimate", "category": "assertion failed"}]
-    },
-    "w25_c05_release_with_release": {
-      "defect": "Drops the release and the closure check of an answer.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
-          "find": "    (reply, Some((release, closure)))\n}\n\n/// Whether",
-          "replace": "    (reply, None)\n}\n\n/// Whether"
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "find": "root_add(block, mask)",
+          "replace": "root_add(0, mask)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
-          "function": "with_release",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c05_release_holds_release": {
-      "defect": "Says that a refusal holds a release.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
-          "find": "        None => false,\n",
-          "replace": "        None => true,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
-          "function": "holds_release",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w25_c05_release_taken": {
-      "defect": "Tells a lapsed answer as a lost one.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
-          "find": "        Some(Err(error)) => Taken::Refused(error),\n        None => Taken::Lost,\n",
-          "replace": "        Some(Err(_)) => Taken::Lost,\n        None => Taken::Lost,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/protocol/release_step.rs",
-          "function": "taken",
-          "category": "postcondition not satisfied"
+          "file": "verification/verus/w25_c05_steps/laws.rs",
+          "function": "headers_and_parts_survive_the_estimate",
+          "category": "assertion failed"
         }
       ]
     },

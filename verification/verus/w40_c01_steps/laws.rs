@@ -1,6 +1,6 @@
 //! Composition laws for the decisions of retained edits, restore chains, closure pages, refused requests and observed versions.
 
-use crate::{answers_w40_step, blob_http_w40_step, closure_w40_step, cut_w40_step, evidenced_w40_step};
+use crate::{answers_w40_step, cut_w40_step, evidenced_w40_step};
 use vstd::prelude::*;
 
 verus! {
@@ -43,40 +43,6 @@ proof fn a_walk_never_returns(from: u64, next: u64, last: u64, entries: (usize, 
         evidenced_w40_step::after_page(from, entries.0, limit, told.0) == evidenced_w40_step::Walked::On(next),
         evidenced_w40_step::after_page(next, entries.1, limit, told.1) == evidenced_w40_step::Walked::On(last),
     ensures last < next < from,
-{
-}
-
-/// A visit that owes another pass owes it to its end, whatever its later pages prove.
-proof fn an_owed_pass_stays_owed(prefix: Option<bool>, unchanged: bool, later: bool)
-    requires closure_w40_step::revisited(prefix, unchanged),
-    ensures
-        closure_w40_step::revisited(Some(closure_w40_step::revisited(prefix, unchanged)), later),
-        !(closure_w40_step::ended(true, closure_w40_step::revisited(prefix, unchanged)) is Complete),
-{
-}
-
-/// Only the last page of a visit completes it, and only over a prefix that was proved unchanged.
-proof fn a_visit_completes_over_an_unchanged_prefix(prefix: bool, unchanged: bool, terminal: bool)
-    requires closure_w40_step::ended(terminal, closure_w40_step::revisited(Some(prefix), unchanged)) is Complete,
-    ensures terminal, unchanged, !prefix,
-{
-}
-
-/// What leads from one count to a later one leads there by way of each count between them.
-proof fn insertions_add_up(now: u64, middle: u64, then: u64, kept: usize)
-    requires then < middle < now, closure_w40_step::between(now, then, kept) is Some,
-    ensures
-        closure_w40_step::between(now, middle, kept) is Some,
-        closure_w40_step::between(middle, then, kept) is Some,
-        closure_w40_step::between(now, then, kept)->0
-            == closure_w40_step::between(now, middle, kept)->0 + closure_w40_step::between(middle, then, kept)->0,
-{
-}
-
-/// A write that the store left open is told as neither missing nor turned away.
-proof fn an_open_write_is_never_settled(status: u16)
-    requires blob_http_w40_step::meant(status) is Missing || status == 503,
-    ensures blob_http_w40_step::leaves_open(status),
 {
 }
 

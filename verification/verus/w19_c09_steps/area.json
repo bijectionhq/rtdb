@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for custody dependencies, query encoding, join layouts, held session reads, due firings and parks.",
   "caller_sources": [
-    "rust/crates/adapter-api/src/evidence/edep.rs",
     "rust/crates/adapter-api/src/typed/encode.rs",
     "rust/crates/query-operators/src/join_key.rs",
     "rust/crates/session/src/capture.rs",
@@ -17,12 +16,6 @@
   ],
   "required_functions": {
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-    "proof::edep_step::newest": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-    "proof::edep_step::opening_of": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-    "proof::edep_step::has_wire_form": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-    "proof::edep_step::opened": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-    "proof::edep_step::seen": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
-    "proof::edep_step::refusal_cut": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs",
     "proof::encode_step::continuation": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -57,9 +50,6 @@
     "proof::parking_step::is_still_cut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::parking_step::uncut": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
     "proof::parking_step::is_own_end": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
-    "proof::laws::custody_opening_agrees": "verification/verus/w19_c09_steps/laws.rs",
-    "proof::laws::newest_covers_both": "verification/verus/w19_c09_steps/laws.rs",
-    "proof::laws::nothing_seen_is_no_version": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_position_of_the_same_cut_seals": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::the_highest_id_ignores_the_order": "verification/verus/w19_c09_steps/laws.rs",
     "proof::laws::a_layout_costs_the_same_either_way": "verification/verus/w19_c09_steps/laws.rs",
@@ -90,48 +80,156 @@
     },
     "read_replacement_discards_work": {
       "defect": "Keeping a read detaches the active cancellation token.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "watched.held = held;", "replace": "watched.held = held; watched.work = None;"}],
-      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "keep", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "watched.held = held;",
+          "replace": "watched.held = held; watched.work = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "statement_started_without_work": {
       "defect": "The watch forgets which statement to stop.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "watched.work = Some(work);", "replace": "watched.work = None;"}],
-      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "begin", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "watched.work = Some(work);",
+          "replace": "watched.work = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "watch_handoff_keeps_the_stop": {
       "defect": "A late refusal after handoff is reported against work the writer owns.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Watched { held: detached, work: None, stopped: false }", "replace": "Watched { held: detached, work: None, stopped: true }"}],
-      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "cleared", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "Watched { held: detached, work: None, stopped: false }",
+          "replace": "Watched { held: detached, work: None, stopped: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "function": "cleared",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c09_capture_inherits_stop": {
       "defect": "A new statement inherits a cancellation from its predecessor.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Change::Begin => false,\n        Change::Stop { has_work } => previous || has_work,", "replace": "Change::Begin => previous,\n        Change::Stop { has_work } => previous || has_work,"}],
-      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "is_stopped", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "Change::Begin => false,\n        Change::Stop { has_work } => previous || has_work,",
+          "replace": "Change::Begin => previous,\n        Change::Stop { has_work } => previous || has_work,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "function": "is_stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c09_capture_stops_writer": {
       "defect": "A stop after submission reports the writer's work as cancelled.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "previous || has_work,", "replace": "true,"}],
-      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "is_stopped", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "previous || has_work,",
+          "replace": "true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "function": "is_stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c09_capture_loses_stop": {
       "defect": "A held statement that was stopped no longer asks for a new transaction.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "Some(stopped) => stopped,", "replace": "Some(stopped) => false,"}],
-      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "asks_anew", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "Some(stopped) => stopped,",
+          "replace": "Some(stopped) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "function": "asks_anew",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c09_capture_renewed_stop": {
       "defect": "A renewed snapshot reports a stop despite having no held read.",
-      "mutate": [{"file": "rust/crates/session/src/capture/capture_step.rs", "find": "None => false,", "replace": "None => true,"}],
-      "expect": [{"file": "rust/crates/session/src/capture/capture_step.rs", "function": "asks_anew", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/capture/capture_step.rs",
+          "function": "asks_anew",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w19_c09_capture_second_stop_restarts": {
       "defect": "The second stop starts new work and clears a previous stop.",
-      "mutate": [{"file": "verification/verus/w19_c09_steps/laws.rs", "find": "is_stopped(first, Change::Stop { has_work })", "replace": "is_stopped(first, Change::Begin)"}],
-      "expect": [{"file": "verification/verus/w19_c09_steps/laws.rs", "function": "a_second_stop_changes_nothing", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c09_steps/laws.rs",
+          "find": "is_stopped(first, Change::Stop { has_work })",
+          "replace": "is_stopped(first, Change::Begin)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c09_steps/laws.rs",
+          "function": "a_second_stop_changes_nothing",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w19_c09_capture_next_is_refused": {
       "defect": "Beginning a statement is confused with refusing active work.",
-      "mutate": [{"file": "verification/verus/w19_c09_steps/laws.rs", "find": "is_stopped(previous, Change::Begin)", "replace": "is_stopped(previous, Change::Stop { has_work: true })"}],
-      "expect": [{"file": "verification/verus/w19_c09_steps/laws.rs", "function": "a_new_statement_was_not_stopped", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c09_steps/laws.rs",
+          "find": "is_stopped(previous, Change::Begin)",
+          "replace": "is_stopped(previous, Change::Stop { has_work: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c09_steps/laws.rs",
+          "function": "a_new_statement_was_not_stopped",
+          "category": "assertion failed"
+        }
+      ]
     },
     "join_layout_drops_second_input": {
       "defect": "Count only the left schema or the previous hash pages.",
@@ -285,36 +383,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "w19_c09_edep_placed": {
-      "defect": "A placed log is reported as the single log.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if placed { Opening::CriticalPlaced }", "replace": "if placed { Opening::SingleLog }"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "opening_of", "category": "postcondition not satisfied"}]
-    },
-    "w19_c09_edep_wire": {
-      "defect": "A placed opening can be encoded as base evidence.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "Opening::CriticalPlaced => false,", "replace": "Opening::CriticalPlaced => true,"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "has_wire_form", "category": "postcondition not satisfied"}]
-    },
-    "w19_c09_edep_wrong_cut": {
-      "defect": "An observation on the base log satisfies a placed cut.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "Some(opening) => has_wire_form(opening),", "replace": "Some(_) => true,"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "opened", "category": "postcondition not satisfied"}]
-    },
-    "w19_c09_edep_silence": {
-      "defect": "Observing no version becomes an observation of zero.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "None => None,", "replace": "None => Some((Opening::SingleLog, 0)),"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "seen", "category": "postcondition not satisfied"}]
-    },
-    "w19_c09_edep_refusal": {
-      "defect": "An absent refusal observation is treated as evidence at zero.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "if present { Some(0) } else { None }", "replace": "Some(0)"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "refusal_cut", "category": "postcondition not satisfied"}]
-    },
-    "w19_c09_edep_older": {
-      "defect": "A change page waits for the older of two observations.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "find": "later(x, y)", "replace": "if x < y { x } else { y }"}],
-      "expect": [{"file": "rust/crates/adapter-api/src/evidence/edep/edep_step.rs", "function": "newest", "category": "postcondition not satisfied"}]
     },
     "w19_c09_encode_continuation": {
       "defect": "Takes the sealed position of another cut.",

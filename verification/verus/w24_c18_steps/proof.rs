@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/transact/decide/held_copies_step.rs"]
-mod held_copies_step;
 #[path = "../../../rust/crates/unit-store/src/layout_step.rs"]
 mod layout_step;
 #[path = "../../../rust/crates/gc/src/late_erase_step.rs"]

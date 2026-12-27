@@ -1,11 +1,6 @@
 //! Consequences of combining the source, control, custody and posting decisions.
 
-use crate::{
-    ArchiveError, archive::Refusal, archive_w42_step, ended_w42_step, seat_w42_step,
-    address_history_w42_step::{pruning, Prune},
-    scoped_head_w32_step::{Posture, move_check, same_database, source_matches},
-    seal_preparations_step::same_bytes,
-};
+use crate::{ArchiveError, archive::Refusal, ended_w42_step, seat_w42_step, address_history_w42_step::{pruning, Prune}, scoped_head_w32_step::{Posture, move_check, same_database, source_matches}, seal_preparations_step::same_bytes};
 use vstd::prelude::*;
 
 verus! {
@@ -68,28 +63,6 @@ proof fn only_fences_defer_replay<E>(fenced: bool, error: E)
         seat_w42_step::suffix_result(Err((fenced, error))) is Ok <==> fenced,
         !fenced ==> seat_w42_step::suffix_result(Err((fenced, error))) == Err(error),
 {
-}
-
-/// Different refusals remain distinguishable to the archive caller.
-proof fn archive_errors_distinguish_refusals(first: Refusal, second: Refusal, error: ArchiveError)
-    requires
-        archive_w42_step::translates(first, error),
-        archive_w42_step::translates(second, error),
-    ensures first == second,
-{
-    match error {
-        ArchiveError::AuthorityUnavailable => {}
-        ArchiveError::GrantRevoked => {}
-        ArchiveError::SourceChanged => {}
-        ArchiveError::Unavailable => {}
-        ArchiveError::ClosurePending => {}
-        ArchiveError::PublicationUnknown => {}
-        ArchiveError::InvalidHistory => {}
-        ArchiveError::OutsideArchive => {}
-        ArchiveError::Corrupt => {}
-        ArchiveError::Pinned => {}
-        ArchiveError::TooLarge => {}
-    }
 }
 
 }

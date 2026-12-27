@@ -12,7 +12,6 @@
     "rust/crates/typed-model/src/submit.rs",
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs",
     "rust/crates/adapter-services/src/protocol/decode/data.rs",
-    "rust/crates/adapter-api/src/typed/purge.rs",
     "rust/crates/tx/src/transact/state.rs",
     "rust/crates/index/src/kept_total.rs",
     "rust/crates/index/src/projection.rs",
@@ -219,7 +218,11 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed-engine/src/judge/staging.rs", "function": "stop", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed-engine/src/judge/staging.rs",
+          "function": "stop",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_renewal_discards_the_seed_plan": {
@@ -232,73 +235,233 @@
         }
       ],
       "expect": [
-        { "file": "rust/crates/typed-engine/src/judge/staging.rs", "function": "renewal", "category": "postcondition not satisfied" }
+        {
+          "file": "rust/crates/typed-engine/src/judge/staging.rs",
+          "function": "renewal",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "registry_forgets_the_basis": {
       "defect": "The registry is read at the predecessor for an unchanged guard.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/guard_reads.rs", "find": "Claim::Unchanged { since } => Some(since),\n    }\n}\n\n/// `present`", "replace": "Claim::Unchanged { since: _ } => None,\n    }\n}\n\n/// `present`"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/guard_reads.rs", "function": "registry_at", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+          "find": "Claim::Unchanged { since } => Some(since),\n    }\n}\n\n/// `present`",
+          "replace": "Claim::Unchanged { since: _ } => None,\n    }\n}\n\n/// `present`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+          "function": "registry_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fixed_guard_reads_standing_rows": {
       "defect": "A fixed-time unchanged guard reads standing rows it did not ask for.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/guard_reads.rs", "find": "after: Some(since), standing: present", "replace": "after: Some(since), standing: true"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/guard_reads.rs", "function": "reads", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+          "find": "after: Some(since), standing: present",
+          "replace": "after: Some(since), standing: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/guard_reads.rs",
+          "function": "reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "staged_index_outlives_the_definition": {
       "defect": "A staged index prepared before a table redefinition is accepted.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/unique_read.rs", "find": "if staged.ordered && !redefined { Some", "replace": "if staged.ordered { Some"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/unique_read.rs", "function": "counts", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/unique_read.rs",
+          "find": "if staged.ordered && !redefined { Some",
+          "replace": "if staged.ordered { Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/unique_read.rs",
+          "function": "counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "empty_plan_has_a_history": {
       "defect": "The first group starts with a history already allocated.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "find": "histories: Histories::new(),", "replace": "histories: { let mut h = Histories::<S>::new(); h.open(); h },"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "function": "new", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "find": "histories: Histories::new(),",
+          "replace": "histories: { let mut h = Histories::<S>::new(); h.open(); h },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "lookup_drops_a_group": {
       "defect": "A later edit cannot find its open group.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "find": "        found\n    }", "replace": "        None\n    }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "function": "find", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "find": "        found\n    }",
+          "replace": "        None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "function": "find",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "wrong_history_number": {
       "defect": "A new group is returned under another number.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "find": "        group\n    }", "replace": "        0\n    }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "function": "open", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "find": "        group\n    }",
+          "replace": "        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_put_debits_instead_of_crediting": {
       "defect": "The last put is charged as another removal.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "find": "out.push((row, 1));", "replace": "out.push((row, -1));"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/bounds/charges.rs", "function": "signed_rows", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "find": "out.push((row, 1));",
+          "replace": "out.push((row, -1));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/charges.rs",
+          "function": "signed_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "an_empty_timeline_loses_its_limit": {
       "defect": "The group forgets its declared maximum.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs", "find": "Self { max, changes: BTreeMap::new() }", "replace": "Self { max: 0, changes: BTreeMap::new() }"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs", "function": "new", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
+          "find": "Self { max, changes: BTreeMap::new() }",
+          "replace": "Self { max: 0, changes: BTreeMap::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "finite_period_is_always_refused": {
       "defect": "Every finite interval is refused even when both endpoint sums fit.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs", "find": "Some(end) => self.add(end.0, end.1),", "replace": "Some(_) => None,"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs", "function": "over", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
+          "find": "Some(end) => self.add(end.0, end.1),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fitting_shift_is_silently_refused": {
       "defect": "A zero shift is refused even though the sum fits.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs", "find": "let sum = held.checked_add(change)?;", "replace": "if change == 0 { return None; }\n        let sum = held.checked_add(change)?;"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs", "function": "add", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
+          "find": "let sum = held.checked_add(change)?;",
+          "replace": "if change == 0 { return None; }\n        let sum = held.checked_add(change)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/bounds/shifts.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "future_wholesale_counts_as_evidence": {
       "defect": "A table replacement past the predecessor is accepted as evidence.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/evidence.rs", "find": "let wholesale = match wholesale { Some(at) => at <= through,", "replace": "let wholesale = match wholesale { Some(at) => true,"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/evidence.rs", "function": "is_of_window", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+          "find": "let wholesale = match wholesale { Some(at) => at <= through,",
+          "replace": "let wholesale = match wholesale { Some(at) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+          "function": "is_of_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "erase_discloses_the_basis": {
       "defect": "An erase already at the guard basis is disclosed.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/evidence.rs", "find": "Some(at) => since < at, None => false", "replace": "Some(at) => since <= at, None => false"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/evidence.rs", "function": "tells_of_an_erase", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+          "find": "Some(at) => since < at, None => false",
+          "replace": "Some(at) => since <= at, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+          "function": "tells_of_an_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "contradictory_count_is_an_answer": {
       "defect": "A missing stored holder or a count overflow becomes a non-unique verdict.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/judge/evidence.rs", "find": "                return None;", "replace": "                return Some(false);"}],
-      "expect": [{"file": "rust/crates/typed-engine/src/judge/evidence.rs", "function": "holds_once", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+          "find": "                return None;",
+          "replace": "                return Some(false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-engine/src/judge/evidence.rs",
+          "function": "holds_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "a_refused_record_counts_as_taken": {
       "defect": "An operation that the history refuses counts as recorded.",

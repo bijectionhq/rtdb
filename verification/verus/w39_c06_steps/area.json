@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the journal of a derived copy, nullable byte fields, fork ids, roots read back, series searches and failover orders.",
   "caller_sources": [
-    "rust/crates/client-api/src/archive/journal.rs",
     "rust/crates/cell-registers/src/byte_text.rs",
     "rust/crates/adapter-services/src/protocol/decode/admin.rs",
     "rust/crates/log/src/proven_root.rs",
@@ -16,9 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::journal_step::may_store": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-    "proof::journal_step::refused_by": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-    "proof::journal_step::upkeep": "rust/crates/client-api/src/archive/journal/journal_step.rs",
     "proof::byte_text_step::nullable": "rust/crates/cell-registers/src/byte_text/byte_text_step.rs",
     "proof::admin_step::makes_another": "rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs",
     "proof::proven_root_step::judged": "rust/crates/log/src/proven_root/proven_root_step.rs",
@@ -38,57 +34,6 @@
     "proof::laws::a_later_order_never_ends_a_grant_earlier": "verification/verus/w39_c06_steps/laws.rs"
   },
   "controls": {
-    "w39_c06_journal_may_store": {
-      "defect": "Stores an image that holds an erased unit.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-          "find": "    erased == 0\n",
-          "replace": "    erased <= 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-          "function": "may_store",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c06_journal_refused_by": {
-      "defect": "Blames the journal for what the source refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-          "find": "        Some(told) => RefusedBy::Source(told),\n",
-          "replace": "        Some(_) => RefusedBy::Journal,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-          "function": "refused_by",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c06_journal_upkeep": {
-      "defect": "Forgets that a copy ended.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-          "find": "        Held::End(end) => Upkeep::Answered(Some(end)),\n",
-          "replace": "        Held::End(_) => Upkeep::Answered(None),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/journal/journal_step.rs",
-          "function": "upkeep",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c06_byte_text_nullable": {
       "defect": "Reads a malformed text as null.",
       "mutate": [

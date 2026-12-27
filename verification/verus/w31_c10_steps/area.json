@@ -16,7 +16,6 @@
     "proof::replay_w31_step::is_stray": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
     "proof::replay_w31_step::stores_binding": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
     "proof::replay_w31_step::ends_attachment": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
-    "proof::capability_w31_step::contains_ceiling": "rust/crates/trust/src/capability/capability_w31_step.rs",
     "proof::laws::an_accounted_effect_stays_accounted": "verification/verus/w31_c10_steps/laws.rs"
   },
   "controls": {
@@ -84,23 +83,6 @@
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs",
           "function": "ends_attachment",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w31_c10_capability_contains_ceiling": {
-      "defect": "Lets a root pass on rights that its ceiling does not have.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/capability_w31_step.rs",
-          "find": "    pools && coverage && rights\n",
-          "replace": "    pools && coverage\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/capability_w31_step.rs",
-          "function": "contains_ceiling",
           "category": "postcondition not satisfied"
         }
       ]

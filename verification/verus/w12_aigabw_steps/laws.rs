@@ -5,7 +5,7 @@
 
 use crate::directory_step::*;
 use crate::fired_dues_step::*;
-use crate::memory_step::*;
+
 use crate::oidc_step::*;
 use crate::planar_step::*;
 use crate::recovery_certificate_step::*;
@@ -140,27 +140,6 @@ proof fn planar_ring_and_space_sound(
         !(short_ring_len >= 4usize && closed),
         !(negative_area != is_hole),
         crate::planar_step::sat_mul_usize(edge_count, 64usize) >= edge_count,
-{
-}
-
-/// Memory blob store byte ranges stay within object length, active retention holds block erase
-/// strictly while `hold_until > now`, and create refuses occupied keys.
-proof fn memory_range_hold_and_create_sound(
-    start: u64,
-    end: u64,
-    len: u64,
-    hold_until: i64,
-    now: i64,
-    occupied: bool,
-)
-    requires
-        start <= end && end <= len,
-        hold_until <= now,
-        occupied,
-    ensures
-        start <= len,
-        !(hold_until > now),
-        !(!occupied),
 {
 }
 

@@ -1,7 +1,7 @@
 //! How the frame, probe and row decisions compose.
 
 use crate::{checks_step, common_step, keyed_message_step, mark_codec_step};
-use crate::held_account::held_account_step;
+
 use vstd::prelude::*;
 
 verus! {
@@ -33,7 +33,6 @@ proof fn only_readiness_drains(probe: checks_step::Probe)
 {
 }
 
-
 proof fn a_stored_scale_fits_the_column(precision: u8, declared: u8, stored: i32)
     requires common_step::shape(precision, declared, stored, 38),
     ensures 0 <= stored <= precision <= 38, declared == stored,
@@ -43,17 +42,6 @@ proof fn a_stored_scale_fits_the_column(precision: u8, declared: u8, stored: i32
 proof fn more_digits_keep_an_admitted_coefficient(value: i128, small: i128, large: i128)
     requires common_step::within(value, small), small <= large,
     ensures common_step::within(value, large),
-{
-}
-
-proof fn every_fresh_copy_has_one_destination(taken: bool, repeated: bool, ahead: bool)
-    ensures
-        ({
-            let fresh = held_account_step::fresh(taken, repeated);
-            let existing = held_account_step::ahead_copy(fresh, ahead);
-            let put = held_account_step::new_put(fresh, ahead);
-            !(existing && put) && ((existing || put) <==> !taken && !repeated)
-        }),
 {
 }
 

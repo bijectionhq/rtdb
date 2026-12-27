@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the cursor of a closure page, the floor that a refused read reports and the loss of a page of the deadline index.",
   "caller_sources": [
-    "rust/crates/derivation/src/closure.rs",
     "rust/crates/reclaim/src/history.rs"
   ],
   "flags": [

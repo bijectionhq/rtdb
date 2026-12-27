@@ -16,7 +16,6 @@
     "rust/crates/columnar/src/kernel.rs",
     "rust/crates/columnar/src/read_allocation.rs",
     "rust/crates/columnar/src/read_check.rs",
-    "rust/crates/host/src/config/bounded.rs",
     "rust/crates/telemetry/src/metrics/trace.rs",
     "rust/crates/pg-codec/src/output/arrow.rs",
     "rust/crates/plan/src/allocation.rs",
@@ -53,33 +52,105 @@
   "controls": {
     "a_matching_prefix_is_enough": {
       "defect": "A shorter left layout loses the trailing fields of the right layout.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","find":"    left == right\n}","replace":"    left <= right\n}"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","function":"same_arity","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "    left == right\n}",
+          "replace": "    left <= right\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "function": "same_arity",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "width_determines_the_name": {
       "defect": "Equal-width field names are interchangeable.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","find":"    equal\n}","replace":"    left.len() == right.len()\n}"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","function":"same_name","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": "    equal\n}",
+          "replace": "    left.len() == right.len()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "prior_layout_is_free": {
       "defect": "The declared schema loses the prior layout charge.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","find":".plus(prior).plus(name)", "replace":".plus(name)"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/live/state/layout_step.rs","function":"document_charge","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "find": ".plus(prior).plus(name)",
+          "replace": ".plus(name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/layout_step.rs",
+          "function": "document_charge",
+          "category": "assertion failed"
+        }
+      ]
     },
     "fresh_layout_is_charged_twice": {
       "defect": "The first declaration reserves a previous type as well.",
-      "mutate": [{"file":"verification/verus/byte_sum/laws.rs","find":"document_charge(current, 0, name)", "replace":"document_charge(current, current, name)"}],
-      "expect": [{"file":"verification/verus/byte_sum/laws.rs","function":"declaration_replacement","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/byte_sum/laws.rs",
+          "find": "document_charge(current, 0, name)",
+          "replace": "document_charge(current, current, name)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_sum/laws.rs",
+          "function": "declaration_replacement",
+          "category": "assertion failed"
+        }
+      ]
     },
     "an_image_forgets_the_zone": {
       "defect": "The captured time zone no longer counts towards the SQL preparation reservation.",
-      "mutate": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "find": ".plus(zone).plus(1024)", "replace": ".plus(1024)"}],
-      "expect": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "function": "definition", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+          "find": ".plus(zone).plus(1024)",
+          "replace": ".plus(1024)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+          "function": "definition",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_schema_needs_no_slot": {
       "defect": "A search path entry no longer charges its slot.",
-      "mutate": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "find": ".plus(capacity).plus(32)", "replace": ".plus(capacity)"}],
-      "expect": [{"file": "rust/crates/session/src/sql_preparation/charge_step.rs", "function": "with_schema", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+          "find": ".plus(capacity).plus(32)",
+          "replace": ".plus(capacity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/sql_preparation/charge_step.rs",
+          "function": "with_schema",
+          "category": "assertion failed"
+        }
+      ]
     },
     "a_reservation_forgets_its_rest": {
       "defect": "A reservation leaves out what comes on top of the rows.",

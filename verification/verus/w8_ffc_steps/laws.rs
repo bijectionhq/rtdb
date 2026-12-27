@@ -69,46 +69,6 @@ fn builder_state_machine_invariants_hold(
     let _ = bit_index;
 }
 
-/// Event key phase predicates separate writer and exact-image receipts, digest-copy
-/// length stays within 32 bytes, binding validation enforces 64 bytes, and put/delete
-/// evidence gates enforce exact retention and operation rules.
-fn event_layout_and_evidence_invariants_hold(doc: usize, hdr: usize, beside: usize) {
-    let is_w = event_step::is_writer_phase(event_step::WRITER_CHANGE_PHASE);
-    assert(is_w);
-    let is_ei = event_step::is_exact_image_phase(event_step::EXACT_IMAGE_CHANGE_PHASE);
-    assert(is_ei);
-    let not_w = event_step::is_writer_phase(event_step::EXACT_IMAGE_CHANGE_PHASE);
-    assert(!not_w);
-    let dc17 = event_step::digest_copy_len(17);
-    assert(dc17 == 15usize);
-    let dc9 = event_step::digest_copy_len(9);
-    assert(dc9 == 23usize);
-    let dc40 = event_step::digest_copy_len(40);
-    assert(dc40 == 0usize);
-    let adm0 = crate::schema_event_step::event_admission_nonempty(0);
-    assert(!adm0);
-    let bind64 = event_step::decision_binding_len_valid(64);
-    assert(bind64);
-    let bind63 = event_step::decision_binding_len_valid(63);
-    assert(!bind63);
-    let pm0 = event_step::put_identity_mode(false, true);
-    assert(pm0 is Absent);
-    let pm1 = event_step::put_identity_mode(true, true);
-    assert(pm1 is OwnedEntityKey);
-    let pm2 = event_step::put_identity_mode(true, false);
-    assert(pm2 is PlainEntityId);
-    let has_doc = event_step::event_has_put_document(false, true);
-    assert(!has_doc);
-    let del_u = event_step::shows_delete_units(false, true, true);
-    assert(!del_u);
-    if let Some(total) = event_step::stored_event_bytes(doc, hdr, beside) {
-        assert(total as int == doc as int + hdr as int + beside as int);
-    }
-    if let Some(sum) = event_step::document_bytes_step(doc, beside) {
-        assert(sum as int == doc as int + beside as int);
-    }
-}
-
 /// Batch IPC dispatch separates compact/retained/copied frames, single-frame fast paths
 /// hold for empty or unselected batches, and narrowed frame limits never exceed either bound.
 fn batch_ipc_framing_and_bounds_invariants_hold(a: usize, b: usize, cols: usize, col_sz: usize) {

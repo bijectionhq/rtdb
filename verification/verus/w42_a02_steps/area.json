@@ -1,8 +1,7 @@
 {
   "summary": "Journal batch ordinals, tip and replay checks, delivery failures and the settled prefix of held copies.",
   "caller_sources": [
-    "rust/crates/typed-memory/src/durable/local.rs",
-    "rust/crates/fold-persisted/src/history/held_copies.rs"
+    "rust/crates/typed-memory/src/durable/local.rs"
   ],
   "flags": [
     "--edition",
@@ -19,11 +18,9 @@
     "proof::local_w42_step::image_fits": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
     "proof::local_w42_step::bound_frame": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
     "proof::local_w42_step::classify": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
-    "proof::held_copies_w42_step::settled": "rust/crates/fold-persisted/src/history/held_copies/held_copies_w42_step.rs",
     "proof::laws::batch_positions_fit": "verification/verus/w42_a02_steps/laws.rs",
     "proof::laws::held_tip_is_last": "verification/verus/w42_a02_steps/laws.rs",
-    "proof::laws::withheld_keeps_the_batch_end": "verification/verus/w42_a02_steps/laws.rs",
-    "proof::laws::opening_hides_the_suffix": "verification/verus/w42_a02_steps/laws.rs"
+    "proof::laws::withheld_keeps_the_batch_end": "verification/verus/w42_a02_steps/laws.rs"
   },
   "controls": {
     "w42-a02-local-ends-at": {
@@ -141,23 +138,6 @@
         {
           "file": "rust/crates/typed-memory/src/durable/local/local_w42_step.rs",
           "function": "classify",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w42-a02-held-copies-settled": {
-      "defect": "Exposes the first record of an open preparation.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/held_copies/held_copies_w42_step.rs",
-          "find": "        Some(at) => at - 1,\n",
-          "replace": "        Some(at) => at,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/held_copies/held_copies_w42_step.rs",
-          "function": "settled",
           "category": "postcondition not satisfied"
         }
       ]

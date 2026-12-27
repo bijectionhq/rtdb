@@ -12,8 +12,8 @@ pub mod tens;
 #[path = "../../../rust/crates/typed-model/src/maintained/counts.rs"]
 pub mod counts;
 
-#[path = "../../../rust/crates/typed-model/src/maintained/signed384.rs"]
-mod signed384;
+#[path = "../../../rust/crates/value/src/exact_sum.rs"]
+pub mod exact_sum;
 
 /// The constant of `rtdb_typed_model::model` that the sum reads.
 pub mod model {

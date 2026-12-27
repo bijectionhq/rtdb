@@ -15,8 +15,6 @@ pub mod pool_heads_step;
 #[path = "../../../rust/crates/cell-registers/src/records/routes/routes_step.rs"]
 pub mod routes_step;
 
-#[path = "../../../rust/crates/s3/src/blob_store_step.rs"]
-pub mod blob_store_step;
 
 mod laws;
 

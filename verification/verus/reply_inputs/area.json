@@ -13,7 +13,6 @@
     "rust/crates/value/src/hashing.rs",
     "rust/crates/domain/src/retry_identity.rs",
     "rust/crates/typed-model/src/submit.rs",
-    "rust/crates/trust/src/principal/receipt_owner.rs",
     "rust/crates/adapter-api/src/evidence/request.rs",
     "rust/crates/frame-evidence/src/frame_header.rs",
     "rust/crates/history/src/lineage/audience.rs",
@@ -29,7 +28,6 @@
     "proof::hashing::Hashing::new": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::part": "verification/verus/reply_inputs/hashing.rs",
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs",
-    "proof::owner::digest": "rust/crates/trust/src/principal/receipt_owner/layout.rs",
     "proof::domain_hash::of": "rust/crates/value/src/domain_hash.rs",
     "proof::framing::apart": "rust/crates/value/src/framing.rs",
     "proof::framing::parted_never_meets": "rust/crates/value/src/framing.rs",
@@ -164,40 +162,6 @@
           "file": "rust/crates/domain/src/retry_identity/receipt.rs",
           "function": "derived",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "owner_unnamed": {
-      "defect": "The namespace of an OIDC subject leaves out its issuer.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/principal/receipt_owner/layout.rs",
-          "find": "            input.bytes(*issuer);\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/principal/receipt_owner/layout.rs",
-          "function": "digest",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "credential_as_actor": {
-      "defect": "An operator's credential is hashed under the domain of the actors.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/principal/receipt_owner/layout.rs",
-          "find": "let mut input = Framing::new(credential);\n            input.tag(1);",
-          "replace": "let mut input = Framing::new(actor);\n            input.tag(1);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/principal/receipt_owner/layout.rs",
-          "function": "digest",
-          "category": "assertion failed"
         }
       ]
     },

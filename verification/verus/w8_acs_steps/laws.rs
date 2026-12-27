@@ -4,7 +4,7 @@
 //! and `s3` (`blob_store`).
 
 use crate::adapter_step::*;
-use crate::blob_store_step::*;
+
 use crate::data_step::*;
 use crate::pool_heads_step::*;
 use crate::routes_step::*;
@@ -150,19 +150,6 @@ proof fn routes_pool_closure_and_position_bound(is_draining: bool, is_retired: b
     ensures
         !(!is_draining && !is_retired),
         !(tip < u64::MAX),
-{
-}
-
-/// S3 listing limits clamp strictly into `[1, 1000]`, and empty or inverted byte ranges are never bounded reads.
-proof fn s3_list_limit_and_range_sound(limit: usize, start: u64, end: u64)
-    requires
-        start >= end,
-    ensures
-        ({
-            let clamped = if limit < 1 { 1usize } else if limit > 1000 { 1000usize } else { limit };
-            1 <= clamped && clamped <= 1000
-        }),
-        !(start < end),
 {
 }
 

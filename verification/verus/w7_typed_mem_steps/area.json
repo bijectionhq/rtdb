@@ -9,7 +9,6 @@
     "rust/crates/typed-memory/src/memory/family.rs",
     "rust/crates/typed-memory/src/memory/retention.rs",
     "rust/crates/typed-memory/src/memory/ended_rows.rs",
-    "rust/crates/typed-memory/src/memory/place_census.rs",
     "rust/crates/typed-memory/src/memory/source.rs",
     "rust/crates/typed-memory/src/memory/submissions.rs",
     "rust/crates/typed-memory/src/memory/decided.rs"
@@ -101,7 +100,6 @@
     "proof::submissions_step::procedure_epoch_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::submissions_step::submit_database_matches": "rust/crates/typed-memory/src/memory/submissions_step.rs",
     "proof::submissions_step::unlabelled_write_admitted": "rust/crates/typed-memory/src/memory/submissions_step.rs",
-    "proof::decided_step::applied_payload_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::decided_coherent": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::pin_fence_verdict": "rust/crates/typed-memory/src/memory/decided_step.rs",
     "proof::decided_step::custody_edep_next": "rust/crates/typed-memory/src/memory/decided_step.rs"
@@ -109,78 +107,258 @@
   "controls": {
     "capture_despite_forked_ancestry": {
       "defect": "A proposal that lost its parent may capture a pin settlement.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "head != proposed || !same_parent { RefusedPins::Invalid }", "replace": "head != proposed { RefusedPins::Invalid }"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "refused_pin_record", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "head != proposed || !same_parent { RefusedPins::Invalid }",
+          "replace": "head != proposed { RefusedPins::Invalid }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "refused_pin_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "clock_loses_refusals": {
       "defect": "A changed refusal map can be elided from the clock record.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "refused && done && holds", "replace": "done && holds"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "shared_pin_maps", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "refused && done && holds",
+          "replace": "done && holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "shared_pin_maps",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "deferred_attempt_settles": {
       "defect": "A deferral can be mistaken for a definite pin refusal.",
-      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "pin_settlement_outcome(false, false, deferred, unknown)", "replace": "pin_settlement_outcome(false, false, false, unknown)"}],
-      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "definite_refusal_captures_once", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w7_typed_mem_steps/laws.rs",
+          "find": "pin_settlement_outcome(false, false, deferred, unknown)",
+          "replace": "pin_settlement_outcome(false, false, false, unknown)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w7_typed_mem_steps/laws.rs",
+          "function": "definite_refusal_captures_once",
+          "category": "assertion failed"
+        }
+      ]
     },
     "child_loses_parent_order": {
       "defect": "A branch at an old cut ignores its parent's later causal stamp.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "Some(next) => Some(later_time(parent, next)),", "replace": "Some(next) => Some(next),"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "child_stamp", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(next) => Some(later_time(parent, next)),",
+          "replace": "Some(next) => Some(next),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "child_stamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "empty_member_lowers_maximum": {
       "defect": "An unassigned member clears the accumulated family order.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "None => current,\n        Some(stamp) => Some(later_time(current, stamp)),", "replace": "None => None,\n        Some(stamp) => Some(later_time(current, stamp)),"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "extend_family_order", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "None => current,\n        Some(stamp) => Some(later_time(current, stamp)),",
+          "replace": "None => None,\n        Some(stamp) => Some(later_time(current, stamp)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "extend_family_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "skip_new_child": {
       "defect": "The roster fold omits the child when its parent is visited first.",
-      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "extend_family_order(parent, child)", "replace": "extend_family_order(parent, None)"}],
-      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "birth_covers_both_clocks", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w7_typed_mem_steps/laws.rs",
+          "find": "extend_family_order(parent, child)",
+          "replace": "extend_family_order(parent, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w7_typed_mem_steps/laws.rs",
+          "function": "birth_covers_both_clocks",
+          "category": "assertion failed"
+        }
+      ]
     },
     "sweep_uses_order_as_witness": {
       "defect": "A later commit authorizes expiry beyond the observed instant.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "find": "Some(stamp) => ExpiryPlan::Commit(witness, stamp),", "replace": "Some(stamp) => ExpiryPlan::Commit(stamp, stamp),"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/retention_step.rs", "function": "expiry_plan", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(stamp) => ExpiryPlan::Commit(witness, stamp),",
+          "replace": "Some(stamp) => ExpiryPlan::Commit(stamp, stamp),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "expiry_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sweep_drops_external_witness": {
       "defect": "A sweep is interpreted as a logical fixture after publication.",
-      "mutate": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "find": "clock_witness(Some(witness), Some(stamp))", "replace": "clock_witness(None, Some(stamp))"}],
-      "expect": [{"file": "verification/verus/w7_typed_mem_steps/laws.rs", "function": "expiry_commit_cannot_widen_the_witness", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w7_typed_mem_steps/laws.rs",
+          "find": "clock_witness(Some(witness), Some(stamp))",
+          "replace": "clock_witness(None, Some(stamp))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w7_typed_mem_steps/laws.rs",
+          "function": "expiry_commit_cannot_widen_the_witness",
+          "category": "assertion failed"
+        }
+      ]
     },
     "reject_exact_opening": {
       "defect": "The first instant of the requested window remains pending.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(start) => stamp >= start","replace":"Some(start) => stamp > start"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"window_admits","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(start) => stamp >= start",
+          "replace": "Some(start) => stamp > start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "window_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "advance_external_stamp_to_window": {
       "defect": "The opening moves a physical clock into a future window.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"if window_admits(stamp, opens) { Ok(stamp) } else { Err(StampRefusal::WindowPending) }","replace":"Ok(later_time(opens, stamp))"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"fresh_time","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "if window_admits(stamp, opens) { Ok(stamp) } else { Err(StampRefusal::WindowPending) }",
+          "replace": "Ok(later_time(opens, stamp))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "fresh_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "logical_time_grants_expiry": {
       "defect": "An assigned order replaces the physical witness.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"None => ordered, Some(bound) => Some(bound)","replace":"None => ordered, Some(bound) => ordered"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"clock_witness","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "None => ordered, Some(bound) => Some(bound)",
+          "replace": "None => ordered, Some(bound) => ordered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "clock_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "witness_regresses": {
       "defect": "An older observation lowers the retained witness.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(at) if at > offered => at","replace":"Some(at) if at < offered => at"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"later_time","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) if at > offered => at",
+          "replace": "Some(at) if at < offered => at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "later_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "miss_exact_window_endpoint": {
       "defect": "The cut at the exact age boundary remains ineligible.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"(micros as i128) <= (lower as i128)","replace":"(micros as i128) < (lower as i128)"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"window_elapsed","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "(micros as i128) <= (lower as i128)",
+          "replace": "(micros as i128) < (lower as i128)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "window_elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "observation_ignores_lower": {
       "defect": "An older ordered time hides a newer lower bound.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(at) => later_time(lower, at)","replace":"Some(at) => at"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"observed_time","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(at) => later_time(lower, at)",
+          "replace": "Some(at) => at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "observed_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "duplicate_order_time": {
       "defect": "The head timestamp can be reused by its successor.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","find":"Some(later_time(lower, at + 1))","replace":"Some(later_time(lower, at))"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/retention_step.rs","function":"next_time","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "find": "Some(later_time(lower, at + 1))",
+          "replace": "Some(later_time(lower, at))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/retention_step.rs",
+          "function": "next_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w7_model_valid_mode_i32_accepts_unknown": {
       "defect": "Decodes unknown valid-time mode tag as None variant instead of Option::None.",
@@ -1355,22 +1533,6 @@
         }
       ]
     },
-    "w7_decided_applied_ignores_deadlines_len": {
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "find": "    digest_matches && deadlines_len == arm_deadlines_len\n}",
-          "replace": "    digest_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "function": "applied_payload_coherent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w7_decided_coherent_allows_zero_through": {
       "defect": "Allows through == 0 in coherent decided record.",
       "mutate": [
@@ -1418,40 +1580,6 @@
         {
           "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
           "function": "custody_edep_next",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "decides_interests_without_has_branch": {
-      "defect": "`decides_interests` no longer asks for `has_branch`.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "find": "has_branch && !(no_edits && none_declared)\n}",
-          "replace": "!(no_edits && none_declared)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "function": "decides_interests",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "decides_empty_interests": {
-      "defect": "Decides interests on a branch with no edits and no declarations.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "find": "has_branch && !(no_edits && none_declared)\n}",
-          "replace": "has_branch\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/decided_step.rs",
-          "function": "decides_interests",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,22 +1,9 @@
 //! Composition of the decisions used by the six production callers.
 
-use crate::{column_step, coverage_step, generation_floor_step, keeper_releases_step, purge_step, name_step};
+use crate::{column_step, coverage_step, generation_floor_step, keeper_releases_step, name_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// Even with equal log coordinates, the discharge and every word of a disposal survive framing.
-fn purge_discharge_positions(at: u64, end: u64) {
-    use crate::purge_step::Member;
-    let rewritten = purge_step::discharge(Some(Member::Rewritten(at)));
-    let clear = purge_step::discharge(Some(Member::Clear(at)));
-    let covered = purge_step::discharge(Some(Member::Covered(at)));
-    let disposed = purge_step::discharge(Some(Member::Disposed { issuer: at, terminal: end }));
-    assert(rewritten.0 != clear.0 && rewritten.0 != covered.0 && clear.0 != covered.0);
-    assert(rewritten.1 == Some(at) && clear.1 == Some(at) && covered.1 == Some(at));
-    assert(disposed.1 == Some(at) && disposed.2 == Some(end));
-    assert(rewritten.2 is None && clear.2 is None && covered.2 is None);
-}
 
 proof fn appending_a_unit_preserves_framing(bytes: int)
     ensures generation_floor_step::complete(bytes) == generation_floor_step::complete(bytes + 40),
@@ -26,69 +13,6 @@ proof fn appending_a_unit_preserves_framing(bytes: int)
 proof fn duplicate_protections_do_not_advance(key: Seq<u8>)
     requires key.len() == 32,
     ensures !generation_floor_step::earlier(key, key),
-{
-}
-
-proof fn a_complete_seal_has_no_room_for_an_extra_digest_byte(items: u64, size: int)
-    requires purge_step::seal_shape(items), purge_step::exact_tail(size, true),
-    ensures
-        !purge_step::seal_shape((items + 1) as u64),
-        !purge_step::exact_tail(size + 1, true),
-        !purge_step::exact_tail(size, false),
-{
-}
-
-/// M59 at the CBOR field boundary. Names, signer version and the entire digest survive reopening.
-fn purge_round_trip(activation: u64, cell: &str, pool: &str, digest: &[u8; 32]) {
-    let items = purge_step::seal_items();
-    let accepted = purge_step::is_seal(items);
-    assert(accepted);
-    let form = purge_step::seal_form(activation, cell, pool, digest);
-    let result = purge_step::read_seal(form, true);
-    assert(result is Some);
-    if let Some(seal) = result {
-        assert(seal.activation == activation && seal.cell@ == cell@ && seal.pool@ == pool@);
-        assert(seal.receipt =~= *digest);
-    }
-}
-
-/// M59 in reverse. No discarded suffix or substituted name can disappear on reissue.
-fn purge_reencodes(items: u64, form: purge_step::Seal<'_, &[u8]>, finished: bool) {
-    let accepted = purge_step::is_seal(items);
-    let opened = purge_step::read_seal(form, finished);
-    assert((accepted && (opened is Some)) <==> items == 4 && finished && form.receipt@.len() == 32);
-    if accepted {
-        if let Some(seal) = opened {
-            let width = purge_step::seal_items();
-            let again = purge_step::seal_form(seal.activation, seal.cell, seal.pool, &seal.receipt);
-            assert(width == items && again.activation == form.activation);
-            assert(again.cell@ == form.cell@ && again.pool@ == form.pool@ && again.receipt@ == form.receipt@);
-        }
-    }
-}
-
-fn purge_requires_the_signed_assurance(activation: u64, selected: u64, digest: [u8; 32], assurance: i32, attested: i32) {
-    match purge_step::signed_receipt(activation, selected, digest) {
-        Some(signed) => {
-            assert(activation == selected);
-            let strict = purge_step::check(signed, digest, Some(attested), assurance);
-            let any = purge_step::check(signed, digest, None, assurance);
-            assert(strict is Ok <==> assurance == attested);
-            assert(any is Ok);
-        },
-        None => assert(activation != selected),
-    }
-}
-
-fn changed_content_precedes_assurance(signed: [u8; 32], computed: [u8; 32], assurance: i32, required: Option<i32>)
-    requires signed != computed,
-{
-    let refused = purge_step::check(signed, computed, required, assurance);
-    assert(refused == Err(purge_step::Fault::Content));
-}
-
-proof fn absent_time_and_epoch_have_distinct_tags()
-    ensures purge_step::mark(false) != purge_step::mark(true),
 {
 }
 

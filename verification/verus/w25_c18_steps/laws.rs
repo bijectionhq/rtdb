@@ -1,7 +1,7 @@
 //! Consequences of combining the decisions used by the six callers.
 
 use crate::exit_limit::{EXIT_EVERY_MILLIS, LastExit, exit};
-use crate::{listed_deadlines_step, lost_mark_step, records_step, replaced_members_step, root_size_step, root_sizes_step, roster_step};
+use crate::{lost_mark_step, records_step, replaced_members_step, root_size_step, root_sizes_step, roster_step};
 use vstd::prelude::*;
 
 verus! {
@@ -44,17 +44,6 @@ fn a_free_handle_survives_the_other_release(live: u64, candidate: u64) {
     let past_collision = replaced_members_step::keep_binding(live, next);
     assert(!free ==> past_collision);
     assert(candidate == u64::MAX ==> next == 0);
-}
-
-proof fn an_armed_slot_is_seen_no_later_than_a_fired_slot(time: i64)
-    ensures listed_deadlines_step::seen(None) <= listed_deadlines_step::seen(Some(time)),
-{
-}
-
-proof fn silence_stops_even_a_followed_read(known: Option<bool>)
-    requires listed_deadlines_step::followed(known),
-    ensures known == Some(true) && !listed_deadlines_step::can_read(0),
-{
 }
 
 proof fn suppressing_a_repeat_does_not_hide_silence(undecided: bool, repeated: bool, erase: u64)

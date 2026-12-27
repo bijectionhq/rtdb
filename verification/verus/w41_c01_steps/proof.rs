@@ -4,8 +4,6 @@
 mod write_intent_w41_step;
 #[path = "../../../rust/crates/tx-contract/src/receipt_status/receipt_status_w41_step.rs"]
 mod receipt_status_w41_step;
-#[path = "../../../rust/crates/host/src/admission_roots/admission_roots_w41_step.rs"]
-mod admission_roots_w41_step;
 #[path = "../../../rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w41_step.rs"]
 mod submit_refusal_w41_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/swap/swap_w41_step.rs"]

@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the logins and order keys of an account, the window and the outages of a feed, the pages of an archive sweep, the objects beside a head and the stored values of a series.",
   "caller_sources": [
-    "rust/crates/client-api/src/archive.rs",
     "rust/crates/client/src/admin.rs",
     "rust/crates/client/src/window.rs",
     "rust/crates/cell-custody/src/head_objects.rs",
@@ -15,9 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::archive_step::page_ordinal": "rust/crates/client-api/src/archive/archive_step.rs",
-    "proof::archive_step::is_last": "rust/crates/client-api/src/archive/archive_step.rs",
-    "proof::archive_step::delivered": "rust/crates/client-api/src/archive/archive_step.rs",
     "proof::admin_step::account_fits": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_fits": "rust/crates/client/src/admin/admin_step.rs",
     "proof::admin_step::key_millis": "rust/crates/client/src/admin/admin_step.rs",
@@ -35,7 +31,6 @@
     "proof::numeric_w40_step::numbers_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::column_charge": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::plus": "rust/crates/typed-model/src/series_query/numeric/numeric_w40_step.rs",
-    "proof::laws::a_later_page_has_a_cursor": "verification/verus/w39_c08_steps/laws.rs",
     "proof::laws::keys_keep_the_order_of_their_times": "verification/verus/w39_c08_steps/laws.rs",
     "proof::laws::a_gap_takes_nothing_from_a_window": "verification/verus/w39_c08_steps/laws.rs",
     "proof::laws::an_object_has_one_line_of_folders": "verification/verus/w39_c08_steps/laws.rs",
@@ -44,57 +39,6 @@
     "proof::laws::a_tag_names_one_spacing": "verification/verus/w39_c08_steps/laws.rs"
   },
   "controls": {
-    "w39_c08_archive_page_ordinal": {
-      "defect": "Starts a sweep behind its first page.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_step.rs",
-          "find": "        None => 0,\n    }\n}",
-          "replace": "        None => 1,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_step.rs",
-          "function": "page_ordinal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c08_archive_is_last": {
-      "defect": "Ends a sweep while units follow.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_step.rs",
-          "find": "-> bool {\n    !follows\n}",
-          "replace": "-> bool {\n    follows\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_step.rs",
-          "function": "is_last",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w39_c08_archive_delivered": {
-      "defect": "Gives up an answer that the source delivered.",
-      "mutate": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_step.rs",
-          "find": "        Some(answer) => answer,\n        None => Err(silent),",
-          "replace": "        Some(_) => Err(silent),\n        None => Err(silent),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client-api/src/archive/archive_step.rs",
-          "function": "delivered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w39_c08_admin_account_fits": {
       "defect": "Takes a name with a colon, which ends it early.",
       "mutate": [

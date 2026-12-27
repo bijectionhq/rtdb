@@ -3,8 +3,7 @@
   "caller_sources": [
     "rust/crates/local-log/src/sim_fs.rs",
     "rust/crates/blob/src/upload.rs",
-    "rust/crates/client/src/footprint.rs",
-    "rust/crates/derivation/src/checkpoint.rs"
+    "rust/crates/client/src/footprint.rs"
   ],
   "flags": [
     "--edition",
@@ -28,20 +27,13 @@
     "proof::upload_step::ForkCancellation::fences_transfer": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::settle_cancelled_upload": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::upload_step::cancel_physically_settled": "rust/crates/blob/src/upload/upload_step.rs",
-    "proof::checkpoint_w37_step::disclosed": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-    "proof::checkpoint_w37_step::may_send": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-    "proof::checkpoint_w37_step::next_generation": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-    "proof::checkpoint_w37_step::has_landed": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-    "proof::checkpoint_w37_step::retires_after": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
     "proof::laws::a_torn_append_is_a_strict_prefix": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_wider_tear_keeps_no_less": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::an_interrupt_fires_once": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::given_up_bytes_never_become_durable": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::an_unfenced_cancellation_settles_only_its_own_commit": "verification/verus/w37_c02_steps/laws.rs",
     "proof::laws::a_fence_settles_every_upload": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::a_later_fence_keeps_the_settlement": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::a_window_discloses_only_what_it_knows": "verification/verus/w37_c02_steps/laws.rs",
-    "proof::laws::a_standing_journal_has_not_landed": "verification/verus/w37_c02_steps/laws.rs"
+    "proof::laws::a_later_fence_keeps_the_settlement": "verification/verus/w37_c02_steps/laws.rs"
   },
   "controls": {
     "w37_c02_sim_fs_needs_backup": {
@@ -278,91 +270,6 @@
         {
           "file": "rust/crates/blob/src/upload/upload_step.rs",
           "function": "cancel_physically_settled",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_checkpoint_disclosed": {
-      "defect": "Discloses under the prior destination after an attempt with no known end.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "find": "pub(super) fn disclosed<D>(state: Selection<D>, prior: D) -> Option<D> {\n    match state {\n        Selection::Reading => Some(prior),\n        Selection::Attempted => None,",
-          "replace": "pub(super) fn disclosed<D>(state: Selection<D>, prior: D) -> Option<D> {\n    match state {\n        Selection::Reading => Some(prior),\n        Selection::Attempted => Some(prior),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "function": "disclosed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_checkpoint_may_send": {
-      "defect": "Sends an image over a destination that was not admitted.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "find": "    same_prior && !empty\n",
-          "replace": "    !empty\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "function": "may_send",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_checkpoint_next_generation": {
-      "defect": "Expects the generation that the journal already has.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "find": "Some(held + 1) }",
-          "replace": "Some(held) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "function": "next_generation",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_checkpoint_has_landed": {
-      "defect": "Accepts a journal that holds another image.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "find": "pub(super) fn has_landed(seen: Landed, next: u64) -> bool {\n    seen.same_birth && seen.at_checkpoint && seen.same_destination && seen.same_image && ",
-          "replace": "pub(super) fn has_landed(seen: Landed, next: u64) -> bool {\n    seen.same_birth && seen.at_checkpoint && seen.same_destination && "
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "function": "has_landed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w37_c02_checkpoint_retires_after": {
-      "defect": "Retires a checkpoint whose source closed nothing.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "find": "    closed > 0\n",
-          "replace": "    closed == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/checkpoint/checkpoint_w37_step.rs",
-          "function": "retires_after",
           "category": "postcondition not satisfied"
         }
       ]

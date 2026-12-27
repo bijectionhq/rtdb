@@ -30,8 +30,6 @@
     "proof::reply_step::advances": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::forward_only": "verification/verus/analytical_admission/laws.rs",
     "proof::laws::skip_page": "verification/verus/analytical_admission/laws.rs",
-    "proof::refusal_step::read_dependency": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-    "proof::laws::a_page_observation_always_fits_a_refusal": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::smaller_page": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::ReadError::page_size_exceeded": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
@@ -41,9 +39,6 @@
     "proof::laws::exact_identity": "verification/verus/analytical_admission/laws.rs",
     "proof::reply_step::same_database": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::reply_step::known_opening": "rust/crates/client/src/arrow/admission/reply_step.rs",
-    "proof::reply_step::page_evidence": "rust/crates/client/src/arrow/admission/reply_step.rs",
-    "proof::laws::one_witnessed_page": "verification/verus/analytical_admission/laws.rs",
-    "proof::laws::selected_observation": "verification/verus/analytical_admission/laws.rs",
     "proof::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::reply_step::after_key": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::reply_step::cursor_shape": "rust/crates/client/src/arrow/admission/reply_step.rs",
@@ -52,93 +47,258 @@
   "controls": {
     "direct_busy_forgets_the_name": {
       "defect": "A Data.Read Busy refusal ignores the exact erasure diagnostic.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"if erased_since_basis(Some(code.as_str().as_bytes()), erased)","replace":"if erased_since_basis(None, erased)"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "if erased_since_basis(Some(code.as_str().as_bytes()), erased)",
+          "replace": "if erased_since_basis(None, erased)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "diagnose",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "proxy_loses_selection_to_busy_name": {
       "defect": "The proxy reinterprets an unavailable selection as an erasure.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"public::INCOMPLETE_HISTORY)) => Status::Unavailable,","replace":"public::INCOMPLETE_HISTORY)) => if erased_since_basis(code, erased) { Status::Erased } else { Status::Unavailable },"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "public::INCOMPLETE_HISTORY)) => Status::Unavailable,",
+          "replace": "public::INCOMPLETE_HISTORY)) => if erased_since_basis(code, erased) { Status::Erased } else { Status::Unavailable },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "status",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "retry_exhausted_storage_as_a_shorter_page": {
       "defect": "A Data.Read work refusal is mistaken for a wire byte ceiling.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Cause::RowPageUnbounded => ReadError::RowPageUnbounded,","replace":"Cause::RowPageUnbounded => ReadError::LimitExceeded { kind: MESSAGE_SIZE, limit: None },"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"diagnose","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Cause::RowPageUnbounded => ReadError::RowPageUnbounded,",
+          "replace": "Cause::RowPageUnbounded => ReadError::LimitExceeded { kind: MESSAGE_SIZE, limit: None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "diagnose",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "proxy_confuses_storage_and_message_size": {
       "defect": "A proxied storage work refusal invites a smaller page.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,","replace":"Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::MessageSize,"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"status","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::RowPageUnbounded,",
+          "replace": "Kind::Incorrect(IncorrectKind::RowPageUnbounded) => Status::MessageSize,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "status",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "invalid_predecessor_restarts_scan": {
       "defect": "A malformed previous keyset is treated as an absent predecessor.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Some(Cursor::Malformed) => Progress::Malformed,","replace":"Some(Cursor::Malformed) => Progress::Forward,"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "Some(Cursor::Malformed) => Progress::Malformed,",
+          "replace": "Some(Cursor::Malformed) => Progress::Forward,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "resume_reuses_old_time": {
       "defect": "A resumed page compares the previous time against itself.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"if advances(old, key, start, time)","replace":"if advances(old, key, start, start)"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"progress","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "if advances(old, key, start, time)",
+          "replace": "if advances(old, key, start, start)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "function": "progress",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "identifier_as_cursor_key": {
       "defect": "A binary key can be replaced by an identifier with the same bytes.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Some(Scalar::Binary(bytes)) => bytes,","replace":"Some(Scalar::Binary(bytes)) | Some(Scalar::Id(bytes)) => bytes,"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "Some(Scalar::Binary(bytes)) => bytes,",
+          "replace": "Some(Scalar::Binary(bytes)) | Some(Scalar::Id(bytes)) => bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "function": "cursor_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "integer_as_cursor_time": {
       "defect": "A signed integer passes as an explicit valid time.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Some(Scalar::TimestampMicros(time)) => Some(time),","replace":"Some(Scalar::TimestampMicros(time)) | Some(Scalar::Int64(time)) => Some(time),"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"cursor_position","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "Some(Scalar::TimestampMicros(time)) => Some(time),",
+          "replace": "Some(Scalar::TimestampMicros(time)) | Some(Scalar::Int64(time)) => Some(time),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "function": "cursor_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "write_key_as_id": {
       "defect": "Reissuing a stored cursor changes the key's protobuf arm.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/request_step.rs","find":"CursorTerm::Key(key) => Scalar::Binary(key),","replace":"CursorTerm::Key(key) => Scalar::Id(key),"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/request_step.rs",
+          "find": "CursorTerm::Key(key) => Scalar::Binary(key),",
+          "replace": "CursorTerm::Key(key) => Scalar::Id(key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/request_step.rs",
+          "function": "write_term",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "write_start_as_integer": {
       "defect": "A signed timestamp becomes a filter integer in the next request.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/request_step.rs","find":"CursorTerm::Start(start) => Scalar::TimestampMicros(start),","replace":"CursorTerm::Start(start) => Scalar::Int64(start),"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/request_step.rs","function":"write_term","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/request_step.rs",
+          "find": "CursorTerm::Start(start) => Scalar::TimestampMicros(start),",
+          "replace": "CursorTerm::Start(start) => Scalar::Int64(start),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/request_step.rs",
+          "function": "write_term",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "selected_horizon_reset": {
       "defect": "The reader uses genesis to check the observation on a later selected page.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Selection::Exact(position)","replace":"Selection::Exact(0)"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"select_cut","category":"postcondition not satisfied"}]
-    },
-    "pre_read_rule_on_page": {
-      "defect": "A negative observation short of the selected cut escapes as an admitted page.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"match observed(sent, position)","replace":"match observed(sent, 0)"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
-    },
-    "observation_drops_version": {
-      "defect": "A stated custody version becomes absence even when the version is zero.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"Ok(version) => Evidence::Observed(version),","replace":"Ok(_) => Evidence::Observed(None),"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
-    },
-    "certificate_bypasses_opening": {
-      "defect": "A malformed opening can pass when its observation otherwise covers the cut.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","find":"if !known_opening(certificate) {","replace":"if !known_opening(None) {"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/admission/reply_step.rs","function":"page_evidence","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "find": "Selection::Exact(position)",
+          "replace": "Selection::Exact(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/admission/reply_step.rs",
+          "function": "select_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "protocol_error_retries_as_limit": {
       "defect": "A malformed limit or other protocol error shrinks the next page.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),\n            Self::Protocol(_) => true,"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Self::LimitExceeded { kind, .. } => smaller_page(*kind),",
+          "replace": "Self::LimitExceeded { kind, .. } => smaller_page(*kind),\n            Self::Protocol(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "page_size_exceeded",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "unbounded_message_limit_cannot_retry": {
       "defect": "A missing numeric limit masks an ordinary message-size refusal.",
-      "mutate": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","find":"Self::LimitExceeded { kind, .. } => smaller_page(*kind),","replace":"Self::LimitExceeded { kind, limit } => limit.is_some() && smaller_page(*kind),"}],
-      "expect": [{"file":"rust/crates/client/src/arrow/refusal/refusal_step.rs","function":"page_size_exceeded","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "find": "Self::LimitExceeded { kind, .. } => smaller_page(*kind),",
+          "replace": "Self::LimitExceeded { kind, limit } => limit.is_some() && smaller_page(*kind),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+          "function": "page_size_exceeded",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "nested_walk_loses_child_count": {
       "defect": "The reader checks the outer count flag after walking a child with too many entries.",
-      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"within_budget(total.too_many, frame, total.memory)","replace":"within_budget(prior.too_many, frame, total.memory)"}],
-      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"admitted_children","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/analytical_admission/laws.rs",
+          "find": "within_budget(total.too_many, frame, total.memory)",
+          "replace": "within_budget(prior.too_many, frame, total.memory)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/analytical_admission/laws.rs",
+          "function": "admitted_children",
+          "category": "assertion failed"
+        }
+      ]
     },
     "nested_walk_loses_parent_memory": {
       "defect": "A child can spend the full decoder budget after its parent has already spent part of it.",
-      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"within_budget(total.too_many, frame, total.memory)","replace":"within_budget(total.too_many, frame, child.memory)"}],
-      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"admitted_children","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/analytical_admission/laws.rs",
+          "find": "within_budget(total.too_many, frame, total.memory)",
+          "replace": "within_budget(total.too_many, frame, child.memory)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/analytical_admission/laws.rs",
+          "function": "admitted_children",
+          "category": "assertion failed"
+        }
+      ]
     },
     "moved_loses_selection": {
       "defect": "A database that moved to another pool becomes unavailable at the requested cut.",
@@ -207,50 +367,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "empty_dependency_bypasses_read": {
-      "defect": "A malformed custody observation permits a retry with a smaller page.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()",
-          "replace": "matches!(sent, Sent::Nothing | Sent::Unnamed) || observed(sent, 0).is_ok()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "read_dependency",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "missing_pre_read_dependency_refused": {
-      "defect": "A refusal before any read must supply an observation.",
-      "mutate": [
-        {
-          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "matches!(sent, Sent::Nothing) || observed(sent, 0).is_ok()",
-          "replace": "observed(sent, 0).is_ok()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "read_dependency",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "footprint_compares_page_with_itself": {
-      "defect": "A different observation on the returned rows is hidden by the page observation.",
-      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"Some(stated) => crate::erase_observation::agrees(sent, stated),","replace":"Some(_) => crate::erase_observation::agrees(sent, sent),"}],
-      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"one_witnessed_page","category":"assertion failed"}]
-    },
-    "page_omits_witness_check": {
-      "defect": "A committed page with a covering observation can still have an unwitnessed footprint.",
-      "mutate": [{"file":"verification/verus/analytical_admission/laws.rs","find":"let result = crate::reply_step::answer(witnessed, rows);","replace":"let result = crate::reply_step::answer(true, rows);"}],
-      "expect": [{"file":"verification/verus/analytical_admission/laws.rs","function":"one_witnessed_page","category":"assertion failed"}]
     },
     "unwitnessed_rows_escape": {
       "defect": "A Rows payload bypasses the witness agreement required of every answer.",

@@ -15,8 +15,6 @@ pub mod relation_step;
 #[path = "../../../rust/crates/geometry/src/planar_step.rs"]
 pub mod planar_step;
 
-#[path = "../../../rust/crates/blob/src/memory_step.rs"]
-pub mod memory_step;
 
 
 #[path = "../../../rust/crates/recovery-proof/src/recovery_step.rs"]

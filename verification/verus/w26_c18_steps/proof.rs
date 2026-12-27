@@ -8,8 +8,6 @@ mod keyed_message_step;
 mod checks_step;
 #[path = "../../../rust/crates/tx/src/typed/cells/common_step.rs"]
 mod common_step;
-#[path = "../../../rust/crates/typed-model/src/judge/held_account.rs"]
-mod held_account;
 
 mod laws;
 

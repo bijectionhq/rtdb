@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 mod laws;
-#[path = "../../../rust/crates/trust/src/capability/versions.rs"]
+#[path = "../../../rust/crates/trust/src/capability/revision.rs"]
 mod versions;
 #[path = "../../../rust/crates/trust/src/root_watch.rs"]
 mod root_watch;

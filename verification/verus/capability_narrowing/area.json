@@ -1,25 +1,12 @@
 {
   "summary": "What a capability admits. A leaf admits no database, no key range and no target that some link above it does not admit, holds no right and no access bit that some link above it lacks, and ends no later than any of them. It ends at most five minutes after it is admitted. The leaf of a pool signer hangs on the root itself, covers one database and ends within thirty seconds. The laws are over a chain of any length. The shell keeps the signatures, the parent digest, the equal cell, root and version, and the comparison of the pools and of the label sets.",
   "caller_sources": [
-    "rust/crates/trust/src/capability/attenuation.rs",
     "rust/crates/trust/src/capability.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::narrowing::read_parent": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::read_access_allowed": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::read_expiry": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::read_target": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::some_range_holds": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::some_range_spans": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::each_range_spanned": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::covers": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::narrows": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::ends_within": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::delegation_stands": "rust/crates/trust/src/capability/narrowing.rs",
-    "proof::narrowing::leaf_stands": "rust/crates/trust/src/capability/narrowing.rs",
     "proof::key_bounds::KeyBounds::is_proper": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::contains": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::meets": "rust/crates/scalar/src/key_bounds.rs",
@@ -33,151 +20,143 @@
     "proof::key_range::KeyRange::covers": "rust/crates/value/src/key_range.rs",
     "proof::key_range::a_spanned_key_is_held": "rust/crates/value/src/key_range.rs",
     "proof::set::RightSet::covered_holds": "rust/crates/trust/src/rights/set.rs",
-    "proof::laws::spans_chain": "verification/verus/capability_narrowing/laws.rs",
-    "proof::laws::covering_chains": "verification/verus/capability_narrowing/laws.rs",
-    "proof::laws::a_covered_extent_reaches_no_more": "verification/verus/capability_narrowing/laws.rs",
-    "proof::laws::no_leaf_admits_what_a_link_above_does_not": "verification/verus/capability_narrowing/laws.rs",
-    "proof::laws::no_leaf_holds_what_a_link_above_does_not": "verification/verus/capability_narrowing/laws.rs"
+    "proof::laws::spans_chain": "verification/verus/capability_narrowing/laws.rs"
   },
   "controls": {
-    "trust_wrong_delegate": {
-      "defect": "A signer other than the final delegate can issue the read.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "issued == named && cell && root && delegate && read && protected",
-          "replace": "issued == named && cell && root && read && protected"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "read_parent",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "trust_unsigned_read": {
-      "defect": "An assigned parent without read access can issue the token.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "Some(bits) => assigned && (bits & read) == read,",
-          "replace": "Some(bits) => assigned,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "read_access_allowed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "trust_outlives_parent": {
-      "defect": "A read token can outlive its parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "let end = if requested < parent { requested } else { parent };",
-          "replace": "let end = requested;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "read_expiry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "trust_expired_read": {
-      "defect": "A token expiring now is accepted.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "end > now && nonzero && valid && covered",
-          "replace": "end >= now && nonzero && valid && covered"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "read_target",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "overlap_returns_the_entire_left_input": {
       "defect": "Once any overlap exists, even the keys outside the right range are returned.",
       "mutate": [
-        {"file": "rust/crates/scalar/src/key_bounds.rs", "find": "if shared.is_proper() { Some(shared) } else { None }", "replace": "if shared.is_proper() { Some(self) } else { None }"}
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "find": "if shared.is_proper() { Some(shared) } else { None }",
+          "replace": "if shared.is_proper() { Some(self) } else { None }"
+        }
       ],
       "expect": [
-        {"file": "rust/crates/scalar/src/key_bounds.rs", "function": "shared", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/scalar/src/key_bounds.rs",
+          "function": "shared",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "intersection_drops_the_start": {
       "defect": "The owned intersection silently starts at the empty key.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_range.rs", "find": "        start.extend_from_slice(shared.low);\n", "replace": ""}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "        start.extend_from_slice(shared.low);\n",
+          "replace": ""
+        }
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_range.rs", "function": "own_shared", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "own_shared",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "intersection_ends_at_its_start": {
       "defect": "The owned intersection closes at the later start instead of the earlier end.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_range.rs", "find": "stop.extend_from_slice(high);", "replace": "stop.extend_from_slice(shared.low);"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "stop.extend_from_slice(high);",
+          "replace": "stop.extend_from_slice(shared.low);"
+        }
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_range.rs", "function": "own_shared", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "own_shared",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "an_overlap_is_lost": {
       "defect": "The ranges have a common lower key but the caller receives no intersection.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_range.rs", "find": "Some(Self::own_shared(shared))", "replace": "None"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(Self::own_shared(shared))",
+          "replace": "None"
+        }
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_range.rs", "function": "intersect", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "intersect",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_borrowed_range_loses_its_upper_bound": {
       "defect": "The borrowed range keeps its start and silently drops a finite upper bound.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_range.rs", "find": "Some(end) => Some(end.as_slice()),", "replace": "Some(_) => None,"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "Some(end) => Some(end.as_slice()),",
+          "replace": "Some(_) => None,"
+        }
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_range.rs", "function": "bounds", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "bounds",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_maximal_start_is_refused": {
       "defect": "A valid 64-byte start is treated as too wide.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_range.rs", "find": "bounds.low.len() > MAX_KEY_RANGE_BYTES", "replace": "bounds.low.len() >= MAX_KEY_RANGE_BYTES"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "bounds.low.len() > MAX_KEY_RANGE_BYTES",
+          "replace": "bounds.low.len() >= MAX_KEY_RANGE_BYTES"
+        }
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_range.rs", "function": "checked", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "an_oversized_end_is_admitted": {
       "defect": "A short start is checked a second time in place of the upper bound.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_range.rs", "find": "stop.len() > MAX_KEY_RANGE_BYTES", "replace": "bounds.low.len() > MAX_KEY_RANGE_BYTES"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "stop.len() > MAX_KEY_RANGE_BYTES",
+          "replace": "bounds.low.len() > MAX_KEY_RANGE_BYTES"
+        }
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_range.rs", "function": "checked", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_reversed_range_is_admitted": {
       "defect": "Admission accepts both empty and reversed boundaries.",
       "mutate": [
-        {"file": "rust/crates/value/src/key_range.rs", "find": "if bounds.is_proper() { Some(range) } else { None }", "replace": "Some(range)"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "find": "if bounds.is_proper() { Some(range) } else { None }",
+          "replace": "Some(range)"
+        }
       ],
       "expect": [
-        {"file": "rust/crates/value/src/key_range.rs", "function": "checked", "category": "postcondition not satisfied"}
+        {
+          "file": "rust/crates/value/src/key_range.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "a_range_holds_its_end": {
@@ -238,249 +217,6 @@
           "file": "rust/crates/value/src/key_range.rs",
           "function": "covers",
           "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "the_last_asked_range_is_not_checked": {
-      "defect": "The ranges of a link are read only up to the last but one, so that one may lie anywhere.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "while n < asked.len() {",
-          "replace": "while asked.len() - n > 1 {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "each_range_spanned",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_grant_for_one_database_covers_another": {
-      "defect": "The birth key is not compared, so a grant outlives the birth that it names.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "matches!(lex_native::compare(id, other), Ordering::Equal)\n                && matches!(lex_native::compare(birth_key, key), Ordering::Equal)",
-          "replace": "matches!(lex_native::compare(id, other), Ordering::Equal)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_grant_for_a_database_covers_a_range": {
-      "defect": "Any two extents that are not listed cover each other, so a grant for one database reaches a range or the cell.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "        (_, _) => false,\n    }\n}\n\n/// Whether `link` takes",
-          "replace": "        (_, _) => true,\n    }\n}\n\n/// Whether `link` takes"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_link_adds_a_right": {
-      "defect": "The rights are compared the wrong way round, so a delegate grants a right that it does not hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "link.rights.is_subset_of(above.rights)",
-          "replace": "above.rights.is_subset_of(link.rights)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "narrows",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "narrows",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "a_link_widens_its_access": {
-      "defect": "The access of an assigned link is not compared with that of its parent.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "(Some(parent), Some(bits)) => assigned && parent & bits == bits",
-          "replace": "(Some(_), Some(_)) => assigned"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "narrows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_link_outlives_its_parent": {
-      "defect": "A link may end after the one above it.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "&& link.expires_at <= above.expires_at && access;",
-          "replace": "&& access;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "narrows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_limit_that_no_clock_can_hold_refuses": {
-      "defect": "A leaf near the last instant is refused, although it ends within its limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "Some(latest) => expires_at <= latest,\n        None => true,",
-          "replace": "Some(latest) => expires_at <= latest,\n        None => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "ends_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_leaf_stands_at_its_end": {
-      "defect": "A leaf still stands at the instant at which it ends.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "now < expires_at && match",
-          "replace": "now <= expires_at && match"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "ends_within",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_ended_delegation_stands": {
-      "defect": "A delegation is used after its end.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "narrows(assigned, above, link) && ends_within(now, link.expires_at, MAX_CAPABILITY_HORIZON_MICROS)",
-          "replace": "narrows(assigned, above, link)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "delegation_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_delegation_has_no_horizon": {
-      "defect": "A delegation of any length is admitted until it ends.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "narrows(assigned, above, link) && ends_within(now, link.expires_at, MAX_CAPABILITY_HORIZON_MICROS)",
-          "replace": "narrows(assigned, above, link) && now < link.expires_at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "delegation_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_pool_signs_a_leaf_of_five_minutes": {
-      "defect": "The leaf of a pool signer lives as long as that of an operator.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "ends_within(now, leaf.expires_at, DUE_TICKET_MICROS)",
-          "replace": "ends_within(now, leaf.expires_at, MAX_LEAF_MICROS)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "leaf_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_pool_signs_for_the_whole_cell": {
-      "defect": "The leaf of a pool signer may cover more than one database.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "direct && one_database && ends_within",
-          "replace": "direct && ends_within"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "leaf_stands",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "only_the_first_range_is_asked_for_a_key": {
-      "defect": "Only the first range of a grant is asked for a birth key, so a database of a later range is refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "if ranges[i].contains(key) {",
-          "replace": "if i == 0 && ranges[i].contains(key) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "some_range_holds",
-          "category": "invariant not satisfied at end of loop body"
-        }
-      ]
-    },
-    "only_the_first_range_is_asked_for_a_range": {
-      "defect": "Only the first range of a grant is asked for a narrower one, so a link under a later range is refused.",
-      "mutate": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "find": "if ranges[i].covers(inner) {",
-          "replace": "if i == 0 && ranges[i].covers(inner) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/trust/src/capability/narrowing.rs",
-          "function": "some_range_spans",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

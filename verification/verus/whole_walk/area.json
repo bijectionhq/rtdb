@@ -1,7 +1,6 @@
 {
   "summary": "A walk over all pages of a listing, and one over all positions of a span of the log, as values. A walk is over only where the provider named no further place, or where the last position was taken. A place or position that comes again is refused, and so is one that is left out. So a reader that follows a walk to its end holds the whole listing: nothing skipped, nothing twice, however long the pages are and whether one of them is empty. A sweep that takes the keys of a page one by one, saves the last one and comes back later takes every key once too: its listing is over only after a page that the store calls the last one, and that it took to its end. A short page tells nothing.",
   "caller_sources": [
-    "rust/crates/azure/src/blob_store.rs",
     "rust/crates/blob/src/object.rs",
     "rust/crates/blob/src/object/reading.rs",
     "rust/crates/blob/src/store.rs",
@@ -14,7 +13,6 @@
     "rust/crates/erasure/src/passes/collection.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
     "rust/crates/gc/src/reach.rs",
-    "rust/crates/gcs/src/blob_store.rs",
     "rust/crates/lineage/src/lineage.rs",
     "rust/crates/lineage/src/lineage/fork_fence.rs",
     "rust/crates/reclaim-ledger/src/collection.rs",
@@ -22,7 +20,6 @@
     "rust/crates/reclaim-ledger/src/collection/lost_cut.rs",
     "rust/crates/reclaim-ledger/src/collection/staged_payload.rs",
     "rust/crates/reclaim-ledger/src/held_answers.rs",
-    "rust/crates/s3/src/blob_store.rs",
     "rust/crates/fork-staging/src/staging.rs",
     "rust/crates/store/src/register.rs",
     "rust/crates/unit-store/src/retirement.rs",

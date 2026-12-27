@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/typed-model/src/submit/interest/interest_w41_step.rs"]
-mod interest_w41_step;
 #[path = "../../../rust/crates/keys/src/key_state.rs"]
 pub mod key_state;
 #[path = "../../../rust/crates/keys/src/keyrings/lineage_secrets/lineage_secrets_w41_step.rs"]

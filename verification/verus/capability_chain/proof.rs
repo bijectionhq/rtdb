@@ -21,11 +21,7 @@ mod set;
 mod write_step;
 mod rights { pub use crate::set::{Right, RightSet}; }
 
-#[path = "../../../rust/crates/trust/src/capability/narrowing.rs"]
-mod narrowing;
-#[path = "../../../rust/crates/trust/src/capability/chain_step.rs"]
-mod chain_step;
-#[path = "../../../rust/crates/trust/src/capability/versions.rs"]
+#[path = "../../../rust/crates/trust/src/capability/revision.rs"]
 mod versions;
 
 #[path = "../capability_narrowing/laws.rs"]

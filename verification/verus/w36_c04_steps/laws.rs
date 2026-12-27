@@ -5,9 +5,6 @@ use vstd::prelude::*;
 
 verus! {
 
-
-
-
 /// The bounds that a file records do not depend on the partition that they narrow.
 proof fn recorded_bounds_ignore_the_partition<R>(bounds: R, one: R, other: R)
     ensures iid_path_step::narrowing(Some(bounds), one) == iid_path_step::narrowing(Some(bounds), other),

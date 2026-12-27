@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the chain of an archived extent of decisions and for the SQL statements that join as one.",
   "caller_sources": [
-    "rust/crates/derivation/src/decisions.rs",
     "rust/crates/tx-contract/src/scheduled_operation.rs"
   ],
   "flags": [
@@ -12,88 +11,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::decisions_step::next_position": "rust/crates/derivation/src/decisions/decisions_step.rs",
-    "proof::decisions_step::holds_frame": "rust/crates/derivation/src/decisions/decisions_step.rs",
-    "proof::decisions_step::link": "rust/crates/derivation/src/decisions/decisions_step.rs",
-    "proof::decisions_step::left_behind": "rust/crates/derivation/src/decisions/decisions_step.rs",
     "proof::scheduled_operation_step::joins": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs",
-    "proof::laws::a_position_is_never_given_again": "verification/verus/w36_c02_steps/laws.rs",
-    "proof::laws::two_positions_have_two_successors": "verification/verus/w36_c02_steps/laws.rs",
-    "proof::laws::a_repeated_frame_does_not_follow": "verification/verus/w36_c02_steps/laws.rs",
-    "proof::laws::a_link_agrees_with_its_stamp": "verification/verus/w36_c02_steps/laws.rs",
-    "proof::laws::a_frame_leaves_less": "verification/verus/w36_c02_steps/laws.rs",
-    "proof::laws::the_last_frame_fills_the_extent": "verification/verus/w36_c02_steps/laws.rs",
     "proof::laws::no_statement_joins_across_bindings": "verification/verus/w36_c02_steps/laws.rs"
   },
   "controls": {
-    "w36_c02_decisions_next_position": {
-      "defect": "Gives a decided body the position of the one before it.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "find": "{ None } else { Some(prior + 1) }",
-          "replace": "{ None } else { Some(prior) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "function": "next_position",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c02_decisions_holds_frame": {
-      "defect": "Drops the last byte of a torn extent instead of refusing it.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "find": "    left != 0\n",
-          "replace": "    left > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "function": "holds_frame",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c02_decisions_link": {
-      "defect": "Takes a body whose digest does not continue the chain.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "find": "next != committed || !same_digest",
-          "replace": "next != committed"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "function": "link",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w36_c02_decisions_left_behind": {
-      "defect": "Reads on as if the frame took nothing of its extent.",
-      "mutate": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "find": "{ None } else { Some(left - frame) }",
-          "replace": "{ None } else { Some(left) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/derivation/src/decisions/decisions_step.rs",
-          "function": "left_behind",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w36_c02_scheduled_joins": {
       "defect": "Runs a statement under the binding of another session state.",
       "mutate": [

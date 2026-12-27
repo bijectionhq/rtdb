@@ -4,9 +4,7 @@
     "rust/crates/identity/src/issuer_records/pool_domain.rs",
     "rust/crates/writer/src/pipeline/recent_frames.rs",
     "rust/crates/deploy/src/providers/key_home.rs",
-    "rust/crates/fold-persisted/src/persisted/read_set/deadlines.rs",
-    "rust/crates/resolve/src/resolver/transaction_reads.rs",
-    "rust/crates/adapter-services/src/admin/grant_roots.rs"
+    "rust/crates/resolve/src/resolver/transaction_reads.rs"
   ],
   "flags": [
     "--edition",
@@ -16,10 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::grant_roots_step::rotation_from_version_valid": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::grant_roots_capacity": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::laws::registered_edit_keeps_its_fields": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::rejected_fields_are_distinguishable": "verification/verus/w24_c12_steps/laws.rs",
     "proof::pool_domain_step::media_family": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::media_suffix": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
     "proof::pool_domain_step::media_format": "rust/crates/identity/src/issuer_records/pool_domain_step.rs",
@@ -47,11 +41,6 @@
     "proof::key_home_step::distinct": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::unversioned": "rust/crates/deploy/src/providers/key_home_step.rs",
     "proof::key_home_step::bucket_conflict": "rust/crates/deploy/src/providers/key_home_step.rs",
-    "proof::deadlines_step::transaction": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-    "proof::deadlines_step::durable": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-    "proof::deadlines_step::pending": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-    "proof::deadlines_step::unchanged": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-    "proof::deadlines_step::identity": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
     "proof::transaction_reads_step::side_indexes": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
     "proof::transaction_reads_step::interval_read": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
     "proof::transaction_reads_step::ordered_table": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
@@ -60,14 +49,6 @@
     "proof::transaction_reads_step::point_access": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
     "proof::transaction_reads_step::interval_flags": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
     "proof::transaction_reads_step::scan_result": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
-    "proof::grant_roots_step::register": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::remove": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::widen": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::checked_id": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::checked_rule": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::checked_ceiling": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::encoded": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-    "proof::grant_roots_step::acknowledged": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
     "proof::laws::the_two_registers_have_different_envelopes": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::recovery_uses_the_replica_region": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::checking_both_buckets_cannot_make_one_name_sufficient": "verification/verus/w24_c12_steps/laws.rs",
@@ -77,60 +58,9 @@
     "proof::laws::a_position_overrides_the_timestamp": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_negative_position_uses_time": "verification/verus/w24_c12_steps/laws.rs",
     "proof::laws::a_missing_slot_is_final": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::a_point_scan_reports_its_cursor": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::the_acknowledgement_names_the_requested_version": "verification/verus/w24_c12_steps/laws.rs",
-    "proof::laws::an_edit_failure_is_never_an_acknowledgement": "verification/verus/w24_c12_steps/laws.rs"
+    "proof::laws::a_point_scan_reports_its_cursor": "verification/verus/w24_c12_steps/laws.rs"
   },
   "controls": {
-    "w24_grants_rotation_from_version_allows_zero": {
-      "defect": "rotation_from_version_valid accepts from_version == 0.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    from_version > 0\n}",
-          "replace": "pub fn rotation_from_version_valid(from_version: u64) -> bool {\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "rotation_from_version_valid",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_grants_grant_roots_capacity_ignores_signer": {
-      "defect": "grant_roots_capacity omits pool signer slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    if has_pool_signer { root_count + 1 } else { root_count }",
-          "replace": "    root_count"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "grant_roots_capacity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "register_swaps_the_rule_and_scope": {
-      "defect": "Registration treats the rule bytes as the maximum scope.",
-      "mutate": [{"file":"verification/verus/w24_c12_steps/laws.rs","find":"grants::register(version, id, rule, ceiling)","replace":"grants::register(version, id, ceiling, rule)"}],
-      "expect": [{"file":"verification/verus/w24_c12_steps/laws.rs","function":"registered_edit_keeps_its_fields","category":"assertion failed"}]
-    },
-    "grant_reply_omits_the_version": {
-      "defect": "Applied changes all report version zero.",
-      "mutate": [{"file":"verification/verus/w24_c12_steps/laws.rs","find":"grants::acknowledged(requested, applied)","replace":"grants::acknowledged(0, applied)"}],
-      "expect": [{"file":"verification/verus/w24_c12_steps/laws.rs","function":"registered_edit_keeps_its_fields","category":"assertion failed"}]
-    },
-    "ceiling_told_as_a_rule": {
-      "defect": "A malformed maximum scope blames the rule.",
-      "mutate": [{"file":"verification/verus/w24_c12_steps/laws.rs","find":"grants::checked_ceiling::<u64, u64>(Err(error))","replace":"grants::checked_rule::<u64, u64>(Err(error))"}],
-      "expect": [{"file":"verification/verus/w24_c12_steps/laws.rs","function":"rejected_fields_are_distinguishable","category":"assertion failed"}]
-    },
     "w24_c12_pool_domain_media_family": {
       "defect": "Routes the media register into the other namespace.",
       "mutate": [
@@ -590,96 +520,6 @@
         }
       ]
     },
-    "w24_c12_deadlines_transaction": {
-      "defect": "Mistakes transaction zero for a missing position.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    if tx >= 0 { Some(tx as u64) } else { None }\n}\n",
-          "replace": "    if tx > 0 { Some(tx as u64) } else { None }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "transaction",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_absent_position_overrides_time": {
-      "defect": "A missing position behaves like transaction zero, even after the time cut.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs","find":"match tx { Some(n) => transaction(n), None => None }","replace":"match tx { Some(n) => transaction(n), None => Some(0) }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs","function":"durable","category":"postcondition not satisfied"}]
-    },
-    "w24_c12_deadlines_durable": {
-      "defect": "Skips the last durable transaction.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    match at {\n        Some(p) => basis >= p,\n        None => through >= time,\n    }\n}\n",
-          "replace": "    match at {\n        Some(p) => basis > p,\n        None => through >= time,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "durable",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_deadlines_pending": {
-      "defect": "Only settles already recorded events.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    if known { None } else { Some(armed) }\n}\n",
-          "replace": "    if !known { None } else { Some(armed) }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "pending",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_deadlines_unchanged": {
-      "defect": "Keeps an arming only when its schedule changed.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    match same {\n        Some(true) => Some(armed),\n        Some(false) | None => None,\n    }\n}\n",
-          "replace": "    match same {\n        Some(false) => Some(armed),\n        Some(true) | None => None,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "unchanged",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_deadlines_identity": {
-      "defect": "Loses speculative armings before settlement.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "find": "    match recorded {\n        None => Some(original),\n        Some(value) => value,\n    }\n}\n",
-          "replace": "    match recorded {\n        None => None,\n        Some(value) => value,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/persisted/read_set/deadlines_step.rs",
-          "function": "identity",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w24_c12_transaction_reads_side_indexes": {
       "defect": "Uses shared side indexes for ordered interval reads.",
       "mutate": [
@@ -812,142 +652,6 @@
         {
           "file": "rust/crates/resolve/src/resolver/transaction_reads_step.rs",
           "function": "scan_result",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_register": {
-      "defect": "Exchanges the rule and ceiling on registration.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    (version, id, Change::Register { rule, ceiling })\n}\n",
-          "replace": "    (version, id, Change::Register { rule: ceiling, ceiling: rule })\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "register",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_remove": {
-      "defect": "Requests removal at version zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    (version, id, Change::Remove)\n}\n",
-          "replace": "    (0, id, Change::Remove)\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "remove",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_widen": {
-      "defect": "Turns a widening into removal.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    (version, id, Change::Widen { ceiling })\n}\n",
-          "replace": "    (version, id, Change::Remove)\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "widen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_checked_id": {
-      "defect": "Misidentifies an invalid grant root id.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n",
-          "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Rule),\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "checked_id",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_checked_rule": {
-      "defect": "Misidentifies an invalid grant root rule.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Rule),\n    }\n}\n",
-          "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "checked_rule",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_checked_ceiling": {
-      "defect": "Misidentifies an invalid grant root ceiling.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Ceiling),\n    }\n}\n",
-          "replace": "    match input {\n        Ok(value) => Ok(value),\n        Err(_) => Err(Invalid::Id),\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "checked_ceiling",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_encoded": {
-      "defect": "Refuses a successfully encoded grant field.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    match input {\n        Err(_) => Err(()),\n        Ok(value) => Ok(value),\n    }\n}\n",
-          "replace": "    match input {\n        Err(_) => Err(()),\n        Ok(_) => Err(()),\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "encoded",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c12_grant_roots_acknowledged": {
-      "defect": "Acknowledges a failed edit.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "find": "    match applied {\n        Err(error) => Err(error),\n        Ok(()) => Ok(version),\n    }\n}\n",
-          "replace": "    match applied {\n        Err(_) => Ok(version),\n        Ok(()) => Ok(version),\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-services/src/admin/grant_roots_step.rs",
-          "function": "acknowledged",
           "category": "postcondition not satisfied"
         }
       ]

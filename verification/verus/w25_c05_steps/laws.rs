@@ -1,16 +1,10 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{due_reports_step, known_step, last_word_step, release_step, series_frames_step};
+use crate::{due_reports_step, known_step, last_word_step, series_frames_step};
 use crate::store_step::{RootPart, root_add, root_charge, root_excess};
 use vstd::prelude::*;
 
 verus! {
-
-/// Only a frame that the stream let in leaves as a reply.
-proof fn no_reply_leaves_without_its_frame<T, E>(frame: Option<Result<T, E>>)
-    ensures release_step::took(frame) is Reply <==> frame is Some && frame->0 is Ok,
-{
-}
 
 /// Whom an erase waits for does not depend on the order in which its lines are read.
 proof fn waiting_ignores_the_order_of_lines(open: last_word_step::Open, one: last_word_step::Open, other: last_word_step::Open)

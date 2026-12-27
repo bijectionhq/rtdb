@@ -4,8 +4,6 @@
 mod builder_step;
 #[path = "../../../rust/crates/format/src/event/event_step.rs"]
 mod event_step;
-#[path = "../../../rust/crates/schema-vocab/src/event/event_step.rs"]
-mod schema_event_step;
 #[path = "../../../rust/crates/format/src/batch_ipc/ipc_step.rs"]
 mod ipc_step;
 #[path = "../../../rust/crates/fold-persisted/src/head/head_step.rs"]

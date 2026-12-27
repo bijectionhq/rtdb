@@ -24,14 +24,6 @@
     "proof::image_holders_step::peer_refusal": "rust/crates/cell/src/peer/image_holders_step.rs",
     "proof::image_holders_step::transport_failure": "rust/crates/cell/src/peer/image_holders_step.rs",
     "proof::image_holders_step::acknowledgement": "rust/crates/cell/src/peer/image_holders_step.rs",
-    "proof::cleared_step::single": "rust/crates/database/src/delivery/cleared_step.rs",
-    "proof::cleared_step::confirmed": "rust/crates/database/src/delivery/cleared_step.rs",
-    "proof::cleared_step::split": "rust/crates/database/src/delivery/cleared_step.rs",
-    "proof::cleared_step::over": "rust/crates/database/src/delivery/cleared_step.rs",
-    "proof::cleared_step::joined": "rust/crates/database/src/delivery/cleared_step.rs",
-    "proof::cleared_step::deadline": "rust/crates/database/src/delivery/cleared_step.rs",
-    "proof::cleared_step::transpose": "rust/crates/database/src/delivery/cleared_step.rs",
-    "proof::cleared_step::clear": "rust/crates/database/src/delivery/cleared_step.rs",
     "proof::assemble_step::node": "rust/crates/host/src/assemble_step.rs",
     "proof::assemble_step::follower": "rust/crates/host/src/assemble_step.rs",
     "proof::assemble_step::worker": "rust/crates/host/src/assemble_step.rs",
@@ -65,7 +57,6 @@
     "proof::replaced_step::advance": "rust/crates/typed-engine/src/judge/replaced_step.rs",
     "proof::replaced_step::all_checked": "rust/crates/typed-engine/src/judge/replaced_step.rs",
     "proof::laws::only_a_peer_can_stop_refresh": "verification/verus/w26_c17_steps/laws.rs",
-    "proof::laws::recomposition_keeps_both_grants": "verification/verus/w26_c17_steps/laws.rs",
     "proof::laws::analytical_check_also_checks_the_same_storage": "verification/verus/w26_c17_steps/laws.rs",
     "proof::laws::issuance_dispatch_preserves_operation_and_key": "verification/verus/w26_c17_steps/laws.rs",
     "proof::laws::writing_another_schema_does_not_bar_a_declaration": "verification/verus/w26_c17_steps/laws.rs",
@@ -206,159 +197,6 @@
         {
           "file": "rust/crates/cell/src/peer/image_holders_step.rs",
           "function": "acknowledgement",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_single": {
-      "defect": "Drops the transport grant on clearance.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "    grants.push(grant);\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "single",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_confirmed": {
-      "defect": "Discards an answer whose masks were confirmed.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "Some(r) => Some((value, r)),\n",
-          "replace": "Some(_) => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "confirmed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_split": {
-      "defect": "Drops custody while separating the value.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "    (value, grants)\n}\n\n#[cfg_attr",
-          "replace": "    (value, Vec::new())\n}\n\n#[cfg_attr"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "split",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_over": {
-      "defect": "Reconstructs a reply without its grants.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "    (reply, grants)\n",
-          "replace": "    (reply, Vec::new())\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "over",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_reversed": {
-      "defect": "Puts the second answer's custody ahead of the first.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "    left.append(&mut right);\n    left",
-          "replace": "    right.append(&mut left);\n    right"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "joined",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_joined": {
-      "defect": "Drops the second answer's grants.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "    left.append(&mut right);\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "joined",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_deadline": {
-      "defect": "Forgets a previous cutoff at an unbounded grant.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "        (Some(a), None) => Deadline::Ready(Some(a)),\n        (None, b) => Deadline::Ready(b),\n    }\n}",
-          "replace": "        (Some(a), None) => Deadline::Ready(None),\n        (None, b) => Deadline::Ready(b),\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "deadline",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_transpose": {
-      "defect": "Forgets grants when a read succeeds.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "Ok(value) => Ok((value, grants)),",
-          "replace": "Ok(value) => Ok((value, Vec::new())),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "transpose",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c17_cleared_clear": {
-      "defect": "Clears the value with no custody.",
-      "mutate": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "find": "    (value, single(grant))",
-          "replace": "    (value, Vec::new())"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/database/src/delivery/cleared_step.rs",
-          "function": "clear",
           "category": "postcondition not satisfied"
         }
       ]

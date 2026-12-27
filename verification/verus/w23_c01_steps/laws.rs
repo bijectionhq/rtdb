@@ -1,6 +1,6 @@
 //! Composition laws for the decisions used by the six production callers.
 
-use crate::{admission_roots_step, control_step, ended_nodes_step, letters_step, purge_step};
+use crate::{control_step, ended_nodes_step, letters_step};
 use vstd::prelude::*;
 
 verus! {
@@ -34,48 +34,6 @@ fn a_record_follows_one_state_only(
     if one && other {
         assert(first_kind == second_kind && first@ == second@ && first_time == second_time);
     }
-}
-
-/// M59. Absence and a present zero digest retain their distinct representations.
-fn mask_round_trip(mask: Option<[u8; 32]>) -> (out: Result<Option<[u8; 32]>, purge_step::MaskWidth>)
-    ensures out == Ok(mask),
-{
-    let wire = purge_step::write_mask(&mask);
-    let read = purge_step::read_mask(wire);
-    if let Some(expected) = mask {
-        if let Ok(Some(actual)) = read {
-            assert(actual =~= expected);
-        }
-    }
-    read
-}
-
-/// M59. Any accepted mask encodes back to every original byte.
-fn mask_canonical(wire: &[u8]) {
-    match purge_step::read_mask(wire) {
-        Ok(mask) => {
-            let again = purge_step::write_mask(&mask);
-            assert(again@ =~= wire@);
-        }
-        Err(_) => assert(wire@.len() != 0 && wire@.len() != 32),
-    }
-}
-
-/// A receipt whose log line is settled names no hold.
-proof fn a_settled_log_line_has_no_hold(in_order: bool, holds: nat)
-    requires purge_step::admits(in_order, holds, false),
-    ensures holds == 0,
-{
-}
-
-
-
-/// A recorded policy does not move where a capability stands, and without one no configured grant stands.
-proof fn a_policy_moves_no_capability(roots: u64, one: Option<u64>, other: Option<u64>)
-    ensures
-        admission_roots_step::stands_at(true, roots, one) == admission_roots_step::stands_at(true, roots, other),
-        admission_roots_step::stands_at(false, roots, None) is None,
-{
 }
 
 /// Time that goes on never leads back to an earlier turn.

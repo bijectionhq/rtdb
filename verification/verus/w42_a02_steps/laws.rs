@@ -1,6 +1,5 @@
 //! Boundaries of a journal batch, its held tip and a reader's settled prefix.
 
-use crate::held_copies_w42_step::visible_through;
 use crate::local_w42_step::{Failure, failed, held_at, position, spans};
 use vstd::prelude::*;
 
@@ -33,17 +32,6 @@ proof fn withheld_keeps_the_batch_end(start: u64, count: u64, through: u64, erro
     ensures
         failed::<u64, u64, u64>(Err(error), Some(through)) == Failure::Withheld(through, error),
         failed::<u64, u64, u64>(Err(error), Some(through)) != Failure::Withheld(start, error),
-{
-}
-
-/// At the first record of an open span the visible prefix still ends at its predecessor.
-/// A closing record restores visibility through the head.
-proof fn opening_hides_the_suffix(head: u64, first: u64, cut: u64)
-    requires 0 < first <= head, cut <= head,
-    ensures
-        cut <= visible_through(head, Some(first)) <==> cut < first,
-        cut <= visible_through(head, None),
-        visible_through(head, Some(first)) < visible_through(head, None),
 {
 }
 

@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/log/src/release_evidence/account.rs",
     "rust/crates/head-look/src/lib.rs",
-    "rust/crates/delivery/src/delivery.rs",
     "rust/crates/seal/src/frames.rs",
     "rust/crates/seal/src/record.rs",
     "rust/crates/crypto/src/sign.rs",
@@ -23,13 +22,6 @@
     "proof::look_step::birth_names_other": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::annex_required_ok": "rust/crates/head-look/src/look_step.rs",
     "proof::look_step::reported_kind_tag": "rust/crates/head-look/src/look_step.rs",
-    "proof::delivery_step::wall_arm_covers": "rust/crates/delivery/src/delivery_step.rs",
-    "proof::delivery_step::deadline_covers": "rust/crates/delivery/src/delivery_step.rs",
-    "proof::delivery_step::earlier_wall_pick": "rust/crates/delivery/src/delivery_step.rs",
-    "proof::delivery_step::ns_to_duration_parts": "rust/crates/delivery/src/delivery_step.rs",
-    "proof::delivery_step::sampled_deadline_open": "rust/crates/delivery/src/delivery_step.rs",
-    "proof::delivery_step::delivery_check_ok": "rust/crates/delivery/src/delivery_step.rs",
-    "proof::delivery_step::handoff_check_ok": "rust/crates/delivery/src/delivery_step.rs",
     "proof::frame_step::column_code": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::code_is_page": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::counts_valid": "rust/crates/seal/src/frame_step.rs",
@@ -65,7 +57,6 @@
     "proof::feed_step::time_at_window": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::feed_step::time_at_page_exact": "rust/crates/pool-feed/src/feed_step.rs",
     "proof::laws::archive_account_and_head_look_keep_their_boundaries": "verification/verus/small_crates_rules/laws.rs",
-    "proof::laws::delivery_boundaries_never_widen_or_bypass_expiry": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::seal_frame_and_record_bounds_hold": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::crypto_guards_separate_algorithms_and_require_context": "verification/verus/small_crates_rules/laws.rs",
     "proof::laws::pool_feed_classification_and_scan_windows_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
@@ -203,125 +194,6 @@
         {
           "file": "rust/crates/head-look/src/look_step.rs",
           "function": "reported_kind_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "wall_arm_covers_accepts_missing_other": {
-      "defect": "A bounded wall arm claims to cover an unbounded deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "find": "        WallComparison::OwnNone => true,\n        WallComparison::OwnSomeOtherNone => false,\n    }\n}",
-          "replace": "        WallComparison::OwnNone => true,\n        WallComparison::OwnSomeOtherNone => true,\n    }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "function": "wall_arm_covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "deadline_covers_ignores_shared_clocks": {
-      "defect": "Deadlines on unrelated clocks claim coverage.",
-      "mutate": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "find": "shared_clocks && instant_ge && wall_arm_covers(wall) && suspend_ge",
-          "replace": "instant_ge && wall_arm_covers(wall) && suspend_ge"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "function": "deadline_covers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "earlier_wall_pick_drops_other": {
-      "defect": "Merging two wall arms keeps only own instead of the minimum.",
-      "mutate": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "find": "(true, true) => WallPick::BothMin,",
-          "replace": "(true, true) => WallPick::KeepOwn,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "function": "earlier_wall_pick",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "ns_to_duration_parts_drops_subsec": {
-      "defect": "Nanosecond splitting zeroes subsecond nanoseconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "find": "Some((secs as u64, nanos))",
-          "replace": "Some((secs as u64, 0))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "function": "ns_to_duration_parts",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "sampled_deadline_open_without_suspend": {
-      "defect": "A deadline without a suspend clock stays open.",
-      "mutate": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "find": "pub(crate) fn sampled_deadline_open(has_suspend: bool) -> bool {\n    has_suspend\n}",
-          "replace": "pub(crate) fn sampled_deadline_open(has_suspend: bool) -> bool {\n    let _ = has_suspend;\n    true\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "function": "sampled_deadline_open",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "delivery_check_ignores_lease": {
-      "defect": "Delivery check passes with an expired lease.",
-      "mutate": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "find": "    lease_ok && deadline_live\n}",
-          "replace": "    deadline_live\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "function": "delivery_check_ok",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "handoff_check_ignores_active_expiry": {
-      "defect": "An active socket handoff ignores an expired deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "find": "    !active || (deadline_live && lease_ok)\n}",
-          "replace": "    !active || lease_ok\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/delivery/src/delivery_step.rs",
-          "function": "handoff_check_ok",
           "category": "postcondition not satisfied"
         }
       ]
@@ -917,23 +789,6 @@
         {
           "file": "verification/verus/small_crates_rules/laws.rs",
           "function": "archive_account_and_head_look_keep_their_boundaries",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "law_delivery_boundaries_broken": {
-      "defect": "Law asserts unshared clock covers.",
-      "mutate": [
-        {
-          "file": "verification/verus/small_crates_rules/laws.rs",
-          "find": "assert(!unshared);",
-          "replace": "assert(unshared);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/small_crates_rules/laws.rs",
-          "function": "delivery_boundaries_never_widen_or_bypass_expiry",
           "category": "assertion failed"
         }
       ]

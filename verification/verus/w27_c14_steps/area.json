@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/cell/src/lifecycle/acts/on_writer.rs",
     "rust/crates/value/src/error/after_apply.rs",
-    "rust/crates/cell/src/lifecycle/birth_deadlines.rs",
     "rust/crates/gc/src/loss.rs",
     "rust/crates/log/src/head_annex/standing.rs",
     "rust/crates/aws-dr/src/witness_registers.rs"
@@ -24,14 +23,6 @@
     "proof::after_apply_step::separate": "rust/crates/value/src/error/after_apply_step.rs",
     "proof::after_apply_step::report": "rust/crates/value/src/error/after_apply_step.rs",
     "proof::after_apply_step::to_mark": "rust/crates/value/src/error/after_apply_step.rs",
-    "proof::birth_deadlines_step::stage": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-    "proof::birth_deadlines_step::non_parked": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-    "proof::birth_deadlines_step::head": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-    "proof::birth_deadlines_step::row_owner": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-    "proof::birth_deadlines_step::owns_stages": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-    "proof::birth_deadlines_step::plan": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-    "proof::birth_deadlines_step::needs_reader": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-    "proof::birth_deadlines_step::needs_slots": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
     "proof::witness_registers_step::initial": "rust/crates/aws-dr/src/witness_registers_step.rs",
     "proof::witness_registers_step::increment": "rust/crates/aws-dr/src/witness_registers_step.rs",
     "proof::witness_registers_step::next": "rust/crates/aws-dr/src/witness_registers_step.rs",
@@ -177,142 +168,6 @@
         {
           "file": "rust/crates/value/src/error/after_apply_step.rs",
           "function": "to_mark",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_stage": {
-      "defect": "Skips the import even with a deadline store.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    match store {\n        Some(deadlines) => Ok(deadlines),\n        None => Err(empty),\n    }\n}\n",
-          "replace": "    match store {\n        Some(deadlines) => Err(empty),\n        None => Err(empty),\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "stage",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_non_parked": {
-      "defect": "Treats an ended head as serving.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    if hot { State::Serving } else { State::Ended }\n}\n",
-          "replace": "    if !hot { State::Serving } else { State::Ended }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "non_parked",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_head": {
-      "defect": "Bypasses parked head handling.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    if parked { State::Parked } else { non_parked(hot) }\n}\n",
-          "replace": "    if !parked { State::Parked } else { non_parked(hot) }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "head",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_row_owner": {
-      "defect": "Arms a serving writer's rows again.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    match head {\n        State::Parked => Owner::Birth,\n        State::Serving => Owner::Writer,\n        State::Ended => Owner::Nobody,\n    }\n}\n",
-          "replace": "    match head {\n        State::Parked => Owner::Birth,\n        State::Serving => Owner::Birth,\n        State::Ended => Owner::Nobody,\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "row_owner",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_owns_stages": {
-      "defect": "Forgets stages on a serving head.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    matches!(head, State::Parked | State::Serving)\n}\n",
-          "replace": "    matches!(head, State::Parked)\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "owns_stages",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_plan": {
-      "defect": "Discards slots when birth owns row timers.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    if !owns_stages(head) {\n        Work::None\n    } else {\n        match row_owner(head) {\n            Owner::Birth => Work::SlotsAndStages,\n            Owner::Writer | Owner::Nobody => Work::StagesOnly,\n        }\n    }\n}\n",
-          "replace": "    if !owns_stages(head) {\n        Work::None\n    } else {\n        match row_owner(head) {\n            Owner::Birth => Work::StagesOnly,\n            Owner::Writer | Owner::Nobody => Work::StagesOnly,\n        }\n    }\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "plan",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_needs_reader": {
-      "defect": "Loads ended heads and skips live ones.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    !matches!(work, Work::None)\n}\n",
-          "replace": "    matches!(work, Work::None)\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "needs_reader",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w27_c14_birth_deadlines_needs_slots": {
-      "defect": "Reads slots for a serving writer instead of a parked one.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "find": "    matches!(work, Work::SlotsAndStages)\n}\n",
-          "replace": "    matches!(work, Work::StagesOnly)\n}\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/birth_deadlines_step.rs",
-          "function": "needs_slots",
           "category": "postcondition not satisfied"
         }
       ]

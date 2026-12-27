@@ -20,7 +20,6 @@
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/log/src/sealed_frame.rs",
     "rust/crates/typed-model/src/changes.rs",
-    "rust/crates/typed-memory/src/memory/deadlines.rs",
     "rust/crates/cell/src/lifecycle/seats/fork.rs",
     "rust/crates/cell/src/seal_history.rs",
     "rust/crates/adapter-services/src/protocol/seal_evidence.rs",

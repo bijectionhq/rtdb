@@ -7,7 +7,7 @@ use crate::carried::{
 use crate::cold_summary_fields;
 use crate::cut::{named_form, named_of, one_cut, said, Named, NamedForm};
 use crate::drop_statement::{one_statement, statement_form, statement_of, CoverageForm, Statement, StatementForm};
-use crate::holds::{placed, Placement};
+
 use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
 use crate::data::v1::{index_def::Total, EraseUnits, Retract};
 use crate::contract::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
@@ -296,20 +296,6 @@ fn a_kept_removal_crosses(table: u8, place: u8, id: u8, units: u8, from: Option<
     };
     let told = kept_fields::retract(&kept);
     assert(says(told.from, from) && says(told.to, to));
-}
-
-/// What a sender may say of a place is what the reader takes, and nothing else passes either of them.
-fn a_placement_crosses(placement: Placement<'_>) {
-    if let Ok(sent) = placed(Some(placement)) {
-        let read = placed(Some(sent));
-        assert(read == Ok::<Placement<'_>, crate::needed::Refused>(placement));
-    }
-}
-
-/// A hold that does not say where its copies go is refused.
-fn a_hold_without_a_place_is_refused() {
-    let read = placed(None);
-    assert(read is Err);
 }
 
 /// A range that a request counts comes back from the record with its own ends and its own time.

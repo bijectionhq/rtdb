@@ -1,7 +1,6 @@
 //! Composition of the production steps at storage, visibility and acknowledgement boundaries.
 
-use crate::{grant_roots_step as grants, key_home_step as home,
-    pool_domain_step as pool, recent_frames_step as frames, transaction_reads_step as reads};
+use crate::{key_home_step as home, pool_domain_step as pool, recent_frames_step as frames, transaction_reads_step as reads};
 use vstd::prelude::*;
 
 verus! {
@@ -38,35 +37,6 @@ proof fn a_point_scan_reports_its_cursor<C, T, E>(claims: Option<C>, cursor: T)
     ensures
         reads::routed(true, claims) == reads::IntervalRead::Scan(claims),
         reads::finished::<T, E>(Ok(cursor)) == Ok(Some(cursor)),
-{
-}
-
-/// Registration carries both payloads in order and acknowledges only the version actually applied.
-fn registered_edit_keeps_its_fields<I, B, E>(version: u64, id: I, rule: B, ceiling: B, applied: Result<(), E>) {
-    let (requested, root, change) = grants::register(version, id, rule, ceiling);
-    assert(root == id);
-    assert(change == (grants::Change::Register { rule, ceiling }));
-    let reply = grants::acknowledged(requested, applied);
-    assert(reply == grants::reply(version, applied));
-}
-
-/// A malformed field identifies itself even when all decoders return the same error.
-fn rejected_fields_are_distinguishable(error: u64) {
-    let id = grants::checked_id::<u64, u64>(Err(error));
-    let rule = grants::checked_rule::<u64, u64>(Err(error));
-    let ceiling = grants::checked_ceiling::<u64, u64>(Err(error));
-    assert(id == Err::<u64, _>(grants::Invalid::Id));
-    assert(rule == Err::<u64, _>(grants::Invalid::Rule));
-    assert(ceiling == Err::<u64, _>(grants::Invalid::Ceiling));
-}
-
-proof fn the_acknowledgement_names_the_requested_version<I, B, E>(version: u64, id: I, change: grants::Change<B>)
-    ensures grants::reply::<E>(grants::requested(version, id, change).0, Ok(())) == Ok(version),
-{
-}
-
-proof fn an_edit_failure_is_never_an_acknowledgement<E>(version: u64, error: E)
-    ensures grants::reply(version, Err(error)) == Err(error),
 {
 }
 

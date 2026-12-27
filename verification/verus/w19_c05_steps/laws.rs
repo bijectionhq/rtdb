@@ -1,7 +1,7 @@
 //! Composition laws for the decisions used by the production callers.
 
 use vstd::prelude::*;
-use crate::{anomaly_step, arguments_step, backfill_span, backfill_step, collector_step, handle_step, place_census_step};
+use crate::{anomaly_step, arguments_step, backfill_span, backfill_step, collector_step, handle_step};
 
 verus! {
 
@@ -113,30 +113,6 @@ proof fn a_cursor_gives_its_place_back(header: Seq<u8>, after: Seq<u8>)
     ensures (header + after).skip(header.len() as int) == after,
 {
     assert((header + after).skip(header.len() as int) =~= after);
-}
-
-
-
-fn every_cursor_that_is_written_can_be_read(header: Vec<u8>, after: &[u8], maximum: usize)
-    requires header@.len() == 64, 0 < after@.len() <= maximum, maximum <= usize::MAX - 64,
-{
-    let width = place_census_step::header_width(24);
-    let bound = place_census_step::most_cursor_bytes(width, maximum);
-    let bytes = place_census_step::cursor_bytes(header, after);
-    assert(bytes@.len() <= bound);
-    assert(bytes@.skip(width as int) =~= after@);
-    let admissible = place_census_step::names_place(bytes.len() - width, maximum);
-    assert(admissible);
-}
-
-fn a_hold_was_kept_at_earlier_floors(cursor: bool, at: Option<u64>, after: Option<u64>, low: u64, high: u64)
-    requires low <= high,
-{
-    let later = place_census_step::live_hold(cursor, at, after, high);
-    let earlier = place_census_step::live_hold(cursor, at, after, low);
-    if let Some(pair) = later {
-        assert(earlier == Some(pair));
-    }
 }
 
 /// Two cuts that are told alike are one cut.

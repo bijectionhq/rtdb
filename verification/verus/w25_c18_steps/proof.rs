@@ -15,8 +15,6 @@ mod records_step;
 #[path = "../../../rust/crates/cell-registers/src/records/roster_step.rs"]
 mod roster_step;
 
-#[path = "../../../rust/crates/cell/src/head_access/listed_deadlines_step.rs"]
-mod listed_deadlines_step;
 #[path = "../../../rust/crates/lineage/src/lineage/lost_mark_step.rs"]
 mod lost_mark_step;
 #[path = "../../../rust/crates/log/src/scoped_head/replaced_members_step.rs"]

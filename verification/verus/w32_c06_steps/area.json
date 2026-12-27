@@ -4,7 +4,6 @@
     "rust/crates/log/src/scoped_head.rs",
     "rust/crates/log/src/seat.rs",
     "rust/crates/typed-memory/src/durable/decisions.rs",
-    "rust/crates/typed-memory/src/durable/decisions/attachment.rs",
     "rust/crates/typed-engine/src/judge.rs"
   ],
   "flags": [
@@ -15,13 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::attachment_step::root_bytes": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-    "proof::attachment_step::admits_root": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-    "proof::attachment_step::owes_replay": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-    "proof::attachment_step::suffix": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-    "proof::attachment_step::is_whole": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-    "proof::attachment_step::fits": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-    "proof::attachment_step::is_published": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
     "proof::judge_w32_step::governing_label": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
     "proof::judge_w32_step::series_label_admitted": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
     "proof::judge_w32_step::column_label_admitted": "rust/crates/typed-engine/src/judge/judge_w32_step.rs",
@@ -49,132 +41,12 @@
     "proof::scoped_head_w32_step::control_refusal": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w32_step::closes_segment": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
     "proof::scoped_head_w32_step::certifies_cut": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
-    "proof::laws::an_admitted_root_has_a_suffix": "verification/verus/w32_c06_steps/laws.rs",
     "proof::laws::a_ceiling_covers_the_local_clock": "verification/verus/w32_c06_steps/laws.rs",
     "proof::laws::a_later_clock_lowers_no_ceiling": "verification/verus/w32_c06_steps/laws.rs",
     "proof::laws::a_point_that_is_over_stays_over": "verification/verus/w32_c06_steps/laws.rs",
     "proof::laws::a_turn_is_of_one_kind": "verification/verus/w32_c06_steps/laws.rs"
   },
   "controls": {
-    "w32_c06_attachment_root_bytes": {
-      "defect": "Counts the image of a root without its header.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "{ Some(header + image) }",
-          "replace": "{ Some(image) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "root_bytes",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_attachment_admits_root": {
-      "defect": "Opens on a root that was moved to another position.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "    generation != 0 && stated == through && end >= through\n",
-          "replace": "    generation != 0 && end >= through\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "admits_root",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_attachment_owes_replay": {
-      "defect": "Asks for a replay where the root covers every decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "    through < end\n",
-          "replace": "    through <= end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "owes_replay",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_attachment_suffix": {
-      "defect": "Counts the decisions that the root covers as well.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "    end - through\n",
-          "replace": "    end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "suffix",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_attachment_is_whole": {
-      "defect": "Resumes behind the last decision.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "    at == end\n",
-          "replace": "    at <= end\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "is_whole",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_attachment_fits": {
-      "defect": "Takes a turn after which no checkpoint fits.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "Some(root) => body <= limit && root <= limit,",
-          "replace": "Some(_) => body <= limit,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "fits",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w32_c06_attachment_is_published": {
-      "defect": "Answers a checkpoint whose image the journal does not hold.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "    end == at && image_held && same_position\n",
-          "replace": "    end == at && same_position\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "is_published",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w32_c06_judge_governing_label": {
       "defect": "Judges a counter on the label that does not govern it.",
       "mutate": [
@@ -630,40 +502,6 @@
         {
           "file": "rust/crates/log/src/scoped_head/scoped_head_w32_step.rs",
           "function": "certifies_cut",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "repeated_ordinal_continues": {
-      "defect": "Accepts a repeated ordinal as a continuation.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "ordinal == at + 1\n}",
-          "replace": "ordinal == at\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "continues",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "position_does_not_advance": {
-      "defect": "Repeats the previous position below the limit.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "find": "Some(position + 1) } else { None }",
-          "replace": "Some(position) } else { None }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/durable/decisions/attachment/attachment_step.rs",
-          "function": "next_position",
           "category": "postcondition not satisfied"
         }
       ]

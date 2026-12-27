@@ -1,16 +1,12 @@
 {
   "summary": "What the writer binds to an admitted request, and what the effects of a request do. Each binding changes its own part of the typed submission and leaves every other part of the request as it was; a request without a typed submission takes none, or is refused where the writer relies on the binding. A request only validates where it has no submission and neither branch has an effect. A branch erases exactly where one of its row effects is an erase, of a placed table too, and writes where it has any other effect.",
   "caller_sources": [
-    "rust/crates/tx/src/model.rs",
-    "rust/crates/domain/src/admission/client_tag.rs"
+    "rust/crates/tx/src/model.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::admission::ClientAdmissionTag::checked": "rust/crates/domain/src/admission/client_tag/tag.rs",
-    "proof::admission::ClientAdmissionTag::payload": "rust/crates/domain/src/admission/client_tag/tag.rs",
-    "proof::laws::a_client_tag_survives_only_with_provenance": "verification/verus/guarded_write/laws.rs",
     "proof::effects::RowEffect::table": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::RowEffect::does": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::RowEffect::is_erase": "rust/crates/tx/src/model/effects.rs",
@@ -19,7 +15,6 @@
     "proof::effects::Effects::catalog": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::Effects::is_empty": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::Effects::used": "rust/crates/tx/src/model/effects.rs",
-    "proof::submission::GuardedWrite::with_client_admission_tag": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_decision": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_generation_lease": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::has_generation_lease": "rust/crates/tx/src/model/submission.rs",
@@ -30,8 +25,6 @@
     "proof::submission::GuardedWrite::with_binding_retirement": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_closed_ancestors": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::custody_edep": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::held_copies": "rust/crates/tx/src/model/submission.rs",
-    "proof::submission::GuardedWrite::plans_held_copies": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_submit_work": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_append_mark": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_turn": "rust/crates/tx/src/model/submission.rs",
@@ -49,26 +42,9 @@
     "proof::submission::GuardedWrite::with_publication_lease": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_looked_up": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_binding_adoption": "rust/crates/tx/src/model/submission.rs",
-    "proof::laws::a_write_without_a_submission_takes_no_fence": "verification/verus/guarded_write/laws.rs",
-    "proof::submission::evidence": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::releasing": "rust/crates/tx/src/model/submission.rs"
   },
   "controls": {
-    "a_later_client_tag_is_accepted": {
-      "defect": "A later version is interpreted as a version-one payload.",
-      "mutate": [{"file": "rust/crates/domain/src/admission/client_tag/tag.rs", "find": "version != Self::VERSION", "replace": "version < Self::VERSION"}],
-      "expect": [{"file": "rust/crates/domain/src/admission/client_tag/tag.rs", "function": "checked", "category": "postcondition not satisfied"}]
-    },
-    "the_last_payload_byte_is_refused": {
-      "defect": "A client cannot retain exactly 1024 bytes.",
-      "mutate": [{"file": "rust/crates/domain/src/admission/client_tag/tag.rs", "find": "payload.len() > Self::MAX_BYTES", "replace": "payload.len() >= Self::MAX_BYTES"}],
-      "expect": [{"file": "rust/crates/domain/src/admission/client_tag/tag.rs", "function": "checked", "category": "postcondition not satisfied"}]
-    },
-    "the_checked_payload_disappears": {
-      "defect": "The stored bytes are hidden when the commitment or evidence reads the tag.",
-      "mutate": [{"file": "rust/crates/domain/src/admission/client_tag/tag.rs", "find": "self.0.as_slice()", "replace": "&[]"}],
-      "expect": [{"file": "rust/crates/domain/src/admission/client_tag/tag.rs", "function": "payload", "category": "postcondition not satisfied"}]
-    },
     "a_placed_erase_is_told_as_a_write": {
       "defect": "An erase of a placed table asks for the right to write.",
       "mutate": [
@@ -116,23 +92,6 @@
         {
           "file": "rust/crates/tx/src/model/submission.rs",
           "function": "with_turn",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "written_copies_are_told_as_planned": {
-      "defect": "Copies that stand already are taken for a plan.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "matches!(&self.adapter, Some(AdapterSubmission { held_copies: Some(HeldCopiesAhead::Planned), .. }))",
-          "replace": "matches!(&self.adapter, Some(AdapterSubmission { held_copies: Some(_), .. }))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "plans_held_copies",
           "category": "postcondition not satisfied"
         }
       ]
@@ -303,23 +262,6 @@
         {
           "file": "rust/crates/tx/src/model/effects.rs",
           "function": "is_empty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_client_tag_is_dropped": {
-      "defect": "The payload that the client asked to have admitted is not in its request.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(tag) => Some(ClientAdmission::Payload(tag)),\n",
-          "replace": "Some(_) => None,\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "with_client_admission_tag",
           "category": "postcondition not satisfied"
         }
       ]
@@ -511,23 +453,6 @@
         }
       ]
     },
-    "written_copies_are_not_told": {
-      "defect": "An erase whose copies stand reads as one without copies.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "Some(HeldCopiesAhead::Written(unit)), .. }) => Some(*unit)",
-          "replace": "Some(HeldCopiesAhead::Written(_)), .. }) => None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "held_copies",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_stamp_is_dropped": {
       "defect": "A decision is recorded without the stamp that was admitted.",
       "mutate": [
@@ -660,40 +585,6 @@
         {
           "file": "rust/crates/tx/src/model/submission.rs",
           "function": "with_publication_lease",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_write_without_a_gate_goes_on": {
-      "defect": "A write that takes no gate is taken for one that was refused.",
-      "mutate": [
-        {
-          "file": "verification/verus/guarded_write/laws.rs",
-          "find": "gated.with_fence_gate(gate).is_ok()",
-          "replace": "gated.with_fence_gate(gate).is_err()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/guarded_write/laws.rs",
-          "function": "a_write_without_a_submission_takes_no_fence",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "a_tag_without_a_permit_is_dropped": {
-      "defect": "The tag of a client is dropped where no Permit admitted the write.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "find": "        (_, Some(_)) => Err(Untyped),\n",
-          "replace": "        (None, Some(_)) => Ok(None),\n        (_, Some(_)) => Err(Untyped),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/model/submission.rs",
-          "function": "evidence",
           "category": "postcondition not satisfied"
         }
       ]

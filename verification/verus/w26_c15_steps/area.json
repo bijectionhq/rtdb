@@ -1,7 +1,6 @@
 {
   "summary": "Copy publication, credential lifetimes, routed origins, successor replacement, peer framing and ranked join prefixes.",
   "caller_sources": [
-    "rust/crates/cell/src/lifecycle/copy_export.rs",
     "rust/crates/s3/src/aws_credentials/mod.rs",
     "rust/crates/grpc/src/origin.rs",
     "rust/crates/keys/src/keyrings/keyring/rotation.rs",
@@ -16,22 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::copy_export_step::same_target": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::copy_export_step::has_birth": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::copy_export_step::key_agrees": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::copy_export_step::actor_agrees": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::copy_export_step::before_expiry": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::copy_export_step::proof_fresh": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::copy_export_step::observation_live": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::copy_export_step::may_publish": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-    "proof::credential_step::nonempty": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::valid_keys": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::fits_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::exact_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::ttl_micros": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::provider_lifetime": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::expose": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-    "proof::credential_step::file_window": "rust/crates/s3/src/aws_credentials/credential_step.rs",
     "proof::origin_step::forged": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::route_header": "rust/crates/grpc/src/origin_step.rs",
     "proof::origin_step::one_value": "rust/crates/grpc/src/origin_step.rs",
@@ -54,8 +37,6 @@
     "proof::peer_step::digest_frame": "rust/crates/tx/src/transact/peer_step.rs",
     "proof::peer_step::reserve": "rust/crates/tx/src/transact/peer_step.rs",
     "proof::peer_step::put_digest": "rust/crates/tx/src/transact/peer_step.rs",
-    "proof::peer_step::evidence_present": "rust/crates/tx/src/transact/peer_step.rs",
-    "proof::peer_step::recorded_matches": "rust/crates/tx/src/transact/peer_step.rs",
     "proof::joined_buckets_step::has_partner_count": "rust/crates/typed-engine/src/maintained/joined_buckets_step.rs",
     "proof::joined_buckets_step::prefix_length": "rust/crates/typed-engine/src/maintained/joined_buckets_step.rs",
     "proof::joined_buckets_step::remaining": "rust/crates/typed-engine/src/maintained/joined_buckets_step.rs",
@@ -64,10 +45,6 @@
     "proof::joined_buckets_step::append": "rust/crates/typed-engine/src/maintained/joined_buckets_step.rs",
     "proof::joined_buckets_step::bucket_at": "rust/crates/typed-engine/src/maintained/joined_buckets_step.rs",
     "proof::joined_buckets_step::can_page": "rust/crates/typed-engine/src/maintained/joined_buckets_step.rs",
-    "proof::laws::publication_needs_both_clocks": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::retargeting_cannot_preserve_consent": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::provider_and_cache_share_the_expiry": "verification/verus/w26_c15_steps/laws.rs",
-    "proof::laws::longer_reuse_cannot_shorten_a_file_window": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::a_routed_value_needs_the_ingress": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::rejection_leaves_exactly_the_earlier_successors": "verification/verus/w26_c15_steps/laws.rs",
     "proof::laws::an_empty_replacement_removes_the_leaf": "verification/verus/w26_c15_steps/laws.rs",
@@ -78,312 +55,6 @@
     "proof::laws::a_full_prefix_leaves_only_the_excess": "verification/verus/w26_c15_steps/laws.rs"
   },
   "controls": {
-    "w26_c15_copy_export_audience": {
-      "defect": "Accepts a different audience.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    child && name && receipt && audience && ceilings\n",
-          "replace": "    child && name && receipt && ceilings\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "same_target",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_ceilings": {
-      "defect": "Accepts different ceiling extensions.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    child && name && receipt && audience && ceilings\n",
-          "replace": "    child && name && receipt && audience\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "same_target",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_same_target": {
-      "defect": "Allows a different reservation.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    child && name && receipt && audience && ceilings\n",
-          "replace": "    child && name && audience && ceilings\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "same_target",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_has_birth": {
-      "defect": "Accepts an empty child feed key.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    bytes != 0\n",
-          "replace": "    bytes == 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "has_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_key_agrees": {
-      "defect": "Denies members that name no capability key.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    match key { None => true, Some(equal) => equal }\n",
-          "replace": "    match key { None => false, Some(equal) => equal }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "key_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_actor_agrees": {
-      "defect": "Ignores the reservation principal.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    principal && key_agrees(key)\n",
-          "replace": "    key_agrees(key)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "actor_agrees",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_before_expiry": {
-      "defect": "Accepts the expiry instant.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    now < expiry\n",
-          "replace": "    now <= expiry\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "before_expiry",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_proof_fresh": {
-      "defect": "Keeps the proof at its freshness boundary.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    tick < until\n",
-          "replace": "    tick <= until\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "proof_fresh",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_observation_live": {
-      "defect": "Trusts a lost root observation.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    within && !lost\n",
-          "replace": "    within\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "observation_live",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_copy_export_may_publish": {
-      "defect": "Allows publication after revocation.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "find": "    !revoked && live\n",
-          "replace": "    live\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/lifecycle/copy_export_step.rs",
-          "function": "may_publish",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_nonempty": {
-      "defect": "Refuses a one-byte field.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "    length > 0\n",
-          "replace": "    length > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "nonempty",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_valid_keys": {
-      "defect": "Accepts an empty secret.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "    nonempty(id) && nonempty(secret)\n",
-          "replace": "    nonempty(id)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "valid_keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_fits_micros": {
-      "defect": "Excludes the largest exact whole-second lifetime.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "    seconds <= u64::MAX / 1_000_000\n",
-          "replace": "    seconds < u64::MAX / 1_000_000\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "fits_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_exact_micros": {
-      "defect": "Converts seconds into milliseconds.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "    seconds * 1_000_000\n",
-          "replace": "    seconds * 1_000\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "exact_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_ttl_micros": {
-      "defect": "Wraps an oversized file lifetime to zero.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "    if fits_micros(seconds) { exact_micros(seconds) } else { u64::MAX }\n",
-          "replace": "    if fits_micros(seconds) { exact_micros(seconds) } else { 0 }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "ttl_micros",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_provider_lifetime": {
-      "defect": "Treats provider expiry as a local reread deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "        Some(instant) => CredentialLifetime::ExpiresAt(instant),\n",
-          "replace": "        Some(instant) => CredentialLifetime::ReadAgainAt(instant),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "provider_lifetime",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_expose": {
-      "defect": "Hides the expiry of a bounded credential.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "    (life_step::end(life), life)\n",
-          "replace": "    (None, life)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "expose",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_credential_file_window": {
-      "defect": "Drops the file expiry from the credential while keeping the cache deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "find": "        Some(life) => Some(expose(life)),\n",
-          "replace": "        Some(life) => Some((None, life)),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/aws_credentials/credential_step.rs",
-          "function": "file_window",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w26_c15_origin_forged": {
       "defect": "Refuses direct clients without a header.",
       "mutate": [
@@ -754,40 +425,6 @@
         {
           "file": "rust/crates/tx/src/transact/peer_step.rs",
           "function": "put_digest",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_peer_evidence_present": {
-      "defect": "Refuses a tag backed by a permit.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/peer_step.rs",
-          "find": "    !tag || admission\n",
-          "replace": "    !tag\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/peer_step.rs",
-          "function": "evidence_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w26_c15_peer_recorded_matches": {
-      "defect": "Allows conflicting admission commitments.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/peer_step.rs",
-          "find": "    if recorded { supplied && equal } else { !supplied }\n",
-          "replace": "    if recorded { supplied } else { !supplied }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/peer_step.rs",
-          "function": "recorded_matches",
           "category": "postcondition not satisfied"
         }
       ]

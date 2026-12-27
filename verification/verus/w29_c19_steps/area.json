@@ -26,7 +26,6 @@
     "proof::settings_w29_step::stated_or": "rust/crates/session/src/settings/settings_w29_step.rs",
     "proof::settings_w29_step::read_only_default": "rust/crates/session/src/settings/settings_w29_step.rs",
     "proof::settings_w29_step::wire_access": "rust/crates/session/src/settings/settings_w29_step.rs",
-    "proof::erase_w29_step::matched_column": "rust/crates/domain/src/typed_tables/erase_w29_step.rs",
     "proof::laws::a_later_erase_keeps_the_checkpoint_owed": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::a_checkpoint_at_the_newest_erase_owes_only_what_settles": "verification/verus/w29_c19_steps/laws.rs",
     "proof::laws::times_of_a_log_only_rise": "verification/verus/w29_c19_steps/laws.rs",
@@ -236,23 +235,6 @@
         {
           "file": "rust/crates/session/src/settings/settings_w29_step.rs",
           "function": "wire_access",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w29_c19_erase_matched_column": {
-      "defect": "Matches a posting under a hold by the column of an ordinary row.",
-      "mutate": [
-        {
-          "file": "rust/crates/domain/src/typed_tables/erase_w29_step.rs",
-          "find": "    if posting { held } else { plain }\n",
-          "replace": "    if posting { plain } else { plain }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/domain/src/typed_tables/erase_w29_step.rs",
-          "function": "matched_column",
           "category": "postcondition not satisfied"
         }
       ]

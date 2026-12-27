@@ -67,7 +67,6 @@
     "proof::laws::certification_is_monotone_and_idempotent": "verification/verus/reclaim_kernel/laws.rs",
     "proof::production::below_history_floor": "rust/crates/reclaim/src/history.rs",
     "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::provider_version::valid_object_version": "rust/crates/s3/src/version_step.rs",
     "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs",
@@ -1648,84 +1647,6 @@
           "file": "rust/crates/reclaim/src/history.rs",
           "function": "certified_history_version",
           "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "s3_allow_empty": {
-      "defect": "An empty provider header is counted as evidence of an immutable version.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
-          "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "function": "valid_object_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "s3_allow_empty_and_contract": {
-      "defect": "An empty provider header is counted as evidence of an immutable version.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
-          "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
-        },
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "find": "    ensures accepted <==> version@.len() > 0\n        && !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),",
-          "replace": "    ensures accepted <==> !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/provider_laws.rs",
-          "function": "an_empty_version_refuses",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "s3_allow_null": {
-      "defect": "A replaceable null version is counted as evidence of an immutable version.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
-          "replace": "    !version.is_empty()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "function": "valid_object_version",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "s3_allow_null_and_contract": {
-      "defect": "A replaceable null version is counted as evidence of an immutable version.",
-      "mutate": [
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
-          "replace": "    !version.is_empty()"
-        },
-        {
-          "file": "rust/crates/s3/src/version_step.rs",
-          "find": "    ensures accepted <==> version@.len() > 0\n        && !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),",
-          "replace": "    ensures accepted <==> version@.len() > 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/provider_laws.rs",
-          "function": "a_null_version_refuses",
-          "category": "assertion failed"
         }
       ]
     },

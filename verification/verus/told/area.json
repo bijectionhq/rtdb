@@ -16,7 +16,6 @@
     "rust/crates/fold-persisted/src/history/edits.rs",
     "rust/crates/fold-persisted/src/history/expiry_carries.rs",
     "rust/crates/fold-persisted/src/history/fence_floors.rs",
-    "rust/crates/fold-persisted/src/history/held_copies.rs",
     "rust/crates/fold-persisted/src/history/lineage_mask.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
@@ -107,7 +106,6 @@
     "proof::drop_statement::one_statement": "rust/crates/wire/src/told/disposal.rs",
     "proof::drop_statement::statement_form": "rust/crates/wire/src/told/disposal.rs",
     "proof::drop_statement::statement_of": "rust/crates/wire/src/told/disposal.rs",
-    "proof::holds::placed": "rust/crates/wire/src/told/holds.rs",
     "proof::unit::one_unit": "rust/crates/wire/src/told/unit.rs",
     "proof::unit::unit_form": "rust/crates/wire/src/told/unit.rs",
     "proof::unit::unit_of": "rust/crates/wire/src/told/unit.rs",
@@ -132,12 +130,10 @@
     "proof::carried::bound_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::feed": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::sealed_changes": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::pin": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::floor": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::series_span": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::span_message": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::total": "rust/crates/adapter-api/src/carried.rs",
-    "proof::carried::erase_hold": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::binding_flags": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::delta": "rust/crates/adapter-api/src/carried.rs",
     "proof::carried::region_loss": "rust/crates/adapter-api/src/carried.rs",
@@ -155,7 +151,6 @@
     "proof::kept_fields::valid_ends": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::valid_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::total": "rust/crates/tx/src/family/kept_fields.rs",
-    "proof::kept_fields::erase_hold": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::put_times": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::delta": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::binding_flags": "rust/crates/tx/src/family/kept_fields.rs",
@@ -176,7 +171,6 @@
     "proof::checkpoint::write_coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::checkpoint::coefficient": "rust/crates/fold-persisted/src/history/expiry_carries/checkpoint.rs",
     "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
-    "proof::folded_fields::copies_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::series_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::span_message": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -275,8 +269,6 @@
     "proof::laws::a_fork_never_widens_by_silence": "verification/verus/told/laws.rs",
     "proof::laws::a_removal_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_removal_crosses": "verification/verus/told/laws.rs",
-    "proof::laws::a_placement_crosses": "verification/verus/told/laws.rs",
-    "proof::laws::a_hold_without_a_place_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_count_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_constraint_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_guard_without_its_time_is_refused": "verification/verus/told/laws.rs",
@@ -685,23 +677,6 @@
         }
       ]
     },
-    "an_empty_place_is_a_place": {
-      "defect": "A hold with an empty place puts its copies where nobody looks for them.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "find": "            if place.is_empty() {\n                return Err(Refused { field: \"hold.place\", lack: Lack::Missing });\n            }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "function": "placed",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_reader_of_a_statement_promises_nothing": {
       "defect": "The reader of a statement does not say when it refuses.",
       "mutate": [
@@ -847,28 +822,6 @@
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_unit_without_its_generation_is_refused",
-          "category": "assertion failed"
-        }
-      ]
-    },
-    "the_reader_of_a_place_promises_nothing": {
-      "defect": "The reader of a place does not say when it refuses.",
-      "mutate": [
-        {
-          "file": "rust/crates/wire/src/told/holds.rs",
-          "find": "    out matches Ok(placement) ==> told == Some(placement),\n    out is Err <==> (told is None || (told matches Some(Placement::At(place)) && place@.len() == 0)),\n",
-          "replace": "    out matches Ok(placement) ==> !(placement matches Placement::At(place) && place@.len() == 0),\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_placement_crosses",
-          "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/told/laws.rs",
-          "function": "a_hold_without_a_place_is_refused",
           "category": "assertion failed"
         }
       ]
@@ -1545,23 +1498,6 @@
         }
       ]
     },
-    "held_copies_end_where_they_start": {
-      "defect": "The first record of held copies is taken for the one that ended them.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
-          "find": "first: *first, ended: *ended }",
-          "replace": "first: *ended, ended: *first }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/history/folded_fields.rs",
-          "function": "copies_span",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_settlement_swaps_event_and_place": {
       "defect": "The event of a settlement is read from its place, so it can settle twice.",
       "mutate": [
@@ -1665,57 +1601,6 @@
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
           "function": "span_message",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_hold_is_none": {
-      "defect": "An erase that lost its hold takes everything.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => None,",
-          "replace": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => Some(Reach::Everything),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "erase_hold",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_hold_is_dropped": {
-      "defect": "An erase that names a hold takes everything.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => None,",
-          "replace": "        Some(Spared::Hold(_)) => Some(Reach::Everything),\n        None => None,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/carried.rs",
-          "function": "erase_hold",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_kept_lost_hold_is_none": {
-      "defect": "A stored erase that lost its hold takes everything at a replay.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => None,",
-          "replace": "        Some(Spared::Hold(hold)) => Some(Reach::To(hold)),\n        None => Some(Reach::Everything),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "function": "erase_hold",
           "category": "postcondition not satisfied"
         }
       ]

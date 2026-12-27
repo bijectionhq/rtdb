@@ -2,7 +2,7 @@
 //! delivery, seal, crypto, and pool-feed.
 
 use crate::account_step;
-use crate::delivery_step;
+
 use crate::feed_step;
 use crate::frame_step;
 use crate::look_step;
@@ -21,19 +21,6 @@ fn archive_account_and_head_look_keep_their_boundaries(through: u64, held: u64) 
     assert(!foreign);
     assert(signed_code == 0 && unsigned_code != 0);
     assert(!unreadable_annex);
-}
-
-/// A delivery deadline without shared clocks never covers another, and an active handoff with
-/// either an expired deadline or an expired lease is always refused.
-fn delivery_boundaries_never_widen_or_bypass_expiry(
-    instant_ge: bool, wall: delivery_step::WallComparison, suspend_ge: bool,
-    deadline_live: bool, lease_ok: bool,
-) {
-    let unshared = delivery_step::deadline_covers(false, instant_ge, wall, suspend_ge);
-    let bad_deadline = delivery_step::handoff_check_ok(true, false, lease_ok);
-    let bad_lease = delivery_step::handoff_check_ok(true, deadline_live, false);
-    assert(!unshared);
-    assert(!bad_deadline && !bad_lease);
 }
 
 /// Frame headers refuse zero pages, enforce at least one chunk per page, encode non-zero column

@@ -1,16 +1,10 @@
 //! Composition laws for the login and the keys of an account, the window of a feed, the objects beside a head and the stored
 //! values of a series.
 
-use crate::{admin_step, archive_step, head_objects_step, numeric_w40_step as numeric, window_step};
+use crate::{admin_step, head_objects_step, numeric_w40_step as numeric, window_step};
 use vstd::prelude::*;
 
 verus! {
-
-/// A sweep that goes on from a cursor asks for the page that the cursor names, and only a new one can ask for the first.
-proof fn a_later_page_has_a_cursor(at: Option<u64>)
-    ensures archive_step::ordinal_after(at) > 0 ==> at is Some,
-{
-}
 
 /// A key made later never begins with an earlier millisecond.
 proof fn keys_keep_the_order_of_their_times(earlier: int, later: int)

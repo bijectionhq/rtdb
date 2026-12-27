@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/catalog/src/successors.rs",
     "rust/crates/cell-ingress/src/front.rs",
-    "rust/crates/history/src/row_deadline/role.rs",
     "rust/crates/cell-custody/src/due_signing.rs"
   ],
   "flags": [
@@ -18,10 +17,6 @@
     "proof::front_step::names_pool": "rust/crates/cell-ingress/src/front_step.rs",
     "proof::front_step::required": "rust/crates/cell-ingress/src/front_step.rs",
     "proof::front_step::admitted": "rust/crates/cell-ingress/src/front_step.rs",
-    "proof::role::role_step::is_digit": "rust/crates/history/src/row_deadline/role_step.rs",
-    "proof::role::role_step::is_letter": "rust/crates/history/src/row_deadline/role_step.rs",
-    "proof::role::role_step::is_mark": "rust/crates/history/src/row_deadline/role_step.rs",
-    "proof::role::role_step::is_role_byte": "rust/crates/history/src/row_deadline/role_step.rs",
     "proof::due_signing_step::told": "rust/crates/cell-custody/src/due_signing_step.rs",
     "proof::laws::another_pool_learns_no_protocol": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::an_admitted_protocol_is_served": "verification/verus/w28_c19_steps/laws.rs",
@@ -99,39 +94,23 @@
     },
     "w28_c19_role_is_digit": {
       "defect": "Refuses the digit nine.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w28_c19_role_is_letter": {
       "defect": "Admits the bracket after Z.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w28_c19_role_is_mark": {
       "defect": "Admits a full stop.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w28_c19_role_is_role_byte": {
       "defect": "Refuses digits.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w28_c19_due_signing_told": {
       "defect": "Tells a denial as an outage.",
@@ -152,12 +131,8 @@
     },
     "w28_c19_role_valid_role": {
       "defect": "Admits a name of 65 bytes.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     }
   }
 }

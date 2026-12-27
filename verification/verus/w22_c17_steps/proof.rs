@@ -2,8 +2,6 @@
 
 #[path = "../../../rust/crates/typed-model/src/generation_floor_step.rs"]
 mod generation_floor_step;
-#[path = "../../../rust/crates/adapter-api/src/evidence/purge_step.rs"]
-mod purge_step;
 #[path = "../../../rust/crates/pg-codec/src/text/column_step.rs"]
 mod column_step;
 #[path = "../../../rust/crates/cell-custody/src/keeper_releases_step.rs"]

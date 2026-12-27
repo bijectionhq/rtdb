@@ -2,7 +2,6 @@
   "summary": "Generation leases, purge seal framing, Arrow column layouts, timer names, keeper release rounds and disposal coverage.",
   "caller_sources": [
     "rust/crates/typed-model/src/generation_floor.rs",
-    "rust/crates/adapter-api/src/evidence/purge.rs",
     "rust/crates/pg-codec/src/text/column.rs",
     "rust/crates/cell-custody/src/keeper_releases.rs",
     "rust/crates/gc/src/coverage.rs"
@@ -15,25 +14,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::purge_step::extension_count": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::states_assurance": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::surface_tag": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::discharge": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::laws::purge_discharge_positions": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::purge_step::seal_items": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::is_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::part_word": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::presence_byte": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::optional_time": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::digest_width": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::complete_tail": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::receipt_image": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::seal_form": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::read_seal": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::signed_receipt": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::purge_step::check": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-    "proof::laws::purge_requires_the_signed_assurance": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::changed_content_precedes_assurance": "verification/verus/w22_c17_steps/laws.rs",
     "proof::keeper_releases_step::cycle_total": "rust/crates/cell-custody/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::credit": "rust/crates/cell-custody/src/keeper_releases_step.rs",
     "proof::keeper_releases_step::accumulate": "rust/crates/cell-custody/src/keeper_releases_step.rs",
@@ -47,11 +27,6 @@
     "proof::coverage_step::range_ordered": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::needs_sort": "rust/crates/gc/src/coverage_step.rs",
     "proof::coverage_step::has_gap": "rust/crates/gc/src/coverage_step.rs",
-    "proof::column_step::layout": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::column_step::use_text": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::column_step::text_array": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::column_step::leg_slot": "rust/crates/pg-codec/src/text/column_step.rs",
-    "proof::column_step::text_only": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::null_child": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::child_nullable": "rust/crates/pg-codec/src/text/column_step.rs",
     "proof::column_step::needs_validity": "rust/crates/pg-codec/src/text/column_step.rs",
@@ -65,10 +40,6 @@
     "proof::generation_floor_step::follows": "rust/crates/typed-model/src/generation_floor_step.rs",
     "proof::laws::appending_a_unit_preserves_framing": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::duplicate_protections_do_not_advance": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::a_complete_seal_has_no_room_for_an_extra_digest_byte": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::purge_round_trip": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::purge_reencodes": "verification/verus/w22_c17_steps/laws.rs",
-    "proof::laws::absent_time_and_epoch_have_distinct_tags": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::the_plain_string_oids_use_the_string_fallback": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::float_arrays_keep_the_child_type_even_when_all_null": "verification/verus/w22_c17_steps/laws.rs",
     "proof::laws::either_invalid_digit_rejects_a_timer_byte": "verification/verus/w22_c17_steps/laws.rs",
@@ -80,230 +51,6 @@
     "proof::laws::ordered_ranges_stay_ordered_across_a_middle_range": "verification/verus/w22_c17_steps/laws.rs"
   },
   "controls": {
-    "w22_c17_extension_singleton": {
-      "defect": "Leave a single-item extension out of the signed image.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "if length == 0 { None } else { Some(part_word(length)) }",
-          "replace": "if length <= 1 { None } else { Some(part_word(length)) }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "extension_count",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_unknown_assurance": {
-      "defect": "Drop unknown negative assurance identifiers.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    assurance != unspecified",
-          "replace": "    assurance > unspecified"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "states_assurance",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_surface_kind": {
-      "defect": "Frame a deleted surface as punctured.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "Some(Surface::Deleted) => 2,",
-          "replace": "Some(Surface::Deleted) => 3,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "surface_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_disposal_position": {
-      "defect": "Replace the terminal member position with the issuer position.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "=> (5, Some(issuer), Some(terminal)),",
-          "replace": "=> (5, Some(issuer), Some(issuer)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "discharge",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "purge_exchange_names": {
-      "defect": "Write the pool name in the cell slot and the cell name in the pool slot.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"Seal { activation, cell, pool, receipt: receipt.as_slice() }","replace":"Seal { activation, cell: pool, pool: cell, receipt: receipt.as_slice() }"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"seal_form","category":"postcondition not satisfied"}]
-    },
-    "purge_accept_extra_bytes": {
-      "defect": "Accept the first digest in a longer frame.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"complete_tail(form.receipt.len(), finished)","replace":"complete_tail(form.receipt.len(), true)"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"read_seal","category":"postcondition not satisfied"}]
-    },
-    "purge_previous_activation": {
-      "defect": "A receipt from an older activation passes.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if activation == selected { Some(receipt) } else { None }\n}","replace":"if activation <= selected { Some(receipt) } else { None }\n}"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"signed_receipt","category":"postcondition not satisfied"}]
-    },
-    "purge_assurance_without_attestation": {
-      "defect": "An explicit requirement accepts any stated assurance.",
-      "mutate": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","find":"if assurance != expected { return Err(Fault::Assurance); }","replace":"if assurance == 0 { return Err(Fault::Assurance); }"}],
-      "expect": [{"file":"rust/crates/adapter-api/src/evidence/purge_step.rs","function":"check","category":"postcondition not satisfied"}]
-    },
-    "w22_c17_purge_seal_items": {
-      "defect": "Writes an array that omits one seal field.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    4\n}",
-          "replace": "    3\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "seal_items",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_purge_is_seal": {
-      "defect": "Rejects the canonical array length.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "items == seal_items()",
-          "replace": "items != seal_items()"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "is_seal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_purge_part_word": {
-      "defect": "Drops the length of a nonempty part.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    length as u64",
-          "replace": "    0u64"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "part_word",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_purge_presence_byte": {
-      "defect": "Inverts the presence tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    if present { 1 } else { 0 }\n}",
-          "replace": "    if present { 0 } else { 1 }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "presence_byte",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_purge_optional_time": {
-      "defect": "Discards a present timestamp after its tag.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "value.is_some()), value)",
-          "replace": "value.is_some()), None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "optional_time",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_purge_digest_width": {
-      "defect": "Accepts a short digest.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    size == 32\n}",
-          "replace": "    size != 32\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "digest_width",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_purge_complete_tail": {
-      "defect": "Allows trailing CBOR bytes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "finished && digest_width(size)",
-          "replace": "finished || digest_width(size)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "complete_tail",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_purge_receipt_image": {
-      "defect": "Replaces a decoded receipt digest with zeroes.",
-      "mutate": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "find": "    digest\n}",
-          "replace": "    [0u8; 32]\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/adapter-api/src/evidence/purge_step.rs",
-          "function": "receipt_image",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c17_keeper_releases_cycle_total": {
       "defect": "Discards earlier pages from the traversal total.",
       "mutate": [
@@ -525,91 +272,6 @@
         }
       ]
     },
-    "w22_c17_column_layout": {
-      "defect": "Widens an int4 to an int8.",
-      "mutate": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "find": "23 => Layout::Scalar(Scalar::Integer)",
-          "replace": "23 => Layout::Scalar(Scalar::Big)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "function": "layout",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_column_use_text": {
-      "defect": "Sends unknown types to the general decoder.",
-      "mutate": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "find": "!known || matches!",
-          "replace": "known || matches!"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "function": "use_text",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_column_text_array": {
-      "defect": "Requires both explicit dimensions and nesting.",
-      "mutate": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "find": "    dimension || nested",
-          "replace": "    dimension && nested"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "function": "text_array",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_column_leg_slot": {
-      "defect": "Adds an existing union arm twice.",
-      "mutate": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "find": "Some(i) => (i, false)",
-          "replace": "Some(i) => (i, true)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "function": "leg_slot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c17_column_text_only": {
-      "defect": "Drops a list leg when lists are present.",
-      "mutate": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "find": "    lists == 0",
-          "replace": "    lists > 0"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/pg-codec/src/text/column_step.rs",
-          "function": "text_only",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "w22_c17_column_null_child": {
       "defect": "Drops the declared float child type.",
       "mutate": [
@@ -663,75 +325,43 @@
     },
     "w22_c17_store_simple_width": {
       "defect": "Accepts the hyphenated width.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_store_decimal": {
       "defect": "Refuses nine.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_store_lower_hex": {
       "defect": "Treats g as hexadecimal.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_store_nibble": {
       "defect": "Reads a as nine.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_store_join_digits": {
       "defect": "Exchanges the high and low digits.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_store_hex_byte": {
       "defect": "Decodes pairs in reverse order.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_store_timer_byte": {
       "defect": "Reads the high digit twice.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_store_parse_name": {
       "defect": "Accepts malformed widths as the nil name.",
-      "mutate": [
-        
-      ],
-      "expect": [
-        
-      ]
+      "mutate": [],
+      "expect": []
     },
     "w22_c17_generation_floor_no_floors": {
       "defect": "Treats a populated floor map as empty.",

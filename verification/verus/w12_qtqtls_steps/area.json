@@ -2,8 +2,6 @@
   "summary": "Pure Verus state-machine decision steps carved from query (context), typed-memory (memory/deadlines), lang (functions/collection, value_ops, catalog), sql (bind), query-operators (expression_execution), and typed (maintained/fused_top_k, query/window).",
   "caller_sources": [
     "rust/crates/query/src/context.rs",
-    "rust/crates/typed-memory/src/memory/deadlines.rs",
-    "rust/crates/typed-memory/src/memory/pending.rs",
     "rust/crates/lang/src/functions/collection.rs",
     "rust/crates/lang/src/context.rs",
     "rust/crates/lang/src/value_ops.rs",
@@ -25,7 +23,6 @@
   "required_functions": {
     "proof::cancellation::check_observation": "rust/crates/lang/src/context/cancellation.rs",
     "proof::laws::either_token_stops_evaluation": "verification/verus/w12_qtqtls_steps/laws.rs",
-    "proof::pending_step::projected_lower": "rust/crates/typed-memory/src/memory/pending_step.rs",
     "proof::laws::parked_deadline_agrees_with_firing": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::laws::older_mark_requires_new_preparation": "verification/verus/w12_qtqtls_steps/laws.rs",
     "proof::context_step::operator_evidence_active": "rust/crates/query/src/context/context_step.rs",
@@ -40,9 +37,6 @@
     "proof::context_step::delivery_step": "rust/crates/query/src/context/context_step.rs",
     "proof::context_step::check_cancelled_due_at": "rust/crates/query/src/context/context_step.rs",
     "proof::context_step::cancellation_triggered": "rust/crates/query/src/context/context_step.rs",
-    "proof::deadlines_step::slot_map_action": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-    "proof::deadlines_step::armed_slot_is_due": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-    "proof::deadlines_step::deadline_row_check_window": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
     "proof::collection_step::nth_type_decision": "rust/crates/lang/src/collection_step.rs",
     "proof::collection_step::array_bound_action": "rust/crates/lang/src/collection_step.rs",
     "proof::collection_step::sql_array_bound_is_empty": "rust/crates/lang/src/collection_step.rs",
@@ -142,18 +136,37 @@
   "controls": {
     "ignore_reported_cancellation": {
       "defect": "A cancelled expression reports success.",
-      "mutate": [{"file":"rust/crates/lang/src/context/cancellation.rs","find":"    if cancelled { Err(code) } else { Ok(()) }","replace":"    if cancelled { Ok(()) } else { Ok(()) }"}],
-      "expect": [{"file":"rust/crates/lang/src/context/cancellation.rs","function":"check_observation","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/context/cancellation.rs",
+          "find": "    if cancelled { Err(code) } else { Ok(()) }",
+          "replace": "    if cancelled { Ok(()) } else { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/context/cancellation.rs",
+          "function": "check_observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "owner_cannot_stop_expression": {
       "defect": "A cancelled owner with an uncancelled query is ignored at the evaluator boundary.",
-      "mutate": [{"file":"verification/verus/w12_qtqtls_steps/laws.rs","find":"token_cancellation_active(query, owner)","replace":"token_cancellation_active(query, false)"}],
-      "expect": [{"file":"verification/verus/w12_qtqtls_steps/laws.rs","function":"either_token_stops_evaluation","category":"assertion failed"}]
-    },
-    "project_after_undo": {
-      "defect": "A parked writer projects newly due deadlines after the page was undone.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/pending_step.rs", "find": "disclosed(may_fire(terminal, undone), Some(lower))", "replace": "disclosed(may_fire(terminal, false), Some(lower))"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/pending_step.rs", "function": "projected_lower", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w12_qtqtls_steps/laws.rs",
+          "find": "token_cancellation_active(query, owner)",
+          "replace": "token_cancellation_active(query, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w12_qtqtls_steps/laws.rs",
+          "function": "either_token_stops_evaluation",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w12_ctx_operator_evidence_ignores_tracer": {
       "defect": "Ignores has_query_tracer when deciding operator evidence.",
@@ -355,57 +368,6 @@
         {
           "file": "rust/crates/query/src/context/context_step.rs",
           "function": "cancellation_triggered",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_dl_slot_map_always_insert": {
-      "defect": "Always inserts instead of removing empty slot entries.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-          "find": "pub(crate) fn slot_map_action(is_empty: bool) -> SlotMapAction {\n    if is_empty {\n        SlotMapAction::Remove\n    } else {\n        SlotMapAction::Insert\n    }\n}",
-          "replace": "pub(crate) fn slot_map_action(is_empty: bool) -> SlotMapAction {\n    let _ = is_empty; SlotMapAction::Insert\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-          "function": "slot_map_action",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_dl_armed_due_strict_lt": {
-      "defect": "Uses < instead of <= for armed due deadline check.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-          "find": "pub(crate) fn armed_slot_is_due(at_micros: i64, now: i64) -> bool {\n    at_micros <= now\n}",
-          "replace": "pub(crate) fn armed_slot_is_due(at_micros: i64, now: i64) -> bool {\n    at_micros < now\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-          "function": "armed_slot_is_due",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w12_dl_check_window_unclamped": {
-      "defect": "Returns unclamped now even when now < since.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-          "find": "pub(crate) fn deadline_row_check_window(since: i64, now: i64) -> (i64, i64) {\n    let end = if now >= since { now } else { since };\n    (since, end)\n}",
-          "replace": "pub(crate) fn deadline_row_check_window(since: i64, now: i64) -> (i64, i64) {\n    (since, now)\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed-memory/src/memory/deadlines_step.rs",
-          "function": "deadline_row_check_window",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1228,13 +1190,37 @@
     },
     "sleep_refuses_zero": {
       "defect": "A zero duration fails even though it needs no timer.",
-      "mutate": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "find": "if nanos < 0 { None }", "replace": "if nanos <= 0 { None }"}],
-      "expect": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "function": "sleep_nanos", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "find": "if nanos < 0 { None }",
+          "replace": "if nanos <= 0 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "function": "sleep_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "sleep_resets_long_duration": {
       "defect": "A duration above the nanosecond limit finishes immediately.",
-      "mutate": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "find": "nanos > u64::MAX as i128 { Some(u64::MAX) }", "replace": "nanos > u64::MAX as i128 { Some(0) }"}],
-      "expect": [{"file": "rust/crates/query-operators/src/expression_execution_step.rs", "function": "sleep_nanos", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "find": "nanos > u64::MAX as i128 { Some(u64::MAX) }",
+          "replace": "nanos > u64::MAX as i128 { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/expression_execution_step.rs",
+          "function": "sleep_nanos",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w12_ee_cancel_ignores_owner": {
       "defect": "Ignores owner_cancelled in token cancellation check.",

@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/cell/src/head_access/fired_databases_step.rs"]
-mod fired_databases_step;
 #[path = "../../../rust/crates/fold-persisted/src/expiry_entries_step.rs"]
 mod expiry_entries_step;
 #[path = "../../../rust/crates/fold-persisted/src/history/principal_revocations_step.rs"]

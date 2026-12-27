@@ -1,20 +1,9 @@
 //! Consequences of the pool signer and WAL turn contracts.
 
-use crate::{
-    pool_signer_w42_step::{Selection, selected},
-    writer_w42_step::{Publication, fits, idle, offsets, outcome},
-};
+use crate::{writer_w42_step::{Publication, fits, idle, offsets, outcome}};
 use vstd::prelude::*;
 
 verus! {
-
-proof fn only_one_named_root_can_supply_a_signer<T>(root: T, another: bool)
-    ensures
-        selected(Some(root), another) == Selection::Unique(root) <==> !another,
-        selected(Some(root), true) == Selection::<T>::Duplicate,
-        selected(None::<T>, false) == Selection::<T>::Missing,
-{
-}
 
 /// A record that fails the size check never reaches the append.
 /// Once it fits, an append failure must stop the writer even at the exact limit.

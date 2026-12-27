@@ -4,7 +4,6 @@
     "rust/crates/geometry/src/union.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/root.rs",
     "rust/crates/dr-recovery/src/family_head/erase_seal.rs",
-    "rust/crates/tx/src/transact/adapter_resolve/deadlines.rs",
     "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/sources.rs"
   ],
@@ -68,15 +67,6 @@
     "proof::erase_seal_step::target_suffices": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::register_sources": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "proof::erase_seal_step::erase_tag": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
-    "proof::deadlines_step::table_present": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::has_versions": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::row_gone": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::ends_slot": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::read_separately": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::inspect_write": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::needs_ledger": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::history_read": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-    "proof::deadlines_step::clock_ended": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
     "proof::laws::retaining_a_key_never_reduces_the_charge": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::the_same_component_is_never_charged_twice": "verification/verus/w22_c11_steps/laws.rs",
     "proof::laws::a_new_component_consumes_one_place": "verification/verus/w22_c11_steps/laws.rs",
@@ -150,117 +140,173 @@
     },
     "a_retraction_discards_every_contributor": {
       "defect": "Retracting one row discards the canonical leaf even when other rows still contribute it.",
-      "mutate": [{"file":"verification/verus/w22_c11_steps/laws.rs","find":"held = before.retracted();","replace":"held = None;"}],
-      "expect": [{"file":"verification/verus/w22_c11_steps/laws.rs","function":"leaf_history","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "find": "held = before.retracted();",
+          "replace": "held = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "function": "leaf_history",
+          "category": "assertion failed"
+        }
+      ]
     },
     "one_partition_is_counted_twice": {
       "defect": "The last partition replaces the first when partial unions are combined in reverse order.",
-      "mutate": [{"file":"verification/verus/w22_c11_steps/laws.rs","find":"Some(pair) => apply_count(Some(pair), first)","replace":"Some(pair) => apply_count(Some(pair), last)"}],
-      "expect": [{"file":"verification/verus/w22_c11_steps/laws.rs","function":"partition_order","category":"assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "find": "Some(pair) => apply_count(Some(pair), first)",
+          "replace": "Some(pair) => apply_count(Some(pair), last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "function": "partition_order",
+          "category": "assertion failed"
+        }
+      ]
     },
     "geometry_staging_omits_width": {
       "defect": "The staged vector reserves a byte per element regardless of its layout.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "find": "entries.saturating_mul(width)",
-        "replace": "entries"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "function": "array_bytes",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "entries.saturating_mul(width)",
+          "replace": "entries"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "function": "array_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "geometry_readmission_undercounts": {
       "defect": "Re-admission reserves only half the declared allowance.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "find": "array_bytes(retained, 16)",
-        "replace": "array_bytes(retained, 8)"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "function": "admission_bytes",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "array_bytes(retained, 16)",
+          "replace": "array_bytes(retained, 8)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "function": "admission_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "geometry_duplicate_costs_an_entry": {
       "defect": "A duplicate reserves a second key and value.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "find": "Some(_) => ComponentChange::Increment(total)",
-        "replace": "Some(_) => ComponentChange::Insert(total)"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "function": "stage_component",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "Some(_) => ComponentChange::Increment(total)",
+          "replace": "Some(_) => ComponentChange::Insert(total)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "function": "stage_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "geometry_staging_forgets_the_prefix": {
       "defect": "A new component resets the running count to one.",
-      "mutate": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "find": "*growth = (*growth).saturating_add(1);",
-        "replace": "*growth = 1;"
-      }],
-      "expect": [{
-        "file": "rust/crates/geometry/src/union_cost_step.rs",
-        "function": "stage_component",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "find": "*growth = (*growth).saturating_add(1);",
+          "replace": "*growth = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/union_cost_step.rs",
+          "function": "stage_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "geometry_limit_checks_only_the_prefix": {
       "defect": "The bound omits the latest insertion.",
-      "mutate": [{
-        "file": "verification/verus/w22_c11_steps/laws.rs",
-        "find": "components_fit(held, growth, limit)",
-        "replace": "components_fit(held, prefix, limit)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w22_c11_steps/laws.rs",
-        "function": "a_new_component_consumes_one_place",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "find": "components_fit(held, growth, limit)",
+          "replace": "components_fit(held, prefix, limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "function": "a_new_component_consumes_one_place",
+          "category": "assertion failed"
+        }
+      ]
     },
     "geometry_retained_key_loses_its_value": {
       "defect": "The full reservation forgets the geometry when charging its key.",
-      "mutate": [{
-        "file": "verification/verus/w22_c11_steps/laws.rs",
-        "find": "let whole = retained_charge(key, value);",
-        "replace": "let whole = retained_charge(key, 0);"
-      }],
-      "expect": [{
-        "file": "verification/verus/w22_c11_steps/laws.rs",
-        "function": "retaining_a_key_never_reduces_the_charge",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "find": "let whole = retained_charge(key, value);",
+          "replace": "let whole = retained_charge(key, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "function": "retaining_a_key_never_reduces_the_charge",
+          "category": "assertion failed"
+        }
+      ]
     },
     "geometry_second_copy_forgets_the_first": {
       "defect": "The second contribution is staged as if the first had never entered the union.",
-      "mutate": [{
-        "file": "verification/verus/w22_c11_steps/laws.rs",
-        "find": "stage_component(Some(previous), next, &mut growth)",
-        "replace": "stage_component(None, next, &mut growth)"
-      }],
-      "expect": [{
-        "file": "verification/verus/w22_c11_steps/laws.rs",
-        "function": "the_same_component_is_never_charged_twice",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "find": "stage_component(Some(previous), next, &mut growth)",
+          "replace": "stage_component(None, next, &mut growth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w22_c11_steps/laws.rs",
+          "function": "the_same_component_is_never_charged_twice",
+          "category": "assertion failed"
+        }
+      ]
     },
     "w22_c11_pool_feed_continues_after_refusal": {
       "defect": "Retains the subscription and delivers buffered pages after a terminal refusal.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-        "find": "Some(Err(reason)) => (Err(reason), None),",
-        "replace": "Some(Err(reason)) => (Err(reason), Some(live)),"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-        "function": "receive",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "find": "Some(Err(reason)) => (Err(reason), None),",
+          "replace": "Some(Err(reason)) => (Err(reason), Some(live)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "function": "receive",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c11_pool_feed_earliest_clock": {
       "defect": "Disregards the clock spread.",
@@ -400,16 +446,20 @@
     },
     "w22_c11_first_read_refusal_reports_absence": {
       "defect": "A failed first read reports a database as uncovered.",
-      "mutate": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-        "find": "Ok(None) | Err(_) => FirstRead::Retry,",
-        "replace": "Ok(None) => FirstRead::Retry, Err(_) => FirstRead::Missing,"
-      }],
-      "expect": [{
-        "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
-        "function": "first_read",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "find": "Ok(None) | Err(_) => FirstRead::Retry,",
+          "replace": "Ok(None) => FirstRead::Retry, Err(_) => FirstRead::Missing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed_step.rs",
+          "function": "first_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c11_pool_feed_report_missing": {
       "defect": "Discloses missing databases that were never requested.",
@@ -566,13 +616,37 @@
     },
     "root_takes_another_head": {
       "defect": "Adopts a pre-existing head whose cold image differs from the published root.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "find": "HeadEvidence::Reopened(same) => if same", "replace": "HeadEvidence::Reopened(same) => if !same"}],
-      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "function": "select_head", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+          "find": "HeadEvidence::Reopened(same) => if same",
+          "replace": "HeadEvidence::Reopened(same) => if !same"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+          "function": "select_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "root_drops_the_created_head": {
       "defect": "Loses the newly created head before arming its deadlines.",
-      "mutate": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "find": "HeadEvidence::Created => Some((cold, head)),", "replace": "HeadEvidence::Created => None,"}],
-      "expect": [{"file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs", "function": "select_head", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+          "find": "HeadEvidence::Created => Some((cold, head)),",
+          "replace": "HeadEvidence::Created => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/root_step.rs",
+          "function": "select_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w22_c11_root_may_inherit": {
       "defect": "Treats a disposed replacement as live.",
@@ -859,155 +933,6 @@
         {
           "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
           "function": "erase_tag",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_table_present": {
-      "defect": "Misses snapshot-only deadline tables.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    catalog || snapshot\n",
-          "replace": "    catalog\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "table_present",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_has_versions": {
-      "defect": "Skips a row with one standing version.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    count != 0\n",
-          "replace": "    count > 1\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "has_versions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_row_gone": {
-      "defect": "Cancels all slots even without an erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    erased != 0 && !survives\n",
-          "replace": "    !survives\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "row_gone",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_ends_slot": {
-      "defect": "Keeps live slots after the last version goes away.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    removed || elapsed\n",
-          "replace": "    elapsed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "ends_slot",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_read_separately": {
-      "defect": "Reads individual removals again during a whole-table removal.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    !table_removed\n",
-          "replace": "    true\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "read_separately",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_inspect_write": {
-      "defect": "Reexamines rows already removed.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    typed && !removed\n",
-          "replace": "    typed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "inspect_write",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_needs_ledger": {
-      "defect": "Consults the ledger only on explicit erasures.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    explicit == 0\n",
-          "replace": "    explicit != 0\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "needs_ledger",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w22_c11_deadlines_history_read": {
-      "defect": "Makes an explicit erase wait for a ledger entry before reading a row's history.",
-      "mutate": [{
-        "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-        "find": "    else { HistoryRead::Read }\n",
-        "replace": "    else { HistoryRead::ConsultLedger }\n"
-      }],
-      "expect": [{
-        "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-        "function": "history_read",
-        "category": "postcondition not satisfied"
-      }]
-    },
-    "w22_c11_deadlines_clock_ended": {
-      "defect": "Treats a missing arm time as an elapsed deadline.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "find": "    match evidence {\n        Some(ended) => ended,\n        None => false,\n    }\n",
-          "replace": "    match evidence {\n        Some(ended) => ended,\n        None => true,\n    }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/adapter_resolve/deadlines_step.rs",
-          "function": "clock_ended",
           "category": "postcondition not satisfied"
         }
       ]

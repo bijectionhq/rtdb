@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for held copies, storage roots, late erases, persisted edits, family images and claim footprints.",
   "caller_sources": [
-    "rust/crates/tx/src/transact/decide/held_copies.rs",
     "rust/crates/unit-store/src/layout.rs",
     "rust/crates/erasure/src/passes/collection/late_erase.rs",
     "rust/crates/fold-persisted/src/history/edits.rs",
@@ -16,18 +15,6 @@
     "silent"
   ],
   "required_functions": {
-    "proof::held_copies_step::single_step": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::count_effect": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::keep_copy": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::count_copy": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::copies_match": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::removal_write": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::bookkeeping": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::removal_matches": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::same_order": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::receipt_matches": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::clean_metadata": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-    "proof::held_copies_step::in_time": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
     "proof::layout_step::single_partition": "rust/crates/unit-store/src/layout_step.rs",
     "proof::layout_step::has_partitions": "rust/crates/unit-store/src/layout_step.rs",
     "proof::layout_step::in_range": "rust/crates/unit-store/src/layout_step.rs",
@@ -77,8 +64,6 @@
     "proof::claim_step::oversized": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::claim_step::keep_parts": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::claim_step::bounded": "rust/crates/domain/src/claim/claim_step.rs",
-    "proof::laws::a_removal_never_installs_a_copy": "verification/verus/w24_c18_steps/laws.rs",
-    "proof::laws::one_record_has_only_one_count_and_deadline": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::the_directory_distinguishes_partitions": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::a_foreign_publication_is_never_kept": "verification/verus/w24_c18_steps/laws.rs",
     "proof::laws::publication_selection_never_goes_back": "verification/verus/w24_c18_steps/laws.rs",
@@ -93,219 +78,51 @@
   "controls": {
     "family_journal_duplicates": {
       "defect": "The input repeats an otherwise valid member.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","find":"same_ids && distinct == supplied","replace":"same_ids"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","function":"journal_roster","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "same_ids && distinct == supplied",
+          "replace": "same_ids"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "function": "journal_roster",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_record_substitution": {
       "defect": "An adjacent member can take the expected record.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","find":"expected == given","replace":"expected <= given"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","function":"record_named","category":"postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "expected == given",
+          "replace": "expected <= given"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "function": "record_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_journal_spare_records": {
       "defect": "The directory finishes while detached records remain.",
-      "mutate": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","find":"records == 0 && bytes == 0","replace":"bytes == 0"}],
-      "expect": [{"file":"rust/crates/typed-memory/src/memory/family/image_step.rs","function":"image_consumed","category":"postcondition not satisfied"}]
-    },
-    "w24_c18_held_copies_single_step": {
-      "defect": "Accepts the first of two preparation steps.",
       "mutate": [
         {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    if another { None } else { first }\n",
-          "replace": "    first\n"
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "records == 0 && bytes == 0",
+          "replace": "bytes == 0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "single_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_count_effect": {
-      "defect": "An unrelated table write is silently treated as preparation bookkeeping.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "CopyEffect::Auxiliary { stored } => if stored { Some(put) } else { None },\n        CopyEffect::Other { tally, preparation } => {",
-          "replace": "CopyEffect::Auxiliary { .. } => Some(put),\n        CopyEffect::Other { tally, preparation } => {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "count_effect",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_keep_copy": {
-      "defect": "A failed read permits writing a copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "Err(error) => Err(error),",
-          "replace": "Err(_) => Ok(true),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "keep_copy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_count_copy": {
-      "defect": "Does not count a marked copy.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    if carries_unit && put < u64::MAX { Some(put + 1) } else { None }\n",
-          "replace": "    if carries_unit && put < u64::MAX { Some(put) } else { None }\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "count_copy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_copies_match": {
-      "defect": "Allows the record to overstate its copy count.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    put == copies\n",
-          "replace": "    put <= copies\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "copies_match",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_removal_write": {
-      "defect": "Allows a removal to put a new held row.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    stored && !puts_held\n",
-          "replace": "    stored\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "removal_write",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_bookkeeping": {
-      "defect": "Refuses a preparation marker without a tally.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    tally || preparation\n",
-          "replace": "    tally && preparation\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "bookkeeping",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_removal_matches": {
-      "defect": "Accepts the wrong removal part.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    part == named && confined\n",
-          "replace": "    confined\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "removal_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_same_order": {
-      "defect": "Accepts a foreign fingerprint in the right slot.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    canonical && slot && fingerprint\n",
-          "replace": "    canonical && slot\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "same_order",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_receipt_matches": {
-      "defect": "Ignores disagreement between the deadline and erasure effects.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    then_arm && deadline == erases && !adapter\n",
-          "replace": "    then_arm && !adapter\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "receipt_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_clean_metadata": {
-      "defect": "Permits a staging settlement on a preparation.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    !edits && !floors && !settlement\n",
-          "replace": "    !edits && !floors\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "clean_metadata",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w24_c18_held_copies_in_time": {
-      "defect": "Rejects admission at the commit timestamp.",
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "find": "    admitted <= committed\n",
-          "replace": "    admitted < committed\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/transact/decide/held_copies_step.rs",
-          "function": "in_time",
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "function": "image_consumed",
           "category": "postcondition not satisfied"
         }
       ]
@@ -754,13 +571,37 @@
     },
     "w24_c18_image_wrong_directory": {
       "defect": "A retired ancestor reopens on the strength of the live directory alone.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "find": "let registered = if active { live_root } else { retired_root };", "replace": "let registered = live_root;"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "function": "image_origin", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "let registered = if active { live_root } else { retired_root };",
+          "replace": "let registered = live_root;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "function": "image_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c18_image_missing_ancestry": {
       "defect": "A matching birth hides a missing ancestor.",
-      "mutate": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "find": "attached && same_ancestors && birth_position(parent) == born", "replace": "attached && birth_position(parent) == born"}],
-      "expect": [{"file": "rust/crates/typed-memory/src/memory/family/image_step.rs", "function": "member_history", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "find": "attached && same_ancestors && birth_position(parent) == born",
+          "replace": "attached && birth_position(parent) == born"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/memory/family/image_step.rs",
+          "function": "member_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w24_c18_image_birth_matches": {
       "defect": "Accepts a child with the wrong inherited restore.",

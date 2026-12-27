@@ -9,8 +9,6 @@ pub mod filter { pub use crate::instants; }
 pub mod valid_time;
 pub mod model { pub use crate::valid_time::{self, ValidTime}; }
 
-#[path = "../../../rust/crates/session/src/scoped_writer/admission_step.rs"]
-mod admission_step;
 #[path = "../../../rust/crates/typed-engine/src/temporal_join/join_step.rs"]
 mod join_step;
 #[path = "../../../rust/crates/tx-contract/src/diagnostic/charges.rs"]

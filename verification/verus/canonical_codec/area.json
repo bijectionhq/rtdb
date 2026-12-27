@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/log/src/terminal_memo.rs",
     "rust/crates/format/src/vector_index_spec.rs",
-    "rust/crates/typed-engine/src/place_census.rs",
     "rust/crates/typed-memory/src/durable/checkpoint.rs",
     "rust/crates/typed-memory/src/durable/local/family/delta.rs",
     "rust/crates/typed-memory/src/durable/local/family/manifest.rs",
@@ -125,148 +124,292 @@
   "controls": {
     "census_cursor_context_precedes_time": {
       "defect": "The time and context exchange positions in both the issued and restored census header.",
-      "mutate": [{"file": "rust/crates/typed-engine/src/place_census/stored.rs", "find": "pub system_time: i64,\n    pub context: [u8; 32],", "replace": "pub context: [u8; 32],\n    pub system_time: i64,"}],
-      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "census_cursor_preserves_place", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-engine/src/place_census/stored.rs",
+          "find": "pub system_time: i64,\n    pub context: [u8; 32],",
+          "replace": "pub context: [u8; 32],\n    pub system_time: i64,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "census_cursor_preserves_place",
+          "category": "assertion failed"
+        }
+      ]
     },
     "terminal_decision_version_changes": {
       "defect": "The reader and writer agree on the wrong terminal memo version.",
-      "mutate": [{"file": "rust/crates/log/src/terminal_memo/stored.rs", "find": "#[codec(tag = 1)]", "replace": "#[codec(tag = 2)]"}],
-      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "terminal_memo_layout", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/terminal_memo/stored.rs",
+          "find": "#[codec(tag = 1)]",
+          "replace": "#[codec(tag = 2)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "terminal_memo_layout",
+          "category": "assertion failed"
+        }
+      ]
     },
     "terminal_decision_fields_swapped": {
       "defect": "The derived codec moves the capture digest ahead of the successor.",
-      "mutate": [{
-        "file": "rust/crates/log/src/terminal_memo/stored.rs",
-        "find": "    pub successor: [u8; 16],\n    pub capture_digest: [u8; 32],",
-        "replace": "    pub capture_digest: [u8; 32],\n    pub successor: [u8; 16],"
-      }],
-      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "terminal_memo_layout", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/terminal_memo/stored.rs",
+          "find": "    pub successor: [u8; 16],\n    pub capture_digest: [u8; 32],",
+          "replace": "    pub capture_digest: [u8; 32],\n    pub successor: [u8; 16],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "terminal_memo_layout",
+          "category": "assertion failed"
+        }
+      ]
     },
     "terminal_register_substitutes_another_memo": {
       "defect": "A reader compares the admitted bytes with the requested memo without checking either field.",
-      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "let rewritten = image(&value);", "replace": "let rewritten = image(memo);"}],
-      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "terminal_memo_round_trip", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "find": "let rewritten = image(&value);",
+          "replace": "let rewritten = image(memo);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "terminal_memo_round_trip",
+          "category": "assertion failed"
+        }
+      ]
     },
     "vector_zero_dimensions": {
       "defect": "The catalog permits zero dimensions.",
-      "mutate": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "find": "value.dimensions != 0 && value.recall_bits != 0", "replace": "value.recall_bits != 0"}],
-      "expect": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "function": "valid", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec/stored.rs",
+          "find": "value.dimensions != 0 && value.recall_bits != 0",
+          "replace": "value.recall_bits != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec/stored.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "vector_writer_omits_validation": {
       "defect": "The writer stores a declaration with inadmissible recall.",
-      "mutate": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "find": "if valid(value) { Some(image(value)) } else { None }", "replace": "Some(image(value))"}],
-      "expect": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "function": "write_checked", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec/stored.rs",
+          "find": "if valid(value) { Some(image(value)) } else { None }",
+          "replace": "Some(image(value))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec/stored.rs",
+          "function": "write_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "vector_reader_omits_validation": {
       "defect": "Any syntactically valid declaration passes the reader.",
-      "mutate": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "find": "if valid(&value) { Ok(Some(value)) } else { Ok(None) }", "replace": "Ok(Some(value))"}],
-      "expect": [{"file": "rust/crates/format/src/vector_index_spec/stored.rs", "function": "read_checked", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec/stored.rs",
+          "find": "if valid(&value) { Ok(Some(value)) } else { Ok(None) }",
+          "replace": "Ok(Some(value))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/vector_index_spec/stored.rs",
+          "function": "read_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "vector_reader_loses_dimensions": {
       "defect": "The reader is said to return zero dimensions for every admitted declaration.",
-      "mutate": [{"file": "verification/verus/canonical_codec/laws.rs", "find": "assert(written.same(&value));\n        },\n        Ok(None)", "replace": "assert(value.dimensions == 0);\n        },\n        Ok(None)"}],
-      "expect": [{"file": "verification/verus/canonical_codec/laws.rs", "function": "vector_declaration_reads_back", "category": "assertion failed"}]
+      "mutate": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "find": "assert(written.same(&value));\n        },\n        Ok(None)",
+          "replace": "assert(value.dimensions == 0);\n        },\n        Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "vector_declaration_reads_back",
+          "category": "assertion failed"
+        }
+      ]
     },
     "journal_control_with_collection": {
       "defect": "A control decision carries a collection effect reserved for submissions.",
-      "mutate": [{
-        "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "if !after.is_empty() || !collection.is_empty() {",
-        "replace": "if !after.is_empty() {"
-      }],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "if !after.is_empty() || !collection.is_empty() {",
+          "replace": "if !after.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "function": "checked_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "journal_register_metadata_refused": {
       "defect": "Recovery refuses host metadata accompanying a register decision.",
-      "mutate": [{
-        "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "if !matches!(kind, Ok(DecisionKind::Register)) && !host.is_empty() {",
-        "replace": "if !host.is_empty() {"
-      }],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "if !matches!(kind, Ok(DecisionKind::Register)) && !host.is_empty() {",
+          "replace": "if !host.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "function": "checked_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "journal_unknown_tag_becomes_register": {
       "defect": "A failed tag read installs a register mutation.",
-      "mutate": [{
-        "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "        Err(_) => Err(InvalidDecision::UnknownOrEmpty),\n        Ok(tag) => Ok(tag),",
-        "replace": "        Err(_) => Ok(DecisionKind::Register),\n        Ok(tag) => Ok(tag),"
-      }],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "        Err(_) => Err(InvalidDecision::UnknownOrEmpty),\n        Ok(tag) => Ok(tag),",
+          "replace": "        Err(_) => Ok(DecisionKind::Register),\n        Ok(tag) => Ok(tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "function": "checked_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "journal_witness_without_clock": {
       "defect": "A witness can reach replay without a clock.",
-      "mutate": [{
-        "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "(clock.is_empty() || !body.is_empty())",
-        "replace": "!body.is_empty()"
-      }],
-      "expect": [{"file": "rust/crates/typed-memory/src/durable/stored.rs", "function": "checked_kind", "category": "postcondition not satisfied"}]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "(clock.is_empty() || !body.is_empty())",
+          "replace": "!body.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "function": "checked_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "family_run_count_precedes_source": {
       "defect": "A run places the copy count in the source or literal marker slot.",
-      "mutate": [{
-        "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "pub source: [u8; 4],\n    pub count: [u8; 4],",
-        "replace": "pub count: [u8; 4],\n    pub source: [u8; 4],"
-      }],
-      "expect": [{
-        "file": "verification/verus/canonical_codec/laws.rs",
-        "function": "family_run_preserves_tail",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "pub source: [u8; 4],\n    pub count: [u8; 4],",
+          "replace": "pub count: [u8; 4],\n    pub source: [u8; 4],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "family_run_preserves_tail",
+          "category": "assertion failed"
+        }
+      ]
     },
     "family_delta_steals_first_run": {
       "defect": "Reading the decoded size consumes four bytes of the first run.",
-      "mutate": [{
-        "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "pub decoded: [u8; 4],",
-        "replace": "pub decoded: [u8; 8],"
-      }],
-      "expect": [{
-        "file": "verification/verus/canonical_codec/laws.rs",
-        "function": "family_delta_preserves_runs",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "pub decoded: [u8; 4],",
+          "replace": "pub decoded: [u8; 8],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "family_delta_preserves_runs",
+          "category": "assertion failed"
+        }
+      ]
     },
     "family_length_precedes_key": {
       "defect": "A manifest record moves the payload length ahead of the ordered key.",
-      "mutate": [{
-        "file": "rust/crates/typed-memory/src/durable/stored.rs",
-        "find": "pub index: [u8; 25],\n    pub size: [u8; 4],",
-        "replace": "pub size: [u8; 4],\n    pub index: [u8; 25],"
-      }],
-      "expect": [{
-        "file": "verification/verus/canonical_codec/laws.rs",
-        "function": "family_record_preserves_body",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/typed-memory/src/durable/stored.rs",
+          "find": "pub index: [u8; 25],\n    pub size: [u8; 4],",
+          "replace": "pub size: [u8; 4],\n    pub index: [u8; 25],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "family_record_preserves_body",
+          "category": "assertion failed"
+        }
+      ]
     },
     "checkpoint_sequence_loses_host": {
       "defect": "The checkpoint sequence consumes the host metadata that follows it.",
-      "mutate": [{
-        "file": "verification/verus/canonical_codec/laws.rs",
-        "find": "assert(stamp.ahead(host) == stamp.sequence@ + host);",
-        "replace": "assert(stamp.ahead(host) == stamp.sequence@);"
-      }],
-      "expect": [{
-        "file": "verification/verus/canonical_codec/laws.rs",
-        "function": "checkpoint_sequence_preserves_host",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "find": "assert(stamp.ahead(host) == stamp.sequence@ + host);",
+          "replace": "assert(stamp.ahead(host) == stamp.sequence@);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "checkpoint_sequence_preserves_host",
+          "category": "assertion failed"
+        }
+      ]
     },
     "wal_header_consumes_the_suffix": {
       "defect": "The reader treats the complete buffer as the header and loses the trailing checksum and sequence.",
-      "mutate": [{
-        "file": "verification/verus/canonical_codec/laws.rs",
-        "find": "assert(suffix@ == trailer);",
-        "replace": "assert(suffix@.len() == 0);"
-      }],
-      "expect": [{
-        "file": "verification/verus/canonical_codec/laws.rs",
-        "function": "wal_prefix_is_not_a_whole_frame",
-        "category": "assertion failed"
-      }]
+      "mutate": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "find": "assert(suffix@ == trailer);",
+          "replace": "assert(suffix@.len() == 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/canonical_codec/laws.rs",
+          "function": "wal_prefix_is_not_a_whole_frame",
+          "category": "assertion failed"
+        }
+      ]
     },
     "source_page_in_place_of_patch": {
       "defect": "The reader takes the patch coordinates from the shorter source page.",

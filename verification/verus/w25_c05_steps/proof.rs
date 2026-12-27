@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-services/src/protocol/release_step.rs"]
-mod release_step;
 #[path = "../../../rust/crates/gc/src/last_word_step.rs"]
 mod last_word_step;
 #[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"]

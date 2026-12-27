@@ -1,7 +1,6 @@
 {
   "summary": "Pure decisions for the frame and retirement of a derivation checkpoint, the bounds of a file and the stored body of a staged part.",
   "caller_sources": [
-    "rust/crates/derivation/src/checkpoint.rs",
     "rust/crates/query-scan/src/iid_path.rs",
     "rust/crates/tx/src/publication/stored_body.rs"
   ],

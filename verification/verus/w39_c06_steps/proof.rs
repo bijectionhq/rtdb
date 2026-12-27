@@ -1,7 +1,5 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/client-api/src/archive/journal/journal_step.rs"]
-mod journal_step;
 #[path = "../../../rust/crates/cell-registers/src/byte_text/byte_text_step.rs"]
 mod byte_text_step;
 #[path = "../../../rust/crates/adapter-services/src/protocol/decode/admin/admin_step.rs"]

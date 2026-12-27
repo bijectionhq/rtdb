@@ -12,8 +12,6 @@ pub mod read_step;
 #[path = "../../../rust/crates/typed-memory/src/memory/memory_step.rs"]
 pub mod memory_step;
 
-#[path = "../../../rust/crates/typed-engine/src/place_census/admission.rs"]
-pub mod census_admission;
 
 mod laws;
 
