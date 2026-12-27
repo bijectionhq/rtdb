@@ -4024,6 +4024,7 @@ rust/crates/catalog/src/publish_record.rs	derived_retirement	shell	thin publicat
 rust/crates/catalog/src/publish_record.rs	descriptor_body	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	descriptor_digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	digest	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	dropped_below	shell	projects the dropped-table version from publication_fields::bounds without changing its presence
 rust/crates/catalog/src/publish_record.rs	encode	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	erase_settlement	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	file_identity	shell	publish_record_step::file_class_of decides; thin publication record codec/validation shell delegating decisions to publish_record_step
@@ -4058,12 +4059,14 @@ rust/crates/catalog/src/publish_record.rs	physical_keys	shell	thin publication r
 rust/crates/catalog/src/publish_record.rs	planned_at	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	planned_before	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	planned_under	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	pruning_horizon	shell	projects the separate pruning timestamp from publication_fields::bounds without substituting the rewrite horizon
 rust/crates/catalog/src/publish_record.rs	publication_object_key	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	record_backfill	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	recorded	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	recorded_objects	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	recorded_rows	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	records_erase	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
+rust/crates/catalog/src/publish_record.rs	retry_floor	shell	projects the receipt reclamation floor from publication_fields::bounds without defaulting an absent floor
 rust/crates/catalog/src/publish_record.rs	rewrite	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	rewritten	shell	thin publication record codec/validation shell delegating decisions to publish_record_step
 rust/crates/catalog/src/publish_record.rs	row	shell	thin publication record codec/validation shell delegating decisions to publish_record_step

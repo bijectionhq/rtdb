@@ -197,6 +197,9 @@
         "rust/crates/catalog/src/publish_record.rs"
       ],
       "require": {
+        "the record returns the receipt floor from its own publication": "pub fn retry_floor\\(&self\\) -> Option<RetryFloor> \\{\\s*fields::bounds\\(&self\\.wire\\)\\.retry_floor\\s*\\}",
+        "the record returns the drop bound from its own publication": "pub fn dropped_below\\(&self\\) -> Option<DroppedBelow> \\{\\s*fields::bounds\\(&self\\.wire\\)\\.dropped_below\\s*\\}",
+        "the record keeps the pruning horizon distinct from the rewrite horizon": "pub fn pruning_horizon\\(&self\\) -> Option<Timestamp> \\{\\s*fields::bounds\\(&self\\.wire\\)\\.pruning_horizon\\s*\\}",
         "every record passes the count of its rows, and a tail excuses none": "if wire\\.rows\\.len\\(\\) != sources \\{[\\s\\S]*?if !account::closes\\(&rows, recorded\\) \\{[\\s\\S]*?!rows\\.last\\(\\)\\.is_none_or\\(\\|tail\\| account::agrees\\(tail, &Grants::none\\(\\), None\\)\\)[\\s\\S]*?let rows = accounts\\(&wire, &publication, cold\\.is_some\\(\\) \\|\\| !\\(derivations\\.is_empty\\(\\) && retirements\\.is_empty\\(\\)\\)\\)\\?;",
         "only a test names a record without the evidence of its rows": "#\\[cfg\\(any\\(test, feature = \"test-support\"\\)\\)\\]\\s*pub fn fixture\\("
       }

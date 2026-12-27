@@ -23,6 +23,17 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("pin-floor", law, original, (mutant,))
 
+    def test_publication_bounds_keep_their_own_fields(self):
+        for law, original, mutant in (
+            ("the record returns the receipt floor from its own publication",
+             "fields::bounds(&self.wire).retry_floor", "None"),
+            ("the record returns the drop bound from its own publication",
+             "fields::bounds(&self.wire).dropped_below", "None"),
+            ("the record keeps the pruning horizon distinct from the rewrite horizon",
+             "fields::bounds(&self.wire).pruning_horizon", "fields::bounds(&self.wire).horizon"),
+        ):
+            self.check_rejected_replacements("fold-subfolds", law, original, (mutant,))
+
     def test_counter_tenure_cannot_borrow_a_default_owner_or_epoch(self):
         for before, after in (
             ("tenure.database.0, tenure.owner, tenure.epoch", "tenure.database.0, 0, tenure.epoch"),
