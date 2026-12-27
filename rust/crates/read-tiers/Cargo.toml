@@ -11,7 +11,9 @@ verify = true
 
 [features]
 sim = []
-verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus"]
+# The two ends of the peer cache over the member channels of a cell.
+peer-server = ["dep:rtdb-identity", "dep:rtdb-net"]
+verus = ["logkeeper-effects/verus", "rtdb-blob/verus", "rtdb-budget/verus", "rtdb-domain/verus", "rtdb-effects/verus", "rtdb-identity?/verus", "rtdb-net?/verus"]
 
 [dependencies]
 logkeeper-effects.workspace = true
@@ -25,6 +27,8 @@ logkeeper-durable.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
+rtdb-identity = { workspace = true, optional = true }
+rtdb-net = { workspace = true, optional = true }
 sha2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync", "time"] }

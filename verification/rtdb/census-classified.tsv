@@ -20620,20 +20620,20 @@ rust/crates/telemetry/src/otlp.rs	read	shell	Reads the body inside the reserved 
 rust/crates/telemetry/src/otlp.rs	refused	shell	Names the status in the refusal that the caller makes.
 rust/crates/telemetry/src/otlp.rs	stated_wait	shell	Reads the retry-after header as seconds. Another form states no wait, and wait_seconds then backs off.
 rust/crates/telemetry/src/otlp.rs	unavailable	shell	Names the one refusal of a delivery that did not end in time.
-rust/crates/host/src/peer_cache_server.rs	attach_peer_cache	shell	puts the transport of the peers behind the cache
-rust/crates/host/src/peer_cache_server.rs	checkout	shell	the live check decides; takes an idle channel of the same route or dials
-rust/crates/host/src/peer_cache_server.rs	fetch	shell	passes the range with the limit of a range
-rust/crates/host/src/peer_cache_server.rs	fetch_object	shell	passes the range of a whole object
-rust/crates/host/src/peer_cache_server.rs	fetch_range	shell	compares the route before and after the exchange
-rust/crates/host/src/peer_cache_server.rs	next_request	shell	tells the end of a connection from an error
-rust/crates/host/src/peer_cache_server.rs	peer_cache_route	shell	serves each stream and logs its error
-rust/crates/host/src/peer_cache_server.rs	read_cache	shell	asked decides; makes the one read of the cache
-rust/crates/host/src/peer_cache_server.rs	read_hit	shell	stated_length decides; reads the bytes or words the refusal
-rust/crates/host/src/peer_cache_server.rs	read_request	shell	key_fits decides; reads the key and the range
-rust/crates/host/src/peer_cache_server.rs	release	shell	keeps_channel decides; gives a live channel back to its route
-rust/crates/host/src/peer_cache_server.rs	request	shell	key_length and answered decide; writes the frame and reads the tag
-rust/crates/host/src/peer_cache_server.rs	serve_peer_connection	shell	answers one request after another on one connection
-rust/crates/host/src/peer_cache_server.rs	write_answer	shell	answer_tag decides the tag; writes the answer
+rust/crates/read-tiers/src/peer_server.rs	attach_peer_cache	shell	puts the transport of the peers behind the cache
+rust/crates/read-tiers/src/peer_server.rs	checkout	shell	the live check decides; takes an idle channel of the same route or dials
+rust/crates/read-tiers/src/peer_server.rs	fetch	shell	passes the range with the limit of a range
+rust/crates/read-tiers/src/peer_server.rs	fetch_object	shell	passes the range of a whole object
+rust/crates/read-tiers/src/peer_server.rs	fetch_range	shell	compares the route before and after the exchange
+rust/crates/read-tiers/src/peer_server.rs	next_request	shell	tells the end of a connection from an error
+rust/crates/read-tiers/src/peer_server.rs	peer_cache_route	shell	serves each stream and logs its error
+rust/crates/read-tiers/src/peer_server.rs	read_cache	shell	asked decides; makes the one read of the cache
+rust/crates/read-tiers/src/peer_server.rs	read_hit	shell	stated_length decides; reads the bytes or words the refusal
+rust/crates/read-tiers/src/peer_server.rs	read_request	shell	key_fits decides; reads the key and the range
+rust/crates/read-tiers/src/peer_server.rs	release	shell	keeps_channel decides; gives a live channel back to its route
+rust/crates/read-tiers/src/peer_server.rs	request	shell	key_length and answered decide; writes the frame and reads the tag
+rust/crates/read-tiers/src/peer_server.rs	serve_peer_connection	shell	answers one request after another on one connection
+rust/crates/read-tiers/src/peer_server.rs	write_answer	shell	answer_tag decides the tag; writes the answer
 rust/crates/host/src/pool_kek.rs	answer	shell	passes the request to keyhome::SegmentKeys and renames its answer
 rust/crates/host/src/pool_kek.rs	is_unanswered	shell	Names the errors of the key home that leave the outcome of a request open.
 rust/crates/host/src/pool_kek.rs	refused	shell	pool_kek_step::refusal decides whether the key home may be asked again; the arms name the error.

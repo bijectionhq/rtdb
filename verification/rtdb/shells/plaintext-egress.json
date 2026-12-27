@@ -33,7 +33,7 @@
         "rust/crates/adapter-server/src/admin/root_admin.rs",
         "rust/crates/cell/src/peer/idle_owner.rs",
         "rust/crates/host/src/logkeeper_logs.rs",
-        "rust/crates/host/src/peer_cache_server.rs",
+        "rust/crates/read-tiers/src/peer_server.rs",
         "rust/crates/log/src/memory/fixture.rs",
         "rust/crates/log/src/memory/simulated.rs",
         "rust/crates/unit-store/src/plaintext_cache.rs"

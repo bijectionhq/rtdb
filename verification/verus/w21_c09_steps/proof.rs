@@ -8,7 +8,7 @@ mod generation_step;
 mod idle_owner_step;
 #[path = "../../../rust/crates/typed/src/optimizer_step.rs"]
 mod optimizer_step;
-#[path = "../../../rust/crates/host/src/peer_cache_step.rs"]
+#[path = "../../../rust/crates/read-tiers/src/peer_wire_step.rs"]
 mod peer_cache_step;
 #[path = "../../../rust/crates/cell-records/src/records/revocations_step.rs"]
 mod revocations_step;

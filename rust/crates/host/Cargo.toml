@@ -106,7 +106,7 @@ rtdb-recovery-proof.workspace = true
 rtdb-wire.workspace = true
 rtdb-database.workspace = true
 rtdb-blob.workspace = true
-rtdb-read-tiers.workspace = true
+rtdb-read-tiers = { workspace = true, features = ["peer-server"] }
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

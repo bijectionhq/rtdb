@@ -14,13 +14,14 @@ use zone_peers_step as step;
 use std::path::Path;
 use std::sync::Arc;
 
-use rtdb_read_tiers::peer_cache::ZonePeers;
+use rtdb_identity::{Certified, network_caps::MemberAddress};
+use rtdb_read_tiers::{peer_cache::ZonePeers, peer_server::PeerRoster};
 use rtdb_store::register::{Cell, Pool};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::NodeId};
 use uuid::Uuid;
 
-use rtdb_cell_membership::membership::{CacheRoute, Membership};
+use rtdb_cell_membership::membership::Membership;
 
 /// The file, inside the disk cache's directory, that keeps the cache's lifetime across restarts. The disk cache leaves
 /// names it does not own alone.
@@ -83,16 +84,18 @@ impl RosterPeers {
     ) -> Arc<Self> {
         Arc::new(Self { membership, cell, pool, zone, wall })
     }
+}
 
+impl PeerRoster for RosterPeers {
     /// Whether the pool's current membership holds `peer` as a live writer or worker. Without a current view it holds nobody,
     /// so an asker reads the provider.
-    pub fn admits(&self, peer: &rtdb_identity::Certified) -> bool {
+    fn admits(&self, peer: &Certified) -> bool {
         step::admitted(self.membership.pool(&self.pool).map(|view| {
             view.admits_member(&self.cell, &self.pool, peer, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
         }))
     }
 
-    pub fn route(&self, cache: NodeId) -> Option<CacheRoute> {
+    fn route(&self, cache: NodeId) -> Option<MemberAddress> {
         step::routed(self.membership.pool(&self.pool).map(|view| {
             view.cache_route(&self.zone, cache, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
         }))

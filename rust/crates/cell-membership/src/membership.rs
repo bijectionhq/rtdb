@@ -21,6 +21,7 @@ use futures::future::{BoxFuture, FutureExt, Shared};
 use parking_lot::{Mutex, RwLock};
 use logkeeper_effects::{Monotonic, WallClock};
 use rtdb_effects::actor::drive;
+use rtdb_identity::network_caps::MemberAddress;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Cell, Millis, NodeId, Pool, RegisterRead, Tag, Tagged};
 use crate::dispatch::DispatchBudget;
@@ -410,14 +411,7 @@ pub struct PoolView {
     cache_zones: BTreeMap<String, CachePeers>,
 }
 
-type CachePeers = BTreeMap<names::NodeId, (CacheRoute, Millis)>;
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CacheRoute {
-    pub node: names::NodeId,
-    pub address: String,
-    pub key: Option<rtdb_crypto::KeyDigest>,
-}
+type CachePeers = BTreeMap<names::NodeId, (MemberAddress, Millis)>;
 
 // The maximum expiry in each subtree lets a node find its predecessor through expired runs.
 struct RingExpiry {
@@ -503,7 +497,7 @@ impl PoolView {
             let addr = record.addr();
             let Some(id) = node_uuid(record.rank_id()) else { continue; };
             let Some(node) = node_uuid(record.node.as_str()) else { continue; };
-            let route = CacheRoute { node, address: addr.to_owned(), key: record.writer_key() };
+            let route = MemberAddress { node, address: addr.to_owned(), key: record.writer_key() };
             let expires_at = record.expires_at_millis;
             let entry = cache_zones.entry(record.zone.clone()).or_default().entry(id).or_insert_with(|| (route.clone(), expires_at));
             if membership_step::cache_entry_newer(entry.1, expires_at) { *entry = (route, expires_at); }
@@ -684,7 +678,7 @@ impl PoolView {
             .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, _)| *id).collect()
     }
 
-    pub fn cache_route(&self, zone: &str, id: names::NodeId, now: Millis) -> Option<CacheRoute> {
+    pub fn cache_route(&self, zone: &str, id: names::NodeId, now: Millis) -> Option<MemberAddress> {
         let (route, expires_at) = self.zone_cache(zone, now)?.get(&id)?;
         (*expires_at > now).then(|| route.clone())
     }
@@ -2493,7 +2487,7 @@ mod tests {
         let replaced = view(30, vec![node(2, 20), node(3, 25)]);
         assert_eq!(first.cache_peers("a", 5), replaced.cache_peers("a", 5));
         assert_eq!(first.cache_route("a", id(1), 5).unwrap().node, id(2));
-        assert_eq!(replaced.cache_route("a", id(1), 5), Some(CacheRoute {
+        assert_eq!(replaced.cache_route("a", id(1), 5), Some(MemberAddress {
             node: id(3), address: "mem://writer".into(), key: Some([3; 32]),
         }));
     }

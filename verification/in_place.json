@@ -62056,23 +62056,6 @@
         "rtdb_host::meters::row_dues::row_dues_step::waits_label": "rust/crates/host/src/meters/row_dues_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::counts": "rust/crates/host/src/meters/untaken_jobs_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::append_field": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::hit_length": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::key_frame": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::range_frame": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::range_limit": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::reported_size": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::request_frame": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_server_step::whole_bounds": "rust/crates/host/src/peer_cache_server_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::answer_tag": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::answered": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::asked": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::is_whole": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::keeps_channel": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::key_fits": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::key_length": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::request_bytes": "rust/crates/host/src/peer_cache_step.rs",
-        "rtdb_host::peer_cache_server::peer_cache_step::stated_length": "rust/crates/host/src/peer_cache_step.rs",
         "rtdb_host::pool_kek::pool_kek_step::refusal": "rust/crates/host/src/pool_kek_step.rs",
         "rtdb_host::process::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
@@ -62899,60 +62882,6 @@
           "find": "        None => next,\n",
           "replace": "        None => None,\n"
         },
-        "w21_c09_peer_cache_answer_tag": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::answer_tag",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "    if !hit { 0 } else { 1 }\n",
-          "replace": "    1\n"
-        },
-        "w21_c09_peer_cache_answered": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::answered",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "        1 => Answered::Hit,\n",
-          "replace": "        1 => Answered::Miss,\n"
-        },
-        "w21_c09_peer_cache_asked": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::asked",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "start < end && end - start <= limit {\n        Asked::Part",
-          "replace": "start < end {\n        Asked::Part"
-        },
-        "w21_c09_peer_cache_is_whole": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::is_whole",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "    end == u64::MAX && start == 0\n",
-          "replace": "    end == u64::MAX\n"
-        },
-        "w21_c09_peer_cache_keeps_channel": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::keeps_channel",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "    limit > idle\n",
-          "replace": "    limit >= idle\n"
-        },
-        "w21_c09_peer_cache_key_fits": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::key_fits",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "    stated as usize <= limit\n",
-          "replace": "    (stated as usize) < limit\n"
-        },
-        "w21_c09_peer_cache_key_length": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::key_length",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "if bytes <= limit && bytes <= 0xffff_ffff {",
-          "replace": "if bytes <= 0xffff_ffff {"
-        },
-        "w21_c09_peer_cache_request_bytes": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::request_bytes",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "    4 + key + 16\n",
-          "replace": "    4 + key + 8\n"
-        },
-        "w21_c09_peer_cache_stated_length": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_step::stated_length",
-          "file": "rust/crates/host/src/peer_cache_step.rs",
-          "find": "    if stated as u64 == wanted { Stated::Fits } else { Stated::Mismatch(wanted) }\n",
-          "replace": "    Stated::Fits\n"
-        },
         "w21_c11_domain_active_policy": {
           "function": "rtdb_host::config::domain::domain_step::active_policy",
           "file": "rust/crates/host/src/config/domain_step.rs",
@@ -63006,54 +62935,6 @@
           "file": "rust/crates/host/src/config/domain_step.rs",
           "find": "    (days as u64) * 86_400\n}",
           "replace": "    (days as u64) * 3_600\n}"
-        },
-        "w22_c12_peer_cache_server_append_field": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::append_field",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "bytes.extend_from_slice(field);",
-          "replace": "bytes.extend_from_slice(&[]);"
-        },
-        "w22_c12_peer_cache_server_hit_length": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::hit_length",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "bytes as u32",
-          "replace": "0"
-        },
-        "w22_c12_peer_cache_server_key_frame": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::key_frame",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "append_field(header, key)",
-          "replace": "header"
-        },
-        "w22_c12_peer_cache_server_range_frame": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::range_frame",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "append_field(lower, end)",
-          "replace": "append_field(lower, start)"
-        },
-        "w22_c12_peer_cache_server_range_limit": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::range_limit",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "bytes as u64",
-          "replace": "0"
-        },
-        "w22_c12_peer_cache_server_reported_size": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::reported_size",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "stated as usize",
-          "replace": "0"
-        },
-        "w22_c12_peer_cache_server_request_frame": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::request_frame",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "range_frame(frame, start, end)",
-          "replace": "range_frame(frame, end, start)"
-        },
-        "w22_c12_peer_cache_server_whole_bounds": {
-          "function": "rtdb_host::peer_cache_server::peer_cache_server_step::whole_bounds",
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
-          "find": "(0, u64::MAX)",
-          "replace": "(1, u64::MAX)"
         },
         "w23_c01_ended_answer": {
           "function": "rtdb_host::logkeeper_logs::ended_nodes::ended_nodes_step::answer",
@@ -91502,7 +91383,24 @@
         "rtdb_read_tiers::read_tiers::read_tiers_step::local_hit": "rust/crates/read-tiers/src/read_tiers_step.rs",
         "rtdb_read_tiers::read_tiers::read_tiers_step::miss_charge": "rust/crates/read-tiers/src/read_tiers_step.rs",
         "rtdb_read_tiers::read_tiers::read_tiers_step::next_chunk": "rust/crates/read-tiers/src/read_tiers_step.rs",
-        "rtdb_read_tiers::read_tiers::read_tiers_step::range_bytes": "rust/crates/read-tiers/src/read_tiers_step.rs"
+        "rtdb_read_tiers::read_tiers::read_tiers_step::range_bytes": "rust/crates/read-tiers/src/read_tiers_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::append_field": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::hit_length": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::key_frame": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::range_frame": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::range_limit": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::reported_size": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::request_frame": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_server_step::whole_bounds": "rust/crates/read-tiers/src/peer_server_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::answer_tag": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::answered": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::asked": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::is_whole": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::keeps_channel": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::key_fits": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::key_length": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::request_bytes": "rust/crates/read-tiers/src/peer_wire_step.rs",
+        "rtdb_read_tiers::peer_server::peer_wire_step::stated_length": "rust/crates/read-tiers/src/peer_wire_step.rs"
       },
       "controls": {
         "a_forgotten_copy_comes_back": {
@@ -91790,6 +91688,108 @@
           "find": "Some(length - unread)",
           "replace": "Some(length)",
           "defect": "Keeps the torn end of a tombstone log."
+        },
+        "w21_c09_peer_cache_answer_tag": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::answer_tag",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "    if !hit { 0 } else { 1 }\n",
+          "replace": "    1\n"
+        },
+        "w21_c09_peer_cache_answered": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::answered",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "        1 => Answered::Hit,\n",
+          "replace": "        1 => Answered::Miss,\n"
+        },
+        "w21_c09_peer_cache_asked": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::asked",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "start < end && end - start <= limit {\n        Asked::Part",
+          "replace": "start < end {\n        Asked::Part"
+        },
+        "w21_c09_peer_cache_is_whole": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::is_whole",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "    end == u64::MAX && start == 0\n",
+          "replace": "    end == u64::MAX\n"
+        },
+        "w21_c09_peer_cache_keeps_channel": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::keeps_channel",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "    limit > idle\n",
+          "replace": "    limit >= idle\n"
+        },
+        "w21_c09_peer_cache_key_fits": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::key_fits",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "    stated as usize <= limit\n",
+          "replace": "    (stated as usize) < limit\n"
+        },
+        "w21_c09_peer_cache_key_length": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::key_length",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "if bytes <= limit && bytes <= 0xffff_ffff {",
+          "replace": "if bytes <= 0xffff_ffff {"
+        },
+        "w21_c09_peer_cache_request_bytes": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::request_bytes",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "    4 + key + 16\n",
+          "replace": "    4 + key + 8\n"
+        },
+        "w21_c09_peer_cache_stated_length": {
+          "function": "rtdb_read_tiers::peer_server::peer_wire_step::stated_length",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
+          "find": "    if stated as u64 == wanted { Stated::Fits } else { Stated::Mismatch(wanted) }\n",
+          "replace": "    Stated::Fits\n"
+        },
+        "w22_c12_peer_cache_server_append_field": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::append_field",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "bytes.extend_from_slice(field);",
+          "replace": "bytes.extend_from_slice(&[]);"
+        },
+        "w22_c12_peer_cache_server_hit_length": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::hit_length",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "bytes as u32",
+          "replace": "0"
+        },
+        "w22_c12_peer_cache_server_key_frame": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::key_frame",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "append_field(header, key)",
+          "replace": "header"
+        },
+        "w22_c12_peer_cache_server_range_frame": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::range_frame",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "append_field(lower, end)",
+          "replace": "append_field(lower, start)"
+        },
+        "w22_c12_peer_cache_server_range_limit": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::range_limit",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "bytes as u64",
+          "replace": "0"
+        },
+        "w22_c12_peer_cache_server_reported_size": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::reported_size",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "stated as usize",
+          "replace": "0"
+        },
+        "w22_c12_peer_cache_server_request_frame": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::request_frame",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "range_frame(frame, start, end)",
+          "replace": "range_frame(frame, end, start)"
+        },
+        "w22_c12_peer_cache_server_whole_bounds": {
+          "function": "rtdb_read_tiers::peer_server::peer_server_step::whole_bounds",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
+          "find": "(0, u64::MAX)",
+          "replace": "(1, u64::MAX)"
         }
       }
     },

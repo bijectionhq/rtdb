@@ -1,7 +1,7 @@
 //! Peer client port for zone read-affinity over sealed bytes (Pass L §3.3).
 //!
 //! Peers serve only stored sealed bytes: they hold no keys and see no plaintext.
-//! The peer TLS server and wire framing live outside storage (in pass N / host).
+//! The two ends of the wire are `peer_server`.
 
 use std::{future::Future, ops::Range, sync::Arc, time::Duration};
 

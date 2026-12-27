@@ -5720,6 +5720,8 @@ dependencies = [
  "rtdb-budget",
  "rtdb-domain",
  "rtdb-effects",
+ "rtdb-identity",
+ "rtdb-net",
  "sha2 0.10.9",
  "tempfile",
  "tokio",

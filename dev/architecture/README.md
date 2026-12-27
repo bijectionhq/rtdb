@@ -268,7 +268,8 @@ The host assembles certificate identity with the keeper transport.
 The native providers share it over `rtdb-outbound`, and each reads for itself whether a refusal names a missing object.
 `rtdb-cow-tree` owns the immutable copy-on-write page codec, and page traversal and editing through separate page reader and store ports.
 `AllocatedPageStore` is the port of every tree, and `StagedPageStore` extends it with the key custody of staged bodies, so a store without custody cannot be handed a protected body.
-`rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers` and the peer client port) with no keys, no plaintext, and no TLS server.
+`rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers` and the peer client port) with no keys and no plaintext.
+Its feature `peer-server`, which only a cell links, owns the two ends of the peer cache over the member channels of `rtdb-identity`; `rtdb-cell` implements its `PeerRoster` from the membership of the pool.
 The peer cache ranks validated cache lifetimes using the shared `rtdb-domain::names::NodeId` and the existing compact UUID encoding.
 The peer fetch port takes that cache identity; the host resolves the current process and checks its authenticated channel.
 `rtdb-store` owns the generic conditional register primitive.
@@ -321,6 +322,7 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 - `rtdb-dr-recovery -> rtdb-recovery-proof` for the certificates and cuts that it publishes and admits.
 - `rtdb-dr-recovery -> rtdb-history` for the birth statement a certified image carries and the audience digest a regional replacement signs.
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
+- `rtdb-read-tiers -> rtdb-identity` and `rtdb-read-tiers -> rtdb-net`, under `peer-server` alone, for the channels of the peer cache.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-dr-recovery` for the certified image that its test-support store opens over, and `rtdb-unit-store -> rtdb-recovery-proof` for the control statements of a replaced region.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.

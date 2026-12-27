@@ -32,7 +32,7 @@
       "paths": [
         "rust/crates/cell-membership/src/membership/gossip.rs",
         "rust/crates/cell-membership/src/peer_protocol.rs",
-        "rust/crates/host/src/peer_cache_server.rs",
+        "rust/crates/read-tiers/src/peer_server.rs",
         "rust/crates/maintenance/src/jobs.rs",
         "rust/crates/net/src/lib.rs",
         "rust/crates/pgwire/src/wire.rs"

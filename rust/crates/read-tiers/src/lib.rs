@@ -2,7 +2,8 @@
 //! peer client port and concrete `ReadTiers` (Pass L §3.3).
 //!
 //! Dependency direction: `rtdb-unit-store -> rtdb-read-tiers -> rtdb-blob`.
-//! Holds no keys, no plaintext, no `UnitOpener`, and no peer TLS server.
+//! Holds no keys, no plaintext and no `UnitOpener`. The feature `peer-server` adds the peer cache's two ends over the
+//! member channels of `rtdb-identity`, which an embedded database never links.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
@@ -15,6 +16,8 @@ pub mod disk_cache;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disk_cache_step;
 pub mod peer_cache;
+#[cfg(feature = "peer-server")]
+pub mod peer_server;
 pub mod read_tiers;
 
 pub use disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic, Geometry, Staged};

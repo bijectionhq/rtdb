@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/host/src/peer_cache_server_step.rs"]
+#[path = "../../../rust/crates/read-tiers/src/peer_server_step.rs"]
 mod peer_cache_server_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/acts/verbs_step.rs"]
 mod verbs_step;

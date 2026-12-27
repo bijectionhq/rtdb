@@ -1,7 +1,7 @@
 {
   "summary": "Peer cache frames, lifecycle answers, LIKE runs, transaction reads, fence pages and staged bodies.",
   "caller_sources": [
-    "rust/crates/host/src/peer_cache_server.rs",
+    "rust/crates/read-tiers/src/peer_server.rs",
     "rust/crates/cell/src/lifecycle/acts/verbs.rs",
     "rust/crates/lang/src/like.rs",
     "rust/crates/tx/src/decide.rs",
@@ -15,14 +15,14 @@
     "silent"
   ],
   "required_functions": {
-    "proof::peer_cache_server_step::whole_bounds": "rust/crates/host/src/peer_cache_server_step.rs",
-    "proof::peer_cache_server_step::range_limit": "rust/crates/host/src/peer_cache_server_step.rs",
-    "proof::peer_cache_server_step::hit_length": "rust/crates/host/src/peer_cache_server_step.rs",
-    "proof::peer_cache_server_step::reported_size": "rust/crates/host/src/peer_cache_server_step.rs",
-    "proof::peer_cache_server_step::append_field": "rust/crates/host/src/peer_cache_server_step.rs",
-    "proof::peer_cache_server_step::key_frame": "rust/crates/host/src/peer_cache_server_step.rs",
-    "proof::peer_cache_server_step::range_frame": "rust/crates/host/src/peer_cache_server_step.rs",
-    "proof::peer_cache_server_step::request_frame": "rust/crates/host/src/peer_cache_server_step.rs",
+    "proof::peer_cache_server_step::whole_bounds": "rust/crates/read-tiers/src/peer_server_step.rs",
+    "proof::peer_cache_server_step::range_limit": "rust/crates/read-tiers/src/peer_server_step.rs",
+    "proof::peer_cache_server_step::hit_length": "rust/crates/read-tiers/src/peer_server_step.rs",
+    "proof::peer_cache_server_step::reported_size": "rust/crates/read-tiers/src/peer_server_step.rs",
+    "proof::peer_cache_server_step::append_field": "rust/crates/read-tiers/src/peer_server_step.rs",
+    "proof::peer_cache_server_step::key_frame": "rust/crates/read-tiers/src/peer_server_step.rs",
+    "proof::peer_cache_server_step::range_frame": "rust/crates/read-tiers/src/peer_server_step.rs",
+    "proof::peer_cache_server_step::request_frame": "rust/crates/read-tiers/src/peer_server_step.rs",
     "proof::verbs_step::final_end": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
     "proof::verbs_step::refusal": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
     "proof::verbs_step::admission": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
@@ -115,14 +115,14 @@
       "defect": "Omits the first byte of a whole object.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "(0, u64::MAX)",
           "replace": "(1, u64::MAX)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "whole_bounds",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "Rejects nonempty peer reads.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "bytes as u64",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "range_limit",
           "category": "postcondition not satisfied"
         }
@@ -149,14 +149,14 @@
       "defect": "Announces a nonempty hit as empty.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "bytes as u32",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "hit_length",
           "category": "postcondition not satisfied"
         }
@@ -166,14 +166,14 @@
       "defect": "Reports the wrong oversized reply length.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "stated as usize",
           "replace": "0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "reported_size",
           "category": "postcondition not satisfied"
         }
@@ -183,14 +183,14 @@
       "defect": "Drops a field from the frame.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "bytes.extend_from_slice(field);",
           "replace": "bytes.extend_from_slice(&[]);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "append_field",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "Sends only the length of the key.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "append_field(header, key)",
           "replace": "header"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "key_frame",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "Repeats the lower endpoint.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "append_field(lower, end)",
           "replace": "append_field(lower, start)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "range_frame",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "Reverses the requested range.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "find": "range_frame(frame, start, end)",
           "replace": "range_frame(frame, end, start)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_server_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_server_step.rs",
           "function": "request_frame",
           "category": "postcondition not satisfied"
         }

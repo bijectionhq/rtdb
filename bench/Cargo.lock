@@ -3445,6 +3445,7 @@ name = "rtdb-budget"
 version = "0.1.0"
 dependencies = [
  "allocator-api2",
+ "rtdb-domain",
  "rtdb-value",
  "tokio",
 ]
@@ -3886,6 +3887,7 @@ dependencies = [
 name = "rtdb-domain"
 version = "0.1.0"
 dependencies = [
+ "logkeeper-law",
  "parking_lot",
  "rtdb-value",
  "serde",
@@ -3931,6 +3933,7 @@ dependencies = [
  "libc",
  "logkeeper-law",
  "rtdb-buggify",
+ "rtdb-domain",
  "rtdb-value",
  "tokio",
 ]
@@ -4089,7 +4092,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-database",
- "rtdb-domain",
  "rtdb-effects",
  "rtdb-grpc",
  "rtdb-lang",
@@ -4112,6 +4114,7 @@ name = "rtdb-fold-core"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
+ "rtdb-domain",
  "rtdb-history",
  "rtdb-value",
  "serde",
@@ -4300,6 +4303,7 @@ version = "0.1.0"
 dependencies = [
  "imbl",
  "logkeeper-contract",
+ "logkeeper-law",
  "prost",
  "prost-build",
  "prost-types",
@@ -4466,6 +4470,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-buffer",
  "imbl",
+ "rtdb-domain",
  "rtdb-geometry",
  "rtdb-text",
  "rtdb-value",
@@ -4479,6 +4484,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-buffer",
  "bincode",
+ "rtdb-domain",
  "rtdb-index",
  "rtdb-text",
  "rtdb-text-epochs",
@@ -4573,6 +4579,7 @@ dependencies = [
  "bytes",
  "logkeeper-contract",
  "rtdb-blob",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-format",
  "rtdb-keys",
@@ -4720,6 +4727,7 @@ dependencies = [
  "logkeeper-net",
  "parking_lot",
  "rtdb-crypto",
+ "rtdb-domain",
  "rtdb-effects",
  "rtdb-value",
  "rustls",
@@ -4830,6 +4838,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-buggify",
  "rtdb-columnar",
+ "rtdb-domain",
  "rtdb-lang",
  "rtdb-schema-vocab",
  "rtdb-text",
@@ -5382,6 +5391,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-buffer",
  "imbl",
+ "rtdb-domain",
  "rtdb-index",
  "rtdb-text",
  "rtdb-value",
@@ -5580,7 +5590,6 @@ dependencies = [
  "half",
  "imbl",
  "indexmap",
- "logkeeper-law",
  "num-bigint",
  "num-rational",
  "num-traits",

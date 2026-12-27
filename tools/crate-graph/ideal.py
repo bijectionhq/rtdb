@@ -99,7 +99,7 @@ USES = {
     'keys': 'blob reclaim',
     'dr-recovery': 'keys recovery-proof',
     'reclaim': 'blob',  # Decisions alone, below key custody, the fork family and the ledger that act on them.
-    'read-tiers': 'blob',
+    'read-tiers': 'blob identity net',  # The peer cache serves over the member channels of the cell.
     'delivery': 'blob',
     'unit-store': 'blob dr-recovery keys read-tiers reclaim recovery-proof scratch store',
     'record-payload': 'blob keys unit-store',

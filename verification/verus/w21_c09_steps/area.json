@@ -6,7 +6,7 @@
     "rust/crates/index/src/generation.rs",
     "rust/crates/typed/src/optimizer.rs",
     "rust/crates/cell-records/src/records/terminal_principal_revocations.rs",
-    "rust/crates/host/src/peer_cache_server.rs"
+    "rust/crates/read-tiers/src/peer_server.rs"
   ],
   "flags": [
     "--edition",
@@ -39,15 +39,15 @@
     "proof::revocations_step::identified_row": "rust/crates/cell-records/src/records/revocations_step.rs",
     "proof::laws::only_a_settled_local_revocation_can_be_checked": "verification/verus/w21_c09_steps/laws.rs",
     "proof::revocations_step::settled_row": "rust/crates/cell-records/src/records/revocations_step.rs",
-    "proof::peer_cache_step::key_length": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::key_fits": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::request_bytes": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::answer_tag": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::answered": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::is_whole": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::stated_length": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::asked": "rust/crates/host/src/peer_cache_step.rs",
-    "proof::peer_cache_step::keeps_channel": "rust/crates/host/src/peer_cache_step.rs",
+    "proof::peer_cache_step::key_length": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::key_fits": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::request_bytes": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::answer_tag": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::answered": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::is_whole": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::stated_length": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::asked": "rust/crates/read-tiers/src/peer_wire_step.rs",
+    "proof::peer_cache_step::keeps_channel": "rust/crates/read-tiers/src/peer_wire_step.rs",
     "proof::laws::only_a_present_cutoff_can_lapse": "verification/verus/w21_c09_steps/laws.rs",
     "proof::laws::the_first_bound_ignores_the_grouping": "verification/verus/w21_c09_steps/laws.rs",
     "proof::laws::another_schema_holds_no_router": "verification/verus/w21_c09_steps/laws.rs",
@@ -437,14 +437,14 @@
       "defect": "Sends a key that no peer takes.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "if bytes <= limit && bytes <= 0xffff_ffff {",
           "replace": "if bytes <= 0xffff_ffff {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "key_length",
           "category": "postcondition not satisfied"
         }
@@ -454,14 +454,14 @@
       "defect": "Refuses the longest key.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "    stated as usize <= limit\n",
           "replace": "    (stated as usize) < limit\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "key_fits",
           "category": "postcondition not satisfied"
         }
@@ -471,14 +471,14 @@
       "defect": "Makes no room for the end of the range.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "    4 + key + 16\n",
           "replace": "    4 + key + 8\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "request_bytes",
           "category": "postcondition not satisfied"
         }
@@ -488,14 +488,14 @@
       "defect": "Marks a miss as a hit.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "    if !hit { 0 } else { 1 }\n",
           "replace": "    1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "answer_tag",
           "category": "postcondition not satisfied"
         }
@@ -505,14 +505,14 @@
       "defect": "Reads a hit as a miss.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "        1 => Answered::Hit,\n",
           "replace": "        1 => Answered::Miss,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "answered",
           "category": "postcondition not satisfied"
         }
@@ -522,14 +522,14 @@
       "defect": "Takes the tail of an object for all of it.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "    end == u64::MAX && start == 0\n",
           "replace": "    end == u64::MAX\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "is_whole",
           "category": "postcondition not satisfied"
         }
@@ -539,14 +539,14 @@
       "defect": "Takes a short answer for a whole range.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "    if stated as u64 == wanted { Stated::Fits } else { Stated::Mismatch(wanted) }\n",
           "replace": "    Stated::Fits\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "stated_length",
           "category": "postcondition not satisfied"
         }
@@ -556,14 +556,14 @@
       "defect": "Reads a range above the limit.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "start < end && end - start <= limit {\n        Asked::Part",
           "replace": "start < end {\n        Asked::Part"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "asked",
           "category": "postcondition not satisfied"
         }
@@ -573,14 +573,14 @@
       "defect": "Keeps one idle channel too many.",
       "mutate": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "find": "    limit > idle\n",
           "replace": "    limit >= idle\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/host/src/peer_cache_step.rs",
+          "file": "rust/crates/read-tiers/src/peer_wire_step.rs",
           "function": "keeps_channel",
           "category": "postcondition not satisfied"
         }

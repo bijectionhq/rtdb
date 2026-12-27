@@ -42,7 +42,6 @@ pub mod pool_kek;
 mod read_demand;
 mod jobs;
 mod logkeeper_logs;
-mod peer_cache_server;
 
 pub mod driver;
 pub mod health;

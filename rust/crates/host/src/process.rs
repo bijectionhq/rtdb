@@ -2018,10 +2018,10 @@ pub(crate) fn join(peer: PeerCache<'_>, cancellation: CancellationToken, driver:
     let peers = zone_peers::RosterPeers::new(
         membership, rtdb_cell::peer::own_cell(&peer.identity.scope()), pool, peer.zone, Arc::clone(&peer.wall),
     );
-    crate::peer_cache_server::attach_peer_cache(
-        endpoint.dialer, peer.settings.timeout, &peer.cache, peer.lifetime, Arc::clone(&peers), peer.memory,
+    rtdb_read_tiers::peer_server::attach_peer_cache(
+        endpoint.dialer, peer.settings.timeout, &peer.cache, peer.lifetime, peers.clone(), peer.memory,
     )?;
-    Ok(Some(crate::peer_cache_server::peer_cache_route(endpoint.acceptor, peer.cache, peers)))
+    Ok(Some(rtdb_read_tiers::peer_server::peer_cache_route(endpoint.acceptor, peer.cache, peers)))
 }
 
 #[cfg(all(test, feature = "flight-sql"))]

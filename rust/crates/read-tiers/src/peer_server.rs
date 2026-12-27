@@ -1,8 +1,11 @@
-//! Peer cache mutually authenticated TLS server and wire framing (moved out of storage to host/pass N).
+//! The zone peer cache over the mutually authenticated channels of `rtdb-identity`: its framing, the dialing side of
+//! [`PeerTransport`] and the route that answers from this process's own disk cache.
+//!
+//! A [`PeerRoster`] says who serves and who may ask. Every byte is sealed, and no key is here.
 
-#[path = "peer_cache_server_step.rs"]
+#[path = "peer_server_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod peer_cache_server_step;
+mod peer_server_step;
 
 use std::{collections::HashMap, ops::Range, sync::Arc, time::Duration};
 
@@ -11,39 +14,46 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_blob::{error::{Error, Result as BlobResult}, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_membership::membership::CacheRoute;
-use rtdb_cell::zone_peers::RosterPeers;
 use rtdb_net::read_stated;
-use rtdb_read_tiers::peer_cache::{
-    MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport,
+use crate::{
+    DiskCache,
+    peer_cache::{MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport, ZonePeers},
 };
-use rtdb_read_tiers::DiskCache;
-use rtdb_value::{error::Result};
-use rtdb_domain::{names::NodeId};
+use rtdb_domain::names::NodeId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use rtdb_identity::network_caps::{Cache, MemberAcceptor, MemberChannel, MemberDialer, MemberRoute, NamedMember};
+use rtdb_identity::{
+    Certified,
+    network_caps::{Cache, MemberAcceptor, MemberAddress, MemberChannel, MemberDialer, MemberRoute, NamedMember},
+};
 
-#[path = "peer_cache_step.rs"]
+#[path = "peer_wire_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod peer_cache_step;
-use peer_cache_step::{Answered, Asked, Stated};
+mod peer_wire_step;
+use peer_wire_step::{Answered, Asked, Stated};
 
 const MAX_KEY_BYTES: usize = 1024;
 const IDLE_PER_PEER: usize = 4;
 
+/// Who serves a cache in the zone now, and who may ask this process for one.
+pub trait PeerRoster: ZonePeers {
+    fn route(&self, cache: NodeId) -> Option<MemberAddress>;
+    /// Without a current view of the pool it admits nobody, so an asker reads the provider.
+    fn admits(&self, peer: &Certified) -> bool;
+}
+
 struct PeerCacheTransport {
     dialer: MemberDialer<Cache>,
-    roster: Arc<RosterPeers>,
+    roster: Arc<dyn PeerRoster>,
     idle: Mutex<HashMap<NodeId, IdlePeer>>,
 }
 
 struct IdlePeer {
-    route: CacheRoute,
+    route: MemberAddress,
     channels: Vec<MemberChannel<Cache>>,
 }
 
 impl PeerCacheTransport {
-    async fn checkout(&self, cache: NodeId, route: &CacheRoute) -> BlobResult<MemberChannel<Cache>> {
+    async fn checkout(&self, cache: NodeId, route: &MemberAddress) -> BlobResult<MemberChannel<Cache>> {
         if let Some(pool) = self.idle.lock().get_mut(&cache) {
             if &pool.route == route {
                 while let Some(mut channel) = pool.channels.pop() {
@@ -59,14 +69,14 @@ impl PeerCacheTransport {
             .map_err(|error| Error::Task(format!("Connecting to cache process {} failed: {error}", route.node)))
     }
 
-    fn release(&self, cache: NodeId, route: CacheRoute, mut channel: MemberChannel<Cache>) -> BlobResult<()> {
+    fn release(&self, cache: NodeId, route: MemberAddress, mut channel: MemberChannel<Cache>) -> BlobResult<()> {
         let mut idle = self.idle.lock();
         channel.check_live().map_err(|error| Error::Task(error.to_string()))?;
         let pool = idle.entry(cache).or_insert_with(|| IdlePeer { route: route.clone(), channels: Vec::new() });
         if pool.route != route {
             *pool = IdlePeer { route, channels: Vec::new() };
         }
-        if peer_cache_step::keeps_channel(pool.channels.len(), IDLE_PER_PEER) { pool.channels.push(channel); }
+        if peer_wire_step::keeps_channel(pool.channels.len(), IDLE_PER_PEER) { pool.channels.push(channel); }
         Ok(())
     }
 
@@ -88,7 +98,7 @@ impl PeerTransport for PeerCacheTransport {
     }
 
     async fn fetch_object(&self, peer: NodeId, key: &ObjectKey, maximum_bytes: usize) -> BlobResult<Option<Bytes>> {
-        let (start, end) = peer_cache_server_step::whole_bounds();
+        let (start, end) = peer_server_step::whole_bounds();
         self.fetch_range(peer, key, start..end, maximum_bytes).await
     }
 }
@@ -104,16 +114,16 @@ async fn request(
     maximum_bytes: usize,
 ) -> BlobResult<Option<Bytes>> {
     let key = key.as_str().as_bytes();
-    let key_length = peer_cache_step::key_length(key.len(), MAX_KEY_BYTES)
+    let key_length = peer_wire_step::key_length(key.len(), MAX_KEY_BYTES)
         .ok_or_else(|| Error::InvalidKey(String::from_utf8_lossy(key).into_owned()))?;
-    let frame = peer_cache_server_step::request_frame(
-        peer_cache_step::request_bytes(key.len()), &key_length.to_be_bytes(), key,
+    let frame = peer_server_step::request_frame(
+        peer_wire_step::request_bytes(key.len()), &key_length.to_be_bytes(), key,
         &range.start.to_be_bytes(), &range.end.to_be_bytes(),
     );
     stream.write_all(&frame).await.map_err(wire_error)?;
     stream.flush().await.map_err(wire_error)?;
     let tag = stream.read_u8().await.map_err(wire_error)?;
-    match peer_cache_step::answered(tag) {
+    match peer_wire_step::answered(tag) {
         Answered::Miss => Ok(None),
         Answered::Hit => read_hit(stream, range, maximum_bytes).await.map(Some),
         Answered::Unknown => Err(Error::Task(format!("A peer answered with unknown tag {tag}"))),
@@ -122,9 +132,9 @@ async fn request(
 
 async fn read_hit(stream: &mut MemberChannel<Cache>, range: Range<u64>, maximum_bytes: usize) -> BlobResult<Bytes> {
     let stated = stream.read_u32().await.map_err(wire_error)?;
-    match peer_cache_step::stated_length(stated, maximum_bytes, range.start, range.end) {
+    match peer_wire_step::stated_length(stated, maximum_bytes, range.start, range.end) {
         Stated::Fits => Ok(read_stated(stream, stated, maximum_bytes).await.map_err(wire_error)?.into()),
-        Stated::TooLarge => Err(Error::MessageTooLarge { size: peer_cache_server_step::reported_size(stated), maximum: maximum_bytes }),
+        Stated::TooLarge => Err(Error::MessageTooLarge { size: peer_server_step::reported_size(stated), maximum: maximum_bytes }),
         Stated::Mismatch(wanted) => Err(Error::Task(format!("A peer answered {stated} bytes for a range of {wanted}"))),
     }
 }
@@ -139,7 +149,7 @@ async fn next_request(stream: &mut MemberChannel<Cache>) -> BlobResult<Option<u3
 }
 
 async fn read_request(stream: &mut MemberChannel<Cache>, key_length: u32) -> BlobResult<(ObjectKey, Range<u64>)> {
-    if !peer_cache_step::key_fits(key_length, MAX_KEY_BYTES) {
+    if !peer_wire_step::key_fits(key_length, MAX_KEY_BYTES) {
         return Err(Error::Task("A peer cache request named an oversized key".into()));
     }
     let key = read_stated(stream, key_length, MAX_KEY_BYTES).await.map_err(wire_error)?;
@@ -155,7 +165,7 @@ async fn read_request(stream: &mut MemberChannel<Cache>, key_length: u32) -> Blo
 async fn serve_peer_connection(
     stream: &mut MemberChannel<Cache>,
     cache: &Arc<DiskCache>,
-    peers: &RosterPeers,
+    peers: &dyn PeerRoster,
 ) -> BlobResult<()> {
     while let Some(key_length) = next_request(stream).await? {
         let (key, range) = read_request(stream, key_length).await?;
@@ -168,43 +178,43 @@ async fn serve_peer_connection(
 }
 
 async fn read_cache(cache: &DiskCache, admitted: bool, key: &ObjectKey, range: Range<u64>) -> Option<Bytes> {
-    match peer_cache_step::asked(admitted, range.start, range.end, peer_cache_server_step::range_limit(MAX_PEER_RANGE_BYTES)) {
-        Asked::Whole => cache.cached_object_within(key, peer_cache_server_step::range_limit(MAX_PEER_RANGE_BYTES)).await,
+    match peer_wire_step::asked(admitted, range.start, range.end, peer_server_step::range_limit(MAX_PEER_RANGE_BYTES)) {
+        Asked::Whole => cache.cached_object_within(key, peer_server_step::range_limit(MAX_PEER_RANGE_BYTES)).await,
         Asked::Part => cache.cached(key, range).await,
         Asked::Nothing => None,
     }
 }
 
 async fn write_answer(stream: &mut MemberChannel<Cache>, cached: Option<Bytes>) -> BlobResult<()> {
-    stream.write_u8(peer_cache_step::answer_tag(cached.is_some())).await.map_err(wire_error)?;
+    stream.write_u8(peer_wire_step::answer_tag(cached.is_some())).await.map_err(wire_error)?;
     if let Some(bytes) = cached {
-        stream.write_u32(peer_cache_server_step::hit_length(bytes.len())).await.map_err(wire_error)?;
+        stream.write_u32(peer_server_step::hit_length(bytes.len())).await.map_err(wire_error)?;
         stream.write_all(&bytes).await.map_err(wire_error)?;
     }
     stream.flush().await.map_err(wire_error)
 }
 
-pub(crate) fn attach_peer_cache(
+/// Has `cache` ask the peers of its zone before the provider.
+pub fn attach_peer_cache(
     dialer: MemberDialer<Cache>,
     timeout: Duration,
     cache: &DiskCache,
     this: NodeId,
-    peers: Arc<RosterPeers>,
+    peers: Arc<dyn PeerRoster>,
     memory: &Arc<MemoryBudget>,
-) -> Result<()> {
+) -> BlobResult<()> {
     let config = PeerCacheConfig { timeout, ..PeerCacheConfig::default() };
     let transport = Arc::new(PeerCacheTransport { dialer, roster: Arc::clone(&peers), idle: Mutex::default() });
-    cache.consult_peers(Arc::new(PeerFetch::new(this, peers, transport, config, Arc::clone(memory))))?;
-    Ok(())
+    cache.consult_peers(Arc::new(PeerFetch::new(this, peers, transport, config, Arc::clone(memory))))
 }
 
 /// The zone peer cache's route on the member's peer listener: it answers the ranged reads of the pool's live writers and
 /// workers from `cache`.
-pub(crate) fn peer_cache_route(acceptor: MemberAcceptor<Cache>, cache: Arc<DiskCache>, peers: Arc<RosterPeers>) -> MemberRoute {
+pub fn peer_cache_route(acceptor: MemberAcceptor<Cache>, cache: Arc<DiskCache>, peers: Arc<dyn PeerRoster>) -> MemberRoute {
     acceptor.route(move |mut stream| {
         let (cache, peers) = (cache.clone(), Arc::clone(&peers));
         async move {
-            if let Err(error) = serve_peer_connection(&mut stream, &cache, &peers).await {
+            if let Err(error) = serve_peer_connection(&mut stream, &cache, peers.as_ref()).await {
                 tracing::debug!(peer = %stream.peer_addr(), %error, "A peer cache connection ended in error");
             }
         }
